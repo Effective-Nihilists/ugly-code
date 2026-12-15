@@ -2532,7 +2532,7 @@ export const requests = defineRequests({
         afterId: z.string().optional(),
       })
       .refine((v) => !(v.beforeId && v.afterId), {
-        message: 'beforeId and afterId are mutually exclusive',
+        error: 'beforeId and afterId are mutually exclusive',
       }),
     output: z.object({
       messages: z.array(

@@ -271,6 +271,8 @@ export function ErrorsPanel({
                           ? {
                               display: '-webkit-box',
                               WebkitLineClamp: 2,
+                              // Still required for -webkit-line-clamp in every engine.
+                              // eslint-disable-next-line @typescript-eslint/no-deprecated
                               WebkitBoxOrient: 'vertical' as const,
                             }
                           : {}),

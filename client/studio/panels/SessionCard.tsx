@@ -120,6 +120,8 @@ export function SessionCard({
             // Clamp to 2 lines — longer titles render with an ellipsis.
             display: '-webkit-box',
             WebkitLineClamp: 2,
+            // Still required for -webkit-line-clamp in every engine.
+            // eslint-disable-next-line @typescript-eslint/no-deprecated
             WebkitBoxOrient: 'vertical',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
