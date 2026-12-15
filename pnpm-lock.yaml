@@ -72,8 +72,8 @@ importers:
         specifier: ^0.183.2
         version: 0.183.2
       ugly-app:
-        specifier: ^0.1.1139
-        version: 0.1.1139(@types/react@19.2.17)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(three@0.183.2)(typescript@5.9.3)(vega-lite@6.4.3(vega@6.2.0))(vega@6.2.0)(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
+        specifier: ^0.1.1140
+        version: 0.1.1140(@types/react@19.2.17)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(three@0.183.2)(typescript@5.9.3)(vega-lite@6.4.3(vega@6.2.0))(vega@6.2.0)(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
       yjs:
         specifier: ^13.6.30
         version: 13.6.31
@@ -3020,8 +3020,8 @@ packages:
     peerDependencies:
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
 
-  lucide@1.91.0:
-    resolution: {integrity: sha512-vcZX8qHr3ppmi33Nq7ut+YGtsaFhq2fjMldrOkgpfyt5UAU8v/oqcnCWe4z92y9epDa66DiIHwtt/bJ6OfBNxQ==}
+  lucide@1.92.0:
+    resolution: {integrity: sha512-lrFI7fHp0kN2wwk2OUDIwNtXPT66m0skFX1f6HIfof6VoiVFad+Hg7cjykkZxg9NSx9kSdn9ekK9WxORXWJ9bA==}
 
   magic-string@0.30.21:
     resolution: {integrity: sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==}
@@ -4130,8 +4130,8 @@ packages:
     engines: {node: '>=0.8.0'}
     hasBin: true
 
-  ugly-app@0.1.1139:
-    resolution: {integrity: sha512-wf3TJY+DNYkdvx4Qj4l6tmRE/VZNgANZJ+iKy8J8M14aj6BNHdlXlqTzZ/LS7ejxaTKOxuF8SJTs6u1p23/77Q==}
+  ugly-app@0.1.1140:
+    resolution: {integrity: sha512-zbdCs+SaYwOwiUMNWIWObXs5HprLg0zvB8ufGUjW6OH+vL3YKf/0mjyCcfnlHRwhgeE30/2Yy9kfeo0T/tLutg==}
     hasBin: true
     peerDependencies:
       '@types/react': '>=18.0.0'
@@ -7917,7 +7917,7 @@ snapshots:
     dependencies:
       react: 18.3.1
 
-  lucide@1.91.0: {}
+  lucide@1.92.0: {}
 
   magic-string@0.30.21:
     dependencies:
@@ -9321,7 +9321,7 @@ snapshots:
   uglify-js@3.19.3:
     optional: true
 
-  ugly-app@0.1.1139(@types/react@19.2.17)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(three@0.183.2)(typescript@5.9.3)(vega-lite@6.4.3(vega@6.2.0))(vega@6.2.0)(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31):
+  ugly-app@0.1.1140(@types/react@19.2.17)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(three@0.183.2)(typescript@5.9.3)(vega-lite@6.4.3(vega@6.2.0))(vega@6.2.0)(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31):
     dependencies:
       '@aws-sdk/client-s3': 3.1190.0
       '@aws-sdk/s3-request-presigner': 3.1190.0
@@ -9361,7 +9361,7 @@ snapshots:
       jsonwebtoken: 9.0.3
       katex: 0.16.47
       lru-cache: 11.5.1
-      lucide: 1.91.0
+      lucide: 1.92.0
       markmap-common: 0.18.9
       markmap-lib: 0.18.13(markmap-common@0.18.9)
       markmap-view: 0.18.13(markmap-common@0.18.9)
