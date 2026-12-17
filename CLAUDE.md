@@ -22,6 +22,7 @@ Full API reference: https://www.npmjs.com/package/ugly-app
 - `npm run imageGen -- "your prompt"` — Generate an image using AI (prints URL)
 - `npm run error:dev` / `npm run error:prod` — Query error logs (your dev-tunnel sessions / production)
 - `npm run perf:dev` / `npm run perf:prod` — Query perf logs (your dev-tunnel sessions / production)
+- `npx ugly-app perf --interactions` — The slowest taps and keystrokes real users hit (>= 200 ms), ranked by page + element with the phase to fix. Plain `perf` ends with the top 3. Add `--all-builds` right after a deploy
 - `npm run feedback:dev` / `npm run feedback:prod` — Query feedback (your dev-tunnel sessions / production)
   - All commands go through the HTTP API and require `ugly-app login`. `:dev` filters by your devTunnelId.
 - `npm run dev-logs` — Show local dev logs from JSONL files
