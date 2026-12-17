@@ -8,7 +8,7 @@
     "workerName": "ugly-code",
     "workerUrl": "https://ugly-code.justin-mann.workers.dev",
     "cloudflareSubdomain": "justin-mann",
-    "neonProjectId": "lucky-king-13845230",
+    "neonProjectId": "",
     "cloudflareAccountId": "9edc7fbe4a55b0b6489df8e7a120526c",
     "r2BucketName": "ugly-code",
     "appDomain": "code.ugly.bot",
@@ -21,7 +21,7 @@
       "push": "",
       "search": ""
     },
-    "lastDeployedAt": "2026-10-22T17:57:24.567Z"
+    "lastDeployedAt": "2026-12-17T16:44:51.298Z"
   },
   "domain": "code.ugly.bot",
   "tasks": {
