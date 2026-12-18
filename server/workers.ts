@@ -40,6 +40,11 @@ import {
 import type { UserSettings } from '../shared/userSettings';
 import { makeResolveApiKey } from './byoKey';
 
+// Owner alerts and the daily digest go to this address (ugly-app's
+// getAdminEmail reads ADMIN_EMAIL). ugly.bot no longer gives apps a user's
+// email, so the admin address is hard-coded here instead of looked up.
+process.env.ADMIN_EMAIL ??= 'justin.mann@gmail.com';
+
 // The per-request TypedDB is set on the app context before each fetch handler
 // runs (createWorkersApp). The coding-session handlers read it lazily.
 const workersDb = (): TypedDB => {
