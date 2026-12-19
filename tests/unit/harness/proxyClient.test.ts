@@ -50,6 +50,10 @@ describe('applyProxyEvent', () => {
     expect(s.items[1]).toMatchObject({ text: 'yy' });
     expect(s.turn).toBe(1);
   });
+  it('ignores subItems (they belong to a sub-agent view)', () => {
+    const s = snap();
+    expect(applyProxyEvent(s, { type: 'subItems', toolUseId: 'T1', items: [{ kind: 'user', id: 'q', turn: 1, text: 'x' }] })).toBe(s);
+  });
   it('pending replaces', () => {
     const p = { id: '1', toolName: 'Bash', input: {}, askedAt: 1, canAlwaysAllow: false };
     let s = applyProxyEvent(snap(), { type: 'pending', pending: [p] });

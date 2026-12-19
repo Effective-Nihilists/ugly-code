@@ -78,6 +78,7 @@ const RecoveryP = z.object({ ref: z.string().regex(/^refs\/ugly-code\/[A-Za-z0-9
 const AnswerP = z.object({ approvalId: z.string(), decision: ApprovalDecisionSchema });
 const ModelP = z.object({ model: z.string().min(1) });
 const UndoP = z.object({ turn: z.number().int().nonnegative() });
+const SubagentP = z.object({ toolUseId: z.string().min(1).max(200) });
 
 function parse<S extends z.ZodType>(schema: S, payload: unknown, method: string): z.infer<S> {
   const r = schema.safeParse(payload);
@@ -133,6 +134,16 @@ defineTask({
       const { turn } = parse(UndoP, p, 'undoPreview');
       await started;
       return proxy.undoPreview(turn);
+    },
+    subagent: async (p: unknown) => {
+      const { toolUseId } = parse(SubagentP, p, 'subagent');
+      await started;
+      return proxy.subagent(toolUseId);
+    },
+    stopSubagent: async (p: unknown) => {
+      const { toolUseId } = parse(SubagentP, p, 'stopSubagent');
+      await started;
+      return proxy.stopSubagent(toolUseId);
     },
     recoveries: async () => {
       await started;

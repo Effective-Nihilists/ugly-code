@@ -3,6 +3,36 @@
 
 export type HarnessKind = 'claude' | 'codex';
 
+export type SubagentStatus = 'running' | 'done' | 'failed' | 'stopped';
+
+/** A sub-agent (Agent / Task tool call) as a card in its parent's chat. */
+export interface SubagentItem {
+  kind: 'subagent';
+  /** The parent's Agent tool_use id. */
+  id: string;
+  turn: number;
+  description: string;
+  /** The prompt it was given, capped. */
+  prompt: string;
+  subagentType?: string;
+  model?: string;
+  background: boolean;
+  status: SubagentStatus;
+  /** Transcript id: <session>/subagents/agent-<agentId>.jsonl. */
+  agentId?: string;
+  /** SDK task id, for stopTask. */
+  taskId?: string;
+  /** Epoch ms. */
+  startedAt?: number;
+  endedAt?: number;
+  durationMs?: number;
+  toolUses: number;
+  /** Latest activity, one line. */
+  activity?: string;
+  /** Final report, capped. */
+  report?: string;
+}
+
 export type ChatItem =
   | { kind: 'user'; id: string; turn: number; text: string }
   | { kind: 'assistant'; id: string; turn: number; text: string }
@@ -26,7 +56,8 @@ export type ChatItem =
       paths: string[];
       /** false: no snapshot was taken for this turn, so it cannot be undone. */
       undoable?: boolean;
-    };
+    }
+  | SubagentItem;
 
 export interface PendingApproval {
   id: string;
@@ -84,7 +115,9 @@ export type ProxyEvent =
   | { type: 'queued'; queued: string[] } // full replacement
   | { type: 'warning'; text: string }
   | { type: 'usage'; usage: UsageInfo } // merged into current usage
-  | { type: 'meta'; slashCommands: string[]; model: string };
+  | { type: 'meta'; slashCommands: string[]; model: string }
+  /** Messages of one sub-agent (keyed by its Agent tool_use id); never part of the main chat. */
+  | { type: 'subItems'; toolUseId: string; items: ChatItem[] };
 
 export interface SessionRow {
   sessionId: string;

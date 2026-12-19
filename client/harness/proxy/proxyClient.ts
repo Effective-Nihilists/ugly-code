@@ -3,6 +3,7 @@
 import { native, taskEntryUrl } from 'ugly-app/native';
 import { buildId } from '../../../shared/Build';
 import {
+  ChatItemSchema,
   ProxyEventSchema,
   ProxySnapshotSchema,
   RecoveryPointSchema,
@@ -12,6 +13,7 @@ import {
 } from '../../../shared/harness/schemas';
 import type {
   ApprovalDecision,
+  ChatItem,
   HarnessKind,
   ProxyEvent,
   ProxySnapshot,
@@ -25,6 +27,7 @@ import { waitForTaskRunning } from '../../studio/hooks/taskReady';
 
 const ProxyOkSchema = z.object({ ok: z.boolean() });
 const SendReplySchema = z.object({ ok: z.boolean(), queued: z.boolean().optional() });
+const SubagentReplySchema = z.object({ items: z.array(ChatItemSchema) });
 const InterruptReplySchema = z.object({ ok: z.boolean(), queued: z.array(z.string()).optional() });
 
 /** Parse a task reply; a malformed one is logged and thrown, never cast. */
@@ -63,6 +66,10 @@ export interface ProxyHandle {
   ping(): Promise<void>;
   /** Stop the proxy task (and the Claude process it owns). */
   stop(): Promise<void>;
+  /** Messages of one sub-agent this proxy saw live ([] when none). */
+  subagent(toolUseId: string): Promise<ChatItem[]>;
+  /** Stop one running sub-agent; ok false when it is not running in this proxy. */
+  stopSubagent(toolUseId: string): Promise<{ ok: boolean }>;
 }
 
 export async function openProxy(o: {
@@ -151,6 +158,13 @@ export async function openProxy(o: {
     async stop() {
       await native.task.stop(id);
     },
+    async subagent(toolUseId) {
+      return parseReply(SubagentReplySchema, await native.task.call(id, 'subagent', { toolUseId }), 'subagent').items;
+    },
+    async stopSubagent(toolUseId) {
+      const r = ProxyOkSchema.safeParse(await native.task.call(id, 'stopSubagent', { toolUseId }));
+      return { ok: r.success && r.data.ok };
+    },
   };
 }
 
@@ -232,5 +246,8 @@ export function applyProxyEvent(s: ProxySnapshot, e: ProxyEvent): ProxySnapshot 
       return { ...s, usage: { ...s.usage, ...e.usage } };
     case 'meta':
       return { ...s, slashCommands: e.slashCommands, model: e.model || s.model };
+    case 'subItems':
+      // A sub-agent's own messages: only its history view listens for them.
+      return s;
   }
 }

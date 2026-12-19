@@ -6,7 +6,8 @@ import type { SDKMessage, SessionMessage } from '@anthropic-ai/claude-agent-sdk'
 import { z } from 'zod';
 import { resolveInCwd } from '../../../shared/harness/paths';
 import { isInjectedUserText } from '../../../shared/harness/title';
-import type { ChatItem, ProxyEvent, UsageInfo } from '../../../shared/harness/types';
+import type { ChatItem, ProxyEvent, SubagentItem, SubagentStatus, UsageInfo } from '../../../shared/harness/types';
+import { capReport, isTaskNotificationText, notificationStatus, parseAgentToolResult, parseTaskNotification } from './subagentText';
 
 export interface AdapterState {
   turn: number;
@@ -14,6 +15,12 @@ export interface AdapterState {
   streaming: string;
   /** Project directory, learned from system/init; used to resolve relative tool paths. */
   cwd?: string;
+  /** One adapter per sub-agent, keyed by its Agent tool_use id (flat, nested ones too). Top level only. */
+  sub?: Map<string, AdapterState>;
+  /** SDK task id -> Agent tool_use id. Top level only. */
+  tasks?: Map<string, string>;
+  /** Clock for live messages (epoch ms); stored records carry their own timestamp. */
+  now?: number;
 }
 
 export function initialAdapterState(turn = 0): AdapterState {
@@ -21,6 +28,9 @@ export function initialAdapterState(turn = 0): AdapterState {
 }
 
 const RESULT_TEXT_CAP = 2000;
+const PROMPT_CAP = 4000;
+const ACTIVITY_CAP = 160;
+const AGENT_TOOLS = new Set(['Agent', 'Task']);
 const SUMMARY_CAP = 240;
 
 // ---------- schemas ----------
@@ -60,7 +70,46 @@ const envelope = z.object({
   isVisibleInTranscriptOnly: z.boolean().optional().catch(undefined),
   // Absent origin counts as human; any other kind (channel, peer, task-notification, ...) is injected.
   origin: z.object({ kind: z.string() }).optional().catch(undefined),
+  timestamp: z.string().optional().catch(undefined),
   message: z.unknown(),
+});
+
+const agentInput = z.object({
+  description: z.string().catch(''),
+  prompt: z.string().catch(''),
+  subagent_type: z.string().optional().catch(undefined),
+  model: z.string().optional().catch(undefined),
+  run_in_background: z.union([z.boolean(), z.string()]).optional().catch(undefined),
+});
+
+const parentOf = z.object({ parent_tool_use_id: z.string().min(1) });
+
+const taskStarted = z.object({
+  subtype: z.literal('task_started'),
+  task_id: z.string(),
+  tool_use_id: z.string().optional().catch(undefined),
+  subagent_type: z.string().optional().catch(undefined),
+  is_backgrounded: z.boolean().optional().catch(undefined),
+});
+const taskProgress = z.object({
+  subtype: z.literal('task_progress'),
+  task_id: z.string(),
+  tool_use_id: z.string().optional().catch(undefined),
+  usage: z.object({ tool_uses: z.number() }).optional().catch(undefined),
+  last_tool_name: z.string().optional().catch(undefined),
+  summary: z.string().optional().catch(undefined),
+});
+const taskUpdated = z.object({
+  subtype: z.literal('task_updated'),
+  task_id: z.string(),
+  patch: z.object({ status: z.string().optional().catch(undefined) }),
+});
+const taskNotification = z.object({
+  subtype: z.literal('task_notification'),
+  task_id: z.string(),
+  tool_use_id: z.string().optional().catch(undefined),
+  status: z.string(),
+  usage: z.object({ tool_uses: z.number(), duration_ms: z.number() }).optional().catch(undefined),
 });
 const messageBody = z.object({ content: z.unknown() });
 
@@ -128,6 +177,77 @@ interface Out {
   events: ProxyEvent[];
 }
 
+function oneLine(text: string): string {
+  const line = text.trim().split('\n').find((l) => l.trim() !== '')?.trim() ?? '';
+  return line.length > ACTIVITY_CAP ? `${line.slice(0, ACTIVITY_CAP - 1).trimEnd()}…` : line;
+}
+
+function toolLine(name: string, input: Record<string, unknown>): string {
+  for (const k of ['description', 'command', 'file_path', 'path', 'notebook_path', 'pattern', 'url', 'query']) {
+    const v = input[k];
+    if (typeof v === 'string' && v.trim() !== '') return oneLine(`${name}: ${v}`);
+  }
+  return name;
+}
+
+function timeOf(ts: string | undefined, s: AdapterState): number | undefined {
+  if (ts !== undefined) {
+    const t = Date.parse(ts);
+    if (Number.isFinite(t)) return t;
+  }
+  return s.now;
+}
+
+function subagentFromUse(id: string, turn: number, input: Record<string, unknown>, at: number | undefined): SubagentItem {
+  const p = agentInput.safeParse(input);
+  const d = p.success ? p.data : { description: '', prompt: '', subagent_type: undefined, model: undefined, run_in_background: undefined };
+  const bg = d.run_in_background === true || d.run_in_background === 'true';
+  const prompt = d.prompt.length > PROMPT_CAP ? `${d.prompt.slice(0, PROMPT_CAP - 1)}…` : d.prompt;
+  return {
+    kind: 'subagent',
+    id,
+    turn,
+    description: d.description || oneLine(d.prompt) || 'Sub-agent',
+    prompt,
+    ...(d.subagent_type ? { subagentType: d.subagent_type } : {}),
+    ...(d.model ? { model: d.model } : {}),
+    background: bg,
+    status: 'running',
+    ...(at !== undefined ? { startedAt: at } : {}),
+    toolUses: 0,
+  };
+}
+
+/** Settle a card: a status other than running stamps endedAt once. */
+function settle(prev: SubagentItem, status: SubagentStatus, at: number | undefined): SubagentItem {
+  const ended = status !== 'running' && prev.status === 'running' && at !== undefined ? { endedAt: at } : {};
+  return { ...prev, status, ...ended };
+}
+
+/**
+ * Update a sub-agent card wherever it lives: the main chat (an `items` event) or a
+ * sub-agent's own chat when it was started by another sub-agent (a `subItems` event).
+ */
+function updateCard(s: AdapterState, id: string, fn: (c: SubagentItem) => SubagentItem): Out {
+  const main = s.items.get(id);
+  if (main?.kind === 'subagent') return withItems(s, [fn(main)]);
+  for (const [key, sub] of s.sub ?? []) {
+    const it = sub.items.get(id);
+    if (it?.kind !== 'subagent') continue;
+    const next = fn(it);
+    const items = new Map(sub.items);
+    items.set(id, next);
+    const all = new Map(s.sub);
+    all.set(key, { ...sub, items });
+    return { state: { ...s, sub: all }, events: [{ type: 'subItems', toolUseId: key, items: [next] }] };
+  }
+  return { state: s, events: [] };
+}
+
+function merge(a: Out, b: Out): Out {
+  return { state: b.state, events: [...a.events, ...b.events] };
+}
+
 function withItems(s: AdapterState, changed: ChatItem[], extra: Partial<AdapterState> = {}): Out {
   const items = new Map(s.items);
   for (const it of changed) items.set(it.id, it);
@@ -136,6 +256,21 @@ function withItems(s: AdapterState, changed: ChatItem[], extra: Partial<AdapterS
 }
 
 // ---------- reducers per message type ----------
+
+function subagentResult(prev: SubagentItem, text: string, isError: boolean, at: number | undefined): SubagentItem {
+  const r = parseAgentToolResult(text);
+  const id = r.agentId !== undefined ? { agentId: r.agentId } : {};
+  if (r.launched && !isError) return { ...prev, ...id, background: true };
+  const status: SubagentStatus = isError ? (/interrupted/i.test(text) ? 'stopped' : 'failed') : 'done';
+  const report = isError ? capReport(text) : r.report;
+  return {
+    ...settle(prev, status, at),
+    ...id,
+    ...(report !== undefined && report !== '' ? { report, activity: oneLine(report) } : {}),
+    ...(r.toolUses !== undefined ? { toolUses: r.toolUses } : {}),
+    ...(r.durationMs !== undefined ? { durationMs: r.durationMs } : {}),
+  };
+}
 
 function onUser(s: AdapterState, raw: unknown): Out {
   const env = envelope.safeParse(raw);
@@ -152,6 +287,7 @@ function onUser(s: AdapterState, raw: unknown): Out {
     d.isVisibleInTranscriptOnly === true ||
     (d.origin !== undefined && d.origin.kind !== 'human');
 
+  const at = timeOf(d.timestamp, s);
   const changed: ChatItem[] = [];
   let text = '';
   if (typeof content === 'string') text = content;
@@ -160,6 +296,10 @@ function onUser(s: AdapterState, raw: unknown): Out {
       const tr = toolResultBlock.safeParse(b);
       if (tr.success) {
         const prev = s.items.get(tr.data.tool_use_id);
+        if (prev?.kind === 'subagent') {
+          changed.push(subagentResult(prev, resultTextOf(tr.data.content), tr.data.is_error === true, at));
+          continue;
+        }
         if (prev?.kind === 'tool') {
           changed.push({
             ...prev,
@@ -172,6 +312,23 @@ function onUser(s: AdapterState, raw: unknown): Out {
       const tb = textBlock.safeParse(b);
       if (tb.success) text += (text ? '\n' : '') + tb.data.text;
     }
+  }
+
+  // A background sub-agent ended: status for its card, never a user message.
+  if (isTaskNotificationText(text)) {
+    const n = parseTaskNotification(text);
+    const base = changed.length ? withItems(s, changed) : { state: s, events: [] };
+    if (n === null) return base;
+    return merge(
+      base,
+      updateCard(base.state, n.toolUseId, (c) => ({
+        ...settle(c, n.status, at),
+        ...(n.taskId !== undefined ? { taskId: n.taskId } : {}),
+        ...(n.result !== undefined ? { report: n.result, activity: oneLine(n.result) } : {}),
+        ...(n.toolUses !== undefined ? { toolUses: n.toolUses } : {}),
+        ...(n.durationMs !== undefined ? { durationMs: n.durationMs } : {}),
+      })),
+    );
   }
 
   // A compaction summary that lost its flags on the way (live stream) is still not a prompt.
@@ -202,6 +359,10 @@ function onAssistant(s: AdapterState, raw: unknown): Out {
       continue;
     }
     const tu = toolUseBlock.safeParse(b);
+    if (tu.success && !s.items.has(tu.data.id) && AGENT_TOOLS.has(tu.data.name)) {
+      changed.push(subagentFromUse(tu.data.id, s.turn, tu.data.input, timeOf(env.data.timestamp, s)));
+      continue;
+    }
     if (tu.success && !s.items.has(tu.data.id)) {
       changed.push({
         kind: 'tool',
@@ -265,7 +426,62 @@ function onRateLimit(s: AdapterState, raw: unknown): Out {
   return Object.keys(usage).length ? { state: s, events: [{ type: 'usage', usage }] } : { state: s, events: [] };
 }
 
+function cardForTask(s: AdapterState, taskId: string, toolUseId: string | undefined): string | undefined {
+  return toolUseId ?? s.tasks?.get(taskId);
+}
+
+function onTaskSystem(s: AdapterState, raw: unknown): Out | null {
+  const started = taskStarted.safeParse(raw);
+  if (started.success) {
+    const d = started.data;
+    if (d.tool_use_id === undefined) return { state: s, events: [] };
+    const tasks = new Map(s.tasks);
+    tasks.set(d.task_id, d.tool_use_id);
+    return updateCard({ ...s, tasks }, d.tool_use_id, (c) => ({
+      ...c,
+      taskId: d.task_id,
+      ...(d.subagent_type ? { subagentType: d.subagent_type } : {}),
+      ...(d.is_backgrounded !== undefined ? { background: d.is_backgrounded || c.background } : {}),
+    }));
+  }
+  const progress = taskProgress.safeParse(raw);
+  if (progress.success) {
+    const d = progress.data;
+    const id = cardForTask(s, d.task_id, d.tool_use_id);
+    if (id === undefined) return { state: s, events: [] };
+    const activity = d.summary ?? d.last_tool_name;
+    return updateCard(s, id, (c) => ({
+      ...c,
+      ...(d.usage ? { toolUses: Math.max(c.toolUses, d.usage.tool_uses) } : {}),
+      ...(activity ? { activity: oneLine(activity) } : {}),
+    }));
+  }
+  const updated = taskUpdated.safeParse(raw);
+  if (updated.success) {
+    const id = s.tasks?.get(updated.data.task_id);
+    const raw = updated.data.patch.status;
+    const status = raw === undefined ? null : raw === 'killed' ? 'stopped' : notificationStatus(raw);
+    if (id === undefined || status === null) return { state: s, events: [] };
+    return updateCard(s, id, (c) => settle(c, status, s.now));
+  }
+  const note = taskNotification.safeParse(raw);
+  if (note.success) {
+    const d = note.data;
+    const id = cardForTask(s, d.task_id, d.tool_use_id);
+    const status = notificationStatus(d.status);
+    if (id === undefined || status === null) return { state: s, events: [] };
+    return updateCard(s, id, (c) => ({
+      ...settle(c, status, s.now),
+      taskId: c.taskId ?? d.task_id,
+      ...(d.usage ? { toolUses: Math.max(c.toolUses, d.usage.tool_uses), durationMs: d.usage.duration_ms } : {}),
+    }));
+  }
+  return null;
+}
+
 function onSystem(s: AdapterState, raw: unknown): Out {
+  const task = onTaskSystem(s, raw);
+  if (task !== null) return task;
   const p = initMsg.safeParse(raw);
   if (!p.success) return { state: s, events: [] };
   return {
@@ -277,6 +493,10 @@ function onSystem(s: AdapterState, raw: unknown): Out {
 function reduceUnknown(s: AdapterState, msg: unknown): Out {
   const t = typeOnly.safeParse(msg);
   if (!t.success) return { state: s, events: [] };
+  if (t.data.type === 'user' || t.data.type === 'assistant') {
+    const p = parentOf.safeParse(msg);
+    if (p.success) return onSubMessage(s, p.data.parent_tool_use_id, msg);
+  }
   switch (t.data.type) {
     case 'system':
       return onSystem(s, msg);
@@ -295,9 +515,58 @@ function reduceUnknown(s: AdapterState, msg: unknown): Out {
   }
 }
 
+/**
+ * A message of a sub-agent: reduce it in that sub-agent's own adapter (published as
+ * `subItems`, never into the main chat) and move its card's tool count and activity.
+ */
+function onSubMessage(s: AdapterState, parentId: string, msg: unknown): Out {
+  if (typeof msg !== 'object' || msg === null) return { state: s, events: [] };
+  const prev = s.sub?.get(parentId) ?? { ...initialAdapterState(), ...(s.cwd !== undefined ? { cwd: s.cwd } : {}) };
+  const inner = reduceUnknown({ ...prev, ...(s.now !== undefined ? { now: s.now } : {}) }, { ...msg, parent_tool_use_id: null, parent_agent_id: null });
+  const sub = new Map(s.sub);
+  sub.set(parentId, inner.state);
+  let out: Out = { state: { ...s, sub }, events: [] };
+  let newTools = 0;
+  let activity: string | undefined;
+  for (const e of inner.events) {
+    if (e.type !== 'items') continue;
+    out.events.push({ type: 'subItems', toolUseId: parentId, items: e.items });
+    for (const it of e.items) {
+      if (prev.items.has(it.id)) continue;
+      if (it.kind === 'tool') {
+        newTools++;
+        activity = toolLine(it.name, it.input);
+      } else if (it.kind === 'subagent') {
+        newTools++;
+        activity = oneLine(`Agent: ${it.description}`);
+      } else if (it.kind === 'assistant') {
+        activity = oneLine(it.text);
+      }
+    }
+  }
+  if (newTools > 0 || activity !== undefined) {
+    out = merge(
+      out,
+      updateCard(out.state, parentId, (c) => ({
+        ...c,
+        toolUses: c.toolUses + newTools,
+        ...(activity !== undefined && activity !== '' ? { activity } : {}),
+      })),
+    );
+  }
+  return out;
+}
+
 /** Fold one SDK message into the adapter state. Never throws; unknown messages are ignored. */
-export function reduceSdkMessage(s: AdapterState, msg: SDKMessage): Out {
-  return reduceUnknown(s, msg);
+export function reduceSdkMessage(s: AdapterState, msg: SDKMessage, now?: number): Out {
+  return reduceUnknown(now !== undefined ? { ...s, now } : s, msg);
+}
+
+/** Fold one stored transcript line (user / assistant records only; everything else is skipped). */
+export function reduceTranscriptRecord(s: AdapterState, rec: unknown): AdapterState {
+  const t = typeOnly.safeParse(rec);
+  if (!t.success || (t.data.type !== 'user' && t.data.type !== 'assistant')) return s;
+  return reduceUnknown(s, rec).state;
 }
 
 /** Rebuild chat items from a stored transcript (getSessionMessages). Same reducer as the live path. */

@@ -76,6 +76,12 @@ function ItemRow({
       return <ToolRow item={item} cwd={cwd} />;
     case 'turnEnd':
       return <TurnEndRow item={item} canUndo={canUndo} onReview={onReview} onUndo={onUndo} />;
+    case 'subagent':
+      return (
+        <div data-id={`subagent-${item.id}`} style={{ fontSize: 13.5, color: v('muted') }}>
+          {item.description}
+        </div>
+      );
   }
 }
 

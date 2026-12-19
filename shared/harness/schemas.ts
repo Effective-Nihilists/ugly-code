@@ -11,12 +11,35 @@ import type {
   ProxyState,
   RecoveryPoint,
   SessionRow,
+  SubagentItem,
   UndoPreview,
   UndoResult,
   UsageInfo,
 } from './types';
 
 const input = z.record(z.string(), z.unknown());
+
+export const SubagentStatusSchema = z.enum(['running', 'done', 'failed', 'stopped']);
+
+export const SubagentItemSchema = z.object({
+  kind: z.literal('subagent'),
+  id: z.string(),
+  turn: z.number(),
+  description: z.string(),
+  prompt: z.string(),
+  subagentType: z.string().optional(),
+  model: z.string().optional(),
+  background: z.boolean(),
+  status: SubagentStatusSchema,
+  agentId: z.string().optional(),
+  taskId: z.string().optional(),
+  startedAt: z.number().optional(),
+  endedAt: z.number().optional(),
+  durationMs: z.number().optional(),
+  toolUses: z.number(),
+  activity: z.string().optional(),
+  report: z.string().optional(),
+});
 
 export const ChatItemSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('user'), id: z.string(), turn: z.number(), text: z.string() }),
@@ -40,6 +63,7 @@ export const ChatItemSchema = z.discriminatedUnion('kind', [
     paths: z.array(z.string()),
     undoable: z.boolean().optional(),
   }),
+  SubagentItemSchema,
 ]);
 
 export const PendingApprovalSchema = z.object({
@@ -99,6 +123,7 @@ export const ProxyEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('warning'), text: z.string() }),
   z.object({ type: z.literal('usage'), usage: UsageInfoSchema }),
   z.object({ type: z.literal('meta'), slashCommands: z.array(z.string()), model: z.string() }),
+  z.object({ type: z.literal('subItems'), toolUseId: z.string(), items: z.array(ChatItemSchema) }),
 ]);
 
 /** Start params handed to the harness-proxy task. */
@@ -190,6 +215,7 @@ type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type Assert<T extends true> = T;
 export type SchemaSyncChecks = [
   Assert<Same<z.infer<typeof ChatItemSchema>, ChatItem>>,
+  Assert<Same<z.infer<typeof SubagentItemSchema>, SubagentItem>>,
   Assert<Same<z.infer<typeof PendingApprovalSchema>, PendingApproval>>,
   Assert<Same<z.infer<typeof ApprovalDecisionSchema>, ApprovalDecision>>,
   Assert<Same<z.infer<typeof UsageInfoSchema>, UsageInfo>>,

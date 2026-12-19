@@ -27,6 +27,8 @@ export interface QueryLike extends AsyncIterable<SDKMessage> {
   interrupt(): Promise<unknown>;
   setModel(model?: string): Promise<void>;
   getContextUsage: Query['getContextUsage'];
+  /** Stops one background task (a sub-agent); optional so older fakes still type. */
+  stopTask?: Query['stopTask'];
 }
 
 export interface ProxyParams {
@@ -257,6 +259,33 @@ export class SessionProxy {
     return back;
   }
 
+  /** Messages of one sub-agent seen live by this proxy ([] when none). */
+  subagent(toolUseId: string): { items: ChatItem[] } {
+    this.touch();
+    const sub = this.adapter.sub?.get(toolUseId);
+    return { items: sub ? structuredClone([...sub.items.values()]) : [] };
+  }
+
+  /** Stop one running sub-agent through the SDK; ok false when it is not running here. */
+  async stopSubagent(toolUseId: string): Promise<{ ok: boolean }> {
+    this.touch();
+    const card = this.findCard(toolUseId);
+    const id = card?.taskId ?? card?.agentId;
+    if (!card || card.status !== 'running' || id === undefined || !this.query?.stopTask) return { ok: false };
+    await this.query.stopTask(id);
+    return { ok: true };
+  }
+
+  private findCard(id: string): Extract<ChatItem, { kind: 'subagent' }> | undefined {
+    const main = this.adapter.items.get(id);
+    if (main?.kind === 'subagent') return main;
+    for (const sub of this.adapter.sub?.values() ?? []) {
+      const it = sub.items.get(id);
+      if (it?.kind === 'subagent') return it;
+    }
+    return undefined;
+  }
+
   async setModel(model: string): Promise<void> {
     await this.query?.setModel(model);
     this.model = model;
@@ -481,7 +510,7 @@ export class SessionProxy {
   private reduce(msg: SDKMessage): void {
     // An echo of a user message we already reduced must not bump the turn again.
     if (msg.type === 'user' && msg.uuid && this.adapter.items.has(msg.uuid)) return;
-    const r = reduceSdkMessage(this.adapter, msg);
+    const r = reduceSdkMessage(this.adapter, msg, this.d.now());
     this.adapter = r.state;
     for (const e of r.events) this.apply(e);
   }

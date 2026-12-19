@@ -477,3 +477,55 @@ describe('SessionProxy lastTurnEndedAt', () => {
     expect(h.proxy.lastTurnEndedAt()).toBe(6000);
   });
 });
+
+describe('SessionProxy sub-agents', () => {
+  const agentUse = (id: string) =>
+    sdk({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id, name: 'Agent', input: { description: 'Fix it', prompt: 'p' } }] } });
+
+  it('sub-agent messages are kept per tool use and emitted as subItems', async () => {
+    const h = harness();
+    await h.proxy.start();
+    h.feed(agentUse('T1'));
+    h.feed(sdk({ type: 'assistant', parent_tool_use_id: 'T1', message: { content: [{ type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'ls' } }] } }));
+    await flush();
+    expect(h.proxy.attach().items.map((i) => i.kind)).toEqual(['subagent']);
+    expect(h.proxy.attach().items[0]).toMatchObject({ toolUses: 1, startedAt: 1000 });
+    expect(h.proxy.subagent('T1').items.map((i) => i.id)).toEqual(['b1']);
+    expect(h.events.some((e) => e.type === 'subItems' && e.toolUseId === 'T1')).toBe(true);
+  });
+
+  it('subagent() returns [] for an unknown id', async () => {
+    const h = harness();
+    await h.proxy.start();
+    expect(h.proxy.subagent('nope').items).toEqual([]);
+  });
+
+  it('stopSubagent calls stopTask with the task id, falling back to the agent id', async () => {
+    const h = harness();
+    const stopTask = vi.fn(async () => undefined);
+    (h.query as QueryLike & { stopTask: typeof stopTask }).stopTask = stopTask;
+    await h.proxy.start();
+    h.feed(agentUse('T1'));
+    h.feed(sdk({ type: 'system', subtype: 'task_started', task_id: 'k1', tool_use_id: 'T1', description: 'Fix it' }));
+    h.feed(agentUse('T2'));
+    h.feed(sdk({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'T2', content: 'Async agent launched successfully.\nagentId: a2' }] } }));
+    await flush();
+    expect(await h.proxy.stopSubagent('T1')).toEqual({ ok: true });
+    expect(stopTask).toHaveBeenCalledWith('k1');
+    expect(await h.proxy.stopSubagent('T2')).toEqual({ ok: true });
+    expect(stopTask).toHaveBeenCalledWith('a2');
+  });
+
+  it('stopSubagent on a finished or unknown card returns ok false', async () => {
+    const h = harness();
+    const stopTask = vi.fn(async () => undefined);
+    (h.query as QueryLike & { stopTask: typeof stopTask }).stopTask = stopTask;
+    await h.proxy.start();
+    h.feed(agentUse('T1'));
+    h.feed(sdk({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'T1', content: 'Report.\nagentId: a1' }] } }));
+    await flush();
+    expect(await h.proxy.stopSubagent('T1')).toEqual({ ok: false });
+    expect(await h.proxy.stopSubagent('zzz')).toEqual({ ok: false });
+    expect(stopTask).not.toHaveBeenCalled();
+  });
+});

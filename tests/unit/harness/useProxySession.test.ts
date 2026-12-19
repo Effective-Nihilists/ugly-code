@@ -36,6 +36,8 @@ function fakeHandle(attach: () => Promise<ProxySnapshot>) {
     restoreRecovery: vi.fn(async () => ({ recoveryRef: 'r', restored: [], deleted: [], skipped: [] })),
     ping: vi.fn(async () => undefined),
     stop: vi.fn(async () => undefined),
+    subagent: vi.fn(async () => []),
+    stopSubagent: vi.fn(async () => ({ ok: false })),
   };
   return { handle, emit: (e: ProxyEvent) => listener?.(e), unsub };
 }
@@ -95,6 +97,23 @@ describe('createSessionController', () => {
     expect(s.last().snap?.state).toBe('running');
     c.dispose();
     expect(h.unsub).toHaveBeenCalled();
+  });
+
+  it('sub-agent events neither trigger a re-attach nor change the snapshot', async () => {
+    const h = fakeHandle(async () => {
+      h.emit({ type: 'subItems', toolUseId: 'T1', items: [{ kind: 'assistant', id: 'x', turn: 0, text: 'sub' }] });
+      return snap();
+    });
+    const s = setup(h);
+    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: true }, s.deps, (v) => s.views.push(v));
+    c.start();
+    await flush();
+    expect(h.handle.attach).toHaveBeenCalledTimes(1);
+    const before = s.views.length;
+    h.emit({ type: 'subItems', toolUseId: 'T1', items: [{ kind: 'assistant', id: 'y', turn: 0, text: 'sub' }] });
+    expect(s.views.length).toBe(before);
+    expect(s.last().snap?.items).toEqual([]);
+    c.dispose();
   });
 
   it('events arriving before attach resolves are not lost and attach is refreshed', async () => {
