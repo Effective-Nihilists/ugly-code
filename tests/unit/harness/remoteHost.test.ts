@@ -444,6 +444,47 @@ describe('remote host: pairing, runs and size', () => {
   });
 });
 
+describe('remote host: no "always allow" from a phone', () => {
+  it('a phone answer is a one-time allow, and the phone is never offered "always"', async () => {
+    const pending = [
+      {
+        id: 'ap1',
+        toolName: 'Bash',
+        input: { command: 'ls' },
+        askedAt: 1,
+        canAlwaysAllow: true,
+      },
+    ];
+    const h = setup({ attach: () => snap({ pending }) });
+    await h.call({ method: 'attach', sessionId: 's1' });
+    expect(h.replies()[0]).toMatchObject({
+      ok: true,
+      result: { snap: { pending: [{ id: 'ap1', canAlwaysAllow: false }] } },
+    });
+    h.listeners.get('s1')?.({ type: 'pending', pending });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.events()[0]).toMatchObject({
+      event: {
+        type: 'pending',
+        pending: [{ id: 'ap1', canAlwaysAllow: false }],
+      },
+    });
+    await h.call({
+      method: 'answer',
+      sessionId: 's1',
+      payload: {
+        approvalId: 'ap1',
+        decision: { behavior: 'allow', always: true },
+      },
+    });
+    expect(h.calls.at(-1)).toEqual({
+      sessionId: 's1',
+      method: 'answer',
+      payload: { approvalId: 'ap1', decision: { behavior: 'allow' } },
+    });
+  });
+});
+
 describe('remoteRows', () => {
   it('newest first, status from live proxies, repo name only', async () => {
     vi.doMock('ugly-app/native', () => ({

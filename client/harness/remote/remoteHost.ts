@@ -23,7 +23,10 @@ import {
   ProxySnapshotSchema,
   StatusSchema,
 } from '../../../shared/harness/schemas';
-import type { ProxyEvent } from '../../../shared/harness/types';
+import type {
+  PendingApproval,
+  ProxyEvent,
+} from '../../../shared/harness/types';
 import { createNotifyPolicy, type LivePresence } from './notifyPolicy';
 import type { LinkTransport } from './relayLink';
 import type { Computer } from './computerIdentity';
@@ -86,8 +89,13 @@ function trimEvent(e: ProxyEvent): ProxyEvent {
   if (e.type === 'items')
     return { ...e, items: e.items.map((it) => trimItem(it).item) };
   if (e.type === 'pending')
-    return { ...e, pending: trimPending(e.pending).pending };
+    return { ...e, pending: oneTimeOnly(trimPending(e.pending).pending) };
   return e;
+}
+
+/** A phone can allow once, never "always": permanent rules are set at the desk. */
+function oneTimeOnly(p: PendingApproval[]): PendingApproval[] {
+  return p.map((a) => (a.canAlwaysAllow ? { ...a, canAlwaysAllow: false } : a));
 }
 
 export function createRemoteHost(o: {
@@ -258,7 +266,7 @@ export function createRemoteHost(o: {
           t = trimSnapshot(r.data, max, 500);
         }
         const out: RemoteSnapshot = {
-          snap: t.snap,
+          snap: { ...t.snap, pending: oneTimeOnly(t.snap.pending) },
           seq: seqs.get(sessionId) ?? 0,
           run,
           trimmed: t.trimmed,
@@ -273,7 +281,19 @@ export function createRemoteHost(o: {
       case 'answer': {
         const p = AnswerPayloadSchema.safeParse(f.payload);
         if (!p.success) throw new Error('Bad answer request');
-        return o.tasks.call(sessionId, 'answer', p.data);
+        const d = p.data.decision;
+        // One-time only from a phone: an "always" is dropped, never forwarded.
+        const decision =
+          d.behavior === 'allow'
+            ? {
+                behavior: 'allow' as const,
+                ...(d.answers !== undefined ? { answers: d.answers } : {}),
+              }
+            : d;
+        return o.tasks.call(sessionId, 'answer', {
+          approvalId: p.data.approvalId,
+          decision,
+        });
       }
       case 'interrupt':
         return o.tasks.call(sessionId, 'interrupt');
