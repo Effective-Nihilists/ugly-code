@@ -9,6 +9,7 @@ import type {
   ProxyEvent,
   ProxySnapshot,
   ProxyState,
+  SessionRow,
   UsageInfo,
 } from './types';
 
@@ -94,6 +95,33 @@ export const ProxyParamsSchema = z.object({
 
 export const StatusSchema = z.object({ state: ProxyStateSchema, pending: z.number() });
 
+export const SessionRowSchema = z.object({
+  sessionId: z.string(),
+  harness: z.enum(['claude', 'codex']),
+  title: z.string(),
+  cwd: z.string(),
+  branch: z.string().optional(),
+  lastActive: z.number(),
+  diskBytes: z.number(),
+  status: z.enum(['needs_you', 'working', 'watch_only', 'idle']),
+});
+
+/** Optional payload of the harness-index task: ids of our own running proxies. */
+export const IndexLivePayloadSchema = z
+  .object({ live: z.array(z.string()).optional() })
+  .optional();
+
+export const IndexDeletePayloadSchema = z.object({
+  sessionId: z.string(),
+  cwd: z.string(),
+  live: z.array(z.string()).optional(),
+});
+
+export const IndexTotalsSchema = z.object({
+  claudeBytes: z.number(),
+  sessionsOver50MB: z.number(),
+});
+
 // ---- type-level sync checks (both directions) ----
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type Assert<T extends true> = T;
@@ -105,4 +133,5 @@ export type SchemaSyncChecks = [
   Assert<Same<z.infer<typeof ProxyStateSchema>, ProxyState>>,
   Assert<Same<z.infer<typeof ProxySnapshotSchema>, ProxySnapshot>>,
   Assert<Same<z.infer<typeof ProxyEventSchema>, ProxyEvent>>,
+  Assert<Same<z.infer<typeof SessionRowSchema>, SessionRow>>,
 ];
