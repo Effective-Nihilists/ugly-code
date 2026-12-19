@@ -1,0 +1,131 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('ugly-app/native', () => ({
+  native: {
+    task: { ensure: vi.fn(), enum: vi.fn(), call: vi.fn(), listen: vi.fn() },
+  },
+  taskEntryUrl: (name: string, buildId: string) => `https://app/${buildId}/tasks/${name}.js`,
+}));
+vi.mock('../../../shared/Build', () => ({ buildId: 'b123' }));
+
+import { native } from 'ugly-app/native';
+import {
+  applyProxyEvent,
+  liveProxyStatuses,
+  openProxy,
+  proxyTaskId,
+} from '../../../client/harness/proxy/proxyClient';
+import type { ProxySnapshot } from '../../../shared/harness/types';
+
+const task = native.task as unknown as Record<'ensure' | 'enum' | 'call' | 'listen', ReturnType<typeof vi.fn>>;
+
+function snap(over: Partial<ProxySnapshot> = {}): ProxySnapshot {
+  return {
+    sessionId: 's',
+    cwd: '/r',
+    harness: 'claude',
+    state: 'idle',
+    items: [],
+    pending: [],
+    streamingText: '',
+    usage: {},
+    slashCommands: [],
+    model: 'm',
+    turn: 0,
+    ...over,
+  };
+}
+
+beforeEach(() => {
+  for (const f of Object.values(task)) f.mockReset();
+});
+
+describe('applyProxyEvent', () => {
+  it('upserts items by id keeping order', () => {
+    let s = snap();
+    s = applyProxyEvent(s, { type: 'items', items: [{ kind: 'user', id: 'a', turn: 1, text: 'x' }, { kind: 'assistant', id: 'b', turn: 1, text: 'y' }] });
+    s = applyProxyEvent(s, { type: 'items', items: [{ kind: 'assistant', id: 'b', turn: 1, text: 'yy' }, { kind: 'assistant', id: 'c', turn: 1, text: 'z' }] });
+    expect(s.items.map((i) => i.id)).toEqual(['a', 'b', 'c']);
+    expect(s.items[1]).toMatchObject({ text: 'yy' });
+    expect(s.turn).toBe(1);
+  });
+  it('pending replaces', () => {
+    const p = { id: '1', toolName: 'Bash', input: {}, askedAt: 1, canAlwaysAllow: false };
+    let s = applyProxyEvent(snap(), { type: 'pending', pending: [p] });
+    expect(s.pending).toHaveLength(1);
+    s = applyProxyEvent(s, { type: 'pending', pending: [] });
+    expect(s.pending).toEqual([]);
+  });
+  it('usage merges', () => {
+    let s = applyProxyEvent(snap(), { type: 'usage', usage: { contextPct: 10 } });
+    s = applyProxyEvent(s, { type: 'usage', usage: { weekPct: 5 } });
+    expect(s.usage).toEqual({ contextPct: 10, weekPct: 5 });
+  });
+  it("streaming '' clears", () => {
+    let s = applyProxyEvent(snap(), { type: 'streaming', text: 'abc' });
+    expect(s.streamingText).toBe('abc');
+    s = applyProxyEvent(s, { type: 'streaming', text: '' });
+    expect(s.streamingText).toBe('');
+  });
+});
+
+describe('openProxy', () => {
+  it('calls task.ensure with the stable id and entry, then waits for running', async () => {
+    const order: string[] = [];
+    task.ensure.mockImplementation(async () => {
+      order.push('ensure');
+      return { handle: {}, reused: false };
+    });
+    task.enum.mockImplementation(async () => {
+      order.push('enum');
+      return [{ id: 'harness:claude:s1', status: 'running' }];
+    });
+    const h = await openProxy({ sessionId: 's1', cwd: '/r', resume: false, claudePath: '/bin/claude' });
+    expect(h.id).toBe(proxyTaskId('claude', 's1'));
+    expect(task.ensure).toHaveBeenCalledWith({
+      id: 'harness:claude:s1',
+      entry: 'https://app/b123/tasks/harness-proxy.js',
+      kind: 'harness-proxy',
+      params: { sessionId: 's1', cwd: '/r', resume: false, claudePath: '/bin/claude' },
+    });
+    expect(order).toEqual(['ensure', 'enum']);
+  });
+
+  it('malformed task event is dropped and logged, not thrown', async () => {
+    task.ensure.mockResolvedValue({ handle: {}, reused: true });
+    task.enum.mockResolvedValue([{ id: 'harness:claude:s1', status: 'running' }]);
+    let listener: ((e: string, d: unknown) => void) | undefined;
+    task.listen.mockImplementation((_id: string, cb: (e: string, d: unknown) => void) => {
+      listener = cb;
+      return () => undefined;
+    });
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const h = await openProxy({ sessionId: 's1', cwd: '/r', resume: true, claudePath: '/c' });
+    const got: unknown[] = [];
+    h.onEvent((e) => got.push(e));
+    expect(() => listener?.('proxy', { type: 'nope' })).not.toThrow();
+    listener?.('other', { type: 'streaming', text: 'x' });
+    listener?.('proxy', { type: 'streaming', text: 'ok' });
+    expect(got).toEqual([{ type: 'streaming', text: 'ok' }]);
+    expect(err).toHaveBeenCalledTimes(1);
+    err.mockRestore();
+  });
+});
+
+describe('liveProxyStatuses', () => {
+  it('lists running harness tasks and skips ones whose status errors', async () => {
+    task.enum.mockResolvedValue([
+      { id: 'harness:claude:a', status: 'running' },
+      { id: 'harness:claude:b', status: 'running' },
+      { id: 'harness:claude:c', status: 'exited' },
+      { id: 'coding:z', status: 'running' },
+    ]);
+    task.call.mockImplementation(async (id: string) => {
+      if (id.endsWith(':b')) throw new Error('boom');
+      return { state: 'needs_you', pending: 2 };
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(await liveProxyStatuses()).toEqual([{ sessionId: 'a', state: 'needs_you', pending: 2 }]);
+    warn.mockRestore();
+  });
+});
