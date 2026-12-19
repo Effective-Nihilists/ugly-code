@@ -206,6 +206,25 @@ with file and lines attached, because questions often turn into change requests)
 Explain, Find callers, Add note. A chip on changed lines links to the turn and the
 prompt that produced them.
 
+### Sub-agents (added 2026-12-19)
+
+Sub-agents are read-only sub-sessions. Every `Agent` / `Task` tool call (foreground,
+background, nested) shows in the parent chat as a card: status (running, done, failed,
+stopped), description, sub-agent type and model when known, elapsed time, tool-call
+count and the latest activity line. Opening a card shows that sub-agent's message
+history (prompt, tool calls, results, final report) with the normal chat rendering and
+a breadcrumb back to the parent; the view is in the URL (`?agent=<toolUseId>`), so a
+reload keeps it. There is no input to a sub-agent. A Stop button shows while one runs
+live, through the SDK's `stopTask`. The session header shows how many sub-agents run
+and lists them.
+
+Sources: live, SDK messages that carry `parent_tool_use_id` (kept per sub-agent in the
+proxy, never in the main chat) plus `task_*` system messages; from history, the
+sub-agent's own transcript `<project>/<sessionId>/subagents/agent-<agentId>.jsonl`,
+found through its `.meta.json` (`toolUseId`), read by the index task as a capped,
+incremental stream. Background completion comes from `<task-notification>` records in
+the parent transcript, which are status, not user messages.
+
 ### Usage and disk
 
 - Context % and session disk in the session header (one compact badge, details on
