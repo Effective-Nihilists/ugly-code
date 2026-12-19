@@ -20,11 +20,19 @@ import {
   it,
 } from 'vitest';
 import {
+  changedSinceFirstSnapshot,
   diffForScope,
+  listRecoveries,
   listTurnSnapshots,
+  pruneSessionRefs,
+  RefExistsError,
+  restoreRecovery,
   restoreTurn,
+  takeTurnEndSnapshot,
   takeTurnSnapshot,
+  turnChangedPaths,
   turnRef,
+  undoPreview,
 } from '../../../client/harness/git/turnSnapshots';
 
 const dirs: string[] = [];
@@ -197,65 +205,6 @@ describe('turn snapshots', () => {
     await expect(restoreTurn(plain, 's1', 1)).rejects.toThrow(/git repo/i);
   });
 
-  it('restoreTurn puts files back to the turn-start state and deletes files created after it', async () => {
-    writeFileSync(join(repo, 'a.txt'), 'turn1\n');
-    await takeTurnSnapshot(repo, 's1', 1);
-    writeFileSync(join(repo, 'a.txt'), 'later\n');
-    mkdirSync(join(repo, 'sub'));
-    writeFileSync(join(repo, 'sub', 'made.txt'), 'made\n');
-    writeFileSync(join(repo, 'made2.txt'), 'made\n');
-    writeFileSync(join(repo, 'ignored.txt'), 'keep me\n');
-    const headBefore = sh(repo, 'rev-parse', 'HEAD');
-    await restoreTurn(repo, 's1', 1);
-    expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('turn1\n');
-    expect(existsSync(join(repo, 'sub', 'made.txt'))).toBe(false);
-    expect(existsSync(join(repo, 'sub'))).toBe(false);
-    expect(existsSync(join(repo, 'made2.txt'))).toBe(false);
-    expect(readFileSync(join(repo, 'ignored.txt'), 'utf8')).toBe('keep me\n');
-    expect(sh(repo, 'rev-parse', 'HEAD')).toBe(headBefore);
-  });
-
-  it('restoreTurn restores a file deleted after the snapshot and throws for a missing turn', async () => {
-    await takeTurnSnapshot(repo, 's1', 1);
-    rmSync(join(repo, 'a.txt'));
-    await restoreTurn(repo, 's1', 1);
-    expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('one\n');
-    await expect(restoreTurn(repo, 's1', 9)).rejects.toThrow(/turn 9/);
-  });
-
-  it('restoreTurn handles a file replaced by a directory and the reverse', async () => {
-    writeFileSync(join(repo, 'foo'), 'file\n');
-    mkdirSync(join(repo, 'dir'));
-    writeFileSync(join(repo, 'dir', 'x.txt'), 'x\n');
-    await takeTurnSnapshot(repo, 's1', 1);
-    rmSync(join(repo, 'foo'));
-    mkdirSync(join(repo, 'foo'));
-    writeFileSync(join(repo, 'foo', 'bar'), 'bar\n');
-    rmSync(join(repo, 'dir'), { recursive: true });
-    writeFileSync(join(repo, 'dir'), 'now a file\n');
-    await restoreTurn(repo, 's1', 1);
-    expect(readFileSync(join(repo, 'foo'), 'utf8')).toBe('file\n');
-    expect(readFileSync(join(repo, 'dir', 'x.txt'), 'utf8')).toBe('x\n');
-  });
-
-  it('restoreTurn keeps non-empty directories and records a pre-undo ref', async () => {
-    mkdirSync(join(repo, 'keep'));
-    writeFileSync(join(repo, 'keep', 'old.txt'), 'old\n');
-    await takeTurnSnapshot(repo, 's1', 1);
-    writeFileSync(join(repo, 'keep', 'new.txt'), 'new\n');
-    writeFileSync(join(repo, 'a.txt'), 'post-turn\n');
-    await restoreTurn(repo, 's1', 1);
-    expect(existsSync(join(repo, 'keep', 'old.txt'))).toBe(true);
-    expect(existsSync(join(repo, 'keep', 'new.txt'))).toBe(false);
-    expect(sh(repo, 'show', 'refs/ugly-code/s1/pre-undo-1:a.txt')).toBe(
-      'post-turn\n',
-    );
-    expect(sh(repo, 'show', 'refs/ugly-code/s1/pre-undo-1:keep/new.txt')).toBe(
-      'new\n',
-    );
-    expect(await listTurnSnapshots(repo, 's1')).toEqual([1]);
-  });
-
   it('commit scope rejects a sha that is not hex, so it never reaches git argv', async () => {
     expect(
       await diffForScope(repo, 's1', {
@@ -266,5 +215,146 @@ describe('turn snapshots', () => {
     expect(
       await diffForScope(repo, 's1', { kind: 'commit', sha: 'HEAD' }),
     ).toBeNull();
+  });
+});
+
+describe('turn-scoped undo and refs', () => {
+  let repo: string;
+  beforeEach(() => {
+    repo = mkRepo(true);
+  });
+
+  /** One finished turn: snapshot, `edit()` (Claude's work), end snapshot. */
+  async function turn(n: number, edit: () => void): Promise<void> {
+    await takeTurnSnapshot(repo, 's1', n);
+    edit();
+    await takeTurnEndSnapshot(repo, 's1', n);
+  }
+
+  it('refuses to overwrite an existing turn ref', async () => {
+    await takeTurnSnapshot(repo, 's1', 1);
+    const first = sh(repo, 'rev-parse', turnRef('s1', 1)).trim();
+    writeFileSync(join(repo, 'a.txt'), 'changed\n');
+    await expect(takeTurnSnapshot(repo, 's1', 1)).rejects.toBeInstanceOf(RefExistsError);
+    expect(sh(repo, 'rev-parse', turnRef('s1', 1)).trim()).toBe(first);
+  });
+
+  it('a snapshot that times out writes no ref, even after git finishes', async () => {
+    expect(await takeTurnSnapshot(repo, 's1', 1, { timeoutMs: 0 })).toBeNull();
+    await new Promise((r) => setTimeout(r, 600));
+    expect(await listTurnSnapshots(repo, 's1')).toEqual([]);
+  });
+
+  it('leaves big untracked files out of a snapshot', async () => {
+    writeFileSync(join(repo, 'big.bin'), 'x'.repeat(64));
+    writeFileSync(join(repo, 'small.txt'), 's\n');
+    await takeTurnSnapshot(repo, 's1', 1, { maxUntrackedBytes: 32 });
+    const files = sh(repo, 'ls-tree', '-r', '--name-only', turnRef('s1', 1));
+    expect(files).toContain('small.txt');
+    expect(files).not.toContain('big.bin');
+  });
+
+  it('last turn ends at turn-n-end, so later user edits stay out of it', async () => {
+    await turn(1, () => writeFileSync(join(repo, 'claude.txt'), 'c\n'));
+    writeFileSync(join(repo, 'mine.txt'), 'user edit after the turn\n');
+    const last = await diffForScope(repo, 's1', { kind: 'lastTurn' });
+    expect(last).toContain('claude.txt');
+    expect(last).not.toContain('mine.txt');
+    expect(await diffForScope(repo, 's1', { kind: 'uncommitted' })).toContain('mine.txt');
+    expect((await turnChangedPaths(repo, 's1', 1))?.map((p) => p.slice(p.lastIndexOf('/') + 1))).toEqual(['claude.txt']);
+  });
+
+  it('undo of turn 2 touches only turn 2 paths; later turns, user edits and other sessions stay', async () => {
+    await turn(1, () => writeFileSync(join(repo, 't1.txt'), 'one\n'));
+    await turn(2, () => {
+      writeFileSync(join(repo, 'a.txt'), 'turn two\n');
+      writeFileSync(join(repo, 't2.txt'), 'two\n');
+    });
+    await turn(3, () => {
+      mkdirSync(join(repo, 'later'));
+      writeFileSync(join(repo, 'later', 'x.txt'), 'x\n');
+      mkdirSync(join(repo, 'nested'));
+      sh(join(repo, 'nested'), 'init', '-q');
+      writeFileSync(join(repo, 'nested', 'n.txt'), 'n\n');
+      sh(join(repo, 'nested'), 'add', '.');
+      sh(join(repo, 'nested'), '-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-q', '-m', 'n');
+    });
+    writeFileSync(join(repo, 'user.txt'), 'mine\n');
+    const preview = await undoPreview(repo, 's1', 2);
+    expect(preview.files.map((f) => [f.path, f.action, f.changedLater]).sort()).toEqual([
+      ['a.txt', 'restore', false],
+      ['t2.txt', 'delete', false],
+    ]);
+    const r = await restoreTurn(repo, 's1', 2, 1234);
+    expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('one\n');
+    expect(existsSync(join(repo, 't2.txt'))).toBe(false);
+    expect(readFileSync(join(repo, 't1.txt'), 'utf8')).toBe('one\n');
+    expect(readFileSync(join(repo, 'later', 'x.txt'), 'utf8')).toBe('x\n');
+    expect(existsSync(join(repo, 'nested', '.git'))).toBe(true);
+    expect(readFileSync(join(repo, 'user.txt'), 'utf8')).toBe('mine\n');
+    expect(r.recoveryRef).toBe('refs/ugly-code/s1/recovery-1234');
+    expect(sh(repo, 'show', `${r.recoveryRef}:t2.txt`)).toBe('two\n');
+    // A nested repository the turn created is never deleted by undo.
+    const r3 = await restoreTurn(repo, 's1', 3, 1235);
+    expect(r3.skipped).toEqual(['nested']);
+    expect(existsSync(join(repo, 'nested', 'n.txt'))).toBe(true);
+    expect(existsSync(join(repo, 'later'))).toBe(false);
+  });
+
+  it('a second undo never overwrites the first recovery ref, and restore puts the paths back', async () => {
+    await turn(1, () => writeFileSync(join(repo, 'a.txt'), 'claude\n'));
+    const r1 = await restoreTurn(repo, 's1', 1, 5000);
+    expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('one\n');
+    writeFileSync(join(repo, 'a.txt'), 'claude\n');
+    const r2 = await restoreTurn(repo, 's1', 1, 5000);
+    expect(r2.recoveryRef).not.toBe(r1.recoveryRef);
+    const recs = await listRecoveries(repo, 's1');
+    expect(recs.map((x) => x.ref).sort()).toEqual([r1.recoveryRef, r2.recoveryRef].sort());
+    expect(recs[0]?.paths).toEqual(['a.txt']);
+    writeFileSync(join(repo, 'other.txt'), 'untouched\n');
+    await restoreRecovery(repo, 's1', r1.recoveryRef, 6000);
+    expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('claude\n');
+    expect(readFileSync(join(repo, 'other.txt'), 'utf8')).toBe('untouched\n');
+  });
+
+  it('undo marks a path the user changed after the turn, and restores a deleted file', async () => {
+    await turn(1, () => rmSync(join(repo, 'a.txt')));
+    await turn(2, () => writeFileSync(join(repo, 'b.txt'), 'b\n'));
+    writeFileSync(join(repo, 'b.txt'), 'user changed it\n');
+    const p2 = await undoPreview(repo, 's1', 2);
+    expect(p2.files).toEqual([{ path: 'b.txt', action: 'delete', changedLater: true }]);
+    await restoreTurn(repo, 's1', 1);
+    expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('one\n');
+    await expect(restoreTurn(repo, 's1', 9)).rejects.toThrow(/turn 9/);
+  });
+
+  it('undo handles a file replaced by a directory in the turn', async () => {
+    writeFileSync(join(repo, 'foo'), 'file\n');
+    await turn(1, () => {
+      rmSync(join(repo, 'foo'));
+      mkdirSync(join(repo, 'foo'));
+      writeFileSync(join(repo, 'foo', 'bar'), 'bar\n');
+    });
+    await restoreTurn(repo, 's1', 1);
+    expect(readFileSync(join(repo, 'foo'), 'utf8')).toBe('file\n');
+  });
+
+  it('changedSince lists files new or edited since the first snapshot, not older dirt', async () => {
+    writeFileSync(join(repo, 'old-dirt.txt'), 'before the session\n');
+    expect(await changedSinceFirstSnapshot(repo, 's1')).toBeNull();
+    await turn(1, () => writeFileSync(join(repo, 'made.txt'), 'm\n'));
+    writeFileSync(join(repo, 'a.txt'), 'edited\n');
+    const c = await changedSinceFirstSnapshot(repo, 's1');
+    const names = c?.entries.map((e) => [e.path.slice(e.path.lastIndexOf('/') + 1), e.change]).sort();
+    expect(names).toEqual([['a.txt', 'edited'], ['made.txt', 'new']]);
+  });
+
+  it('pruneSessionRefs removes every ref of the session and nothing else', async () => {
+    await turn(1, () => writeFileSync(join(repo, 'a.txt'), 'x\n'));
+    await restoreTurn(repo, 's1', 1);
+    await takeTurnSnapshot(repo, 's2', 1);
+    expect(await pruneSessionRefs(repo, 's1')).toBe(3);
+    expect(sh(repo, 'for-each-ref', 'refs/ugly-code/s1')).toBe('');
+    expect(sh(repo, 'for-each-ref', 'refs/ugly-code/s2')).toContain('turn-1');
   });
 });

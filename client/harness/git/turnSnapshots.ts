@@ -1,13 +1,20 @@
 /**
  * Per-turn hidden git snapshots. Before each user prompt the working tree is
- * recorded as a commit under refs/ugly-code/<sessionId>/turn-<n>. Snapshots are
- * built with a temporary index, so the user's real index, HEAD, branches and
- * `git status` are never touched.
+ * recorded as a commit under refs/ugly-code/<sessionId>/turn-<n>, and when the
+ * turn ends again under turn-<n>-end. Snapshots are built with a temporary
+ * index, so the user's real index, HEAD, branches and `git status` are never
+ * touched. Refs are created, never overwritten.
+ *
+ * Undo restores only the paths the turn changed (turn-n to turn-n-end) and
+ * first records the working tree under refs/ugly-code/<sessionId>/recovery-<ts>,
+ * so "Restore what Undo replaced" can put those paths back.
  */
 import { randomBytes } from 'node:crypto';
-import { rmSync, rmdirSync } from 'node:fs';
+import { lstatSync, rmSync, rmdirSync, unlinkSync } from 'node:fs';
+import { lstat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
+import { z } from 'zod';
 import { git, gitEnv } from '../../studio/agent/finish/gitExec';
 
 const IDENTITY: Record<string, string> = {
@@ -17,6 +24,13 @@ const IDENTITY: Record<string, string> = {
   GIT_COMMITTER_EMAIL: 'ugly-code@localhost',
 };
 
+/** A snapshot gives up after this long; the turn is then sent without one (not undoable). */
+export const SNAPSHOT_TIMEOUT_MS = 20_000;
+/** Untracked files bigger than this are left out of snapshots. */
+export const MAX_UNTRACKED_BYTES = 50 * 1024 * 1024;
+const GITLINK = '160000';
+const ARG_CHUNK = 200;
+
 export type DiffScope =
   | { kind: 'lastTurn' }
   | { kind: 'turn'; turn: number }
@@ -24,8 +38,28 @@ export type DiffScope =
   | { kind: 'uncommitted' }
   | { kind: 'commit'; sha: string };
 
+export interface SnapshotOptions {
+  timeoutMs?: number;
+  maxUntrackedBytes?: number;
+}
+
 export function turnRef(sessionId: string, turn: number): string {
   return `refs/ugly-code/${sessionId}/turn-${turn}`;
+}
+
+export function turnEndRef(sessionId: string, turn: number): string {
+  return `refs/ugly-code/${sessionId}/turn-${turn}-end`;
+}
+
+function sessionPrefix(sessionId: string): string {
+  return `refs/ugly-code/${sessionId}/`;
+}
+
+/** Thrown when a snapshot ref already exists: refs are never overwritten. */
+export class RefExistsError extends Error {
+  constructor(readonly ref: string) {
+    super(`${ref} already exists`);
+  }
 }
 
 async function isGitRepo(repo: string): Promise<boolean> {
@@ -36,6 +70,13 @@ async function hasHead(repo: string): Promise<boolean> {
   return (
     (await git(repo, ['rev-parse', '--verify', '-q', 'HEAD^{commit}'])).code ===
     0
+  );
+}
+
+async function refExists(repo: string, ref: string): Promise<boolean> {
+  return (
+    (await git(repo, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]))
+      .code === 0
   );
 }
 
@@ -62,6 +103,10 @@ async function run(
   return r.stdout;
 }
 
+async function topLevel(repo: string): Promise<string> {
+  return (await run(repo, ['rev-parse', '--show-toplevel'], {})).trim();
+}
+
 /** Run `fn` with a temp index file path; always deletes it afterwards. */
 async function withTempIndex<T>(
   fn: (indexEnv: Record<string, string>) => Promise<T>,
@@ -78,41 +123,123 @@ async function withTempIndex<T>(
   }
 }
 
+/** Untracked, non-ignored files over `max` bytes (repo-root relative). */
+async function largeUntracked(top: string, max: number): Promise<string[]> {
+  const out = await run(
+    top,
+    ['ls-files', '-o', '--exclude-standard', '-z'],
+    {},
+  );
+  const big: string[] = [];
+  for (const rel of out.split('\0').filter(Boolean)) {
+    try {
+      const st = await lstat(join(top, rel));
+      if (st.isFile() && st.size > max) big.push(rel);
+    } catch {
+      // Gone since the listing: nothing to skip.
+    }
+  }
+  return big;
+}
+
 /** Tree SHA of HEAD + the whole non-ignored working tree, via a temp index. */
-async function workingTreeSha(repo: string): Promise<string> {
+async function workingTreeSha(
+  repo: string,
+  maxUntrackedBytes: number = MAX_UNTRACKED_BYTES,
+): Promise<string> {
+  const top = await topLevel(repo);
+  const skip = await largeUntracked(top, maxUntrackedBytes);
+  const excludes = skip.map((p) => `:(top,exclude,literal)${p}`);
   return withTempIndex(async (env) => {
-    if (await hasHead(repo)) await run(repo, ['read-tree', 'HEAD'], env);
-    await run(repo, ['add', '-A', '--', ':/'], env);
-    return (await run(repo, ['write-tree'], env)).trim();
+    if (await hasHead(top)) await run(top, ['read-tree', 'HEAD'], env);
+    await run(top, ['add', '-A', '--', ':/', ...excludes], env);
+    return (await run(top, ['write-tree'], env)).trim();
   });
 }
 
-async function commitTreeToRef(
+async function commitTree(
   repo: string,
   tree: string,
   message: string,
-  ref: string,
 ): Promise<string> {
   const args = ['commit-tree', tree, '-m', message];
   if (await hasHead(repo)) args.splice(2, 0, '-p', 'HEAD');
-  const commit = (await run(repo, args, IDENTITY)).trim();
-  await run(repo, ['update-ref', ref, commit], {});
-  return commit;
+  return (await run(repo, args, IDENTITY)).trim();
 }
 
+/** Create `ref` at `commit`; fails (RefExistsError) if the ref already exists. */
+async function createRef(
+  repo: string,
+  ref: string,
+  commit: string,
+): Promise<void> {
+  // An empty old value makes git refuse when the ref already exists.
+  const r = await gitEnv(repo, ['update-ref', ref, commit, ''], {});
+  if (r.code === 0) return;
+  if (await refExists(repo, ref)) throw new RefExistsError(ref);
+  throw new Error(`git update-ref ${ref} failed (${r.code}): ${r.stderr.trim()}`);
+}
+
+/**
+ * Record the working tree under turn-<n>. Returns null outside a git repo or
+ * when the snapshot took longer than `timeoutMs` (then no ref is written, even
+ * if git finishes later). Throws RefExistsError if turn-<n> already exists.
+ */
 export async function takeTurnSnapshot(
   repo: string,
   sessionId: string,
   turn: number,
+  opts: SnapshotOptions = {},
 ): Promise<string | null> {
   if (!(await isGitRepo(repo))) return null;
-  const tree = await workingTreeSha(repo);
-  return commitTreeToRef(
-    repo,
-    tree,
-    `ugly-code turn ${turn}`,
-    turnRef(sessionId, turn),
-  );
+  const ctl = { timedOut: false };
+  const work = (async (): Promise<string | null> => {
+    const tree = await workingTreeSha(repo, opts.maxUntrackedBytes);
+    const commit = await commitTree(repo, tree, `ugly-code turn ${turn}`);
+    if (ctl.timedOut) return null;
+    await createRef(repo, turnRef(sessionId, turn), commit);
+    return commit;
+  })();
+  const ms = opts.timeoutMs ?? SNAPSHOT_TIMEOUT_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<'timeout'>((res) => {
+    timer = setTimeout(() => {
+      res('timeout');
+    }, ms);
+  });
+  try {
+    const r = await Promise.race([work, timeout]);
+    if (r === 'timeout') {
+      ctl.timedOut = true;
+      work.catch(() => undefined);
+      console.warn(`ugly-code: snapshot for turn ${turn} took over ${ms} ms; sent without one`);
+      return null;
+    }
+    return r;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Record the working tree under turn-<n>-end and return the absolute paths the
+ * turn changed (turn-n to turn-n-end). Null when there is no turn-n snapshot or
+ * this is not a git repo.
+ */
+export async function takeTurnEndSnapshot(
+  repo: string,
+  sessionId: string,
+  turn: number,
+): Promise<string[] | null> {
+  if (!(await isGitRepo(repo))) return null;
+  const start = turnRef(sessionId, turn);
+  if (!(await refExists(repo, start))) return null;
+  const end = turnEndRef(sessionId, turn);
+  if (!(await refExists(repo, end))) {
+    const tree = await workingTreeSha(repo);
+    await createRef(repo, end, await commitTree(repo, tree, `ugly-code turn ${turn} end`));
+  }
+  return turnChangedPaths(repo, sessionId, turn);
 }
 
 export async function listTurnSnapshots(
@@ -120,7 +247,7 @@ export async function listTurnSnapshots(
   sessionId: string,
 ): Promise<number[]> {
   if (!(await isGitRepo(repo))) return [];
-  const prefix = `refs/ugly-code/${sessionId}/`;
+  const prefix = sessionPrefix(sessionId);
   const r = await git(repo, ['for-each-ref', '--format=%(refname)', prefix]);
   if (r.code !== 0) return [];
   const turns: number[] = [];
@@ -143,6 +270,22 @@ async function diffBetween(
   );
 }
 
+/**
+ * Where turn n ends: its turn-n-end snapshot, else the next turn's start, else
+ * the working tree (a turn still running, or one whose end was never recorded).
+ */
+async function turnEndPoint(
+  repo: string,
+  sessionId: string,
+  turn: number,
+): Promise<string> {
+  const end = turnEndRef(sessionId, turn);
+  if (await refExists(repo, end)) return end;
+  const turns = await listTurnSnapshots(repo, sessionId);
+  const next = turns.find((t) => t > turn);
+  return next === undefined ? workingTreeSha(repo) : turnRef(sessionId, next);
+}
+
 export async function diffForScope(
   repo: string,
   sessionId: string,
@@ -162,104 +305,334 @@ export async function diffForScope(
       const from = (await hasHead(repo)) ? 'HEAD' : await emptyTree(repo);
       return diffBetween(repo, from, await workingTreeSha(repo));
     }
-    case 'session':
+    case 'session': {
+      const turns = await listTurnSnapshots(repo, sessionId);
+      if (turns.length === 0) return '';
+      return diffBetween(repo, turnRef(sessionId, turns[0]), await workingTreeSha(repo));
+    }
     case 'lastTurn':
     case 'turn': {
       const turns = await listTurnSnapshots(repo, sessionId);
       if (turns.length === 0) return '';
-      let start: number;
-      let end: number | null = null;
-      if (scope.kind === 'session') start = turns[0];
-      else if (scope.kind === 'lastTurn') start = turns[turns.length - 1];
-      else {
-        start = scope.turn;
-        if (!turns.includes(start)) return '';
-        end = turns.find((t) => t > start) ?? null;
-      }
-      const to =
-        end === null ? await workingTreeSha(repo) : turnRef(sessionId, end);
-      return diffBetween(repo, turnRef(sessionId, start), to);
+      const start = scope.kind === 'lastTurn' ? turns[turns.length - 1] : scope.turn;
+      if (!turns.includes(start)) return '';
+      return diffBetween(repo, turnRef(sessionId, start), await turnEndPoint(repo, sessionId, start));
     }
   }
 }
 
+interface RawEntry {
+  path: string;
+  oldMode: string;
+  newMode: string;
+  status: string;
+}
+
+/** `git diff --raw -z --no-renames` between two tree-ish, repo-root relative. */
+async function rawDiff(top: string, from: string, to: string): Promise<RawEntry[]> {
+  const out = await run(top, ['diff', '--raw', '-z', '--no-renames', '--no-ext-diff', from, to], {});
+  const parts = out.split('\0');
+  const entries: RawEntry[] = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const meta = parts[i];
+    const path = parts[i + 1];
+    if (!meta.startsWith(':') || !path) continue;
+    const [oldMode, newMode, , , status] = meta.slice(1).split(' ');
+    entries.push({ path, oldMode, newMode, status });
+  }
+  return entries;
+}
+
+/** Repo-root relative paths a turn changed, plus the gitlinks (nested repos) it touched. */
+async function turnEntries(
+  top: string,
+  sessionId: string,
+  turn: number,
+): Promise<{ paths: string[]; skipped: string[] }> {
+  const to = await turnEndPoint(top, sessionId, turn);
+  const paths: string[] = [];
+  const skipped: string[] = [];
+  for (const e of await rawDiff(top, turnRef(sessionId, turn), to)) {
+    if (e.oldMode === GITLINK || e.newMode === GITLINK) skipped.push(e.path);
+    else paths.push(e.path);
+  }
+  return { paths, skipped };
+}
+
+/** Absolute paths turn n changed (turn-n to its end point). */
+export async function turnChangedPaths(
+  repo: string,
+  sessionId: string,
+  turn: number,
+): Promise<string[] | null> {
+  if (!(await isGitRepo(repo))) return null;
+  if (!(await refExists(repo, turnRef(sessionId, turn)))) return null;
+  const top = await topLevel(repo);
+  const { paths, skipped } = await turnEntries(top, sessionId, turn);
+  return [...paths, ...skipped].map((p) => join(top, p));
+}
+
+async function assertTurn(repo: string, sessionId: string, turn: number): Promise<string> {
+  if (!(await isGitRepo(repo)))
+    throw new Error(`Cannot restore turn ${turn}: ${repo} is not a git repo`);
+  const top = await topLevel(repo);
+  if (!(await refExists(top, turnRef(sessionId, turn))))
+    throw new Error(`No snapshot for turn ${turn} of session ${sessionId}`);
+  return top;
+}
+
+export interface UndoPreviewFile {
+  /** Repo-root relative. */
+  path: string;
+  action: 'restore' | 'delete';
+  /** The file changed again after the turn ended (later turns or your own edits); undo replaces that too. */
+  changedLater: boolean;
+}
+
+export interface UndoPreview {
+  turn: number;
+  files: UndoPreviewFile[];
+  /** Nested repositories the turn touched; undo leaves them alone. */
+  skipped: string[];
+}
+
+/** Blob (mode + sha) per path in a tree-ish. */
+async function treeEntries(top: string, treeish: string): Promise<Map<string, string>> {
+  const out = await run(top, ['ls-tree', '-r', '-z', '--full-tree', treeish], {});
+  const m = new Map<string, string>();
+  for (const rec of out.split('\0')) {
+    const tab = rec.indexOf('\t');
+    if (tab < 0) continue;
+    const [mode, , sha] = rec.slice(0, tab).split(' ');
+    m.set(rec.slice(tab + 1), `${mode} ${sha}`);
+  }
+  return m;
+}
+
+/** What "Undo this turn" would touch, without touching anything. */
+export async function undoPreview(
+  repo: string,
+  sessionId: string,
+  turn: number,
+): Promise<UndoPreview> {
+  const top = await assertTurn(repo, sessionId, turn);
+  const { paths, skipped } = await turnEntries(top, sessionId, turn);
+  const [start, end, now] = await Promise.all([
+    treeEntries(top, turnRef(sessionId, turn)),
+    turnEndPoint(top, sessionId, turn).then((e) => treeEntries(top, e)),
+    workingTreeSha(top).then((t) => treeEntries(top, t)),
+  ]);
+  return {
+    turn,
+    skipped,
+    files: paths.map((p) => ({
+      path: p,
+      action: start.has(p) ? ('restore' as const) : ('delete' as const),
+      changedLater: end.get(p) !== now.get(p),
+    })),
+  };
+}
+
+const RecoveryBody = z.object({
+  kind: z.enum(['undo', 'restore']),
+  turn: z.number().optional(),
+  paths: z.array(z.string()),
+  at: z.number(),
+});
+export type RecoveryInfo = z.infer<typeof RecoveryBody> & { ref: string };
+
+/** Save the working tree as a recovery commit under recovery-<ts>; never overwrites. */
+async function recordRecovery(
+  top: string,
+  sessionId: string,
+  body: z.infer<typeof RecoveryBody>,
+): Promise<string> {
+  const tree = await workingTreeSha(top);
+  const subject = body.kind === 'undo' ? `ugly-code before undo of turn ${body.turn ?? '?'}` : 'ugly-code before restore';
+  const commit = await commitTree(top, tree, `${subject}\n\n${JSON.stringify(body)}`);
+  for (let i = 0; ; i++) {
+    const ref = `${sessionPrefix(sessionId)}recovery-${body.at}${i === 0 ? '' : `-${i}`}`;
+    try {
+      await createRef(top, ref, commit);
+      return ref;
+    } catch (e) {
+      if (!(e instanceof RefExistsError) || i > 20) throw e;
+    }
+  }
+}
+
+/** Prune directories `rel`'s removal left empty, up to (not including) top. */
+function pruneParents(top: string, abs: string): void {
+  let dir = dirname(abs);
+  while (dir !== top && dir.startsWith(top + sep)) {
+    try {
+      rmdirSync(dir);
+    } catch {
+      break;
+    }
+    dir = dirname(dir);
+  }
+}
+
 /**
- * Restore tracked and untracked non-ignored files to the turn-n snapshot and
- * delete non-ignored files that did not exist in it. Ignored files, the real
- * index, HEAD and refs/heads are never touched.
+ * Make each path match `source`: written from it when it is there, removed
+ * when it is not. Only files and symlinks are ever removed; a directory (a
+ * nested repository, or files added since) is left alone and reported.
+ */
+async function applyFromSource(
+  top: string,
+  source: string,
+  paths: string[],
+): Promise<{ restored: string[]; deleted: string[]; skipped: string[] }> {
+  const src = await treeEntries(top, source);
+  const restore: string[] = [];
+  const deleted: string[] = [];
+  const skipped: string[] = [];
+  for (const rel of paths) {
+    const entry = src.get(rel);
+    if (entry?.startsWith(GITLINK) === true) {
+      skipped.push(rel);
+      continue;
+    }
+    if (entry !== undefined) {
+      restore.push(rel);
+      continue;
+    }
+    const abs = join(top, rel);
+    let isDir = false;
+    try {
+      isDir = lstatSync(abs).isDirectory();
+    } catch {
+      continue; // already gone
+    }
+    if (isDir) {
+      skipped.push(rel);
+      continue;
+    }
+    unlinkSync(abs);
+    deleted.push(rel);
+    pruneParents(top, abs);
+  }
+  if (restore.length > 0) {
+    await withTempIndex(async (env) => {
+      await run(top, ['read-tree', source], env);
+      for (let i = 0; i < restore.length; i += ARG_CHUNK) {
+        await run(top, ['--literal-pathspecs', 'checkout-index', '-f', '--', ...restore.slice(i, i + ARG_CHUNK)], env);
+      }
+    });
+  }
+  return { restored: restore, deleted, skipped };
+}
+
+export interface UndoResult {
+  recoveryRef: string;
+  restored: string[];
+  deleted: string[];
+  skipped: string[];
+}
+
+function partway(e: unknown, recoveryRef: string): Error {
+  const why = e instanceof Error ? e.message : String(e);
+  return new Error(
+    `Undo stopped partway (${why}). Your files from before it are saved in ${recoveryRef}; use "Restore what Undo replaced" in the session menu to put them back.`,
+  );
+}
+
+/**
+ * Undo turn n: put back only the paths that turn changed (turn-n to its end),
+ * as they were in turn-n. Every other path, ignored files, the real index,
+ * HEAD and refs/heads are left alone. The working tree is first saved under a
+ * recovery ref, named in any error.
  */
 export async function restoreTurn(
   repo: string,
   sessionId: string,
   turn: number,
-): Promise<void> {
-  if (!(await isGitRepo(repo)))
-    throw new Error(`Cannot restore turn ${turn}: ${repo} is not a git repo`);
-  const ref = turnRef(sessionId, turn);
-  const verify = await git(repo, [
-    'rev-parse',
-    '--verify',
-    '-q',
-    `${ref}^{commit}`,
-  ]);
-  if (verify.code !== 0)
-    throw new Error(`No snapshot for turn ${turn} of session ${sessionId}`);
-  const top = (await run(repo, ['rev-parse', '--show-toplevel'], {})).trim();
-  const nowTree = await workingTreeSha(repo);
+  now: number = Date.now(),
+): Promise<UndoResult> {
+  const top = await assertTurn(repo, sessionId, turn);
+  const { paths, skipped } = await turnEntries(top, sessionId, turn);
+  const recoveryRef = await recordRecovery(top, sessionId, { kind: 'undo', turn, paths, at: now });
+  try {
+    const r = await applyFromSource(top, turnRef(sessionId, turn), paths);
+    return { recoveryRef, ...r, skipped: [...skipped, ...r.skipped] };
+  } catch (e) {
+    throw partway(e, recoveryRef);
+  }
+}
 
-  // Files created after the snapshot: in the working tree, absent from the snapshot.
-  const added = (
-    await run(
-      top,
-      [
-        'diff',
-        '--name-only',
-        '-z',
-        '--no-renames',
-        '--diff-filter=A',
-        ref,
-        nowTree,
-      ],
-      {},
-    )
-  )
-    .split('\0')
-    .filter(Boolean);
-
-  // Recovery point: the working tree as it is right before the undo.
-  await commitTreeToRef(
-    repo,
-    nowTree,
-    `ugly-code pre-undo turn ${turn}`,
-    `refs/ugly-code/${sessionId}/pre-undo-${turn}`,
-  );
-
-  // Delete first, so a path that is a file now but a directory in the snapshot
-  // (or the reverse) is cleared before checkout-index recreates it.
-  for (const rel of added) {
-    const abs = join(top, rel);
+/** Recovery points of a session, newest first. */
+export async function listRecoveries(repo: string, sessionId: string): Promise<RecoveryInfo[]> {
+  if (!(await isGitRepo(repo))) return [];
+  const prefix = `${sessionPrefix(sessionId)}recovery-`;
+    // for-each-ref matches whole path components, so list the session and filter.
+  const r = await git(repo, ['for-each-ref', '--format=%(refname)%00%(contents:body)%00', sessionPrefix(sessionId)]);
+  if (r.code !== 0) return [];
+  const out: RecoveryInfo[] = [];
+  const parts = r.stdout.split('\0');
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const ref = parts[i].trim();
+    if (!ref.startsWith(prefix)) continue;
+    let body: unknown;
     try {
-      rmSync(abs, { force: true, recursive: true });
-    } catch (e) {
-      // A parent is a file now (ENOTDIR): the entry is already gone.
-      if ((e as NodeJS.ErrnoException).code !== 'ENOTDIR') throw e;
+      body = JSON.parse(parts[i + 1].trim());
+    } catch {
       continue;
     }
-    // Prune parents the removal emptied; rmdir fails on non-empty dirs, and
-    // checkout-index recreates any directory the snapshot needs.
-    let dir = dirname(abs);
-    while (dir !== top && dir.startsWith(top + sep)) {
-      try {
-        rmdirSync(dir);
-      } catch {
-        break;
-      }
-      dir = dirname(dir);
-    }
+    const b = RecoveryBody.safeParse(body);
+    if (b.success) out.push({ ref, ...b.data });
   }
+  return out.sort((a, b) => b.at - a.at);
+}
 
-  await withTempIndex(async (env) => {
-    await run(top, ['read-tree', ref], env);
-    await run(top, ['checkout-index', '-a', '-f'], env);
-  });
+/**
+ * "Restore what Undo replaced": put the recovery's paths back as they were
+ * when it was recorded. The current state of those paths is saved first, as
+ * another recovery ref.
+ */
+export async function restoreRecovery(
+  repo: string,
+  sessionId: string,
+  ref: string,
+  now: number = Date.now(),
+): Promise<UndoResult> {
+  const found = (await listRecoveries(repo, sessionId)).find((x) => x.ref === ref);
+  if (!found) throw new Error(`No recovery point ${ref} for this session`);
+  const top = await topLevel(repo);
+  const recoveryRef = await recordRecovery(top, sessionId, { kind: 'restore', paths: found.paths, at: now });
+  try {
+    return { recoveryRef, ...(await applyFromSource(top, ref, found.paths)) };
+  } catch (e) {
+    throw partway(e, recoveryRef);
+  }
+}
+
+/** Files new or modified since the session's first snapshot (null: no snapshots). */
+export async function changedSinceFirstSnapshot(
+  repo: string,
+  sessionId: string,
+): Promise<{ root: string; entries: { path: string; change: 'new' | 'edited' }[] } | null> {
+  const turns = await listTurnSnapshots(repo, sessionId);
+  if (turns.length === 0) return null;
+  const top = await topLevel(repo);
+  const entries: { path: string; change: 'new' | 'edited' }[] = [];
+  for (const e of await rawDiff(top, turnRef(sessionId, turns[0]), await workingTreeSha(top))) {
+    if (e.status === 'D') continue;
+    entries.push({ path: join(top, e.path), change: e.status === 'A' ? 'new' : 'edited' });
+  }
+  return { root: top, entries };
+}
+
+/** Delete every ref of a session (snapshots and recovery points). */
+export async function pruneSessionRefs(repo: string, sessionId: string): Promise<number> {
+  if (!(await isGitRepo(repo))) return 0;
+  const r = await git(repo, ['for-each-ref', '--format=%(refname)', sessionPrefix(sessionId)]);
+  if (r.code !== 0) return 0;
+  let n = 0;
+  for (const ref of r.stdout.split('\n').filter(Boolean)) {
+    if (!ref.startsWith(sessionPrefix(sessionId))) continue;
+    await run(repo, ['update-ref', '-d', ref], {});
+    n++;
+  }
+  return n;
 }
