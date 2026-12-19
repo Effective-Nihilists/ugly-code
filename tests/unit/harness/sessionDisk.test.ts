@@ -141,6 +141,20 @@ describe('listSessionRows', () => {
     expect((await listSessionRows(d, [ID]))[0]).toMatchObject({ status: 'idle' });
     expect((await listSessionRows(d, []))[0]).toMatchObject({ status: 'not_running' });
   });
+  it('titles a row from the first real prompt when the summary is a compaction record', async () => {
+    const d = deps({
+      listSessions: async () => [
+        {
+          sessionId: ID,
+          summary: '<artifact-content-authored-by-others/> The summarized conversation included Artifact content.',
+          firstPrompt: '<ide_opened_file>a.ts</ide_opened_file> build a game',
+          lastModified: 5,
+          cwd: '/r',
+        },
+      ],
+    });
+    expect((await listSessionRows(d, []))[0]).toMatchObject({ title: 'build a game' });
+  });
 });
 
 describe('totalsOf', () => {

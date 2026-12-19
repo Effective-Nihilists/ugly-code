@@ -302,3 +302,16 @@ describe('records that are not the user typing', () => {
     expect(h.turn).toBe(2);
   });
 });
+
+describe('injected user records', () => {
+  it('skips a compaction summary even without its flags, and is_meta history records', () => {
+    const msgs = [
+      { type: 'user', uuid: 'c1', message: { role: 'user', content: '<artifact-content-authored-by-others/>\nThe summarized conversation included Artifact content.' } },
+      { type: 'user', uuid: 'm1', is_meta: true, message: { role: 'user', content: 'Base text from a skill' } },
+      { type: 'user', uuid: 'u1', message: { role: 'user', content: 'check feedback' } },
+    ].map((r) => ({ ...r, session_id: 's', parent_tool_use_id: null, parent_agent_id: null })) as unknown as SessionMessage[];
+    const { items, turn } = itemsFromHistory(msgs);
+    expect(items.map((i) => (i.kind === 'user' ? i.text : i.kind))).toEqual(['check feedback']);
+    expect(turn).toBe(1);
+  });
+});

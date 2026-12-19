@@ -5,6 +5,7 @@
 import type { SDKMessage, SessionMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { resolveInCwd } from '../../../shared/harness/paths';
+import { isInjectedUserText } from '../../../shared/harness/title';
 import type { ChatItem, ProxyEvent, UsageInfo } from '../../../shared/harness/types';
 
 export interface AdapterState {
@@ -53,6 +54,8 @@ const envelope = z.object({
   isSynthetic: z.boolean().optional().catch(undefined),
   // Stored records the CLI injects or keeps for the transcript only: never a user bubble or a turn.
   isMeta: z.boolean().optional().catch(undefined),
+  // getSessionMessages spells it in snake case.
+  is_meta: z.boolean().optional().catch(undefined),
   isCompactSummary: z.boolean().optional().catch(undefined),
   isVisibleInTranscriptOnly: z.boolean().optional().catch(undefined),
   // Absent origin counts as human; any other kind (channel, peer, task-notification, ...) is injected.
@@ -144,6 +147,7 @@ function onUser(s: AdapterState, raw: unknown): Out {
   const injected =
     d.isSynthetic === true ||
     d.isMeta === true ||
+    d.is_meta === true ||
     d.isCompactSummary === true ||
     d.isVisibleInTranscriptOnly === true ||
     (d.origin !== undefined && d.origin.kind !== 'human');
@@ -170,7 +174,8 @@ function onUser(s: AdapterState, raw: unknown): Out {
     }
   }
 
-  if (!injected && text.trim() && env.data.uuid) {
+  // A compaction summary that lost its flags on the way (live stream) is still not a prompt.
+  if (!injected && text.trim() && !isInjectedUserText(text) && env.data.uuid) {
     const turn = s.turn + 1;
     const r = withItems(s, [{ kind: 'user', id: env.data.uuid, turn, text }], { turn });
     return r;

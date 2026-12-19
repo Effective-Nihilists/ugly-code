@@ -1,11 +1,13 @@
 // Session index logic with injected IO, so the task file stays a thin shell.
 import type { SessionRow } from '../../../shared/harness/types';
+import { rowTitle } from '../../../shared/harness/title';
 import { claudeSessionPaths, sessionDiskBytes, type ReaddirFn, type StatFn } from './sessionDisk';
 
 export interface SdkSessionLite {
   sessionId: string;
   summary: string;
   customTitle?: string;
+  firstPrompt?: string;
   lastModified: number;
   gitBranch?: string;
   cwd?: string;
@@ -37,7 +39,7 @@ export async function listSessionRows(d: IndexDeps, live: string[]): Promise<Ses
   return sessions.map((s, i) => ({
     sessionId: s.sessionId,
     harness: 'claude' as const,
-    title: s.customTitle ?? s.summary,
+    title: rowTitle(s),
     cwd: s.cwd ?? '',
     ...(s.gitBranch !== undefined ? { branch: s.gitBranch } : {}),
     lastActive: s.lastModified,

@@ -4,6 +4,7 @@
 // that includes sessions started outside ugly-code (a terminal, an IDE).
 import React from 'react';
 import { repoName } from '../../../shared/harness/paths';
+import { titleFromUserTexts } from '../../../shared/harness/title';
 import { Button } from 'ugly-app/client';
 import { z } from 'zod';
 import { useRouter } from '../../router';
@@ -165,8 +166,10 @@ function Loaded({
     return s.size;
   }, [snap?.items]);
 
-  const firstUser = snap?.items.find((i) => i.kind === 'user');
-  const title = firstUser?.kind === 'user' ? firstUser.text.replace(/\s+/g, ' ').slice(0, 80) : 'New session';
+  const title = React.useMemo(
+    () => titleFromUserTexts((snap?.items ?? []).flatMap((i) => (i.kind === 'user' ? [i.text] : []))),
+    [snap?.items],
+  );
 
   const askUndo = (turn: number): void => {
     if (handle === null) return;
