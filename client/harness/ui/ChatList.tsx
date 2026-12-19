@@ -1,4 +1,4 @@
-// The conversation: user bubbles, assistant text, compact tool rows, turn-end rows,
+// The conversation: user bubbles, assistant markdown, compact tool rows, turn-end rows,
 // streaming text and any pending approvals pinned at the bottom.
 import React from 'react';
 import { FlatList, type FlatListHandle } from 'ugly-app/client';
@@ -6,7 +6,7 @@ import type { ApprovalDecision, ChatItem, ProxySnapshot } from '../../../shared/
 import { ApprovalCard } from './ApprovalCard';
 import { FileLink } from './FileLink';
 import { expireMissing } from '../native/fileExists';
-import { LinkedText } from './LinkedText';
+import { Markdown } from './Markdown';
 import { MONO, v } from './theme';
 import { toolTarget, toolVerb } from './toolText';
 import { TurnEndRow } from './TurnEndRow';
@@ -58,16 +58,19 @@ function ItemRow({
       return (
         <div
           data-id={`user-${item.id}`}
-          style={{ alignSelf: 'flex-end', maxWidth: '78%', padding: '12px 16px', borderRadius: '20px 20px 6px 20px', background: v('surface'), boxShadow: 'var(--h-shadow)', fontSize: 15, lineHeight: 1.55, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+          style={{ display: 'flex', justifyContent: 'flex-end' }}
         >
-          {item.text}
+          <div
+            data-id="user-bubble"
+            style={{ maxWidth: '78%', padding: '10px 16px', borderRadius: '20px 20px 6px 20px', background: v('accentSoft'), color: v('text'), fontSize: 15, lineHeight: 1.55, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+          >
+            {item.text}
+          </div>
         </div>
       );
     case 'assistant':
       return (
-        <div data-id={`assistant-${item.id}`} style={{ fontSize: 15, lineHeight: 1.65, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-          {inFlight ? item.text : <LinkedText text={item.text} cwd={cwd} epoch={epoch} />}
-        </div>
+        <Markdown data-id={`assistant-${item.id}`} text={item.text} cwd={cwd} epoch={epoch} linkify={!inFlight} />
       );
     case 'tool':
       return <ToolRow item={item} cwd={cwd} />;
@@ -127,9 +130,7 @@ export function ChatList({
   const bottom = (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 22, paddingTop: 22 }}>
       {snap.streamingText !== '' && (
-        <div data-id="streaming-text" style={{ fontSize: 15, lineHeight: 1.65, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-          {snap.streamingText}
-        </div>
+        <Markdown data-id="streaming-text" text={snap.streamingText} cwd={snap.cwd} linkify={false} streaming />
       )}
       {snap.state === 'running' && snap.streamingText === '' && snap.pending.length === 0 && (
         <div data-id="working-indicator" style={{ fontSize: 13.5, color: v('muted') }}>

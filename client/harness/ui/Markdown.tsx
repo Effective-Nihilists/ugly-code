@@ -1,0 +1,241 @@
+// Assistant text as markdown: headings, emphasis, lists, tables, links, inline code
+// and highlighted fenced code. Parsed with the framework's mdast parser and rendered
+// as React, so path-looking spans in prose and inline code still become FileLinks
+// (through LinkedText) once the turn has ended.
+import hljs from 'highlight.js/lib/common';
+import React from 'react';
+import { parseMarkdown, type MdastNode } from 'ugly-app/markdown/shared';
+import { candidateMatches } from '../assets/linkable';
+import { FileLink } from './FileLink';
+import { LinkedText } from './LinkedText';
+import { MONO, useHarnessMode, v } from './theme';
+
+interface Ctx {
+  cwd: string;
+  epoch: number;
+  /** Turn path-looking spans into FileLinks (off while the turn still streams). */
+  linkify: boolean;
+}
+
+const WEB_URL = /^(?:https?:|mailto:)/i;
+
+// Highlight.js token colours per mode, scoped to the markdown root.
+const CSS = `
+.h-md{font-size:15px;line-height:1.65;overflow-wrap:anywhere;min-width:0}
+.h-md>:first-child{margin-top:0}.h-md>:last-child{margin-bottom:0}
+.h-md p{margin:0 0 .75em}
+.h-md h1,.h-md h2,.h-md h3,.h-md h4,.h-md h5,.h-md h6{margin:1.1em 0 .45em;line-height:1.3;font-weight:650}
+.h-md h1{font-size:1.4em}.h-md h2{font-size:1.25em}.h-md h3{font-size:1.1em}.h-md h4,.h-md h5,.h-md h6{font-size:1em}
+.h-md ul,.h-md ol{margin:0 0 .75em;padding-left:1.4em}
+.h-md li{margin:.2em 0}.h-md li>p{margin:0 0 .3em}
+.h-md li::marker{color:var(--h-muted)}
+.h-md code.h-md-inline{font-family:${MONO};font-size:.88em;background:var(--h-raised);border-radius:6px;padding:.1em .38em}
+.h-md pre{margin:0 0 .85em;padding:12px 14px;border-radius:12px;background:var(--h-raised);border:1px solid var(--h-line);overflow-x:auto;font-family:${MONO};font-size:12.5px;line-height:1.55;white-space:pre}
+.h-md pre code{font-family:inherit}
+.h-md a.h-md-link{color:var(--h-accent);text-decoration:underline;text-decoration-color:var(--h-line);text-underline-offset:3px}
+.h-md blockquote{margin:0 0 .75em;padding:0 0 0 12px;border-left:3px solid var(--h-line);color:var(--h-muted)}
+.h-md hr{border:0;border-top:1px solid var(--h-line);margin:1em 0}
+.h-md .h-md-table{overflow-x:auto;margin:0 0 .85em}
+.h-md table{border-collapse:collapse;font-size:14px}
+.h-md th,.h-md td{border:1px solid var(--h-line);padding:6px 10px;vertical-align:top}
+.h-md th{background:var(--h-raised);font-weight:600;text-align:left}
+.h-md[data-mode=light] .hljs-keyword,.h-md[data-mode=light] .hljs-selector-tag,.h-md[data-mode=light] .hljs-built_in{color:#7C3AED}
+.h-md[data-mode=light] .hljs-string,.h-md[data-mode=light] .hljs-attr,.h-md[data-mode=light] .hljs-regexp{color:#157A3A}
+.h-md[data-mode=light] .hljs-number,.h-md[data-mode=light] .hljs-literal{color:#B45309}
+.h-md[data-mode=light] .hljs-title,.h-md[data-mode=light] .hljs-function .hljs-title{color:#1D4ED8}
+.h-md[data-mode=light] .hljs-type,.h-md[data-mode=light] .hljs-class .hljs-title{color:#0F766E}
+.h-md[data-mode=light] .hljs-comment,.h-md[data-mode=light] .hljs-quote{color:#8A8A92;font-style:italic}
+.h-md[data-mode=light] .hljs-meta,.h-md[data-mode=light] .hljs-tag,.h-md[data-mode=light] .hljs-name{color:#A14A06}
+.h-md[data-mode=dark] .hljs-keyword,.h-md[data-mode=dark] .hljs-selector-tag,.h-md[data-mode=dark] .hljs-built_in{color:#C4B5FD}
+.h-md[data-mode=dark] .hljs-string,.h-md[data-mode=dark] .hljs-attr,.h-md[data-mode=dark] .hljs-regexp{color:#86EFAC}
+.h-md[data-mode=dark] .hljs-number,.h-md[data-mode=dark] .hljs-literal{color:#FCD34D}
+.h-md[data-mode=dark] .hljs-title,.h-md[data-mode=dark] .hljs-function .hljs-title{color:#93C5FD}
+.h-md[data-mode=dark] .hljs-type,.h-md[data-mode=dark] .hljs-class .hljs-title{color:#5EEAD4}
+.h-md[data-mode=dark] .hljs-comment,.h-md[data-mode=dark] .hljs-quote{color:#8B8B94;font-style:italic}
+.h-md[data-mode=dark] .hljs-meta,.h-md[data-mode=dark] .hljs-tag,.h-md[data-mode=dark] .hljs-name{color:#F5B454}
+`;
+
+let stylesInstalled = false;
+function useMarkdownStyles(): void {
+  React.useInsertionEffect(() => {
+    if (stylesInstalled || typeof document === 'undefined') return;
+    stylesInstalled = true;
+    const el = document.createElement('style');
+    el.dataset.harnessMarkdown = '';
+    el.textContent = CSS;
+    document.head.appendChild(el);
+  }, []);
+}
+
+/** Plain text of a subtree (link labels, image alts). */
+function plainText(n: MdastNode): string {
+  if ('value' in n && typeof n.value === 'string') return n.value;
+  if ('children' in n) return n.children.map((c: MdastNode) => plainText(c)).join('');
+  return '';
+}
+
+/** Highlighted HTML for a code block, or null to show it as plain text. Highlight.js escapes the source. */
+function highlighted(code: string, lang: string | undefined): string | null {
+  if (lang === undefined || code.length > 200_000) return null;
+  const id = lang.toLowerCase();
+  if (hljs.getLanguage(id) === undefined) return null;
+  try {
+    return hljs.highlight(code, { language: id, ignoreIllegals: true }).value;
+  } catch {
+    return null;
+  }
+}
+
+function CodeBlock({ value, lang }: { value: string; lang?: string }): React.ReactElement {
+  const html = React.useMemo(() => highlighted(value, lang), [value, lang]);
+  return (
+    <pre data-id="md-code-block">
+      {html !== null ? <code className="hljs" dangerouslySetInnerHTML={{ __html: html }} /> : <code>{value}</code>}
+    </pre>
+  );
+}
+
+function kids(n: MdastNode, ctx: Ctx): React.ReactNode {
+  if (!('children' in n)) return null;
+  return n.children.map((c: MdastNode, i: number) => <Node key={i} node={c} ctx={ctx} />);
+}
+
+function Node({ node, ctx }: { node: MdastNode; ctx: Ctx }): React.ReactElement | null {
+  const n = node;
+  switch (n.type) {
+    case 'root':
+      return <>{kids(n, ctx)}</>;
+    case 'paragraph':
+      return <p>{kids(n, ctx)}</p>;
+    case 'heading': {
+      const H = `h${n.depth}` as const;
+      return <H>{kids(n, ctx)}</H>;
+    }
+    case 'text':
+      return ctx.linkify ? <LinkedText text={n.value} cwd={ctx.cwd} epoch={ctx.epoch} /> : <>{n.value}</>;
+    case 'strong':
+      return <strong>{kids(n, ctx)}</strong>;
+    case 'emphasis':
+      return <em>{kids(n, ctx)}</em>;
+    case 'delete':
+      return <del>{kids(n, ctx)}</del>;
+    case 'inlineCode':
+      return (
+        <code className="h-md-inline">
+          {ctx.linkify ? <LinkedText text={n.value} cwd={ctx.cwd} epoch={ctx.epoch} /> : n.value}
+        </code>
+      );
+    case 'break':
+      return <br />;
+    case 'code':
+      return <CodeBlock value={n.value} {...(n.lang ? { lang: n.lang } : {})} />;
+    case 'mermaid':
+      return <CodeBlock value={n.value} />;
+    case 'latex':
+      return n.displayMode ? <CodeBlock value={n.value} /> : <code className="h-md-inline">{n.value}</code>;
+    case 'blockquote':
+    case 'callout':
+      return <blockquote>{kids(n, ctx)}</blockquote>;
+    case 'list':
+      return n.ordered === true ? (
+        <ol {...(n.start !== undefined && n.start !== 1 ? { start: n.start } : {})}>{kids(n, ctx)}</ol>
+      ) : (
+        <ul>{kids(n, ctx)}</ul>
+      );
+    case 'listItem': {
+      // A tight list item's paragraphs render inline, like GitHub does.
+      const tight = n.spread !== true;
+      const box = n.checked === true ? '☑ ' : n.checked === false ? '☐ ' : null;
+      return (
+        <li>
+          {box}
+          {tight
+            ? n.children.map((c, i) => (c.type === 'paragraph' ? <React.Fragment key={i}>{kids(c, ctx)}</React.Fragment> : <Node key={i} node={c} ctx={ctx} />))
+            : kids(n, ctx)}
+        </li>
+      );
+    }
+    case 'thematicBreak':
+      return <hr />;
+    case 'table': {
+      const [head, ...body] = n.children;
+      const align = n.align ?? [];
+      const cells = (row: typeof head, Tag: 'th' | 'td'): React.ReactNode =>
+        row.children.map((c, i) => (
+          <Tag key={i} style={align[i] ? { textAlign: align[i] } : undefined}>
+            {kids(c, ctx)}
+          </Tag>
+        ));
+      return (
+        <div className="h-md-table">
+          <table>
+            {n.children.length > 0 && (
+              <thead>
+                <tr>{cells(head, 'th')}</tr>
+              </thead>
+            )}
+            <tbody>
+              {body.map((r, i) => (
+                <tr key={i}>{cells(r, 'td')}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
+    case 'link': {
+      if (WEB_URL.test(n.url)) {
+        return (
+          <a className="h-md-link" data-id="md-link" href={n.url} target="_blank" rel="noopener noreferrer">
+            {kids(n, ctx)}
+          </a>
+        );
+      }
+      // A link to a file in the repo opens the file preview.
+      const m = ctx.linkify ? candidateMatches(n.url, ctx.cwd) : [];
+      if (m.length === 1 && m[0].start === 0 && m[0].end === n.url.length) {
+        return <FileLink path={m[0].path} cwd={ctx.cwd} label={plainText(n)} />;
+      }
+      return <>{kids(n, ctx)}</>;
+    }
+    case 'image':
+      return n.alt ? <>{n.alt}</> : null;
+    case 'html':
+      return <>{n.value}</>;
+    case 'tableRow':
+    case 'tableCell':
+    case 'linkReference':
+    case 'footnoteDefinition':
+    case 'toggle':
+      return <>{kids(n, ctx)}</>;
+    default:
+      return null;
+  }
+}
+
+export function Markdown({
+  text,
+  cwd,
+  epoch = 0,
+  linkify = true,
+  streaming = false,
+  'data-id': dataId,
+}: {
+  text: string;
+  cwd: string;
+  epoch?: number;
+  linkify?: boolean;
+  /** Repair an unclosed fence or emphasis on the last line while text streams in. */
+  streaming?: boolean;
+  'data-id'?: string;
+}): React.ReactElement {
+  useMarkdownStyles();
+  const mode = useHarnessMode();
+  const ast = React.useMemo(() => parseMarkdown(text, { streaming }), [text, streaming]);
+  const ctx = React.useMemo<Ctx>(() => ({ cwd, epoch, linkify }), [cwd, epoch, linkify]);
+  return (
+    <div className="h-md" data-mode={mode} {...(dataId !== undefined ? { 'data-id': dataId } : {})} style={{ color: v('text') }}>
+      <Node node={ast} ctx={ctx} />
+    </div>
+  );
+}
