@@ -105,6 +105,8 @@ export interface ProxySnapshot {
   error?: string;
   /** Something the user should know that did not stop the session (e.g. history failed to load). */
   warning?: string;
+  /** Cards of sub-agents started by other sub-agents (not in `items`); kept live from subItems. */
+  nestedAgents?: SubagentItem[];
 }
 
 export type ProxyEvent =

@@ -2,7 +2,7 @@
 import React from 'react';
 import { Pressable } from 'ugly-app/client';
 import type { ProxySnapshot, SubagentItem } from '../../../shared/harness/types';
-import { RunningAgents, runningAgentsLabel } from './RunningAgents';
+import { createValueStore, RunningAgents, runningAgentsLabel } from './RunningAgents';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import { useRouter } from '../../router';
 import type { TerminalResult } from './openInTerminal';
@@ -76,11 +76,17 @@ export function SessionHeader({
     );
   };
 
+  // The popup keeps showing the live list after it opens.
+  const [agentsStore] = React.useState(() => createValueStore<SubagentItem[]>(runningAgents));
+  React.useEffect(() => {
+    agentsStore.set(runningAgents);
+  }, [agentsStore, runningAgents]);
+
   const openAgents = (): void => {
     if (onOpenAgent === undefined) return;
     const pop = router.openPopup(
       <RunningAgents
-        agents={runningAgents}
+        source={agentsStore}
         onOpen={onOpenAgent}
         onClose={() => {
           pop.hide();

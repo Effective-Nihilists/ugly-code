@@ -80,6 +80,8 @@ export interface SubagentHistory {
   meta: z.infer<typeof SubagentMetaSchema> | null;
   items: ChatItem[];
   omitted: number;
+  /** Transcript size; the view stops polling when it stops growing. */
+  bytes: number;
 }
 
 /** A sub-agent's messages from its transcript (last 300, long fields cut); meta null when not on disk yet. */

@@ -7,20 +7,47 @@ import { SubagentElapsed } from './SubagentCard';
 import { subagentKindLine } from './subagentModel';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
+/** A value the popup reads live (the popup is rendered once, outside the page's tree). */
+export interface ValueStore<T> {
+  get: () => T;
+  set: (v: T) => void;
+  subscribe: (fn: () => void) => () => void;
+}
+
+export function createValueStore<T>(initial: T): ValueStore<T> {
+  let value = initial;
+  const subs = new Set<() => void>();
+  return {
+    get: () => value,
+    set: (v) => {
+      if (v === value) return;
+      value = v;
+      for (const fn of subs) fn();
+    },
+    subscribe: (fn) => {
+      subs.add(fn);
+      return () => {
+        subs.delete(fn);
+      };
+    },
+  };
+}
+
 export function runningAgentsLabel(n: number): string {
   return `${n} ${n === 1 ? 'agent' : 'agents'} running`;
 }
 
 export function RunningAgents({
-  agents,
+  source,
   onOpen,
   onClose,
 }: {
-  agents: SubagentItem[];
+  source: ValueStore<SubagentItem[]>;
   onOpen: (toolUseId: string) => void;
   onClose: () => void;
 }): React.ReactElement {
   const mode = useHarnessMode();
+  const agents = React.useSyncExternalStore(source.subscribe, source.get);
   return (
     <Modal title={runningAgentsLabel(agents.length)} onClose={onClose} width={420} data-id="running-agents">
       <div style={{ ...themeVars(mode), fontFamily: SANS, color: v('text'), display: 'flex', flexDirection: 'column', gap: 6 }}>

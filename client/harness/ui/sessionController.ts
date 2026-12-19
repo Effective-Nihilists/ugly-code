@@ -94,8 +94,9 @@ export function createSessionController(
     // folding the buffered ones over the last snapshot (upserts are idempotent).
     const st: { current: ProxySnapshot | null; buffer: ProxyEvent[] } = { current: null, buffer: [] };
     unsubscribe = handle.onEvent((e) => {
-      // A sub-agent's messages are for its own view; they never change this snapshot.
-      if (dead() || e.type === 'subItems') return;
+      if (dead()) return;
+      // A sub-agent's own messages are for its view; only cards of agents it started matter here.
+      if (e.type === 'subItems' && !e.items.some((i) => i.kind === 'subagent')) return;
       if (st.current === null) {
         st.buffer.push(e);
         return;

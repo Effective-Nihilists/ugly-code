@@ -13,6 +13,8 @@ import { mergeSubagentItems, subagentKindLine, viewItems } from './subagentModel
 import { v } from './theme';
 
 export const POLL_MS = 3000;
+/** Polling stops when its transcript has not grown for this long (a lost agent). */
+export const STALL_MS = 10 * 60_000;
 
 function cardFromMeta(toolUseId: string, h: SubagentHistory | null, items: ChatItem[]): SubagentItem | undefined {
   const m = h?.meta;
@@ -86,24 +88,35 @@ export function SubagentView({
   const merged = React.useMemo(() => mergeSubagentItems(hist?.items ?? [], live), [hist, live]);
   const shown = card ?? cardFromMeta(toolUseId, hist, merged);
   const running = shown === undefined ? hist === null : shown.status === 'running';
-  const agentId = card?.agentId;
+  const agentId = card?.taskId ?? card?.agentId;
 
-  // The transcript: now, then every POLL_MS while it runs, and once more when it ends.
+  // The transcript: now, then every POLL_MS while it runs (until it stops growing for
+  // STALL_MS), and once more when it ends.
   React.useEffect(() => {
     let alive = true;
+    let t: ReturnType<typeof setInterval> | null = null;
+    let bytes = -1;
+    let grewAt = Date.now();
     const load = (): void => {
       readSubagentHistory(cwd, sessionId, toolUseId, agentId)
         .then((h) => {
           if (!alive) return;
           setHist(h);
           setLoadError(null);
+          if (h.bytes !== bytes) {
+            bytes = h.bytes;
+            grewAt = Date.now();
+          } else if (t !== null && Date.now() - grewAt > STALL_MS) {
+            clearInterval(t);
+            t = null;
+          }
         })
         .catch((e: unknown) => {
           if (alive) setLoadError(e instanceof Error ? e.message : String(e));
         });
     };
     load();
-    const t = running ? setInterval(load, POLL_MS) : null;
+    if (running) t = setInterval(load, POLL_MS);
     return () => {
       alive = false;
       if (t !== null) clearInterval(t);
@@ -156,6 +169,7 @@ export function SubagentView({
           {canStop && (
             <Button
               data-id="subagent-stop"
+              aria-label={`Stop ${shown?.description ?? 'this sub-agent'}`}
               variant="ghost"
               disabled={stopping}
               style={{ height: 30, padding: '0 12px', borderRadius: 15, border: `1px solid ${v('line')}`, background: v('surface'), color: v('del'), fontSize: 12.5 }}
@@ -195,7 +209,7 @@ export function SubagentView({
         )}
         {hist !== null && hist.meta === null && live.length === 0 && (
           <div data-id="subagent-no-transcript" style={{ fontSize: 12.5, color: v('muted') }}>
-            Its transcript is not on disk yet.
+            {card === undefined ? 'Agent not found in this session.' : 'Its transcript is not on disk yet.'}
           </div>
         )}
       </div>

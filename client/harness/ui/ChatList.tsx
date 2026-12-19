@@ -8,6 +8,7 @@ import { FileLink } from './FileLink';
 import { expireMissing } from '../native/fileExists';
 import { Markdown } from './Markdown';
 import { SubagentCard } from './SubagentCard';
+import { shownSubagent } from './subagentModel';
 import { MONO, v } from './theme';
 import { toolTarget, toolVerb } from './toolText';
 import { TurnEndRow } from './TurnEndRow';
@@ -181,7 +182,7 @@ export function ChatList({
       renderItem={({ item }) => (
         <div style={{ paddingTop: 22 }}>
           <ItemRow
-            item={item}
+            item={item.kind === 'subagent' ? shownSubagent(item, snap.state) : item}
             cwd={snap.cwd}
             inFlight={item.turn === runningTurn}
             epoch={epoch}

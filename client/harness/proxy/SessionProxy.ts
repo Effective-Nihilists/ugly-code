@@ -17,11 +17,19 @@ import type {
   ProxySnapshot,
   ProxyState,
   RecoveryPoint,
+  SubagentItem,
   UndoPreview,
   UndoResult,
   UsageInfo,
 } from '../../../shared/harness/types';
-import { initialAdapterState, itemsFromHistory, reduceSdkMessage, type AdapterState } from '../claude/adapter';
+import {
+  initialAdapterState,
+  itemsFromHistory,
+  pruneSubAdapters,
+  reduceSdkMessage,
+  stopRunningCards,
+  type AdapterState,
+} from '../claude/adapter';
 
 export interface QueryLike extends AsyncIterable<SDKMessage> {
   interrupt(): Promise<unknown>;
@@ -59,6 +67,8 @@ export interface ProxyDeps {
 
 /** Stop the proxy after this long with nothing running, nothing pending and no viewer pinging. */
 export const IDLE_STOP_MS = 15 * 60_000;
+/** While a sub-agent still runs, stop only after this long with nothing heard at all. */
+export const SUBAGENT_IDLE_CEILING_MS = 2 * 60 * 60_000;
 /** A "visible" report counts as someone looking for this long (views re-report every 15 s). */
 export const VIEWER_LOOKING_MS = 40_000;
 /** A view that has not reported for this long is forgotten. */
@@ -130,6 +140,8 @@ export class SessionProxy {
   private queued: string[] = [];
   /** Turns sent without a snapshot; they cannot be undone. */
   private noSnapshot = new Set<number>();
+  /** Start snapshots of turns Claude began by itself; the turn end waits for them. */
+  private ownTurnSnapshots = new Map<number, Promise<void>>();
   private errorText: string | undefined;
   private errorAt: number | undefined;
   private warning: string | undefined;
@@ -197,6 +209,8 @@ export class SessionProxy {
 
   attach(): ProxySnapshot {
     this.touch();
+    const nested: SubagentItem[] = [];
+    for (const sub of this.adapter.sub?.values() ?? []) for (const it of sub.items.values()) if (it.kind === 'subagent') nested.push(it);
     return {
       sessionId: this.p.sessionId,
       cwd: this.p.cwd,
@@ -212,6 +226,7 @@ export class SessionProxy {
       queued: this.queuedView(),
       ...(this.errorText !== undefined ? { error: this.errorText } : {}),
       ...(this.warning !== undefined ? { warning: this.warning } : {}),
+      ...(nested.length ? { nestedAgents: structuredClone(nested) } : {}),
     };
   }
 
@@ -370,7 +385,16 @@ export class SessionProxy {
   shouldExit(now: number): boolean {
     if (this.state === 'error') return this.errorAt !== undefined && now - this.errorAt >= ERROR_EXIT_MS;
     if (this.state !== 'idle' || this.busy() || this.queued.length > 0 || this.pending.size > 0) return false;
-    return now - this.lastTouch >= IDLE_STOP_MS;
+    // A background sub-agent can run long after the turn ended; stopping would kill it.
+    const limit = this.hasRunningSubagent() ? SUBAGENT_IDLE_CEILING_MS : IDLE_STOP_MS;
+    return now - this.lastTouch >= limit;
+  }
+
+  private hasRunningSubagent(): boolean {
+    const running = (items: Map<string, ChatItem>): boolean => [...items.values()].some((i) => i.kind === 'subagent' && i.status === 'running');
+    if (running(this.adapter.items)) return true;
+    for (const sub of this.adapter.sub?.values() ?? []) if (running(sub.items)) return true;
+    return false;
   }
 
   // ---------- internals ----------
@@ -488,6 +512,11 @@ export class SessionProxy {
   /** Record the end of turn n, update its turn-end row, then let the next message go. */
   private async finishTurn(q: QueryLike, turn: number): Promise<void> {
     try {
+      const own = this.ownTurnSnapshots.get(turn);
+      if (own !== undefined) {
+        this.ownTurnSnapshots.delete(turn);
+        await own;
+      }
       const paths = this.noSnapshot.has(turn) ? null : await this.d.snapshotEnd(turn);
       const id = `turnEnd-${turn}`;
       const prev = this.adapter.items.get(id);
@@ -561,13 +590,16 @@ export class SessionProxy {
     // An echo of a user message we already reduced must not bump the turn again.
     if (msg.type === 'user' && msg.uuid && this.adapter.items.has(msg.uuid)) return;
     const r = reduceSdkMessage(this.adapter, msg, this.d.now());
-    this.adapter = r.state;
+    this.adapter = pruneSubAdapters(r.state);
     for (const e of r.events) this.apply(e);
   }
 
   private async consume(q: QueryLike): Promise<void> {
     try {
       for await (const msg of q) {
+        // Anything heard (sub-agent messages and task events too) counts as activity.
+        this.touch();
+        if (this.startsOwnTurn(msg)) this.beginOwnTurn();
         this.reduce(msg);
         if (msg.type === 'result') void this.finishTurn(q, this.adapter.turn);
       }
@@ -577,9 +609,43 @@ export class SessionProxy {
     }
   }
 
+  /**
+   * Claude answering with nothing of ours in flight: the CLI started a turn by itself
+   * (a background agent finished while idle). Only the main thread counts.
+   */
+  private startsOwnTurn(msg: SDKMessage): boolean {
+    if (this.turnActive || this.dispatching || this.state === 'error') return false;
+    if (msg.type !== 'assistant' && msg.type !== 'stream_event') return false;
+    return msg.parent_tool_use_id === null;
+  }
+
+  /** Number it n+1 and snapshot it like a sent message, so its turn end, Review and Undo work. */
+  private beginOwnTurn(): void {
+    const turn = this.adapter.turn + 1;
+    this.adapter = { ...this.adapter, turn };
+    this.turnActive = true;
+    this.ownTurnSnapshots.set(
+      turn,
+      this.d.snapshot(turn).then(
+        (ok) => {
+          if (!ok) this.noSnapshot.add(turn);
+        },
+        (e: unknown) => {
+          console.warn('SessionProxy: snapshot for a turn Claude started failed', e);
+          this.noSnapshot.add(turn);
+        },
+      ),
+    );
+    this.publishState();
+  }
+
   /** The stream is over: deny every pending approval and park in the error state. */
   private fail(message: string): void {
     if (this.state === 'error') return;
+    // Its sub-agents died with it.
+    const stopped = stopRunningCards(this.adapter, this.d.now());
+    this.adapter = stopped.state;
+    for (const e of stopped.events) this.d.emit(e);
     const entries = [...this.pending.values()];
     this.pending.clear();
     for (const e of entries) {

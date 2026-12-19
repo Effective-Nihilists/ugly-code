@@ -15,7 +15,20 @@ const TONE: Record<SubagentStatus, { fg: ColorToken; bg: ColorToken }> = {
   stopped: { fg: 'muted', bg: 'raised' },
 };
 
+// The running dot's pulse, added to the document once (not once per card).
+const PULSE_ID = 'h-pulse-keyframes';
+function usePulseKeyframes(): void {
+  React.useEffect(() => {
+    if (document.getElementById(PULSE_ID) !== null) return;
+    const el = document.createElement('style');
+    el.id = PULSE_ID;
+    el.textContent = '@keyframes h-pulse { 0%, 100% { opacity: 1 } 50% { opacity: 0.35 } }';
+    document.head.appendChild(el);
+  }, []);
+}
+
 export function SubagentStatusPill({ status }: { status: SubagentStatus }): React.ReactElement {
+  usePulseKeyframes();
   const t = TONE[status];
   return (
     <span
@@ -54,7 +67,6 @@ export function SubagentCard({ item, onOpen }: { item: SubagentItem; onOpen: (id
       }}
       style={{ display: 'block', width: '100%', boxSizing: 'border-box', textAlign: 'left', padding: '12px 16px', borderRadius: 16, border: `1px solid ${v('line')}`, background: v('surface'), color: v('text'), cursor: 'pointer' }}
     >
-      <style>{'@keyframes h-pulse { 0%, 100% { opacity: 1 } 50% { opacity: 0.35 } }'}</style>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
         <SubagentStatusPill status={item.status} />
         <span data-id="subagent-description" style={{ fontWeight: 600, fontSize: 14, minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>

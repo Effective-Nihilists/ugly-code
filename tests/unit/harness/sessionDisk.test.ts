@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   claudeProjectDir,
   claudeSessionPaths,
+  projectSlug,
   pathBytes,
   sessionDiskBytes,
   type ReaddirFn,
@@ -39,6 +40,19 @@ describe('claudeProjectDir', () => {
       '/Users/a/.claude/projects/-Users-a-Documents-GitHub',
     );
     expect(claudeProjectDir('/h', '/x/.worktrees/a_b')).toBe('/h/.claude/projects/-x--worktrees-a-b');
+  });
+  it('hashes long paths like the CLI: 200 chars, a dash, base-36 of the string hash', () => {
+    const long = '/Users/a/' + 'deep/'.repeat(50) + 'repo';
+    const slug = projectSlug(long);
+    expect(slug.slice(0, 200)).toBe(long.replace(/[^A-Za-z0-9]/g, '-').slice(0, 200));
+    // Java-style string hash, |h| in base 36 (same as the CLI's).
+    let h = 0;
+    for (let i = 0; i < long.length; i++) h = ((h << 5) - h + long.charCodeAt(i)) | 0;
+    expect(slug).toBe(`${long.replace(/[^A-Za-z0-9]/g, '-').slice(0, 200)}-${Math.abs(h).toString(36)}`);
+    expect(projectSlug('/short/path')).toBe('-short-path');
+  });
+  it('honours a config dir (CLAUDE_CONFIG_DIR)', () => {
+    expect(claudeProjectDir('/h', '/x/y', '/cfg')).toBe('/cfg/projects/-x-y');
   });
   it('lists the three session paths', () => {
     expect(claudeSessionPaths(HOME, '/r', ID)).toEqual([

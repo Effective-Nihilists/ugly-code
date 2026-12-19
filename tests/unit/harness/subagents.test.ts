@@ -5,8 +5,11 @@ import { describe, expect, it } from 'vitest';
 import {
   initialAdapterState,
   itemsFromHistory,
+  pruneSubAdapters,
   reduceSdkMessage,
   reduceTranscriptRecord,
+  stopRunningCards,
+  SUB_ITEMS_MAX,
   type AdapterState,
 } from '../../../client/harness/claude/adapter';
 import { parseAgentToolResult, parseTaskNotification } from '../../../client/harness/claude/subagentText';
@@ -89,7 +92,7 @@ describe('subagentText', () => {
 
   it('parses a task notification with xml usage', () => {
     expect(parseTaskNotification(NOTE('completed'))).toEqual({
-      taskId: 'a1',
+      taskIds: ['a1'],
       toolUseId: 'T1',
       status: 'done',
       result: 'All fixed.\n\nTests pass.',
@@ -244,5 +247,109 @@ describe('fixtures from a real session', () => {
     expect(items.filter((i) => i.kind === 'tool').length).toBeGreaterThan(0);
     const last = items[items.length - 1];
     expect(last).toMatchObject({ kind: 'assistant', text: expect.stringContaining('reuses its open window') });
+  });
+});
+
+describe('review fixes: notifications without a tool-use id, stop on failure, memory', () => {
+  const bg = (id: string, agentId: string) => [
+    agentUse(id, { description: id, prompt: 'p', run_in_background: true }),
+    toolResult(id, `Async agent launched successfully.\nagentId: ${agentId} (internal)`),
+  ];
+  const userText = (content: string) => sdk({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content } });
+
+  it('parses notifications with no tool-use id, several task ids, and no status', () => {
+    const [notid, multi, again] = lines('subagent-notifications.jsonl').map((r) => {
+      const c = (r as { message: { content: string } }).message.content;
+      return parseTaskNotification(c);
+    });
+    expect(notid).toMatchObject({ taskIds: ['a318785765c24694d'], status: 'done', toolUses: 17 });
+    expect(notid?.toolUseId).toBeUndefined();
+    expect(multi).toMatchObject({ taskIds: ['aa3b0d7d2c22a7823', 'acc3ac9d254c74670'], status: 'stopped' });
+    expect(again).toMatchObject({ taskIds: ['a4133bed766683a70'], status: 'running' });
+    expect(parseTaskNotification('<task-notification>\n<task-id>b1</task-id>\n<summary>Monitor event: "x"</summary>\n</task-notification>')).toBeNull();
+  });
+
+  it('a notification without a tool-use id finds its card by agent id (reviewer repro, history)', () => {
+    const base = { session_id: 's', parent_tool_use_id: null, parent_agent_id: null };
+    const msgs = [
+      { ...base, type: 'user', uuid: 'u1', message: { role: 'user', content: 'go' } },
+      { ...base, type: 'assistant', uuid: 'a1', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Agent', input: { description: 'D', prompt: 'P', run_in_background: true } }] } },
+      { ...base, type: 'user', uuid: 'r1', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: [{ type: 'text', text: 'Async agent launched successfully.\nagentId: a2d429a9041f78411 (internal)' }] }] } },
+      { ...base, type: 'user', uuid: 'n1', message: { role: 'user', content: '<task-notification>\n<task-id>a2d429a9041f78411</task-id>\n<status>completed</status>\n<summary>Agent "D" finished</summary>\n<result>All good</result>\n</task-notification>' } },
+      { ...base, type: 'user', uuid: 'u2', message: { role: 'user', content: 'next' } },
+    ] as unknown as SessionMessage[];
+    const h = itemsFromHistory(msgs);
+    const card = h.items.find((i): i is Sub => i.kind === 'subagent');
+    expect(card).toMatchObject({ status: 'done', report: 'All good' });
+    expect(h.turn).toBe(2);
+  });
+
+  it('a multi-id "did not finish" notification stops every named card, and "working again" restarts one', () => {
+    let { state } = run([...bg('T1', 'aa3b0d7d2c22a7823'), ...bg('T2', 'acc3ac9d254c74670')]);
+    const [, multi, again] = lines('subagent-notifications.jsonl').map((r) => (r as { message: { content: string } }).message.content);
+    state = run([userText(multi ?? '')], state, 7000).state;
+    expect(subOf(state, 'T1')).toMatchObject({ status: 'stopped', endedAt: 7000 });
+    expect(subOf(state, 'T2').status).toBe('stopped');
+    const resumed = (again ?? '').replace('a4133bed766683a70', 'aa3b0d7d2c22a7823');
+    state = run([userText(resumed)], state, 8000).state;
+    expect(subOf(state, 'T1').status).toBe('running');
+    expect(subOf(state, 'T1').endedAt).toBeUndefined();
+    expect(subOf(state, 'T2').status).toBe('stopped');
+  });
+
+  it('a nested card is matched by task id through the sub-agent adapters', () => {
+    let { state } = run([
+      agentUse('T1', { description: 'Outer', prompt: 'p' }),
+      agentUse('T2', { description: 'Inner', prompt: 'q', run_in_background: true }, 'T1'),
+      sdk({ type: 'user', parent_tool_use_id: 'T1', message: { content: [{ type: 'tool_result', tool_use_id: 'T2', content: 'Async agent launched successfully.\nagentId: ainner' }] } }),
+    ]);
+    const note = '<task-notification>\n<task-id>ainner</task-id>\n<status>failed</status>\n<summary>x</summary>\n</task-notification>';
+    state = run([sdk({ type: 'user', parent_tool_use_id: 'T1', message: { role: 'user', content: note } })], state).state;
+    expect(state.sub?.get('T1')?.items.get('T2')).toMatchObject({ status: 'failed' });
+  });
+
+  it('stopRunningCards stops main and nested running cards and emits them', () => {
+    const { state } = run([
+      agentUse('T1', { description: 'Outer', prompt: 'p' }),
+      agentUse('T2', { description: 'Inner', prompt: 'q' }, 'T1'),
+      agentUse('T3', { description: 'Done one', prompt: 'r' }),
+      toolResult('T3', 'Report.\nagentId: a3'),
+    ]);
+    const r = stopRunningCards(state, 9000);
+    expect(subOf(r.state, 'T1')).toMatchObject({ status: 'stopped', endedAt: 9000 });
+    expect(subOf(r.state, 'T3').status).toBe('done');
+    expect(r.state.sub?.get('T1')?.items.get('T2')).toMatchObject({ status: 'stopped' });
+    expect(r.events).toContainEqual({ type: 'items', items: [expect.objectContaining({ id: 'T1', status: 'stopped' })] });
+    expect(r.events).toContainEqual({ type: 'subItems', toolUseId: 'T1', items: [expect.objectContaining({ id: 'T2', status: 'stopped' })] });
+  });
+
+  it('sub-agent items are trimmed and capped; dropped ones are counted', () => {
+    const msgs: SDKMessage[] = [agentUse('T1', { description: 'Big', prompt: 'p' })];
+    for (let i = 0; i < SUB_ITEMS_MAX + 20; i++) {
+      msgs.push(sdk({ type: 'assistant', parent_tool_use_id: 'T1', message: { content: [{ type: 'tool_use', id: `w${i}`, name: 'Write', input: { file_path: '/w/a.ts', content: 'x'.repeat(5000) } }] } }));
+    }
+    const { state, events } = run(msgs);
+    const sub = state.sub?.get('T1');
+    expect(sub?.items.size).toBe(SUB_ITEMS_MAX);
+    expect(sub?.dropped).toBe(20);
+    expect(sub?.items.has('w0')).toBe(false);
+    const w = sub?.items.get(`w${SUB_ITEMS_MAX + 19}`);
+    expect(w?.kind === 'tool' && String(w.input['content']).length).toBeLessThanOrEqual(401);
+    const emitted = events.flatMap((e) => (e.type === 'subItems' ? e.items : []));
+    expect(emitted.every((i) => i.kind !== 'tool' || String(i.input['content']).length <= 401)).toBe(true);
+    expect(subOf(state, 'T1').toolUses).toBe(SUB_ITEMS_MAX + 20);
+  });
+
+  it('pruneSubAdapters keeps running sub-agents and the 8 most recently finished', () => {
+    const msgs: SDKMessage[] = [];
+    for (let i = 0; i < 12; i++) {
+      msgs.push(agentUse(`T${i}`, { description: `d${i}`, prompt: 'p' }));
+      msgs.push(sdk({ type: 'assistant', parent_tool_use_id: `T${i}`, message: { content: [{ type: 'text', text: 'hi' }] } }));
+    }
+    let { state } = run(msgs);
+    for (let i = 0; i < 10; i++) state = run([toolResult(`T${i}`, 'Report.')], state, 1000 + i).state;
+    const pruned = pruneSubAdapters(state);
+    const keys = [...(pruned.sub?.keys() ?? [])].sort();
+    expect(keys).toEqual(['T10', 'T11', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8', 'T9'].sort());
   });
 });

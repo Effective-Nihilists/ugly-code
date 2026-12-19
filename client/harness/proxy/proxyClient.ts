@@ -19,6 +19,7 @@ import type {
   ProxySnapshot,
   ProxyState,
   RecoveryPoint,
+  SubagentItem,
   UndoPreview,
   UndoResult,
 } from '../../../shared/harness/types';
@@ -248,8 +249,14 @@ export function applyProxyEvent(s: ProxySnapshot, e: ProxyEvent): ProxySnapshot 
       return { ...s, usage: { ...s.usage, ...e.usage } };
     case 'meta':
       return { ...s, slashCommands: e.slashCommands, model: e.model || s.model };
-    case 'subItems':
-      // A sub-agent's own messages: only its history view listens for them.
-      return s;
+    case 'subItems': {
+      // A sub-agent's own messages are for its history view; only the cards of agents it
+      // started matter here (the header's running count).
+      const cards = e.items.filter((i): i is SubagentItem => i.kind === 'subagent');
+      if (!cards.length) return s;
+      const byId = new Map((s.nestedAgents ?? []).map((c) => [c.id, c]));
+      for (const c of cards) byId.set(c.id, c);
+      return { ...s, nestedAgents: [...byId.values()] };
+    }
   }
 }

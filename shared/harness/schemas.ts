@@ -108,6 +108,7 @@ export const ProxySnapshotSchema = z.object({
   queued: z.array(z.string()),
   error: z.string().optional(),
   warning: z.string().optional(),
+  nestedAgents: z.array(SubagentItemSchema).optional(),
 });
 
 export const ProxyEventSchema = z.discriminatedUnion('type', [
@@ -239,7 +240,7 @@ export const SubagentMetaSchema = z.object({
   path: z.string(),
 });
 export const SubagentHistoryReplySchema = z.union([
-  z.object({ meta: SubagentMetaSchema.nullable(), items: z.array(ChatItemSchema), omitted: z.number() }),
+  z.object({ meta: SubagentMetaSchema.nullable(), items: z.array(ChatItemSchema), omitted: z.number(), bytes: z.number() }),
   z.object({ error: z.string() }),
 ]);
 

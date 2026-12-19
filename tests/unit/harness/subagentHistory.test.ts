@@ -1,10 +1,12 @@
-import { appendFileSync, copyFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { projectSlug } from '../../../client/harness/index/sessionDisk';
 import {
   clearSubagentCache,
   findSubagent,
+  findSubagentDir,
   readSubagentItems,
   subagentCacheStats,
 } from '../../../client/harness/index/subagentHistory';
@@ -124,5 +126,72 @@ describe('readSubagentItems', () => {
   it('a missing file reads as empty', async () => {
     const r = await readSubagentItems(join(tmpdir(), 'nope-agent.jsonl'));
     expect(r).toEqual({ items: [], omitted: 0, bytes: 0 });
+  });
+});
+
+describe('findSubagentDir', () => {
+  const SID = 'sess-1234';
+  function config(): string {
+    return mkdtempSync(join(tmpdir(), 'cfg-'));
+  }
+  function makeSession(cfg: string, slug: string): string {
+    const d = join(cfg, 'projects', slug, SID, 'subagents');
+    mkdirSync(d, { recursive: true });
+    return d;
+  }
+
+  it('uses the slug of cwd', async () => {
+    const cfg = config();
+    const d = makeSession(cfg, projectSlug('/w/app'));
+    expect(await findSubagentDir(cfg, '/w/app', SID)).toBe(d);
+  });
+
+  it('a long cwd uses the hashed slug', async () => {
+    const cfg = config();
+    const long = '/w/' + 'x'.repeat(260);
+    const d = makeSession(cfg, projectSlug(long));
+    expect(await findSubagentDir(cfg, long, SID)).toBe(d);
+  });
+
+  it('follows symlinks (the CLI may have recorded the real path, e.g. /private/tmp)', async () => {
+    const cfg = config();
+    const real = realpathSync(mkdtempSync(join(tmpdir(), 'real-')));
+    const link = join(mkdtempSync(join(tmpdir(), 'lnk-')), 'link');
+    symlinkSync(real, link);
+    const d = makeSession(cfg, projectSlug(real));
+    expect(await findSubagentDir(cfg, link, SID)).toBe(d);
+  });
+
+  it('falls back to any project folder that holds the session', async () => {
+    const cfg = config();
+    const d = makeSession(cfg, '-somewhere-else');
+    expect(await findSubagentDir(cfg, '/w/app', SID)).toBe(d);
+    expect(await findSubagentDir(cfg, '/w/app', 'no-such-session')).toBeNull();
+  });
+});
+
+describe('reads: bytes and memo', () => {
+  it('reports bytes so the view can stop polling a file that stopped growing', async () => {
+    const dir = folder();
+    const r = await readSubagentItems(join(dir, `agent-${AGENT}.jsonl`));
+    expect(r.bytes).toBeGreaterThan(0);
+  });
+
+  it('remembers toolUseId -> agentId per folder', async () => {
+    const dir = folder();
+    expect(await findSubagent(dir, 'toolu_missing')).toBeNull();
+    expect(subagentCacheStats().metaReads).toBe(3);
+    const before = subagentCacheStats().metaReads;
+    expect((await findSubagent(dir, TOOL))?.agentId).toBe(AGENT);
+    expect(subagentCacheStats().metaReads - before).toBe(1);
+  });
+
+  it('a line longer than a read chunk is still parsed once complete', async () => {
+    const dir = folder();
+    const path = join(dir, 'agent-long.jsonl');
+    writeFileSync(path, rec({ type: 'user', uuid: 'u1', message: { role: 'user', content: 'z'.repeat(3 * 1024 * 1024) } }));
+    const r = await readSubagentItems(path);
+    expect(r.items).toHaveLength(1);
+    expect(r.items[0]?.kind === 'user' && r.items[0].text.length).toBeLessThanOrEqual(20001);
   });
 });

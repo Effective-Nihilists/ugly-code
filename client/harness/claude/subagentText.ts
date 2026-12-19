@@ -14,8 +14,10 @@ export interface AgentToolResult {
 }
 
 export interface TaskNotification {
-  taskId?: string;
-  toolUseId: string;
+  /** One or more: a resumed session closes several unfinished agents in one notice. */
+  taskIds: string[];
+  /** Absent on many notices (about a fifth on this machine); match by task id then. */
+  toolUseId?: string;
   status: SubagentStatus;
   result?: string;
   toolUses?: number;
@@ -69,18 +71,24 @@ export function notificationStatus(s: string): SubagentStatus | null {
   return null;
 }
 
-/** A `<task-notification>` record, or null when the text is not one. */
+/**
+ * A `<task-notification>` record, or null when the text is not one or says nothing
+ * about a status (a Monitor event). An agent another agent messaged after it stopped
+ * says it "is working again" with no status: that is running.
+ */
 export function parseTaskNotification(text: string): TaskNotification | null {
   const t = text.trim();
   if (!t.startsWith('<task-notification>')) return null;
   const toolUseId = tag(t, 'tool-use-id')?.trim();
-  const status = notificationStatus(tag(t, 'status')?.trim() ?? '');
-  if (toolUseId === undefined || toolUseId === '' || status === null) return null;
-  const taskId = tag(t, 'task-id')?.trim();
+  const rawStatus = tag(t, 'status')?.trim();
+  const summary = tag(t, 'summary') ?? '';
+  const status = rawStatus !== undefined ? notificationStatus(rawStatus) : /\bis working again\b/.test(summary) ? 'running' : null;
+  const taskIds = [...t.matchAll(/<task-id>([\s\S]*?)<\/task-id>/g)].map((m) => m[1].trim()).filter((x) => x !== '');
+  if (status === null || (taskIds.length === 0 && !toolUseId)) return null;
   const result = tag(t, 'result');
   return {
-    ...(taskId ? { taskId } : {}),
-    toolUseId,
+    taskIds,
+    ...(toolUseId ? { toolUseId } : {}),
     status,
     ...(result !== undefined && result.trim() !== '' ? { result: capReport(result) } : {}),
     ...usageOf(t),

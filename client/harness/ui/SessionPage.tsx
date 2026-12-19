@@ -22,7 +22,7 @@ import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 import { UndoConfirm } from './UndoConfirm';
 import { useFavorites } from './useFavorites';
 import { SessionPanel } from './SessionPanel';
-import { runningSubagents } from './subagentModel';
+import { sessionRunningAgents, shownSubagent } from './subagentModel';
 import { SubagentView } from './SubagentView';
 import { readPanelOpen, SessionFrameContext, useMediaQuery, writePanelOpen, type SessionFrame } from './sessionFrame';
 import { useMarkSeenWhileLooking } from './useSeen';
@@ -37,11 +37,31 @@ const ParamsSchema = z.object({
   new: z.string().optional(),
   tab: z.enum(['chat', 'code', 'changes']).optional(),
   /** A sub-agent's read-only history (its Agent tool_use id). */
-  agent: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/).optional(),
+  agent: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/).optional().catch(undefined),
 });
 
 /** Wide enough for the session list beside the page. */
 const DESKTOP_QUERY = '(min-width: 1000px)';
+
+// Which sub-agent view this tab pushed onto history, so its Back can pop it (a view
+// opened from a link or a reload has nothing to pop and replaces instead).
+const AGENT_PUSHED_KEY = 'harness.agentPushed';
+function markAgentPushed(id: string): void {
+  try {
+    sessionStorage.setItem(AGENT_PUSHED_KEY, id);
+  } catch {
+    // storage blocked: Back replaces instead
+  }
+}
+function takeAgentPushed(id: string): boolean {
+  try {
+    const hit = sessionStorage.getItem(AGENT_PUSHED_KEY) === id;
+    sessionStorage.removeItem(AGENT_PUSHED_KEY);
+    return hit;
+  } catch {
+    return false;
+  }
+}
 
 /** The page beside the side panel. Theme and safe area come from the Frame around it. */
 function Shell({ children }: { children: React.ReactNode }): React.ReactElement {
@@ -198,18 +218,20 @@ function Loaded({
   const compact = useIsPhone();
   // Looked at: on open, on focus, and whenever a turn ends while this page is in view.
   useMarkSeenWhileLooking(sessionId, `${turnEnds}:${snap?.state ?? ''}`);
-  const agents = React.useMemo(() => runningSubagents(snap?.items ?? []), [snap?.items]);
+  const agents = React.useMemo(() => (snap === null ? [] : sessionRunningAgents(snap)), [snap]);
   const openAgent = React.useCallback(
     (id: string) => {
       setTab('chat');
+      markAgentPushed(id);
       router.push('s/:sessionId', { sessionId, cwd, agent: id });
     },
     [router, sessionId, cwd],
   );
   const agentCard = React.useMemo(() => {
-    const it = agent === undefined ? undefined : snap?.items.find((i) => i.id === agent);
-    return it?.kind === 'subagent' ? it : undefined;
-  }, [agent, snap?.items]);
+    if (agent === undefined || snap === null) return undefined;
+    const it = snap.items.find((i) => i.id === agent) ?? snap.nestedAgents?.find((i) => i.id === agent);
+    return it?.kind === 'subagent' ? shownSubagent(it, snap.state) : undefined;
+  }, [agent, snap]);
   const running = snap !== null && (snap.state === 'running' || snap.state === 'needs_you' || snap.queued.length > 0);
 
   // Once the first message exists the session is on disk: drop ?new=1, so a reopen resumes it.
@@ -364,7 +386,9 @@ function Loaded({
                 handle={handle}
                 parentTitle={title}
                 onBack={() => {
-                  router.replace('s/:sessionId', { sessionId, cwd });
+                  // Opened from this page: go back, so Back does not land on the agent again.
+                  if (takeAgentPushed(agent)) router.back();
+                  else router.replace('s/:sessionId', { sessionId, cwd });
                 }}
                 onOpen={openAgent}
               />

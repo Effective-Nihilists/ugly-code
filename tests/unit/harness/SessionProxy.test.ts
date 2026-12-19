@@ -1,6 +1,6 @@
 import type { Options, PermissionResult, SDKMessage, SDKUserMessage, SessionMessage } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { SessionProxy, type ProxyDeps, type QueryLike } from '../../../client/harness/proxy/SessionProxy';
+import { IDLE_STOP_MS, SessionProxy, SUBAGENT_IDLE_CEILING_MS, type ProxyDeps, type QueryLike } from '../../../client/harness/proxy/SessionProxy';
 import type { ProxyEvent, ProxyState } from '../../../shared/harness/types';
 
 type CanUse = NonNullable<Options['canUseTool']>;
@@ -494,6 +494,15 @@ describe('SessionProxy sub-agents', () => {
     expect(h.events.some((e) => e.type === 'subItems' && e.toolUseId === 'T1')).toBe(true);
   });
 
+  it('attach() lists cards started by sub-agents as nestedAgents', async () => {
+    const h = harness();
+    await h.proxy.start();
+    h.feed(agentUse('T1'));
+    h.feed(sdk({ type: 'assistant', parent_tool_use_id: 'T1', message: { content: [{ type: 'tool_use', id: 'T2', name: 'Agent', input: { description: 'Inner', prompt: 'q' } }] } }));
+    await flush();
+    expect(h.proxy.attach().nestedAgents?.map((a) => [a.id, a.status])).toEqual([['T2', 'running']]);
+  });
+
   it('subagent() returns [] for an unknown id', async () => {
     const h = harness();
     await h.proxy.start();
@@ -569,5 +578,88 @@ describe('presence (push notifications)', () => {
     await h.proxy.start();
     h.proxy.ping();
     expect(h.proxy.presence(1000)).toEqual({ lookingNow: false, remoteViewers: 0 });
+  });
+});
+
+describe('SessionProxy sub-agents: review fixes', () => {
+  const agentUse = (id: string, bg = false) =>
+    sdk({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id, name: 'Agent', input: { description: 'Fix it', prompt: 'p', run_in_background: bg } }] } });
+
+  it('when the stream ends, running cards become stopped and are emitted', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('go');
+    h.feed(agentUse('T1'));
+    await flush();
+    h.endNow();
+    await flush();
+    const card = h.proxy.attach().items.find((i) => i.id === 'T1');
+    expect(card).toMatchObject({ kind: 'subagent', status: 'stopped' });
+    expect(h.events.some((e) => e.type === 'items' && e.items.some((i) => i.id === 'T1' && i.kind === 'subagent' && i.status === 'stopped'))).toBe(true);
+  });
+
+  it('does not exit while a sub-agent runs (up to 2 hours), and sub-agent messages count as activity', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('go');
+    h.feed(agentUse('T1', true));
+    h.feed(sdk({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'T1', content: 'Async agent launched successfully.\nagentId: a1' }] } }));
+    h.feed(result());
+    await flush();
+    expect(h.proxy.attach().state).toBe('idle');
+    // Idle, but a background agent still runs: no exit at 15 minutes...
+    expect(h.proxy.shouldExit(1000 + IDLE_STOP_MS + 1)).toBe(false);
+    // ...until the 2-hour ceiling with nothing heard.
+    expect(h.proxy.shouldExit(1000 + SUBAGENT_IDLE_CEILING_MS + 1)).toBe(true);
+    // A sub-agent message is activity.
+    h.advance(SUBAGENT_IDLE_CEILING_MS);
+    h.feed(sdk({ type: 'assistant', parent_tool_use_id: 'T1', message: { content: [{ type: 'text', text: 'still going' }] } }));
+    await flush();
+    expect(h.proxy.shouldExit(1000 + SUBAGENT_IDLE_CEILING_MS + 60_000)).toBe(false);
+  });
+
+  it('a turn the CLI starts by itself (background completion while idle) is turn n+1 with its own snapshot', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('go');
+    h.feed(result());
+    await flush();
+    expect(h.proxy.attach().turn).toBe(1);
+    expect(h.proxy.attach().state).toBe('idle');
+    // The notice arrives as a user record, then Claude answers on its own.
+    h.feed(sdk({ type: 'user', origin: { kind: 'task-notification' }, parent_tool_use_id: null, message: { role: 'user', content: '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>x</summary>\n</task-notification>' } }));
+    h.feed(sdk({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text: 'The agent finished.' }] } }));
+    await flush();
+    expect(h.proxy.attach().state).toBe('running');
+    expect(h.proxy.attach().turn).toBe(2);
+    expect(h.order).toContain('snapshot:2');
+    const said = h.proxy.attach().items.find((i) => i.kind === 'assistant' && i.text === 'The agent finished.');
+    expect(said?.turn).toBe(2);
+    h.feed(result());
+    await flush();
+    expect(h.proxy.attach().state).toBe('idle');
+    expect(h.proxy.attach().items.some((i) => i.id === 'turnEnd-2')).toBe(true);
+    expect(h.order.indexOf('snapshot:2')).toBeLessThan(h.order.indexOf('end:2'));
+    // A sub-agent's own message while idle does not start a turn.
+    h.feed(sdk({ type: 'assistant', parent_tool_use_id: 'T9', message: { content: [{ type: 'text', text: 'sub' }] } }));
+    await flush();
+    expect(h.proxy.attach().state).toBe('idle');
+  });
+
+  it('keeps only running sub-agents and the most recently finished ones in memory', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('go');
+    for (let i = 0; i < 12; i++) {
+      h.feed(agentUse(`T${i}`));
+      h.feed(sdk({ type: 'assistant', parent_tool_use_id: `T${i}`, message: { content: [{ type: 'text', text: 'hi' }] } }));
+    }
+    for (let i = 0; i < 12; i++) {
+      h.advance(10);
+      h.feed(sdk({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: `T${i}`, content: 'Report.' }] } }));
+    }
+    await flush();
+    expect(h.proxy.subagent('T0').items).toEqual([]);
+    expect(h.proxy.subagent('T11').items.length).toBe(1);
   });
 });

@@ -143,7 +143,7 @@ export function createRemoteHost(o: {
 
   const onProxyEvent = (sessionId: string, e: ProxyEvent): void => {
     const l = leases.get(sessionId);
-    if (!l) return;
+    if (!l || e.type === 'subItems') return; // sub-agent messages stay on this computer
     if (e.type === 'streaming') {
       l.streamText = e.text;
       if (l.streamTimer !== null) return;

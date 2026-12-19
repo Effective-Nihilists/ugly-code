@@ -50,9 +50,17 @@ describe('applyProxyEvent', () => {
     expect(s.items[1]).toMatchObject({ text: 'yy' });
     expect(s.turn).toBe(1);
   });
-  it('ignores subItems (they belong to a sub-agent view)', () => {
+  it('ignores subItems without sub-agent cards (they belong to a sub-agent view)', () => {
     const s = snap();
     expect(applyProxyEvent(s, { type: 'subItems', toolUseId: 'T1', items: [{ kind: 'user', id: 'q', turn: 1, text: 'x' }] })).toBe(s);
+  });
+  it('subItems with sub-agent cards update nestedAgents (and nothing else)', () => {
+    const nested = { kind: 'subagent' as const, id: 'T2', turn: 0, description: 'Inner', prompt: 'p', background: false, status: 'running' as const, toolUses: 0 };
+    let s = applyProxyEvent(snap(), { type: 'subItems', toolUseId: 'T1', items: [nested, { kind: 'user', id: 'q', turn: 1, text: 'x' }] });
+    expect(s.nestedAgents).toEqual([nested]);
+    expect(s.items).toEqual([]);
+    s = applyProxyEvent(s, { type: 'subItems', toolUseId: 'T1', items: [{ ...nested, status: 'done' }] });
+    expect(s.nestedAgents).toEqual([{ ...nested, status: 'done' }]);
   });
   it('pending replaces', () => {
     const p = { id: '1', toolName: 'Bash', input: {}, askedAt: 1, canAlwaysAllow: false };

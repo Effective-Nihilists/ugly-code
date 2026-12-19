@@ -16,8 +16,7 @@ import {
   SetFavoritePayloadSchema,
   SubagentHistoryPayloadSchema,
 } from '../../../shared/harness/schemas';
-import { claudeProjectDir } from './sessionDisk';
-import { findSubagent, readSubagentItems } from './subagentHistory';
+import { findSubagent, findSubagentDir, readSubagentItems } from './subagentHistory';
 import { FindReposPayloadSchema, PathPayloadSchema } from '../../../shared/harness/folderSchemas';
 import { createFolderService } from './folderService';
 import { handleCommits, handleDiff, handleRepos, handleTurns } from '../git/changesQueries';
@@ -141,11 +140,13 @@ defineTask({
       if (!r.success) return { error: 'Invalid subagentHistory request' };
       const { cwd, sessionId, toolUseId, agentId } = r.data;
       try {
-        const dir = join(claudeProjectDir(deps.home, cwd), sessionId, 'subagents');
-        const meta = await findSubagent(dir, toolUseId, agentId);
-        if (meta === null) return { meta: null, items: [], omitted: 0 };
+        const custom = process.env.CLAUDE_CONFIG_DIR?.trim();
+        const configRoot = custom !== undefined && custom !== '' ? custom : join(deps.home, '.claude');
+        const dir = await findSubagentDir(configRoot, cwd, sessionId);
+        const meta = dir === null ? null : await findSubagent(dir, toolUseId, agentId);
+        if (meta === null) return { meta: null, items: [], omitted: 0, bytes: 0 };
         const h = await readSubagentItems(meta.path);
-        return { meta, items: h.items, omitted: h.omitted };
+        return { meta, items: h.items, omitted: h.omitted, bytes: h.bytes };
       } catch (e) {
         return { error: e instanceof Error ? e.message : String(e) };
       }

@@ -49,6 +49,7 @@ const HISTORY: Record<string, unknown> = {
       { kind: 'assistant', id: 'd-a', turn: 1, text: '## Finding\n\nDuplicates get through when the phone number has **spaces**. `dedupe.ts` compares raw strings.' },
     ],
     omitted: 0,
+    bytes: 1200,
   },
   [RUN]: {
     meta: { agentId: 'arun', toolUseId: RUN, description: 'Fix the webhook', agentType: 'general-purpose', model: 'opus', background: true, finished: false, path: '/x/agent-arun.jsonl' },
@@ -57,6 +58,7 @@ const HISTORY: Record<string, unknown> = {
       { kind: 'tool', id: 'r-t1', turn: 1, name: 'Edit', input: { file_path: '/w/overhaul/server/leads/metaWebhook.ts' }, status: 'done', paths: [] },
     ],
     omitted: 0,
+    bytes: 1200,
   },
 };
 
@@ -106,7 +108,7 @@ async function install(page: Page): Promise<void> {
             if (payload.method === 'subagentHistory') {
               const id = payload.payload?.toolUseId ?? '';
               const h = (history as Record<string, unknown>)[id];
-              return Promise.resolve(h ?? { meta: null, items: [], omitted: 0 });
+              return Promise.resolve(h ?? { meta: null, items: [], omitted: 0, bytes: 0 });
             }
             if (payload.method === 'list') return Promise.resolve([]);
             if (payload.method === 'listFavorites') return Promise.resolve({ ids: [] });
@@ -238,5 +240,16 @@ test('a running sub-agent: live items arrive, Stop asks the proxy, the transcrip
   await expect
     .poll(async () => (await callsOf(page)).filter((c) => c.payload?.method === 'subagentHistory').length, { timeout: 10_000 })
     .toBeGreaterThan(1);
+  expect(errors).toEqual([]);
+});
+
+test('an unknown agent id says so; a malformed one opens the chat', async ({ page }) => {
+  const errors = errorsOf(page);
+  await install(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&agent=toolu_nope`);
+  await expect(page.locator('[data-id="subagent-no-transcript"]')).toHaveText('Agent not found in this session.');
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&agent=${encodeURIComponent('../../x')}`);
+  await expect(page.locator('[data-id="user-u1"]')).toBeVisible();
+  await expect(page.locator('[data-id="subagent-view"]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });

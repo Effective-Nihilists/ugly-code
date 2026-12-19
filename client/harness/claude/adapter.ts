@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { resolveInCwd } from '../../../shared/harness/paths';
 import { isInjectedUserText } from '../../../shared/harness/title';
 import type { ChatItem, ProxyEvent, SubagentItem, SubagentStatus, UsageInfo } from '../../../shared/harness/types';
+import { trimItem } from './trimItems';
 import { capReport, isTaskNotificationText, notificationStatus, parseAgentToolResult, parseTaskNotification } from './subagentText';
 
 export interface AdapterState {
@@ -21,7 +22,14 @@ export interface AdapterState {
   tasks?: Map<string, string>;
   /** Clock for live messages (epoch ms); stored records carry their own timestamp. */
   now?: number;
+  /** Sub-agent adapters only: oldest items dropped to stay under SUB_ITEMS_MAX. */
+  dropped?: number;
 }
+
+/** Items kept per sub-agent; older ones are only in its transcript. */
+export const SUB_ITEMS_MAX = 300;
+/** Finished sub-agents whose items stay in memory (the view falls back to the transcript). */
+export const FINISHED_SUBS_KEPT = 8;
 
 export function initialAdapterState(turn = 0): AdapterState {
   return { turn, items: new Map(), streaming: '' };
@@ -220,7 +228,14 @@ function subagentFromUse(id: string, turn: number, input: Record<string, unknown
 
 /** Settle a card: a status other than running stamps endedAt once. */
 function settle(prev: SubagentItem, status: SubagentStatus, at: number | undefined): SubagentItem {
-  const ended = status !== 'running' && prev.status === 'running' && at !== undefined ? { endedAt: at } : {};
+  if (status === 'running') {
+    // Running again (a message after it stopped): the old end no longer holds.
+    const { endedAt: _e, durationMs: _d, ...rest } = prev;
+    void _e;
+    void _d;
+    return { ...rest, status };
+  }
+  const ended = prev.status === 'running' && at !== undefined ? { endedAt: at } : {};
   return { ...prev, status, ...ended };
 }
 
@@ -229,19 +244,56 @@ function settle(prev: SubagentItem, status: SubagentStatus, at: number | undefin
  * sub-agent's own chat when it was started by another sub-agent (a `subItems` event).
  */
 function updateCard(s: AdapterState, id: string, fn: (c: SubagentItem) => SubagentItem): Out {
-  const main = s.items.get(id);
-  if (main?.kind === 'subagent') return withItems(s, [fn(main)]);
+  return updateCards(s, (c) => c.id === id, fn);
+}
+
+/** Update every card matching `pred`, in the main chat and in every sub-agent's chat. */
+function updateCards(s: AdapterState, pred: (c: SubagentItem) => boolean, fn: (c: SubagentItem) => SubagentItem): Out {
+  const mainChanged: ChatItem[] = [];
+  for (const it of s.items.values()) if (it.kind === 'subagent' && pred(it)) mainChanged.push(fn(it));
+  let out: Out = mainChanged.length ? withItems(s, mainChanged) : { state: s, events: [] };
   for (const [key, sub] of s.sub ?? []) {
-    const it = sub.items.get(id);
-    if (it?.kind !== 'subagent') continue;
-    const next = fn(it);
+    const changed: SubagentItem[] = [];
+    for (const it of sub.items.values()) if (it.kind === 'subagent' && pred(it)) changed.push(fn(it));
+    if (!changed.length) continue;
     const items = new Map(sub.items);
-    items.set(id, next);
-    const all = new Map(s.sub);
+    for (const c of changed) items.set(c.id, c);
+    const all = new Map(out.state.sub);
     all.set(key, { ...sub, items });
-    return { state: { ...s, sub: all }, events: [{ type: 'subItems', toolUseId: key, items: [next] }] };
+    out = { state: { ...out.state, sub: all }, events: [...out.events, { type: 'subItems', toolUseId: key, items: changed }] };
   }
-  return { state: s, events: [] };
+  return out;
+}
+
+/** The stream ended: every card still running (main and nested) is stopped. */
+export function stopRunningCards(s: AdapterState, at: number): Out {
+  return updateCards(s, (c) => c.status === 'running', (c) => settle(c, 'stopped', at));
+}
+
+/** Drop sub-agent adapters except running ones and the FINISHED_SUBS_KEPT most recently finished. */
+export function pruneSubAdapters(s: AdapterState): AdapterState {
+  if (!s.sub || s.sub.size <= FINISHED_SUBS_KEPT) return s;
+  const cards = new Map<string, SubagentItem>();
+  const collect = (items: Map<string, ChatItem>): void => {
+    for (const it of items.values()) if (it.kind === 'subagent') cards.set(it.id, it);
+  };
+  collect(s.items);
+  for (const sub of s.sub.values()) collect(sub.items);
+  const finished: { key: string; at: number; n: number }[] = [];
+  const keep = new Set<string>();
+  let n = 0;
+  for (const key of s.sub.keys()) {
+    const c = cards.get(key);
+    if (c === undefined || c.status === 'running') keep.add(key);
+    else finished.push({ key, at: c.endedAt ?? c.startedAt ?? 0, n });
+    n++;
+  }
+  // Most recently finished first; on a tie, the one started later.
+  finished.sort((a, b) => b.at - a.at || b.n - a.n);
+  for (const f of finished.slice(0, FINISHED_SUBS_KEPT)) keep.add(f.key);
+  if (keep.size === s.sub.size) return s;
+  const sub = new Map([...s.sub].filter(([k]) => keep.has(k)));
+  return { ...s, sub };
 }
 
 function merge(a: Out, b: Out): Out {
@@ -319,11 +371,16 @@ function onUser(s: AdapterState, raw: unknown): Out {
     const n = parseTaskNotification(text);
     const base = changed.length ? withItems(s, changed) : { state: s, events: [] };
     if (n === null) return base;
+    const ids = new Set(n.taskIds);
+    // By tool-use id when the notice has one; else by the task id, which for agents is the agent id.
+    const match = (c: SubagentItem): boolean =>
+      n.toolUseId !== undefined ? c.id === n.toolUseId : ids.has(c.agentId ?? '') || ids.has(c.taskId ?? '');
+    const single = n.taskIds.length === 1 ? n.taskIds[0] : undefined;
     return merge(
       base,
-      updateCard(base.state, n.toolUseId, (c) => ({
+      updateCards(base.state, match, (c) => ({
         ...settle(c, n.status, at),
-        ...(n.taskId !== undefined ? { taskId: n.taskId } : {}),
+        ...(single !== undefined && c.taskId === undefined ? { taskId: single } : {}),
         ...(n.result !== undefined ? { report: n.result, activity: oneLine(n.result) } : {}),
         ...(n.toolUses !== undefined ? { toolUses: n.toolUses } : {}),
         ...(n.durationMs !== undefined ? { durationMs: n.durationMs } : {}),
@@ -523,15 +580,29 @@ function onSubMessage(s: AdapterState, parentId: string, msg: unknown): Out {
   if (typeof msg !== 'object' || msg === null) return { state: s, events: [] };
   const prev = s.sub?.get(parentId) ?? { ...initialAdapterState(), ...(s.cwd !== undefined ? { cwd: s.cwd } : {}) };
   const inner = reduceUnknown({ ...prev, ...(s.now !== undefined ? { now: s.now } : {}) }, { ...msg, parent_tool_use_id: null, parent_agent_id: null });
+  // Kept and sent trimmed, at most SUB_ITEMS_MAX per sub-agent.
+  const items = new Map(inner.state.items);
+  const trimmedEvents: ChatItem[][] = [];
+  for (const e of inner.events) {
+    if (e.type !== 'items') continue;
+    const t = e.items.map(trimItem);
+    for (const it of t) items.set(it.id, it);
+    trimmedEvents.push(t);
+  }
+  let dropped = inner.state.dropped ?? 0;
+  for (const k of items.keys()) {
+    if (items.size <= SUB_ITEMS_MAX) break;
+    items.delete(k);
+    dropped++;
+  }
   const sub = new Map(s.sub);
-  sub.set(parentId, inner.state);
+  sub.set(parentId, { ...inner.state, items, ...(dropped ? { dropped } : {}) });
   let out: Out = { state: { ...s, sub }, events: [] };
   let newTools = 0;
   let activity: string | undefined;
-  for (const e of inner.events) {
-    if (e.type !== 'items') continue;
-    out.events.push({ type: 'subItems', toolUseId: parentId, items: e.items });
-    for (const it of e.items) {
+  for (const t of trimmedEvents) {
+    out.events.push({ type: 'subItems', toolUseId: parentId, items: t });
+    for (const it of t) {
       if (prev.items.has(it.id)) continue;
       if (it.kind === 'tool') {
         newTools++;

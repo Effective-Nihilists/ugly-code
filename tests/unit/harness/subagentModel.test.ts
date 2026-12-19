@@ -4,6 +4,8 @@ import {
   formatElapsed,
   mergeSubagentItems,
   runningSubagents,
+  sessionRunningAgents,
+  shownSubagent,
   statusLabel,
   subagentKindLine,
   viewItems,
@@ -79,5 +81,17 @@ describe('subagentModel', () => {
     const withPrompt: ChatItem[] = [{ kind: 'user', id: 'u', turn: 1, text: 'Please fix the bug.' }, { kind: 'assistant', id: 'a', turn: 1, text: 'Done.' }];
     expect(viewItems(withPrompt, c)).toEqual(withPrompt);
     expect(viewItems(withPrompt, undefined)).toEqual(withPrompt);
+  });
+
+  it('shownSubagent shows a running card as stopped once the session failed', () => {
+    expect(shownSubagent(card(), 'error').status).toBe('stopped');
+    expect(shownSubagent(card(), 'running').status).toBe('running');
+    expect(shownSubagent(card({ status: 'done' }), 'error').status).toBe('done');
+  });
+
+  it('sessionRunningAgents includes nested cards and nothing after an error', () => {
+    const base = { items: [card({ id: 'a' }), card({ id: 'b', status: 'done' })], nestedAgents: [card({ id: 'n' }), card({ id: 'm', status: 'failed' })] };
+    expect(sessionRunningAgents({ ...base, state: 'running' }).map((c) => c.id)).toEqual(['a', 'n']);
+    expect(sessionRunningAgents({ ...base, state: 'error' })).toEqual([]);
   });
 });

@@ -1,8 +1,19 @@
 // Pure helpers for sub-agent cards and the read-only sub-agent view.
-import type { ChatItem, SubagentItem, SubagentStatus } from '../../../shared/harness/types';
+import type { ChatItem, ProxySnapshot, ProxyState, SubagentItem, SubagentStatus } from '../../../shared/harness/types';
 
 export function runningSubagents(items: ChatItem[]): SubagentItem[] {
   return items.filter((i): i is SubagentItem => i.kind === 'subagent' && i.status === 'running');
+}
+
+/** A card as shown: once the session has failed nothing of it runs any more. */
+export function shownSubagent(c: SubagentItem, state: ProxyState): SubagentItem {
+  return state === 'error' && c.status === 'running' ? { ...c, status: 'stopped' } : c;
+}
+
+/** Every running sub-agent of a session, the ones started by sub-agents too. */
+export function sessionRunningAgents(snap: Pick<ProxySnapshot, 'items' | 'state' | 'nestedAgents'>): SubagentItem[] {
+  if (snap.state === 'error') return [];
+  return [...runningSubagents(snap.items), ...runningSubagents(snap.nestedAgents ?? [])];
 }
 
 /** How long it ran (or has been running); undefined when no start time is known. */

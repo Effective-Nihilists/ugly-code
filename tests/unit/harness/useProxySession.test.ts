@@ -125,6 +125,17 @@ describe('createSessionController', () => {
     c.dispose();
   });
 
+  it('a nested sub-agent card in subItems updates nestedAgents', async () => {
+    const h = fakeHandle(async () => snap());
+    const s = setup(h);
+    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: true }, s.deps, (v) => s.views.push(v));
+    c.start();
+    await flush();
+    h.emit({ type: 'subItems', toolUseId: 'T1', items: [{ kind: 'subagent', id: 'T2', turn: 0, description: 'Inner', prompt: 'p', background: false, status: 'running', toolUses: 0 }] });
+    expect(s.last().snap?.nestedAgents?.map((a) => a.id)).toEqual(['T2']);
+    c.dispose();
+  });
+
   it('events arriving before attach resolves are not lost and attach is refreshed', async () => {
     let n = 0;
     const h = fakeHandle(async () => {

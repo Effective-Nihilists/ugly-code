@@ -12,9 +12,24 @@ export type ReaddirFn = (path: string) => Promise<string[]>;
 
 export const STAT_CONCURRENCY = 16;
 
-/** ~/.claude/projects/<cwd with every non [A-Za-z0-9] char as '-'> */
-export function claudeProjectDir(home: string, cwd: string): string {
-  return join(home, '.claude', 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'));
+const SLUG_MAX = 200;
+
+/** The CLI's string hash (Java style, 32-bit), as base 36 of its absolute value. */
+function slugHash(s: string): string {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+  return Math.abs(h).toString(36);
+}
+
+/** Folder name the CLI uses for a project: non [A-Za-z0-9] -> '-'; over 200 chars cut and hashed. */
+export function projectSlug(cwd: string): string {
+  const slug = cwd.replace(/[^A-Za-z0-9]/g, '-');
+  return slug.length <= SLUG_MAX ? slug : `${slug.slice(0, SLUG_MAX)}-${slugHash(cwd)}`;
+}
+
+/** <config dir (CLAUDE_CONFIG_DIR, else ~/.claude)>/projects/<slug> */
+export function claudeProjectDir(home: string, cwd: string, configDir?: string): string {
+  return join(configDir ?? join(home, '.claude'), 'projects', projectSlug(cwd));
 }
 
 /** <id>.jsonl, <id>/ and the file-history folder of one session. */
