@@ -257,14 +257,12 @@ export function ChangesView({
   sessionId,
   cwd,
   scopeTurn,
-  readOnly,
   running,
   onAskClaudeToCommit,
 }: {
   sessionId: string;
   cwd: string;
   scopeTurn?: number;
-  readOnly: boolean;
   /** A turn is running or queued: committing now would race Claude's writes. */
   running: boolean;
   /** Switch to Chat and prefill the composer. */
@@ -351,7 +349,7 @@ export function ChangesView({
   const added = files.reduce((n, f) => n + f.added, 0);
   const removed = files.reduce((n, f) => n + f.removed, 0);
   const pills = turns === null ? [] : pillsFor(turns, scopeTurn);
-  const canCommit = !readOnly && !running && pill !== 'commit' && files.length > 0;
+  const canCommit = !running && pill !== 'commit' && files.length > 0;
   const missing = turns === null || pill !== 'turn' ? null : missingTurn(turns, scopeTurn);
 
   const openCommit = (): void => {
@@ -492,21 +490,19 @@ export function ChangesView({
             </Pressable>
           ))}
         </div>
-        {!readOnly && (
-          <div style={{ display: 'flex', gap: 8 }}>
-            <Button data-id="ask-claude-commit" variant="ghost" disabled={!canCommit} onClick={onAskClaudeToCommit}>
-              Ask Claude to commit
-            </Button>
-            <Button data-id="commit-open" disabled={!canCommit} onClick={openCommit}>
-              Commit...
-            </Button>
-            {running && (
-              <span data-id="commit-wait" style={{ alignSelf: 'center', fontSize: 12.5, color: v('muted') }}>
-                Commit is available when Claude finishes.
-              </span>
-            )}
-          </div>
-        )}
+        <div style={{ display: 'flex', gap: 8 }}>
+          <Button data-id="ask-claude-commit" variant="ghost" disabled={!canCommit} onClick={onAskClaudeToCommit}>
+            Ask Claude to commit
+          </Button>
+          <Button data-id="commit-open" disabled={!canCommit} onClick={openCommit}>
+            Commit...
+          </Button>
+          {running && (
+            <span data-id="commit-wait" style={{ alignSelf: 'center', fontSize: 12.5, color: v('muted') }}>
+              Commit is available when Claude finishes.
+            </span>
+          )}
+        </div>
       </div>
       {files.length > 0 && (
         <div data-id="changes-summary" style={{ display: 'flex', gap: 12, alignItems: 'baseline', paddingBottom: 12, fontSize: 13.5, color: v('muted') }}>

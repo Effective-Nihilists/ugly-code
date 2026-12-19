@@ -84,7 +84,6 @@ export const ProxySnapshotSchema = z.object({
   queued: z.array(z.string()),
   error: z.string().optional(),
   warning: z.string().optional(),
-  elsewhere: z.boolean().optional(),
 });
 
 export const ProxyEventSchema = z.discriminatedUnion('type', [
@@ -95,7 +94,6 @@ export const ProxyEventSchema = z.discriminatedUnion('type', [
     type: z.literal('state'),
     state: ProxyStateSchema,
     error: z.string().optional(),
-    elsewhere: z.boolean().optional(),
   }),
   z.object({ type: z.literal('queued'), queued: z.array(z.string()) }),
   z.object({ type: z.literal('warning'), text: z.string() }),
@@ -122,8 +120,7 @@ export const SessionRowSchema = z.object({
   branch: z.string().optional(),
   lastActive: z.number(),
   diskBytes: z.number(),
-  status: z.enum(['needs_you', 'working', 'watch_only', 'idle']),
-  maybeTerminal: z.boolean().optional(),
+  status: z.enum(['needs_you', 'working', 'idle', 'not_running']),
 });
 
 const SkippedPathSchema = z.object({
@@ -169,23 +166,6 @@ export const IndexDeletePayloadSchema = z.object({
   cwd: z.string(),
   live: z.array(z.string()).optional(),
 });
-
-/** Transcript size + mtime, so a watch poll can skip an unchanged file. */
-export const HistoryStampSchema = z.object({ size: z.number(), mtimeMs: z.number() });
-
-/** Payload of the harness-index `history` call (read a watched transcript). */
-export const IndexHistoryPayloadSchema = z.object({
-  sessionId: z.string().min(1),
-  cwd: z.string().min(1),
-  since: HistoryStampSchema.optional(),
-});
-
-/** Reply of `history`: the rebuilt chat, "unchanged" since the stamp sent, or an error result (never a throw). */
-export const IndexHistoryReplySchema = z.union([
-  z.object({ items: z.array(ChatItemSchema), turn: z.number(), stamp: HistoryStampSchema.optional() }),
-  z.object({ unchanged: z.literal(true) }),
-  z.object({ error: z.string() }),
-]);
 
 export const IndexTotalsSchema = z.object({
   claudeBytes: z.number(),

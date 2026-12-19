@@ -215,15 +215,9 @@ export function applyProxyEvent(s: ProxySnapshot, e: ProxyEvent): ProxySnapshot 
     case 'pending':
       return { ...s, pending: e.pending };
     case 'state': {
-      const { error: _drop, elsewhere: _gone, ...rest } = s;
+      const { error: _drop, ...rest } = s;
       void _drop;
-      void _gone;
-      return {
-        ...rest,
-        state: e.state,
-        ...(e.error !== undefined ? { error: e.error } : {}),
-        ...(e.elsewhere === true ? { elsewhere: true } : {}),
-      };
+      return { ...rest, state: e.state, ...(e.error !== undefined ? { error: e.error } : {}) };
     }
     case 'queued':
       return { ...s, queued: e.queued };

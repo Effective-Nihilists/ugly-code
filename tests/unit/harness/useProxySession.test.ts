@@ -44,9 +44,7 @@ function setup(h: ReturnType<typeof fakeHandle>, over: Partial<SessionDeps> = {}
   const views: SessionView[] = [];
   const deps: SessionDeps = {
     openProxy: vi.fn(async () => h.handle),
-    readHistory: vi.fn(async () => ({ items: [], turn: 0 })),
     claudePath: vi.fn(async () => '/bin/claude'),
-    isVisible: () => true,
     ...over,
   };
   return { views, deps, last: () => views[views.length - 1] };
@@ -58,37 +56,14 @@ beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe('createSessionController', () => {
-  it('watch-only session never calls openProxy', async () => {
-    const h = fakeHandle(async () => snap());
-    const s = setup(h, { readHistory: vi.fn(async () => ({ items: [{ kind: 'user' as const, id: 'u', turn: 1, text: 'hi' }], turn: 1 })) });
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', mode: 'watch', resume: true }, s.deps, (v) => s.views.push(v));
+  it('a session with a transcript opens through a resuming proxy', async () => {
+    const h = fakeHandle(async () => snap({ items: [{ kind: 'user', id: 'u1', turn: 1, text: 'from the terminal' }], turn: 1 }));
+    const s = setup(h);
+    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: true }, s.deps, (v) => s.views.push(v));
     c.start();
     await flush();
-    expect(s.deps.openProxy).not.toHaveBeenCalled();
-    expect(s.last().readOnly).toBe(true);
-    expect(s.last().handle).toBeNull();
-    expect(s.last().snap?.items).toHaveLength(1);
-    // re-reads every 2 s while visible, skipping a tick while a read is pending
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(s.deps.readHistory).toHaveBeenCalledTimes(2);
-    c.dispose();
-    await vi.advanceTimersByTimeAsync(6000);
-    expect(s.deps.readHistory).toHaveBeenCalledTimes(2);
-  });
-
-  it('watch mode sends the last stamp and keeps the view when unchanged', async () => {
-    const h = fakeHandle(async () => snap());
-    const readHistory = vi
-      .fn<SessionDeps['readHistory']>()
-      .mockResolvedValueOnce({ items: [{ kind: 'user', id: 'u', turn: 1, text: 'hi' }], turn: 1, stamp: { size: 5, mtimeMs: 9 } })
-      .mockResolvedValue('unchanged');
-    const s = setup(h, { readHistory });
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', mode: 'watch', resume: true }, s.deps, (v) => s.views.push(v));
-    c.start();
-    await flush();
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(readHistory).toHaveBeenLastCalledWith('s1', '/r', { size: 5, mtimeMs: 9 });
-    expect(s.views).toHaveLength(1);
+    expect(s.deps.openProxy).toHaveBeenCalledWith({ sessionId: 's1', cwd: '/r', resume: true, claudePath: '/bin/claude' });
+    expect(s.last().handle).toBe(h.handle);
     expect(s.last().snap?.items).toHaveLength(1);
     c.dispose();
   });
@@ -96,7 +71,7 @@ describe('createSessionController', () => {
   it('a live viewer pings the proxy every minute until disposed', async () => {
     const h = fakeHandle(async () => snap());
     const s = setup(h);
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', mode: 'live', resume: true }, s.deps, (v) => s.views.push(v));
+    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: true }, s.deps, (v) => s.views.push(v));
     c.start();
     await flush();
     await vi.advanceTimersByTimeAsync(120_000);
@@ -104,38 +79,15 @@ describe('createSessionController', () => {
     c.dispose();
     await vi.advanceTimersByTimeAsync(120_000);
     expect(h.handle.ping).toHaveBeenCalledTimes(2);
-  });
-
-  it('watch mode skips hidden ticks and pending reads', async () => {
-    const h = fakeHandle(async () => snap());
-    let resolve: (v: { items: []; turn: number }) => void = () => undefined;
-    let visible = true;
-    const readHistory = vi.fn(() => new Promise<{ items: []; turn: number }>((r) => { resolve = r; }));
-    const s = setup(h, { readHistory, isVisible: () => visible });
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', mode: 'watch', resume: true }, s.deps, (v) => s.views.push(v));
-    c.start();
-    await vi.advanceTimersByTimeAsync(4000);
-    expect(readHistory).toHaveBeenCalledTimes(1); // initial read still pending; ticks skipped
-    resolve({ items: [], turn: 0 });
-    await flush();
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(readHistory).toHaveBeenCalledTimes(2);
-    resolve({ items: [], turn: 0 });
-    await flush();
-    visible = false;
-    await vi.advanceTimersByTimeAsync(6000);
-    expect(readHistory).toHaveBeenCalledTimes(2);
-    c.dispose();
   });
 
   it('live session attaches and applies events in order', async () => {
     const h = fakeHandle(async () => snap({ items: [{ kind: 'user', id: 'u1', turn: 1, text: 'go' }], turn: 1 }));
     const s = setup(h);
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', mode: 'live', resume: false }, s.deps, (v) => s.views.push(v));
+    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: false }, s.deps, (v) => s.views.push(v));
     c.start();
     await flush();
     expect(s.deps.openProxy).toHaveBeenCalledWith({ sessionId: 's1', cwd: '/r', resume: false, claudePath: '/bin/claude' });
-    expect(s.last().readOnly).toBe(false);
     h.emit({ type: 'items', items: [{ kind: 'assistant', id: 'a1', turn: 1, text: 'one' }] });
     h.emit({ type: 'items', items: [{ kind: 'assistant', id: 'a1', turn: 1, text: 'one two' }] });
     h.emit({ type: 'state', state: 'running' });
@@ -158,7 +110,7 @@ describe('createSessionController', () => {
       return snap({ state: 'running', items: [{ kind: 'assistant', id: 'a', turn: 1, text: 'x' }] });
     });
     const s = setup(h);
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', mode: 'live', resume: true }, s.deps, (v) => s.views.push(v));
+    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: true }, s.deps, (v) => s.views.push(v));
     c.start();
     await flush();
     expect(h.handle.attach).toHaveBeenCalledTimes(2);
@@ -178,7 +130,7 @@ describe('createSessionController', () => {
       return snap({ state: 'idle', turn: n });
     });
     const s = setup(h);
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', mode: 'live', resume: true }, s.deps, (v) => s.views.push(v));
+    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: true }, s.deps, (v) => s.views.push(v));
     c.start();
     await flush();
     expect(s.last().snap?.state).toBe('idle');
@@ -190,7 +142,7 @@ describe('createSessionController', () => {
   it('dispose before openProxy resolves unsubscribes nothing and never publishes', async () => {
     const h = fakeHandle(async () => snap());
     const s = setup(h);
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', mode: 'live', resume: true }, s.deps, (v) => s.views.push(v));
+    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: true }, s.deps, (v) => s.views.push(v));
     c.start();
     c.dispose();
     const before = s.views.length;
@@ -202,7 +154,7 @@ describe('createSessionController', () => {
   it('answer from the card calls handle.answer with the approval id', async () => {
     const h = fakeHandle(async () => snap({ pending: [{ id: 'ap1', toolName: 'Bash', input: { command: 'ls' }, askedAt: 1, canAlwaysAllow: true }], state: 'needs_you' }));
     const s = setup(h);
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', mode: 'live', resume: true }, s.deps, (v) => s.views.push(v));
+    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: true }, s.deps, (v) => s.views.push(v));
     c.start();
     await flush();
     const view = s.last();
@@ -215,7 +167,7 @@ describe('createSessionController', () => {
   it('reports an error instead of throwing when the proxy cannot open', async () => {
     const h = fakeHandle(async () => snap());
     const s = setup(h, { claudePath: vi.fn(async () => null) });
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', mode: 'live', resume: true }, s.deps, (v) => s.views.push(v));
+    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: true }, s.deps, (v) => s.views.push(v));
     c.start();
     await flush();
     expect(s.last().error).toMatch(/Claude Code/);

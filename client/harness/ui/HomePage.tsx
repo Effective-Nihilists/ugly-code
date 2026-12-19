@@ -17,8 +17,8 @@ const POLL_MS = 5000;
 const STATUS_LABEL: Record<SessionRow['status'], string> = {
   needs_you: 'Needs you',
   working: 'Working',
-  watch_only: 'Watch only',
   idle: 'Idle',
+  not_running: 'Not running',
 };
 
 function statusColor(s: SessionRow['status']): string {
@@ -50,9 +50,10 @@ function Dot({ s }: { s: SessionRow['status'] }): React.ReactElement {
         height: 7,
         borderRadius: 4,
         boxSizing: 'border-box',
-        background: s === 'watch_only' || s === 'idle' ? 'transparent' : statusColor(s),
-        border: s === 'watch_only' ? `1.5px solid ${v('muted')}` : 'none',
-        display: s === 'idle' ? 'none' : 'inline-block',
+        // Filled: working or needs you. Ring: our proxy runs it, resting. None: not running.
+        background: s === 'idle' ? 'transparent' : statusColor(s),
+        border: s === 'idle' ? `1.5px solid ${v('ok')}` : 'none',
+        display: s === 'not_running' ? 'none' : 'inline-block',
       }}
     />
   );
@@ -126,7 +127,7 @@ function RowMenu({
         </Button>
         {!canDelete && (
           <span style={{ fontSize: 12.5, color: v('muted') }}>
-            Running and watch-only sessions can't be deleted.
+            A running session can't be deleted. Stop it first.
           </span>
         )}
       </div>
@@ -168,14 +169,14 @@ export default function HarnessHome(): React.ReactElement {
 
   const model = React.useMemo(() => buildHomeModel(rawRows ?? [], live), [rawRows, live]);
   const liveIds = React.useMemo(() => new Set(live.map((l) => l.sessionId)), [live]);
-  const runningCount = model.rows.filter((r) => r.status === 'working' || r.status === 'needs_you').length;
+  const runningCount = model.rows.filter((r) => r.status !== 'not_running').length;
 
   const visible = React.useMemo(() => {
     const q = query.trim().toLowerCase();
     let out = model.rows.filter(
       (r) => q === '' || r.title.toLowerCase().includes(q) || r.cwd.toLowerCase().includes(q),
     );
-    if (filter === 'running') out = out.filter((r) => r.status === 'working' || r.status === 'needs_you');
+    if (filter === 'running') out = out.filter((r) => r.status !== 'not_running');
     if (filter === 'largest') out = [...out].sort((a, b) => b.diskBytes - a.diskBytes);
     return out;
   }, [model.rows, query, filter]);
@@ -224,7 +225,8 @@ export default function HarnessHome(): React.ReactElement {
   };
 
   const openMenu = (r: SessionRow): void => {
-    const canDelete = r.status !== 'watch_only' && !liveIds.has(r.sessionId) && r.status !== 'working' && r.status !== 'needs_you';
+    // Only our own running proxy blocks a delete.
+    const canDelete = r.status === 'not_running' && !liveIds.has(r.sessionId);
     const menu = router.openPopup(
       <RowMenu
         row={r}
@@ -376,7 +378,7 @@ export default function HarnessHome(): React.ReactElement {
                   >
                     <Pressable
                       data-id={`open-${r.sessionId}`}
-                      aria-label={`${r.status === 'watch_only' ? 'Watch' : 'Open'} ${r.title}`}
+                      aria-label={`Open ${r.title}`}
                       onPress={() => {
                         openSession(r);
                       }}
@@ -387,7 +389,6 @@ export default function HarnessHome(): React.ReactElement {
                         <div style={{ color: v('muted'), fontSize: 13, marginTop: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {repoName(r.cwd)}
                           {r.branch !== undefined ? ` · ${r.branch}` : ''} · Claude
-                          {r.status === 'watch_only' ? ' · started in a terminal' : ''}
                         </div>
                       </span>
                       <span role="cell" style={{ width: 96, display: 'inline-flex', alignItems: 'center', gap: 7, color: statusColor(r.status), fontWeight: 500 }}>

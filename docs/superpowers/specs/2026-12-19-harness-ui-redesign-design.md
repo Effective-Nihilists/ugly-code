@@ -153,12 +153,13 @@ stores nothing. URL shape: `https://code.ugly.bot/<computer>/<session>`.
 - Scan the Claude and Codex folders above. Per session: repo (cwd), branch, title
   (first prompt or harness summary), harness, last activity, turn count, disk size
   (transcript plus its folders plus file history).
-- Status: Needs you, Working (live proxy), Watch only (running elsewhere, such as a
-  terminal: detected as a live `claude`/`codex` process for that session, or a
-  transcript still being written), Idle.
-- **Watch only** sessions open read-only and follow the transcript live. Taking over
-  would mean two processes writing one transcript, so it is not offered while the
-  other process runs.
+- Status comes only from our own proxies: Needs you, Working, Idle (a proxy task
+  runs it) or Not running. Other processes are not detected.
+- Every session opens by starting (or reusing) its one proxy task, resuming the
+  transcript; any number of views attach to it. That includes sessions started
+  outside ugly-code (a terminal, the IDE extension). There is no read-only view.
+  If the outside process is still running, both may write (accepted, decided
+  2026-12-19, replacing the earlier "watch only" design).
 - Index cached in a local file (for example `~/.ugly-code/index.json`), rebuilt
   incrementally by mtime.
 
@@ -294,7 +295,7 @@ composer autocompletes slash commands and skills from the SDK init list.
 ## Left to the builder
 
 Proxy wire protocol and event shapes; index and notes file schemas beyond the fields
-above; snapshot retention; exact "watch only" detection; asset preview renderers;
+above; snapshot retention; asset preview renderers;
 keyboard map; how the ugly-code harness is reached from the new UI (a third harness
 option is fine).
 

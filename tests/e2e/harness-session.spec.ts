@@ -31,7 +31,8 @@ const SNAPSHOT = {
   queued: [],
 };
 
-const WATCH_ROW = { sessionId: 'term-3', harness: 'claude', title: 'Studio sync', cwd: '/w/ugly-studio', lastActive: Date.now(), diskBytes: 1000, status: 'watch_only' };
+// A session started outside ugly-code (e.g. `claude` in a terminal): on disk, no proxy of ours.
+const OUTSIDE_ROW = { sessionId: 'term-3', harness: 'claude', title: 'Studio sync', cwd: '/w/ugly-studio', lastActive: Date.now(), diskBytes: 1000, status: 'not_running' };
 
 const DIFF = [
   'diff --git a/server/leads/dedupe.ts b/server/leads/dedupe.ts',
@@ -54,7 +55,7 @@ const CODE = ['export function dedupe(leads) {', '  const seen = new Set();', ' 
 
 async function installScriptedNative(page: Page): Promise<void> {
   await page.addInitScript(
-    ([snapshot, taskId, sid, watchRow, diffText, codeText]) => {
+    ([snapshot, taskId, sid, outsideRow, diffText, codeText]) => {
       const w = window as unknown as Record<string, unknown>;
       w['__AUTH_TOKEN__'] = 'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
       const calls: { channel: string; payload: unknown }[] = [];
@@ -142,18 +143,24 @@ async function installScriptedNative(page: Page): Promise<void> {
               return Promise.resolve({ ok: true });
             }
           }
-          if (channel === 'task.call' && payload.id === 'harness-index') {
-            if (payload.method === 'list') {
-              const maybe = sessionStorage.getItem('maybe') === '1';
-              return Promise.resolve([maybe ? { ...(watchRow as object), maybeTerminal: true } : watchRow]);
+          // Any other session's proxy: a resting one whose chat came from the transcript.
+          if (channel === 'task.call' && payload.id?.startsWith('harness:claude:') === true && payload.id !== taskId) {
+            const other = outsideRow as { sessionId: string; cwd: string };
+            if (payload.method === 'status') return Promise.resolve({ state: 'idle', pending: 0 });
+            if (payload.method === 'attach') {
+              return Promise.resolve({
+                ...(snapshot as object), sessionId: other.sessionId, cwd: other.cwd, state: 'idle', pending: [],
+                items: [{ kind: 'user', id: 'h1', turn: 1, text: 'History from the terminal.' }],
+              });
             }
+            if (payload.method === 'ping') return Promise.resolve({ ok: true });
+          }
+          if (channel === 'task.call' && payload.id === 'harness-index') {
+            if (payload.method === 'list') return Promise.resolve([outsideRow]);
             if (payload.method === 'turns') return Promise.resolve([1]);
             if (payload.method === 'changedSince') return Promise.resolve({ changes: null });
             if (payload.method === 'commits') return Promise.resolve([{ sha: 'abc1234def', subject: 'Earlier work', author: 'Ada', date: '2026-12-01T10:00:00+00:00' }]);
             if (payload.method === 'diff') return Promise.resolve({ diff: diffText });
-            if (payload.method === 'history') {
-              return Promise.resolve({ items: [{ kind: 'user', id: 'h1', turn: 1, text: 'History from the terminal.' }], turn: 1 });
-            }
           }
           if (channel === 'task.call' && payload.id === 'harness-index') return Promise.resolve([]);
           void sid;
@@ -161,7 +168,7 @@ async function installScriptedNative(page: Page): Promise<void> {
         },
       };
     },
-    [SNAPSHOT, TASK, SID, WATCH_ROW, DIFF, CODE] as const,
+    [SNAPSHOT, TASK, SID, OUTSIDE_ROW, DIFF, CODE] as const,
   );
 }
 
@@ -325,44 +332,26 @@ test('Changes view is clean on a phone', async ({ page }) => {
   await expectClean(page);
 });
 
-test('a watch-only session hides the commit buttons in Changes', async ({ page }) => {
-  await installScriptedNative(page);
-  await page.goto(`/s/term-3?cwd=${encodeURIComponent('/w/ugly-studio')}`);
-  await expect(page.locator('[data-id="composer-watch-only"]')).toBeVisible();
-  await page.getByText('Changes', { exact: true }).first().click();
-  await expect(page.locator('[data-id="changes-view"]')).toBeVisible();
-  await expect(page.locator('[data-id="ask-claude-commit"]')).toHaveCount(0);
-  await expect(page.locator('[data-id="commit-open"]')).toHaveCount(0);
-});
+const proxyStarts = (calls: { channel: string; payload: unknown }[], sessionId: string) =>
+  calls.filter((c) => c.channel === 'task.start' && JSON.stringify(c.payload).includes(`harness:claude:${sessionId}`));
 
-test('a session that may be open in a terminal watches, and Take over asks first', async ({ page }) => {
-  await installScriptedNative(page);
-  await page.addInitScript(() => {
-    sessionStorage.setItem('maybe', '1');
-  });
-  await page.goto(`/s/term-3?cwd=${encodeURIComponent('/w/ugly-studio')}`);
-  await expect(page.locator('[data-id="composer-watch-only"]')).toBeVisible();
-  await page.locator('[data-id="take-over-open"]').click();
-  await expect(page.locator('[data-id="take-over-modal"]')).toBeVisible();
-  const before = (await callsOf(page)).filter((c) => c.channel === 'task.start' && JSON.stringify(c.payload).includes('harness:claude:term-3'));
-  expect(before).toHaveLength(0);
-  await page.locator('[data-id="take-over-confirm"]').click();
-  await expect
-    .poll(async () => (await callsOf(page)).filter((c) => c.channel === 'task.start' && JSON.stringify(c.payload).includes('harness:claude:term-3')).length)
-    .toBeGreaterThan(0);
-});
-
-test('a watch-only session shows the transcript and no composer', async ({ page }) => {
+test('a session started outside ugly-code opens through a resuming proxy, with composer and commit', async ({ page }) => {
   await installScriptedNative(page);
   await page.goto(`/s/term-3?cwd=${encodeURIComponent('/w/ugly-studio')}`);
   await expect(page.locator('[data-id="user-h1"]')).toHaveText('History from the terminal.');
-  await expect(page.locator('[data-id="composer-watch-only"]')).toHaveText('Running in a terminal. Watching only.');
-  await expect(page.locator('[data-id="composer-input"]')).toHaveCount(0);
-  const proxies = (await callsOf(page)).filter((c) => c.channel === 'task.start' && JSON.stringify(c.payload).includes('harness:'));
-  expect(proxies).toHaveLength(0);
+  await expect(page.locator('[data-id="composer-input"]')).toBeVisible();
+  await expect(page.locator('[data-id="composer-watch-only"]')).toHaveCount(0);
+  await expect(page.locator('[data-id="take-over-open"]')).toHaveCount(0);
+  const starts = proxyStarts(await callsOf(page), 'term-3');
+  expect(starts).toHaveLength(1);
+  expect(JSON.stringify(starts[0].payload)).toContain('"resume":true');
+  await page.getByText('Changes', { exact: true }).first().click();
+  await expect(page.locator('[data-id="changes-view"]')).toBeVisible();
+  await expect(page.locator('[data-id="ask-claude-commit"]')).toBeVisible();
+  await expect(page.locator('[data-id="commit-open"]')).toBeVisible();
 });
 
-test('Open in terminal confirms, stops the task, and Watch it here never starts a second writer', async ({ page }) => {
+test('Open in terminal confirms, stops the task, and Open here again starts the proxy again', async ({ page }) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await expect(page.locator('[data-id="approval-card-ap1"]')).toBeVisible();
@@ -374,13 +363,11 @@ test('Open in terminal confirms, stops the task, and Watch it here never starts 
   const before = await callsOf(page);
   expect(before.some((c) => c.channel === 'task.stop')).toBe(true);
   expect(before.some((c) => c.channel === 'terminal.open')).toBe(true);
-  const starts = (calls: typeof before): number => calls.filter((c) => c.channel === 'task.start' && JSON.stringify(c.payload).includes('harness:')).length;
+  const startsBefore = proxyStarts(before, SID).length;
 
-  // The index does not list this session as watch_only (the terminal is not up yet);
-  // the page must still go to watch mode, not open a proxy.
-  await page.locator('[data-id="handed-off-watch"]').click();
-  await expect(page.locator('[data-id="composer-watch-only"]')).toBeVisible();
-  expect(starts(await callsOf(page))).toBe(starts(before));
+  await page.locator('[data-id="handed-off-reopen"]').click();
+  await expect(page.locator('[data-id="composer-input"]')).toBeVisible();
+  await expect.poll(async () => proxyStarts(await callsOf(page), SID).length).toBe(startsBefore + 1);
 });
 
 test('a link without a cwd shows a clear error and a Back button', async ({ page }) => {
@@ -541,7 +528,7 @@ test('Code view: pick a changed file, select lines, Explain fills the composer i
   await expectClean(page, { allowOverlaps: true });
 });
 
-test('Code view: a binary file says it cannot be shown, All files lists the tree, watch mode has no Edit', async ({ page }) => {
+test('Code view: a binary file says it cannot be shown, and All files lists the tree', async ({ page }) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await page.getByText('Code', { exact: true }).first().click();
@@ -552,21 +539,6 @@ test('Code view: a binary file says it cannot be shown, All files lists the tree
   await expect(page.locator(`[data-id="code-tree-dir-${CWD}/server"]`)).toBeVisible();
   await page.locator(`[data-id="code-tree-file-${CWD}/README.md"]`).click();
   await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('const seen');
-
-  await page.goto(`/s/term-3?cwd=${encodeURIComponent('/w/ugly-studio')}`);
-  await expect(page.locator('[data-id="composer-watch-only"]')).toBeVisible();
-  await page.getByText('Code', { exact: true }).first().click();
-  await page.locator('[data-id="code-scope-all"]').click();
-  await page.locator('[data-id="code-tree-file-/w/ugly-studio/README.md"]').click();
-  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('const seen');
-  await expect(page.locator('[data-id="code-mode-edit"]')).toHaveCount(0);
-  const line = (await page.locator('[data-id="code-editor"] .cm-line').first().boundingBox())!;
-  await page.mouse.move(line.x + 2, line.y + line.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(line.x + line.width - 2, line.y + line.height / 2, { steps: 4 });
-  await page.mouse.up();
-  await page.waitForTimeout(300);
-  await expect(page.locator('[data-id="selection-bar"]')).toHaveCount(0);
 });
 
 test('Code view: Edit saves, and a file changed on disk asks before it is overwritten', async ({ page }) => {

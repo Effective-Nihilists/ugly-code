@@ -18,13 +18,12 @@ export interface HomeModel {
 export const MB = 1024 * 1024;
 export const GB = 1024 * MB;
 
+/** Status comes only from our own proxy tasks: no proxy means not running. */
 function applyLive(row: SessionRow, live: LiveStatus | undefined): SessionRow {
-  if (!live) return row;
+  if (!live) return { ...row, status: 'not_running' };
   if (live.pending > 0 || live.state === 'needs_you') return { ...row, status: 'needs_you' };
   if (live.state === 'running') return { ...row, status: 'working' };
-  // Our own proxy owns this session, so it is never watch only.
-  if (row.status === 'watch_only') return { ...row, status: 'idle' };
-  return row;
+  return { ...row, status: 'idle' };
 }
 
 export function buildHomeModel(rows: SessionRow[], live: LiveStatus[]): HomeModel {

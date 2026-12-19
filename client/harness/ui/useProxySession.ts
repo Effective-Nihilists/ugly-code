@@ -1,8 +1,7 @@
 // React shell over createSessionController: one controller per (sessionId, cwd,
-// mode, resume), disposed on unmount and whenever any of them changes.
+// resume), disposed on unmount and whenever any of them changes.
 import React from 'react';
 import { detectClaudeCli } from '../../studio/agent/claudeCliDetect';
-import { readSessionHistory } from '../index/indexClient';
 import { openProxy } from '../proxy/proxyClient';
 import {
   createSessionController,
@@ -15,25 +14,18 @@ export type { SessionView } from './sessionController';
 
 const realDeps: SessionDeps = {
   openProxy,
-  readHistory: readSessionHistory,
   claudePath: (cwd) => detectClaudeCli(cwd),
-  isVisible: () => document.visibilityState === 'visible',
 };
 
-export function useProxySession(
-  sessionId: string,
-  cwd: string,
-  mode: 'live' | 'watch',
-  resume = true,
-): SessionView {
-  const [view, setView] = React.useState<SessionView>({ snap: null, handle: null, readOnly: mode === 'watch' });
+export function useProxySession(sessionId: string, cwd: string, resume = true): SessionView {
+  const [view, setView] = React.useState<SessionView>({ snap: null, handle: null });
   React.useEffect(() => {
-    setView({ snap: null, handle: null, readOnly: mode === 'watch' });
-    const c = createSessionController({ sessionId, cwd, mode, resume }, realDeps, setView);
+    setView({ snap: null, handle: null });
+    const c = createSessionController({ sessionId, cwd, resume }, realDeps, setView);
     c.start();
     return () => {
       c.dispose();
     };
-  }, [sessionId, cwd, mode, resume]);
+  }, [sessionId, cwd, resume]);
   return view;
 }

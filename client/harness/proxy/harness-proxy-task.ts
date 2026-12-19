@@ -1,7 +1,7 @@
 // Studio background task: one per session (id `harness:claude:<sessionId>`), owns a
 // SessionProxy so the Claude instance outlives the page. Params arrive at start via
 // task.ensure({ params }); every onCall payload is zod-validated.
-import { defineTask, taskContext, createNodeUglyNative, native } from 'ugly-app/native';
+import { defineTask, taskContext, createNodeUglyNative } from 'ugly-app/native';
 import { getSessionMessages, query } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { ApprovalDecisionSchema, ProxyParamsSchema } from '../../../shared/harness/schemas';
@@ -15,7 +15,6 @@ import {
   takeTurnSnapshot,
   undoPreview,
 } from '../git/turnSnapshots';
-import { otherWritersOf } from '../index/watchDetect';
 import { ERROR_EXIT_MS, SessionProxy, type ProxyDeps } from './SessionProxy';
 
 const g = globalThis as typeof globalThis & { UglyNative?: unknown };
@@ -28,20 +27,6 @@ if (!parsed.success) {
   throw new Error(`harness-proxy: invalid task params: ${parsed.error.message}`);
 }
 const params = parsed.data;
-
-function runPs(): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let out = '';
-    const proc = native.process.spawn('ps', ['-axo', 'pid=,ppid=,args=']);
-    proc.onStdout((c) => (out += c));
-    proc.onError((e) => {
-      reject(new Error(e));
-    });
-    proc.onExit(() => {
-      resolve(out);
-    });
-  });
-}
 
 const deps: ProxyDeps = {
   startQuery: (prompt, options) => query({ prompt, options }),
@@ -64,7 +49,6 @@ const deps: ProxyDeps = {
   undoPreview: (turn) => undoPreview(params.cwd, params.sessionId, turn),
   listRecoveries: () => listRecoveries(params.cwd, params.sessionId),
   restoreRecovery: (ref) => restoreRecovery(params.cwd, params.sessionId, ref),
-  otherWriters: async () => otherWritersOf(await runPs(), params.sessionId, process.pid),
   emit: (e) => {
     t.emit('proxy', e);
   },
@@ -88,10 +72,6 @@ started.catch((e: unknown) => {
 setInterval(() => {
   if (proxy.shouldExit(Date.now())) process.exit(0);
 }, 1000);
-// A terminal that opens this session makes it watch-only here.
-setInterval(() => {
-  void proxy.checkElsewhere();
-}, 10_000);
 
 const SendP = z.object({ text: z.string() });
 const RecoveryP = z.object({ ref: z.string().regex(/^refs\/ugly-code\/[A-Za-z0-9_-]+\/recovery-[0-9-]+$/) });

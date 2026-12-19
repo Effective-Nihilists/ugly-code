@@ -18,15 +18,11 @@ export function Composer({
   sessionId,
   snap,
   handle,
-  readOnly,
-  watchText = 'Running in a terminal. Watching only.',
   onSent,
 }: {
   sessionId: string;
   snap: ProxySnapshot;
-  handle: ProxyHandle | null;
-  readOnly: boolean;
-  watchText?: string;
+  handle: ProxyHandle;
   /** After a message was accepted (sent or queued). */
   onSent?: () => void;
 }): React.ReactElement {
@@ -47,16 +43,6 @@ export function Composer({
   );
 
   const matches = menuOpen ? slashMatches(text, snap.slashCommands) : [];
-
-  if (readOnly || handle === null) {
-    return (
-      <div data-id="composer-watch-only" style={{ padding: '0 32px 28px', maxWidth: 760, width: '100%', margin: '0 auto', boxSizing: 'border-box' }}>
-        <div style={{ borderRadius: 24, background: v('raised'), padding: '18px 22px', fontSize: 14.5, color: v('muted') }}>
-          {watchText}
-        </div>
-      </div>
-    );
-  }
 
   const send = (): void => {
     const t = text.trim();

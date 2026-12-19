@@ -24,7 +24,6 @@ export function SessionHeader({
   diskBytes,
   snap,
   handle,
-  readOnly,
   onBack,
   onOpenTerminal,
   onStopped,
@@ -38,7 +37,6 @@ export function SessionHeader({
   diskBytes?: number;
   snap: ProxySnapshot | null;
   handle: ProxyHandle | null;
-  readOnly: boolean;
   onBack: () => void;
   onOpenTerminal: () => Promise<TerminalResult>;
   onStopped: () => void;
@@ -124,7 +122,7 @@ export function SessionHeader({
             {usage}
           </Pressable>
         )}
-        {!readOnly && handle !== null && (
+        {handle !== null && (
           <Pressable data-id="session-menu-open" aria-label="More: model, interrupt, open in terminal, stop" onPress={openMenu} style={round}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <circle cx="5" cy="12" r="1.8" />

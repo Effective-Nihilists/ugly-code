@@ -68,13 +68,15 @@ describe('applyProxyEvent', () => {
     s = applyProxyEvent(s, { type: 'streaming', text: '' });
     expect(s.streamingText).toBe('');
   });
-  it('queued, warning and elsewhere fold in', () => {
+  it('queued and warning fold in; a state event replaces the error', () => {
     let s = applyProxyEvent(snap(), { type: 'queued', queued: ['b'] });
     expect(s.queued).toEqual(['b']);
     s = applyProxyEvent(s, { type: 'warning', text: 'w' });
     expect(s.warning).toBe('w');
-    s = applyProxyEvent(s, { type: 'state', state: 'error', error: 'x', elsewhere: true });
-    expect(s.elsewhere).toBe(true);
+    s = applyProxyEvent(s, { type: 'state', state: 'error', error: 'x' });
+    expect(s.error).toBe('x');
+    s = applyProxyEvent(s, { type: 'state', state: 'idle' });
+    expect(s.error).toBeUndefined();
   });
 });
 

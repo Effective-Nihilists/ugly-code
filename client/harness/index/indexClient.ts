@@ -1,5 +1,5 @@
 // Page-side client for the harness-index task: ensures the singleton task, then
-// lists sessions (our own live proxies are passed along, so they are never watch_only).
+// lists sessions (our own live proxies are passed along, so those rows read as running).
 import { native, taskEntryUrl } from 'ugly-app/native';
 import { z } from 'zod';
 import { buildId } from '../../../shared/Build';
@@ -8,11 +8,10 @@ import {
   ChangesCommitsReplySchema,
   ChangesDiffReplySchema,
   ChangesTurnsReplySchema,
-  IndexHistoryReplySchema,
   IndexTotalsSchema,
   SessionRowSchema,
 } from '../../../shared/harness/schemas';
-import type { ChatItem, SessionRow } from '../../../shared/harness/types';
+import type { SessionRow } from '../../../shared/harness/types';
 import type { CommitInfo } from '../git/commitLog';
 import type { DiffScope } from '../git/turnSnapshots';
 import { waitForTaskRunning } from '../../studio/hooks/taskReady';
@@ -67,28 +66,6 @@ export async function deleteSessionViaTask(
   const raw = await native.task.call(INDEX_TASK_ID, 'deleteSession', { sessionId, cwd, live });
   const r = OkSchema.safeParse(raw);
   return { ok: r.success && r.data.ok };
-}
-
-export interface HistoryStamp {
-  size: number;
-  mtimeMs: number;
-}
-
-/**
- * Transcript of a watch-only session (the page cannot run the SDK itself).
- * With `since`, an unchanged transcript returns 'unchanged' without being re-read.
- */
-export async function readSessionHistory(
-  sessionId: string,
-  cwd: string,
-  since?: HistoryStamp,
-): Promise<{ items: ChatItem[]; turn: number; stamp?: HistoryStamp } | 'unchanged'> {
-  await ensureIndexTask();
-  const raw = await native.task.call(INDEX_TASK_ID, 'history', { sessionId, cwd, ...(since ? { since } : {}) });
-  const r = parseReply(IndexHistoryReplySchema, raw, 'history');
-  if ('error' in r) throw new Error(r.error);
-  if ('unchanged' in r) return 'unchanged';
-  return r;
 }
 
 /** Files new or edited since the session's first snapshot; null when it has no snapshots. */

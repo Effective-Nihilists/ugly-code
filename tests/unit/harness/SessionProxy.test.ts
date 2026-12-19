@@ -19,7 +19,6 @@ function harness(opts: {
   resume?: boolean;
   history?: SessionMessage[] | (() => Promise<SessionMessage[]>);
   maxSnap?: number;
-  others?: boolean;
   ctx?: () => Promise<unknown>;
 } = {}) {
   let clock = 1000;
@@ -76,7 +75,6 @@ function harness(opts: {
     undoPreview: vi.fn(async (turn: number) => ({ turn, files: [], skipped: [] })),
     listRecoveries: vi.fn(async () => []),
     restoreRecovery: vi.fn(async () => ({ recoveryRef: 'r2', restored: [], deleted: [], skipped: [] })),
-    otherWriters: vi.fn(async () => opts.others ?? false),
     emit: (e) => events.push(e),
     setTaskSnapshot: (s) => taskSnaps.push({ ...s }),
     now: () => clock,
@@ -439,14 +437,19 @@ describe('SessionProxy', () => {
     expect(e.proxy.shouldExit(1000 + 3000)).toBe(true);
   });
 
-  it('a terminal opening the session stops this proxy and says so', async () => {
-    const h = harness({ others: true });
+  it('a resumed session keeps running: there is no other-writer check or elsewhere stop', async () => {
+    const h = harness({ resume: true });
     await h.proxy.start();
-    await h.proxy.checkElsewhere();
+    expect('checkElsewhere' in h.proxy).toBe(false);
+    expect(Object.keys(h.deps)).not.toContain('otherWriters');
+    h.advance(10 * 60_000);
+    h.proxy.ping();
     const snap = h.proxy.attach();
-    expect(snap.state).toBe('error');
-    expect(snap.elsewhere).toBe(true);
-    expect(h.events).toContainEqual(expect.objectContaining({ type: 'state', state: 'error', elsewhere: true }));
+    expect(snap.state).toBe('idle');
+    expect(snap).not.toHaveProperty('elsewhere');
+    expect(snap.error).toBeUndefined();
+    expect(h.events.some((e) => e.type === 'state' && e.state === 'error')).toBe(false);
+    expect(h.proxy.shouldExit(1000 + 10 * 60_000)).toBe(false);
   });
 
   it('a hung getContextUsage does not stall the stream', async () => {

@@ -74,15 +74,13 @@ export interface ProxySnapshot {
   error?: string;
   /** Something the user should know that did not stop the session (e.g. history failed to load). */
   warning?: string;
-  /** The session was opened somewhere else (a terminal); this proxy stopped writing. */
-  elsewhere?: boolean;
 }
 
 export type ProxyEvent =
   | { type: 'items'; items: ChatItem[] } // upsert by id, in order
   | { type: 'streaming'; text: string } // replaces streamingText; '' clears
   | { type: 'pending'; pending: PendingApproval[] } // full replacement
-  | { type: 'state'; state: ProxyState; error?: string; elsewhere?: boolean }
+  | { type: 'state'; state: ProxyState; error?: string }
   | { type: 'queued'; queued: string[] } // full replacement
   | { type: 'warning'; text: string }
   | { type: 'usage'; usage: UsageInfo } // merged into current usage
@@ -96,9 +94,8 @@ export interface SessionRow {
   branch?: string;
   lastActive: number;
   diskBytes: number;
-  status: 'needs_you' | 'working' | 'watch_only' | 'idle';
-  /** watch_only only because a claude process runs in the same folder (its session is unknown): may be taken over after a confirm. */
-  maybeTerminal?: boolean;
+  /** From our own proxy task: needs_you / working / idle while it runs; not_running when none does. */
+  status: 'needs_you' | 'working' | 'idle' | 'not_running';
 }
 
 export interface UndoPreviewFile {

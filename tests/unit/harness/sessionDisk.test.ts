@@ -3,7 +3,7 @@ import {
   claudeProjectDir,
   claudeSessionPaths,
   pathBytes,
-  sessionDiskInfo,
+  sessionDiskBytes,
   type ReaddirFn,
   type StatFn,
 } from '../../../client/harness/index/sessionDisk';
@@ -18,13 +18,13 @@ const ID = '0a1b2c3d-1111-2222-3333-444455556666';
 const HOME = '/Users/a';
 
 /** Fake tree: path -> size (file) or string[] (dir children names). */
-function fakeFs(tree: Record<string, number | string[]>, mtimes: Record<string, number> = {}) {
+function fakeFs(tree: Record<string, number | string[]>) {
   const stat: StatFn = vi.fn(async (p: string) => {
     const n = tree[p];
     if (n === undefined) return null;
     return Array.isArray(n)
-      ? { size: 0, isDirectory: true, mtimeMs: mtimes[p] ?? 0 }
-      : { size: n, isDirectory: false, mtimeMs: mtimes[p] ?? 0 };
+      ? { size: 0, isDirectory: true }
+      : { size: n, isDirectory: false };
   });
   const readdir: ReaddirFn = vi.fn(async (p: string) => {
     const n = tree[p];
@@ -80,7 +80,7 @@ describe('pathBytes', () => {
       peak = Math.max(peak, inFlight);
       await new Promise((r) => setTimeout(r, 1));
       inFlight--;
-      return p === '/d' ? { size: 0, isDirectory: true, mtimeMs: 0 } : { size: 1, isDirectory: false, mtimeMs: 0 };
+      return p === '/d' ? { size: 0, isDirectory: true } : { size: 1, isDirectory: false };
     };
     expect(await pathBytes('/d', stat, async () => names)).toBe(200);
     expect(peak).toBeLessThanOrEqual(16);
@@ -99,9 +99,8 @@ describe('sessionDiskInfo', () => {
         [hist]: ['h1'],
         [`${hist}/h1`]: 30,
       },
-      { [jsonl]: 777 },
     );
-    expect(await sessionDiskInfo(HOME, '/r', ID, stat, readdir)).toEqual({ bytes: 1230, mtimeMs: 777 });
+    expect(await sessionDiskBytes(HOME, '/r', ID, stat, readdir)).toBe(1230);
   });
   it('does not double count when two paths coincide', async () => {
     const { stat, readdir } = fakeFs({ '/p': 5 });
@@ -116,9 +115,6 @@ function deps(over: Partial<IndexDeps> = {}): IndexDeps {
     listSessions: async () => [],
     stat: async () => null,
     readdir: async () => [],
-    runPs: async () => '',
-    cwdsOf: async () => new Set<string>(),
-    now: () => 1_000_000,
     deleteSdkSession: vi.fn(async () => {}),
     rm: vi.fn(async () => {}),
     pruneRefs: vi.fn(async () => {}),
@@ -137,16 +133,13 @@ describe('listSessionRows', () => {
     });
     const rows = await listSessionRows(d, []);
     expect(rows).toEqual([
-      { sessionId: ID, harness: 'claude', title: 'Mine', cwd: '/r', branch: 'main', lastActive: 5, diskBytes: 42, status: 'idle' },
+      { sessionId: ID, harness: 'claude', title: 'Mine', cwd: '/r', branch: 'main', lastActive: 5, diskBytes: 42, status: 'not_running' },
     ]);
   });
-  it('marks a session maybeTerminal when a plain claude runs in its folder', async () => {
-    const d = deps({
-      listSessions: async () => [{ sessionId: ID, summary: 's', lastModified: 5, cwd: '/r' }],
-      runPs: async () => '77 1 claude',
-      cwdsOf: async (pids) => (pids.includes(77) ? new Set(['/r']) : new Set()),
-    });
-    expect((await listSessionRows(d, []))[0]).toMatchObject({ status: 'watch_only', maybeTerminal: true });
+  it('is idle only while our own proxy runs it, else not running', async () => {
+    const d = deps({ listSessions: async () => [{ sessionId: ID, summary: 's', lastModified: 5, cwd: '/r' }] });
+    expect((await listSessionRows(d, [ID]))[0]).toMatchObject({ status: 'idle' });
+    expect((await listSessionRows(d, []))[0]).toMatchObject({ status: 'not_running' });
   });
 });
 
@@ -177,22 +170,12 @@ describe('deleteSessionGuarded', () => {
     expect(await deleteSessionGuarded(d, ID, '/r', [ID])).toEqual({ ok: false });
     expect(d.rm).not.toHaveBeenCalled();
   });
-  it('refuses a watch_only session (terminal process)', async () => {
-    const d = deps({ runPs: async () => `99 1 /usr/local/bin/claude --resume ${ID}` });
-    expect(await deleteSessionGuarded(d, ID, '/r', [])).toEqual({ ok: false });
-    expect(d.deleteSdkSession).not.toHaveBeenCalled();
-  });
-  it('deletes the sdk session, the folder and file-history otherwise', async () => {
+  it('deletes a session with no proxy running: the sdk session, the folder and file-history', async () => {
     const d = deps();
     expect(await deleteSessionGuarded(d, ID, '/r', [])).toEqual({ ok: true });
     expect(d.deleteSdkSession).toHaveBeenCalledWith(ID, '/r');
     const [, dir, hist] = claudeSessionPaths(HOME, '/r', ID);
     expect(vi.mocked(d.rm).mock.calls.map((c) => c[0]).sort()).toEqual([dir, hist].sort());
     expect(d.pruneRefs).toHaveBeenCalledWith('/r', ID);
-  });
-  it('refuses when a claude with no session id runs in the same folder', async () => {
-    const d = deps({ runPs: async () => '77 1 claude -c', cwdsOf: async () => new Set(['/r']) });
-    expect(await deleteSessionGuarded(d, ID, '/r', [])).toEqual({ ok: false });
-    expect(d.deleteSdkSession).not.toHaveBeenCalled();
   });
 });

@@ -1,39 +1,27 @@
 // Framework-free core of useProxySession, so it can be unit tested without a DOM
-// renderer. A controller owns one session view: live (attach to the proxy task and
-// fold its events) or watch (poll the transcript read-only). It is created by the
-// hook per (sessionId, mode) and disposed on unmount or when either changes.
+// renderer. A controller owns one session view: it opens (or reuses) the session's
+// proxy task, attaches and folds its events. It is created by the hook per
+// (sessionId, cwd, resume) and disposed on unmount or when any of them changes.
 import { applyProxyEvent, type ProxyHandle } from '../proxy/proxyClient';
-import type { ChatItem, ProxyEvent, ProxySnapshot } from '../../../shared/harness/types';
-
-export interface HistoryStamp {
-  size: number;
-  mtimeMs: number;
-}
-export type HistoryRead = { items: ChatItem[]; turn: number; stamp?: HistoryStamp } | 'unchanged';
+import type { ProxyEvent, ProxySnapshot } from '../../../shared/harness/types';
 
 export interface SessionView {
   snap: ProxySnapshot | null;
   handle: ProxyHandle | null;
-  readOnly: boolean;
   error?: string;
 }
 
 export interface SessionDeps {
   openProxy: (o: { sessionId: string; cwd: string; resume: boolean; claudePath: string }) => Promise<ProxyHandle>;
-  /** With `since`, returns 'unchanged' when the transcript's size and mtime are the same. */
-  readHistory: (sessionId: string, cwd: string, since?: HistoryStamp) => Promise<HistoryRead>;
   claudePath: (cwd: string) => Promise<string | null>;
-  isVisible: () => boolean;
 }
 
 export interface SessionArgs {
   sessionId: string;
   cwd: string;
-  mode: 'live' | 'watch';
   resume: boolean;
 }
 
-export const WATCH_POLL_MS = 2000;
 /** Live viewers ping the proxy this often, so it knows someone is watching. */
 export const PING_MS = 60_000;
 /** Re-attach at most this many times when events race the snapshot. */
@@ -41,13 +29,6 @@ const MAX_ATTACH_TRIES = 3;
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
-}
-
-function watchSnapshot(a: SessionArgs, r: { items: ChatItem[]; turn: number }): ProxySnapshot {
-  return {
-    sessionId: a.sessionId, cwd: a.cwd, harness: 'claude', state: 'idle', items: r.items, pending: [],
-    streamingText: '', usage: {}, slashCommands: [], model: '', turn: r.turn, queued: [],
-  };
 }
 
 export function createSessionController(
@@ -58,7 +39,7 @@ export function createSessionController(
   let disposed = false;
   // A function, so control-flow analysis does not freeze the flag across awaits.
   const dead = (): boolean => disposed;
-  let view: SessionView = { snap: null, handle: null, readOnly: a.mode === 'watch' };
+  let view: SessionView = { snap: null, handle: null };
   let unsubscribe: (() => void) | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -93,7 +74,7 @@ export function createSessionController(
         return;
       }
       st.current = applyProxyEvent(st.current, e);
-      publish({ snap: st.current, handle, readOnly: false });
+      publish({ snap: st.current, handle });
     });
 
     timer = setInterval(() => {
@@ -118,38 +99,11 @@ export function createSessionController(
     }
     if (dead()) return;
     st.current = snap;
-    publish({ snap, handle, readOnly: false });
-  }
-
-  function startWatch(): void {
-    let inFlight = false;
-    let stamp: HistoryStamp | undefined;
-    const read = async (): Promise<void> => {
-      if (inFlight) return;
-      inFlight = true;
-      try {
-        const r = await deps.readHistory(a.sessionId, a.cwd, stamp);
-        if (r === 'unchanged') return;
-        stamp = r.stamp;
-        publish({ snap: watchSnapshot(a, r), handle: null, readOnly: true });
-      } catch (e) {
-        publish({ ...view, error: errText(e) });
-      } finally {
-        inFlight = false;
-      }
-    };
-    void read();
-    timer = setInterval(() => {
-      if (deps.isVisible()) void read();
-    }, WATCH_POLL_MS);
+    publish({ snap, handle });
   }
 
   return {
     start() {
-      if (a.mode === 'watch') {
-        startWatch();
-        return;
-      }
       startLive().catch((e: unknown) => {
         publish({ ...view, error: errText(e) });
       });

@@ -78,13 +78,11 @@ function ItemRow({
 
 export function ChatList({
   snap,
-  readOnly,
   onAnswer,
   onReview,
   onUndo,
 }: {
   snap: ProxySnapshot;
-  readOnly: boolean;
   onAnswer: (approvalId: string, d: ApprovalDecision) => Promise<{ ok: boolean }>;
   onReview: (turn: number) => void;
   onUndo: (turn: number) => void;
@@ -101,7 +99,7 @@ export function ChatList({
   React.useMemo(() => {
     expireMissing();
   }, [epoch]);
-  const canUndo = !readOnly && snap.state !== 'running' && snap.state !== 'needs_you' && snap.state !== 'error' && snap.queued.length === 0;
+  const canUndo = snap.state !== 'running' && snap.state !== 'needs_you' && snap.state !== 'error' && snap.queued.length === 0;
 
   // Stable callbacks: FlatList re-subscribes (and re-fires the size callback) when they change.
   const onLayout = React.useCallback((l: { height: number }) => {

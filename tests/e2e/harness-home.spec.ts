@@ -8,8 +8,9 @@ const NOW = Date.now();
 const MB = 1024 * 1024;
 const ROWS = [
   { sessionId: 'live-1', harness: 'claude', title: 'Lead form: dedupe Meta leads', cwd: '/w/overhaul', branch: 'main', lastActive: NOW - 4 * 60_000, diskBytes: 212 * MB, status: 'idle' },
-  { sessionId: 'big-2', harness: 'claude', title: 'Voxel water shader pass', cwd: '/w/all-mine-sky', branch: 'main', lastActive: NOW - 5 * 86_400_000, diskBytes: 2200 * MB, status: 'idle' },
-  { sessionId: 'term-3', harness: 'claude', title: 'Studio sync conflicts', cwd: '/w/ugly-studio', lastActive: NOW - 60_000, diskBytes: 96 * MB, status: 'watch_only' },
+  { sessionId: 'big-2', harness: 'claude', title: 'Voxel water shader pass', cwd: '/w/all-mine-sky', branch: 'main', lastActive: NOW - 5 * 86_400_000, diskBytes: 2200 * MB, status: 'not_running' },
+  // Started outside ugly-code (a terminal): on disk, no proxy of ours.
+  { sessionId: 'term-3', harness: 'claude', title: 'Studio sync conflicts', cwd: '/w/ugly-studio', lastActive: NOW - 60_000, diskBytes: 96 * MB, status: 'not_running' },
 ];
 
 async function installScriptedNative(page: Page, deleteOk: boolean): Promise<void> {
@@ -62,6 +63,9 @@ test('Home shows the live inbox and the session table', async ({ page }) => {
   await expect(page.locator('[data-id="inbox"] [data-id^="inbox-row-"]')).toHaveCount(1);
   await expect(page.locator('[data-id^="session-row-"]')).toHaveCount(3);
   await expect(page.locator('[data-id="disk-big-2"]')).toHaveText('2.1 GB');
+  await expect(page.locator('[data-id="session-row-live-1"]')).toContainText('Needs you');
+  await expect(page.locator('[data-id="session-row-term-3"]')).toContainText('Not running');
+  await expect(page.locator('[data-id="session-row-term-3"]')).not.toContainText('terminal');
   await expect(page.locator('[data-id="home-footer"]')).toContainText('Claude keeps');
   await expect(page.locator('[data-id="home-footer"]')).toContainText('3 sessions are over 50 MB');
 
@@ -76,15 +80,30 @@ test('clicking a row opens the session route with its cwd', async ({ page }) => 
   await expect(page).toHaveURL(/\/s\/big-2\?.*cwd=%2Fw%2Fall-mine-sky/);
 });
 
+test('a session started outside ugly-code opens like any other', async ({ page }) => {
+  await installScriptedNative(page, true);
+  await page.goto('/');
+  await expect(page.locator('[data-id="open-term-3"]')).toHaveAttribute('aria-label', 'Open Studio sync conflicts');
+  await page.locator('[data-id="open-term-3"]').click();
+  await expect(page).toHaveURL(/\/s\/term-3\?.*cwd=%2Fw%2Fugly-studio/);
+});
+
 test('delete confirms with the size and reports a running session', async ({ page }) => {
   await installScriptedNative(page, false);
   await page.goto('/');
   await expect(page.locator('[data-id="menu-live-1"]')).toBeVisible();
 
-  // Live and watch-only rows cannot be deleted.
-  await page.locator('[data-id="menu-term-3"]').click();
+  // Only a session our own proxy runs is refused.
+  await page.locator('[data-id="menu-live-1"]').click();
   await expect(page.locator('[data-id="session-menu-delete"]')).toBeDisabled();
   await page.keyboard.press('Escape');
+  await expect(page.locator('[data-id="session-menu"]')).toHaveCount(0);
+
+  // A session with no proxy of ours (started in a terminal) can be deleted.
+  await page.locator('[data-id="menu-term-3"]').click();
+  await expect(page.locator('[data-id="session-menu-delete"]')).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-id="session-menu"]')).toHaveCount(0);
 
   await page.locator('[data-id="menu-big-2"]').click();
   await page.locator('[data-id="session-menu-delete"]').click();

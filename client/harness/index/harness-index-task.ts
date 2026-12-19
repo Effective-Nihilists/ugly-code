@@ -1,8 +1,8 @@
-// Singleton Studio task `harness-index`: lists every local Claude session with disk
-// size and watch-only status, from local files only. Never reads transcript contents
-// except for the `history` call of a watched session. Every payload is safeParsed.
-import { defineTask, createNodeUglyNative, native } from 'ugly-app/native';
-import { deleteSession, getSessionMessages, listSessions } from '@anthropic-ai/claude-agent-sdk';
+// Singleton Studio task `harness-index`: lists every local Claude session with its
+// disk size, from local files only; never reads transcript contents. Every payload
+// is safeParsed.
+import { defineTask, createNodeUglyNative } from 'ugly-app/native';
+import { deleteSession, listSessions } from '@anthropic-ai/claude-agent-sdk';
 import { lstat, readdir, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import {
@@ -12,44 +12,11 @@ import {
 } from '../../../shared/harness/schemas';
 import { handleCommits, handleDiff, handleTurns } from '../git/changesQueries';
 import { changedSinceFirstSnapshot, pruneSessionRefs } from '../git/turnSnapshots';
-import { claudeSessionPaths } from './sessionDisk';
 import type { IndexDeps } from './sessionIndex';
-import { readHistory } from './sessionHistory';
 import { deleteSessionGuarded, listSessionRows, totalsOf } from './sessionIndex';
-import { parseLsofCwds } from './watchDetect';
 
 const g = globalThis as typeof globalThis & { UglyNative?: unknown };
 g.UglyNative = createNodeUglyNative();
-
-const LSOF_TIMEOUT_MS = 2000;
-
-/** Run a command and collect stdout; killed (resolving what it printed) after `timeoutMs`. */
-function runCollect(cmd: string, args: string[], timeoutMs?: number): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let out = '';
-    const proc = native.process.spawn(cmd, args);
-    const timer =
-      timeoutMs === undefined
-        ? undefined
-        : setTimeout(() => {
-            try {
-              proc.kill('SIGKILL');
-            } catch {
-              /* already gone */
-            }
-            resolve(out);
-          }, timeoutMs);
-    proc.onStdout((c) => (out += c));
-    proc.onError((e) => {
-      clearTimeout(timer);
-      reject(new Error(e));
-    });
-    proc.onExit(() => {
-      clearTimeout(timer);
-      resolve(out);
-    });
-  });
-}
 
 const deps: IndexDeps = {
   home: homedir(),
@@ -57,16 +24,12 @@ const deps: IndexDeps = {
   stat: async (p) => {
     try {
       const s = await lstat(p);
-      return { size: s.size, isDirectory: s.isDirectory(), mtimeMs: s.mtimeMs };
+      return { size: s.size, isDirectory: s.isDirectory() };
     } catch {
       return null;
     }
   },
   readdir: (p) => readdir(p),
-  runPs: () => runCollect('ps', ['-axo', 'pid=,ppid=,args=']),
-  cwdsOf: async (pids) =>
-    parseLsofCwds(await runCollect('lsof', ['-a', '-d', 'cwd', '-p', pids.join(','), '-Fn'], LSOF_TIMEOUT_MS)),
-  now: () => Date.now(),
   deleteSdkSession: (id, cwd) => deleteSession(id, { dir: cwd }),
   rm: (p, o) => rm(p, o),
   pruneRefs: async (cwd, sessionId) => {
@@ -83,17 +46,10 @@ function liveOf(p: unknown): string[] {
   return r.data?.live ?? [];
 }
 
-async function stampOf(sessionId: string, cwd: string): Promise<{ size: number; mtimeMs: number } | null> {
-  const st = await deps.stat(claudeSessionPaths(deps.home, cwd, sessionId)[0]);
-  return st === null ? null : { size: st.size, mtimeMs: st.mtimeMs };
-}
-
 defineTask({
   onCall: {
     list: async (p: unknown) => listSessionRows(deps, liveOf(p)),
     totals: async (p: unknown) => totalsOf(await listSessionRows(deps, liveOf(p))),
-    history: (p: unknown) =>
-      readHistory((sessionId, cwd) => getSessionMessages(sessionId, { dir: cwd }), p, stampOf),
     turns: (p: unknown) => handleTurns(p),
     diff: (p: unknown) => handleDiff(p),
     commits: (p: unknown) => handleCommits(p),

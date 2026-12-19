@@ -5,7 +5,6 @@ import { join } from 'node:path';
 export interface StatResult {
   size: number;
   isDirectory: boolean;
-  mtimeMs: number;
 }
 /** lstat semantics: a symlink is reported as itself, never followed. null = missing. */
 export type StatFn = (path: string) => Promise<StatResult | null>;
@@ -73,18 +72,13 @@ export async function sumUnique(paths: string[], stat: StatFn, readdir: ReaddirF
   return sizes.reduce((a, b) => a + b, 0);
 }
 
-/** Disk bytes of one session plus the transcript mtime (0 when it is missing). */
-export async function sessionDiskInfo(
+/** Disk bytes of one session: transcript, its folder and its file history. */
+export async function sessionDiskBytes(
   home: string,
   cwd: string,
   sessionId: string,
   stat: StatFn,
   readdir: ReaddirFn,
-): Promise<{ bytes: number; mtimeMs: number }> {
-  const paths = claudeSessionPaths(home, cwd, sessionId);
-  const [bytes, jsonl] = await Promise.all([
-    sumUnique(paths, stat, readdir),
-    safeStat(paths[0], stat),
-  ]);
-  return { bytes, mtimeMs: jsonl?.mtimeMs ?? 0 };
+): Promise<number> {
+  return sumUnique(claudeSessionPaths(home, cwd, sessionId), stat, readdir);
 }

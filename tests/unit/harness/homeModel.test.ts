@@ -10,7 +10,7 @@ function row(id: string, over: Partial<SessionRow> = {}): SessionRow {
     cwd: '/r',
     lastActive: 1000,
     diskBytes: 10,
-    status: 'idle',
+    status: 'not_running',
     ...over,
   };
 }
@@ -31,10 +31,15 @@ describe('buildHomeModel', () => {
     expect(m.inbox).toEqual([]);
   });
 
-  it('watch_only stays watch_only even when stale', () => {
-    const m = buildHomeModel([row('a', { status: 'watch_only', lastActive: 1 })], []);
-    expect(m.rows[0].status).toBe('watch_only');
+  it('a session with no proxy of ours is not running, whatever the row said', () => {
+    const m = buildHomeModel([row('a', { status: 'idle', lastActive: 1 })], []);
+    expect(m.rows[0].status).toBe('not_running');
     expect(m.inbox).toEqual([]);
+  });
+
+  it('a resting proxy of ours is idle', () => {
+    const m = buildHomeModel([row('a')], [{ sessionId: 'a', state: 'idle', pending: 0 }]);
+    expect(m.rows[0].status).toBe('idle');
   });
 
   it('totals and over50MB', () => {
@@ -50,8 +55,11 @@ describe('buildHomeModel', () => {
 
   it('inbox is most recent first', () => {
     const m = buildHomeModel(
-      [row('a', { status: 'needs_you', lastActive: 1 }), row('b', { status: 'needs_you', lastActive: 7 })],
-      [],
+      [row('a', { lastActive: 1 }), row('b', { lastActive: 7 })],
+      [
+        { sessionId: 'a', state: 'needs_you', pending: 1 },
+        { sessionId: 'b', state: 'needs_you', pending: 1 },
+      ],
     );
     expect(m.inbox.map((r) => r.sessionId)).toEqual(['b', 'a']);
   });

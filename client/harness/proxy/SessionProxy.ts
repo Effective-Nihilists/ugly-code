@@ -50,8 +50,6 @@ export interface ProxyDeps {
   undoPreview(turn: number): Promise<UndoPreview>;
   listRecoveries(): Promise<RecoveryPoint[]>;
   restoreRecovery(ref: string): Promise<UndoResult>;
-  /** A claude process other than our own child has this session open (e.g. a terminal). */
-  otherWriters(): Promise<boolean>;
   emit(e: ProxyEvent): void;
   setTaskSnapshot(s: { state: ProxyState; pending: number }): void;
   now(): number;
@@ -61,7 +59,6 @@ export interface ProxyDeps {
 export const IDLE_STOP_MS = 15 * 60_000;
 /** After the session ends, stay up this long so attached viewers see why. */
 export const ERROR_EXIT_MS = 3000;
-export const ELSEWHERE_TEXT = 'This session was opened in a terminal, so it stopped here. You can watch it instead.';
 
 interface PendingEntry {
   approval: PendingApproval;
@@ -116,7 +113,6 @@ export class SessionProxy {
   private errorText: string | undefined;
   private errorAt: number | undefined;
   private warning: string | undefined;
-  private elsewhere = false;
   private state: ProxyState = 'starting';
   private usage: UsageInfo = {};
   private streamingText = '';
@@ -188,7 +184,6 @@ export class SessionProxy {
       queued: this.queuedView(),
       ...(this.errorText !== undefined ? { error: this.errorText } : {}),
       ...(this.warning !== undefined ? { warning: this.warning } : {}),
-      ...(this.elsewhere ? { elsewhere: true } : {}),
     };
   }
 
@@ -292,23 +287,6 @@ export class SessionProxy {
     if (this.state === 'error') return this.errorAt !== undefined && now - this.errorAt >= ERROR_EXIT_MS;
     if (this.state !== 'idle' || this.busy() || this.queued.length > 0 || this.pending.size > 0) return false;
     return now - this.lastTouch >= IDLE_STOP_MS;
-  }
-
-  /** Called periodically by the task: a second writer (a terminal) stops this proxy. */
-  async checkElsewhere(): Promise<void> {
-    if (this.state === 'error' || this.state === 'starting') return;
-    let other = false;
-    try {
-      other = await this.d.otherWriters();
-    } catch (e) {
-      console.warn('SessionProxy: checking for other writers failed', e);
-      return;
-    }
-    // The stream may have ended while ps ran.
-    if (!other || this.ended()) return;
-    this.elsewhere = true;
-    await this.query?.interrupt().catch(() => undefined);
-    this.fail(ELSEWHERE_TEXT);
   }
 
   // ---------- internals ----------
@@ -471,14 +449,13 @@ export class SessionProxy {
   /** Recompute state, emit if it changed, and push the task snapshot on any state or pending change. */
   private publishState(): void {
     this.state = this.computeState();
-    const key = `${this.state}:${this.pending.size}:${this.errorText ?? ''}:${String(this.elsewhere)}`;
+    const key = `${this.state}:${this.pending.size}:${this.errorText ?? ''}`;
     if (key === this.lastTask) return;
     this.lastTask = key;
     this.d.emit({
       type: 'state',
       state: this.state,
       ...(this.errorText !== undefined ? { error: this.errorText } : {}),
-      ...(this.elsewhere ? { elsewhere: true } : {}),
     });
     this.d.setTaskSnapshot({ state: this.state, pending: this.pending.size });
   }

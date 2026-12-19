@@ -94,15 +94,12 @@ const pill = (on: boolean): React.CSSProperties => ({
 export function CodeView({
   cwd,
   assets,
-  readOnly,
   compact,
   active,
   onAsk,
 }: {
   cwd: string;
   assets: Asset[];
-  /** Watch mode: the session runs in a terminal, so the files are read-only here. */
-  readOnly: boolean;
   compact: boolean;
   /** False while the Code tab is hidden: polling and key listeners pause. */
   active: boolean;
@@ -242,7 +239,7 @@ export function CodeView({
   };
 
   const save = async (): Promise<void> => {
-    if (readOnly || selected === null || loaded.kind !== 'text' || dirty === null || !hasDirty) return;
+    if (selected === null || loaded.kind !== 'text' || dirty === null || !hasDirty) return;
     const path = selected;
     const text = dirty;
     let diskMtime: number | null = null;
@@ -280,7 +277,7 @@ export function CodeView({
   };
 
   const selKey = sel === null ? '' : `${selected ?? ''}:${sel.startLine}-${sel.endLine}:${sel.text.length}`;
-  const barVisible = active && !readOnly && sel !== null && dismissed !== selKey && loaded.kind === 'text';
+  const barVisible = active && sel !== null && dismissed !== selKey && loaded.kind === 'text';
 
   // Selecting again after a clear brings the bar back, even for the same lines.
   React.useEffect(() => {
@@ -412,7 +409,7 @@ export function CodeView({
             </span>
           )}
         </span>
-        {selected !== null && loaded.kind === 'text' && !readOnly && loaded.editable && (
+        {selected !== null && loaded.kind === 'text' && loaded.editable && (
           <div style={{ display: 'flex', gap: 4 }}>
             <Pressable
               data-id="code-mode-read"
@@ -436,7 +433,7 @@ export function CodeView({
             </Pressable>
           </div>
         )}
-        {edit && !readOnly && hasDirty && (
+        {edit && hasDirty && (
           <Button
             data-id="code-save"
             onClick={() => {
@@ -457,7 +454,7 @@ export function CodeView({
           This file changed on disk. Your edits are kept; saving asks before it replaces the new version.
         </div>
       )}
-      {selected !== null && loaded.kind === 'text' && !readOnly && !loaded.editable && (
+      {selected !== null && loaded.kind === 'text' && !loaded.editable && (
         <div data-id="code-locked-note" style={{ padding: '6px 12px', color: v('muted'), fontSize: 13 }}>
           {LOCKED_NOTE}
         </div>
@@ -500,12 +497,12 @@ export function CodeView({
             ref={editorRef}
             path={selected}
             value={dirty ?? loaded.text}
-            readOnly={readOnly || !edit || !loaded.editable}
+            readOnly={!edit || !loaded.editable}
             onChange={(next) => {
               setDirty(next);
             }}
             onSave={() => {
-              if (!readOnly) void save();
+              void save();
             }}
             onDefinition={() => undefined}
             onImplementation={() => undefined}
