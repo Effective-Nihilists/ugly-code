@@ -345,6 +345,11 @@ above; snapshot retention; asset preview renderers;
 keyboard map; how the ugly-code harness is reached from the new UI (a third harness
 option is fine).
 
+## Later phases
+
+- Full code editor: VS Code level editing for all dev file types (completion, definitions, references, rename, diagnostics via language servers) plus image, video and audio viewers. See the follow-ups plan.
+- Sub-agents: see the Sub-agents section above and `plans/2026-12-19-harness-ui-subagents.md`.
+
 ## Deferred: learning mode
 
 Not built. Idea kept for later: a per-session switch for structured practice in
