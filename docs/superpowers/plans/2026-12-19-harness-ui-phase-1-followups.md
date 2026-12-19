@@ -4,9 +4,9 @@ Open after the final review (2026-12-19). Phase 1 is on main at dfb84b1.
 
 ## Known gaps
 
-- Not yet tried inside real Studio; only headless checks were run. Terminal detection assumes the SDK's claude is a child of the proxy task; once confirmed, drop the `!p.sdk` backstop in the proxy's other-writer check (it hides a VS Code extension resume).
+- Not yet tried inside real Studio; only headless checks were run.
 - `studio.openPath` needs an Ugly Studio release; until then Cmd/Ctrl-click opens the popup.
-- A plain `claude` running in a folder marks every session there watch-only on Home and blocks Delete. Narrow it (e.g. only the folder's most recently written session).
+- Watch mode was removed (cc4bffe): every session opens through its proxy task, including ones still running in a terminal or VS Code. Two writers are possible then; the user accepted that.
 - Turns loaded from history get no turn-end rows, so no Review/Undo after a reopen (common now with the 15 min idle stop). Rebuild them from turn-n / turn-n-end refs.
 - Snapshot timeout (20 s) does not kill git; kill it.
 - A non-RefExists snapshot failure still blocks a send; send without a snapshot (not undoable) instead.
