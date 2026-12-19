@@ -8,6 +8,7 @@ import { CodeMirrorFileEditor, type CmEditorHandle, type CmSelection } from '../
 import { isInside, type Asset } from '../assets/sessionAssets';
 import { resolveInside } from '../native/containment';
 import { openInStudioTab } from '../native/openInStudio';
+import { shouldApplyReload } from '../native/reloadDecision';
 import { decodeFile, LOCKED_NOTE } from '../native/textDecode';
 import { useRouter } from '../../router';
 import { selectionPrompt } from './askAboutSelection';
@@ -129,14 +130,39 @@ export function CodeView({
   const changed = React.useMemo(() => assets.filter((a) => isInside(a.path, cwd)), [assets, cwd]);
   const hasDirty = dirty !== null && loaded.kind === 'text' && dirty !== loaded.text;
 
-  const reload = React.useCallback(
-    async (path: string): Promise<void> => {
+  // Latest values for async callbacks: a disk check resolves after the user may have typed.
+  const hasDirtyRef = React.useRef(hasDirty);
+  hasDirtyRef.current = hasDirty;
+  const selectedRef = React.useRef(selected);
+  selectedRef.current = selected;
+  const mtimeRef = React.useRef<number | null>(null);
+  mtimeRef.current = loaded.kind === 'text' ? loaded.mtime : null;
+  const [diskChanged, setDiskChanged] = React.useState(false);
+
+  /** Stat the open file; reload it into a clean buffer, or flag a notice when the buffer has edits. */
+  const checkDisk = React.useCallback(async (path: string): Promise<void> => {
+    try {
+      const known = mtimeRef.current;
+      const st = await native.fs.stat(path);
+      const changedOnDisk = known !== null && st.mtimeMs !== known;
+      const first = shouldApplyReload({ dirtyNow: hasDirtyRef.current, selectedNow: selectedRef.current, requestedPath: path, diskChanged: changedOnDisk });
+      if (first === 'flag') {
+        setDiskChanged(true);
+        return;
+      }
+      if (first !== 'apply') return;
       const r = await loadCodeFile(path, cwd);
-      setLoaded(r);
-      setDirty(null);
-    },
-    [cwd],
-  );
+      // The read took time too: decide again with the state of now.
+      const second = shouldApplyReload({ dirtyNow: hasDirtyRef.current, selectedNow: selectedRef.current, requestedPath: path, diskChanged: true });
+      if (second === 'apply') {
+        setLoaded(r);
+        setDirty(null);
+        setDiskChanged(false);
+      } else if (second === 'flag') setDiskChanged(true);
+    } catch {
+      /* file gone or unreadable: leave the buffer alone */
+    }
+  }, [cwd]);
 
   React.useEffect(() => {
     if (selected === null) return;
@@ -145,6 +171,7 @@ export function CodeView({
     setDirty(null);
     setSel(null);
     setSaveError(null);
+    setDiskChanged(false);
     void loadCodeFile(selected, cwd).then((r) => {
       if (alive) setLoaded(r);
     });
@@ -155,32 +182,19 @@ export function CodeView({
 
   // Resync once when the tab comes back: Claude may have edited the file meanwhile.
   React.useEffect(() => {
-    if (!active || selected === null || loaded.kind !== 'text' || hasDirty) return;
-    const mtime = loaded.mtime;
-    void native.fs
-      .stat(selected)
-      .then((s) => {
-        if (s.mtimeMs !== mtime) void reload(selected);
-      })
-      .catch(() => undefined);
-  }, [active]);
+    if (active && selectedRef.current !== null) void checkDisk(selectedRef.current);
+  }, [active, checkDisk]);
 
-  // Claude edits files while this is open: a clean buffer follows the disk.
+  // Claude edits files while this is open: a clean buffer follows the disk, a dirty one gets a notice.
   React.useEffect(() => {
-    if (!active || selected === null || loaded.kind !== 'text' || hasDirty) return;
-    const mtime = loaded.mtime;
+    if (!active || selected === null) return;
     const id = setInterval(() => {
-      void native.fs
-        .stat(selected)
-        .then((s) => {
-          if (s.mtimeMs !== mtime) void reload(selected);
-        })
-        .catch(() => undefined);
+      void checkDisk(selected);
     }, 2000);
     return () => {
       clearInterval(id);
     };
-  }, [active, selected, loaded, hasDirty, reload]);
+  }, [active, selected, checkDisk]);
 
   const choose = (abs: string): void => {
     if (!isInside(abs, cwd) || abs === selected) {
@@ -220,6 +234,7 @@ export function CodeView({
       const st = await native.fs.stat(path);
       setLoaded({ kind: 'text', text, mtime: st.mtimeMs, editable: true });
       setDirty(null);
+      setDiskChanged(false);
       setSaveError(null);
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e));
@@ -435,6 +450,11 @@ export function CodeView({
       {saveError !== null && (
         <div data-id="code-save-error" style={{ padding: '6px 12px', color: v('del'), fontSize: 13 }}>
           {saveError}
+        </div>
+      )}
+      {diskChanged && hasDirty && (
+        <div data-id="code-disk-changed" style={{ padding: '6px 12px', color: v('warn'), background: v('warnSoft'), fontSize: 13 }}>
+          This file changed on disk. Your edits are kept; saving asks before it replaces the new version.
         </div>
       )}
       {selected !== null && loaded.kind === 'text' && !readOnly && !loaded.editable && (

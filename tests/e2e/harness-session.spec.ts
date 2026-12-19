@@ -555,3 +555,28 @@ test('Code view: a hidden Code tab does not poll the file', async ({ page }) => 
   await page.waitForTimeout(5000);
   expect(await dedupeStats()).toBe(before);
 });
+
+test('Code view: a file changed on disk never replaces unsaved edits; a notice shows instead', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await page.getByText('Code', { exact: true }).first().click();
+  await page.locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`).click();
+  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('const seen');
+  await page.locator('[data-id="code-mode-edit"]').click();
+  await page.locator('[data-id="code-editor"] .cm-content').click();
+  await page.keyboard.type('// mine\n');
+  await expect(page.locator('[data-id="code-dirty"]')).toBeVisible();
+  await expect(page.locator('[data-id="code-disk-changed"]')).toHaveCount(0);
+
+  await page.getByText('Chat', { exact: true }).first().click();
+  await expect(page.locator('[data-id="composer-input"]')).toBeVisible();
+  await page.evaluate(() => sessionStorage.setItem('mtime', '9'));
+  await page.getByText('Code', { exact: true }).first().click();
+  await expect(page.locator('[data-id="code-disk-changed"]')).toContainText('This file changed on disk.');
+  await expect(page.locator('[data-id="code-dirty"]')).toBeVisible();
+  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('// mine');
+  // The poll keeps running while it is shown and still leaves the edit alone.
+  await page.waitForTimeout(2500);
+  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('// mine');
+  expect((await callsOf(page)).filter((c) => c.channel === 'fs.writeFile')).toHaveLength(0);
+});
