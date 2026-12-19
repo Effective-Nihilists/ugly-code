@@ -22,6 +22,8 @@ import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 import { UndoConfirm } from './UndoConfirm';
 import { useFavorites } from './useFavorites';
 import { SessionPanel } from './SessionPanel';
+import { runningSubagents } from './subagentModel';
+import { SubagentView } from './SubagentView';
 import { readPanelOpen, SessionFrameContext, useMediaQuery, writePanelOpen, type SessionFrame } from './sessionFrame';
 import { useMarkSeenWhileLooking } from './useSeen';
 import { useSessionAssets } from './useSessionAssets';
@@ -34,6 +36,8 @@ const ParamsSchema = z.object({
   cwd: z.string().min(1).refine((s) => !s.includes('\0')),
   new: z.string().optional(),
   tab: z.enum(['chat', 'code', 'changes']).optional(),
+  /** A sub-agent's read-only history (its Agent tool_use id). */
+  agent: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/).optional(),
 });
 
 /** Wide enough for the session list beside the page. */
@@ -150,6 +154,7 @@ function Loaded({
   resume,
   isNew,
   initialTab,
+  agent,
   diskBytes,
   onReopen,
 }: {
@@ -160,6 +165,8 @@ function Loaded({
   isNew: boolean;
   /** The tab to open on (kept when switching sessions from the panel). */
   initialTab: SessionTab;
+  /** Show this sub-agent's history in place of the chat. */
+  agent?: string;
   diskBytes?: number;
   /** Start (or attach to) the proxy again: after Stop, or after a hand-off to a terminal. */
   onReopen: () => void;
@@ -191,6 +198,18 @@ function Loaded({
   const compact = useIsPhone();
   // Looked at: on open, on focus, and whenever a turn ends while this page is in view.
   useMarkSeenWhileLooking(sessionId, `${turnEnds}:${snap?.state ?? ''}`);
+  const agents = React.useMemo(() => runningSubagents(snap?.items ?? []), [snap?.items]);
+  const openAgent = React.useCallback(
+    (id: string) => {
+      setTab('chat');
+      router.push('s/:sessionId', { sessionId, cwd, agent: id });
+    },
+    [router, sessionId, cwd],
+  );
+  const agentCard = React.useMemo(() => {
+    const it = agent === undefined ? undefined : snap?.items.find((i) => i.id === agent);
+    return it?.kind === 'subagent' ? it : undefined;
+  }, [agent, snap?.items]);
   const running = snap !== null && (snap.state === 'running' || snap.state === 'needs_you' || snap.queued.length > 0);
 
   // Once the first message exists the session is on disk: drop ?new=1, so a reopen resumes it.
@@ -319,6 +338,8 @@ function Loaded({
         onRestored={(paths) => {
           prefillComposer(sessionId, `I restored files an undo had replaced: ${paths.join(', ')}.`);
         }}
+        runningAgents={agents}
+        onOpenAgent={openAgent}
       />
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         {view.error !== undefined && snap === null && (
@@ -331,7 +352,26 @@ function Loaded({
             Opening session...
           </div>
         )}
-        {snap !== null && tab === 'chat' && (
+        {snap !== null && tab === 'chat' && agent !== undefined && (
+          <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+            <div style={{ flex: 1, minWidth: 0, maxWidth: compact ? undefined : 760, margin: '0 auto', padding: compact ? '0 16px' : '0 32px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
+              <SubagentView
+                key={agent}
+                sessionId={sessionId}
+                cwd={cwd}
+                toolUseId={agent}
+                card={agentCard}
+                handle={handle}
+                parentTitle={title}
+                onBack={() => {
+                  router.replace('s/:sessionId', { sessionId, cwd });
+                }}
+                onOpen={openAgent}
+              />
+            </div>
+          </div>
+        )}
+        {snap !== null && tab === 'chat' && agent === undefined && (
           <>
             {compact && <AssetsRail assets={assets} cwd={cwd} compact />}
             <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
@@ -347,6 +387,7 @@ function Loaded({
                     setTab('changes');
                   }}
                   onUndo={askUndo}
+                  onOpenSubagent={openAgent}
                 />
               </div>
               {!compact && <AssetsRail assets={assets} cwd={cwd} compact={false} />}
@@ -389,7 +430,7 @@ function Loaded({
   );
 }
 
-function Resolving({ sessionId, cwd, isNew, tab }: { sessionId: string; cwd: string; isNew: boolean; tab: SessionTab }): React.ReactElement {
+function Resolving({ sessionId, cwd, isNew, tab, agent }: { sessionId: string; cwd: string; isNew: boolean; tab: SessionTab; agent?: string }): React.ReactElement {
   const [resolved, setResolved] = React.useState<(ResolvedSession & { resume: boolean }) | null>(null);
   // Read at resolve time only: dropping ?new=1 after the first send must not restart the view.
   const isNewRef = React.useRef(isNew);
@@ -443,6 +484,7 @@ function Resolving({ sessionId, cwd, isNew, tab }: { sessionId: string; cwd: str
       resume={resolved.resume}
       isNew={isNew}
       initialTab={tab}
+      {...(agent !== undefined ? { agent } : {})}
       {...(resolved.diskBytes !== undefined ? { diskBytes: resolved.diskBytes } : {})}
       onReopen={() => {
         setAttempt((n) => n + 1);
@@ -470,10 +512,10 @@ export default function SessionPage(props: Record<string, unknown>): React.React
       </Frame>
     );
   }
-  const { sessionId, cwd, new: isNew, tab } = parsed.data;
+  const { sessionId, cwd, new: isNew, tab, agent } = parsed.data;
   return (
     <Frame sessionId={sessionId}>
-      <Resolving sessionId={sessionId} cwd={cwd} isNew={isNew === '1'} tab={tab ?? 'chat'} />
+      <Resolving sessionId={sessionId} cwd={cwd} isNew={isNew === '1'} tab={tab ?? 'chat'} {...(agent !== undefined ? { agent } : {})} />
     </Frame>
   );
 }

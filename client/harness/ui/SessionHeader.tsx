@@ -1,7 +1,8 @@
 // Header: back, title, Chat / Code / Changes, usage badge and the "..." menu.
 import React from 'react';
 import { Pressable } from 'ugly-app/client';
-import type { ProxySnapshot } from '../../../shared/harness/types';
+import type { ProxySnapshot, SubagentItem } from '../../../shared/harness/types';
+import { RunningAgents, runningAgentsLabel } from './RunningAgents';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import { useRouter } from '../../router';
 import type { TerminalResult } from './openInTerminal';
@@ -34,6 +35,8 @@ export function SessionHeader({
   onOpenTerminal,
   onStopped,
   onRestored,
+  runningAgents = [],
+  onOpenAgent,
 }: {
   sessionId: string;
   favorite: boolean;
@@ -50,6 +53,9 @@ export function SessionHeader({
   onOpenTerminal: () => Promise<TerminalResult>;
   onStopped: () => void;
   onRestored: (paths: string[]) => void;
+  /** Sub-agents of this session that are running now. */
+  runningAgents?: SubagentItem[];
+  onOpenAgent?: (toolUseId: string) => void;
 }): React.ReactElement {
   const router = useRouter();
   const frame = React.useContext(SessionFrameContext);
@@ -62,6 +68,20 @@ export function SessionHeader({
       <UsageDetails
         usage={snap.usage}
         {...(diskBytes !== undefined ? { diskBytes } : {})}
+        onClose={() => {
+          pop.hide();
+        }}
+      />,
+      { mode: 'transient' },
+    );
+  };
+
+  const openAgents = (): void => {
+    if (onOpenAgent === undefined) return;
+    const pop = router.openPopup(
+      <RunningAgents
+        agents={runningAgents}
+        onOpen={onOpenAgent}
         onClose={() => {
           pop.hide();
         }}
@@ -130,6 +150,17 @@ export function SessionHeader({
         />
       </div>
       <div style={{ flex: '1 1 160px', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8 }}>
+        {runningAgents.length > 0 && (
+          <Pressable
+            data-id="running-agents-badge"
+            aria-label={`${runningAgentsLabel(runningAgents.length)}: show them`}
+            onPress={openAgents}
+            style={{ height: 36, padding: '0 14px', borderRadius: 18, background: v('accentSoft'), color: v('accent'), fontSize: 12.5, fontWeight: 500, display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}
+          >
+            <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: 4, background: v('accent') }} />
+            {runningAgentsLabel(runningAgents.length)}
+          </Pressable>
+        )}
         {usage !== null && (
           <Pressable
             data-id="usage-badge"

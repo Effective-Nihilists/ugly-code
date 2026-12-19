@@ -7,6 +7,7 @@ import { ApprovalCard } from './ApprovalCard';
 import { FileLink } from './FileLink';
 import { expireMissing } from '../native/fileExists';
 import { Markdown } from './Markdown';
+import { SubagentCard } from './SubagentCard';
 import { MONO, v } from './theme';
 import { toolTarget, toolVerb } from './toolText';
 import { TurnEndRow } from './TurnEndRow';
@@ -43,6 +44,7 @@ function ItemRow({
   canUndo,
   onReview,
   onUndo,
+  onOpenSubagent,
 }: {
   item: ChatItem;
   cwd: string;
@@ -52,6 +54,7 @@ function ItemRow({
   canUndo: boolean;
   onReview: (turn: number) => void;
   onUndo: (turn: number) => void;
+  onOpenSubagent: (toolUseId: string) => void;
 }): React.ReactElement {
   switch (item.kind) {
     case 'user':
@@ -77,11 +80,7 @@ function ItemRow({
     case 'turnEnd':
       return <TurnEndRow item={item} canUndo={canUndo} onReview={onReview} onUndo={onUndo} />;
     case 'subagent':
-      return (
-        <div data-id={`subagent-${item.id}`} style={{ fontSize: 13.5, color: v('muted') }}>
-          {item.description}
-        </div>
-      );
+      return <SubagentCard item={item} onOpen={onOpenSubagent} />;
   }
 }
 
@@ -90,11 +89,14 @@ export function ChatList({
   onAnswer,
   onReview,
   onUndo,
+  onOpenSubagent,
 }: {
   snap: ProxySnapshot;
   onAnswer: (approvalId: string, d: ApprovalDecision) => Promise<{ ok: boolean }>;
   onReview: (turn: number) => void;
   onUndo: (turn: number) => void;
+  /** Open a sub-agent card's read-only history. */
+  onOpenSubagent: (toolUseId: string) => void;
 }): React.ReactElement {
   const listRef = React.useRef<FlatListHandle>(null);
   const stick = React.useRef(true);
@@ -171,7 +173,7 @@ export function ChatList({
       onContentSizeChange={onContentSizeChange}
       renderItem={({ item }) => (
         <div style={{ paddingTop: 22 }}>
-          <ItemRow item={item} cwd={snap.cwd} inFlight={item.turn === runningTurn} epoch={epoch} canUndo={canUndo} onReview={onReview} onUndo={onUndo} />
+          <ItemRow item={item} cwd={snap.cwd} inFlight={item.turn === runningTurn} epoch={epoch} canUndo={canUndo} onReview={onReview} onUndo={onUndo} onOpenSubagent={onOpenSubagent} />
         </div>
       )}
     />
