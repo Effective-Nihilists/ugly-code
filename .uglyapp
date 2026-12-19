@@ -26,7 +26,8 @@
   "domain": "code.ugly.bot",
   "tasks": {
     "coding": "client/studio/agent/coding-task.ts",
-    "tool-smoke": "client/studio/agent/tool-smoke-task.ts"
+    "tool-smoke": "client/studio/agent/tool-smoke-task.ts",
+    "harness-probe": "client/harness/probe/probe-task.ts"
   },
   "neon": false,
   "crossOriginIsolation": false,
