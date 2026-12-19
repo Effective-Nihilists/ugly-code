@@ -27,6 +27,11 @@ export const pages = definePages({
     simulate?: 'cls' | 'overlap' | 'safearea' | 'keyboard' | 'jank' | 'popup';
   }>({ auth: false }),
   'test/inspect-fixture-other': definePage<{}>({ auth: false }),
+  // Phone access: the user's computers and their sessions.
+  'remote': definePage<{}>(),
+  // A session on one of the user's computers, from any browser. MUST stay last:
+  // routes match in order, and this pattern matches every two-segment path.
+  ':computerId/:sessionId': definePage<{ computerId: string; sessionId: string }>(),
 });
 
 export type AppPages = typeof pages;

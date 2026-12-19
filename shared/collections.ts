@@ -63,6 +63,16 @@ export const UserSettingsSchema = z.object({
 });
 export type UserSettingsDoc = InferDocType<typeof UserSettingsSchema>;
 
+// Phone access: one row per desktop that runs the harness computer link. `_id` is
+// the computer id from ~/.ugly-code/computer.json. Owned by one user; the relay
+// endpoints refuse every other caller. No session content is ever stored here.
+export const HarnessComputerSchema = z.object({
+  userId: z.string(),
+  name: z.string(),
+  lastSeen: z.number(),
+});
+export type HarnessComputer = InferDocType<typeof HarnessComputerSchema>;
+
 // Coding-agent session collections live in their own module (codingCollections)
 // to keep this file under TypeScript's type-instantiation budget — see that file
 // for the full rationale. Re-export their types for convenience.
@@ -104,6 +114,11 @@ const todoIndexes: { fields: Record<string, 1 | -1> }[] = [
 const recentProjectIndexes: { fields: Record<string, 1 | -1> }[] = [
   // Every read filters by userId (a user's recent projects). `trackKeys` does
   // NOT create a btree expression index, so declare one explicitly.
+  { fields: { userId: 1 } },
+];
+
+const harnessComputerIndexes: { fields: Record<string, 1 | -1> }[] = [
+  // Phone Home lists a user's computers.
   { fields: { userId: 1 } },
 ];
 
@@ -176,6 +191,17 @@ const baseCollections = defineCollections({
       trackKeys: ['userId'],
       db: d1,
     },
+  },
+  harnessComputer: {
+    schema: HarnessComputerSchema,
+    meta: {
+      cache: false,
+      trackable: false,
+      public: false,
+      cascadeFrom: null,
+      db: d1,
+    },
+    indexes: harnessComputerIndexes,
   },
 });
 

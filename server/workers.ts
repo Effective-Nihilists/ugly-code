@@ -20,7 +20,11 @@ import {
   createTypedDB,
   createWorkersApp,
   getAppContext,
+  pushToUserSockets,
 } from 'ugly-app/server/adapter/workers';
+import { pages } from '../shared/pages';
+import { makeRemoteRelayHandlers } from './remoteRelay';
+import { computerDbDeps } from './remoteRelayDb';
 import type { RequestHandlers } from 'ugly-app';
 import type { TypedDB } from 'ugly-app/server';
 import type { WorkerHandlers } from 'ugly-app/shared';
@@ -146,6 +150,37 @@ const requestHandlers: Partial<RequestHandlers<typeof requests>> = {
     return { id: _id };
   },
 
+  // ── Phone access relay (server/remoteRelay.ts) ──────────────────────────
+  // All of a user's sockets share one SessionDO, so pushToUserSockets reaches
+  // exactly that user's open pages and computer links. Refusals are 400 here
+  // (the Workers router maps every handler error to 400).
+  ...makeRemoteRelayHandlers({
+    ...computerDbDeps(workersDb),
+    deliver: async (userId, frame) => {
+      const env = getAppContext().env;
+      if (!env) return 0;
+      return pushToUserSockets(env, userId, frame);
+    },
+    push: async (userId, t) => {
+      try {
+        const r = await app.pushSend({
+          targetUserId: userId,
+          title: t.title,
+          body: t.body,
+          page: ':computerId/:sessionId',
+          query: { computerId: t.computerId, sessionId: t.sessionId },
+          requireAuth: true,
+        });
+        return r.sent;
+      } catch (e) {
+        console.error('[remote] push failed', e instanceof Error ? e.message : String(e));
+        return false;
+      }
+    },
+    forbidden: (m) => new Error(m),
+    now: () => Date.now(),
+  }),
+
   removeRecentProject: async (userId, { id }) => {
     const db = workersDb();
     const row = await db.getDoc(collections.recentProject, id);
@@ -179,7 +214,8 @@ const cronHandlers: WorkerHandlers<typeof cronTasks> = {
 };
 
 const app = createWorkersApp(
-  { requests, messages },
+  // `pages` gives `app.pushSend` the route table (push links to a session).
+  { requests, messages, pages },
   requestHandlers,
   collections,
   (cfg) => {

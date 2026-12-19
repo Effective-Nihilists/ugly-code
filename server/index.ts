@@ -11,7 +11,10 @@ import {
   type TypedDB,
   type TypedPushSendInput,
 } from 'ugly-app';
+import { RouterAuthError, natsPublish, type PushSendResult } from 'ugly-app/server';
 import { nanoid } from 'nanoid';
+import { makeRemoteRelayHandlers } from './remoteRelay';
+import { computerDbDeps } from './remoteRelayDb';
 import { enableConversations } from 'ugly-app/conversation/server';
 import { enableCollab } from 'ugly-app/collab/server';
 import type { WorkerHandlers } from 'ugly-app/shared';
@@ -37,6 +40,15 @@ import en from '../shared/lang/en';
 import es from '../shared/lang/es';
 import { pages } from '../shared/pages';
 import { stringsDef } from '../shared/strings';
+
+/** A refused relay caller: a RouterAuthError, so the Node router answers 401. */
+class ForbiddenError extends RouterAuthError {
+  constructor(message: string) {
+    super('remote');
+    this.message = message;
+    this.name = 'ForbiddenError';
+  }
+}
 
 // Late-bound TypedDB (set in setOnAfterStart) so the shared coding-session
 // handler factory can read `app.db` without a circular `app`-type reference.
@@ -254,6 +266,41 @@ const app = createApp(
 
     // ── Coding-agent session persistence (shared factory — see workers.ts) ──
     ...makeCodingSessionHandlers(getDb),
+
+    // ── Phone access relay (server/remoteRelay.ts) ──────────────────────────
+    // On Node a frame reaches the user's sockets over NATS (`push.<userId>`), so
+    // local dev needs NATS_URL; without it nothing is delivered.
+    ...makeRemoteRelayHandlers({
+      ...computerDbDeps(getDb),
+      // eslint-disable-next-line @typescript-eslint/require-await
+      deliver: async (userId, frame) => {
+        try {
+          // The subject the framework's sendPush uses: every socket of this user, on any server.
+          natsPublish(`push.${userId}`, frame);
+        } catch (e) {
+          console.error('[remote] relay frame not delivered (is NATS_URL set?)', e instanceof Error ? e.message : String(e));
+        }
+        return null;
+      },
+      push: async (userId, t): Promise<boolean> => {
+        try {
+          const r: PushSendResult = await app.pushSend({
+            targetUserId: userId,
+            title: t.title,
+            body: t.body,
+            page: ':computerId/:sessionId',
+            query: { computerId: t.computerId, sessionId: t.sessionId },
+            requireAuth: true,
+          });
+          return r.sent;
+        } catch (e) {
+          console.error('[remote] push failed', e instanceof Error ? e.message : String(e));
+          return false;
+        }
+      },
+      forbidden: (m) => new ForbiddenError(m),
+      now: () => Date.now(),
+    }),
   } satisfies RequestHandlers<typeof requests>,
   collections,
   (configurator: AppConfigurator) => {

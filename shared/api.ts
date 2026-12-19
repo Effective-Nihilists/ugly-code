@@ -14,6 +14,15 @@ import {
 } from 'ugly-app/agent/shared';
 import { userSettingsSchema, userSettingsPatchSchema } from './userSettings';
 import { sessionConfigSchema } from './sessionConfig';
+import {
+  ComputerIdSchema,
+  ComputerNameSchema,
+  RemoteCallInputSchema,
+  RemoteComputerSchema,
+  RemoteEventInputSchema,
+  RemoteReplyInputSchema,
+  SessionIdSchema,
+} from './harness/remote';
 
 export const requests = defineRequests({
   // Standardized client-driven agent turn (ugly-app/agent). The studio coding
@@ -392,6 +401,46 @@ export const requests = defineRequests({
   resetUserSettings: authReq({
     input: z.object({}),
     output: userSettingsSchema,
+  }),
+
+  // ── Phone access relay (server/remoteRelay.ts) ──────────────────────────
+  // The server keeps only which computers belong to which user and passes frames
+  // between that user's own sockets. Every call naming a computer is refused
+  // unless the computer is the caller's.
+  remoteRegisterComputer: authReq({
+    input: z.object({ computerId: ComputerIdSchema, name: ComputerNameSchema }),
+    output: z.object({ ok: z.boolean() }),
+    rateLimit: { max: 10, window: 60 },
+  }),
+  remoteForgetComputer: authReq({
+    input: z.object({ computerId: ComputerIdSchema }),
+    output: z.object({ ok: z.boolean() }),
+    rateLimit: { max: 10, window: 60 },
+  }),
+  remoteComputers: authReq({
+    input: z.object({}),
+    output: z.object({ computers: z.array(RemoteComputerSchema) }),
+    rateLimit: { max: 60, window: 60 },
+  }),
+  remoteCall: authReq({
+    input: RemoteCallInputSchema,
+    output: z.object({ delivered: z.number().nullable() }),
+    rateLimit: { max: 120, window: 60 },
+  }),
+  remoteReply: authReq({
+    input: RemoteReplyInputSchema,
+    output: z.object({ ok: z.boolean() }),
+    rateLimit: { max: 300, window: 60 },
+  }),
+  remoteEvent: authReq({
+    input: RemoteEventInputSchema,
+    output: z.object({ ok: z.boolean() }),
+    rateLimit: { max: 900, window: 60 },
+  }),
+  remoteNotify: authReq({
+    input: z.object({ computerId: ComputerIdSchema, sessionId: SessionIdSchema }),
+    output: z.object({ sent: z.boolean() }),
+    rateLimit: { max: 10, window: 60 },
   }),
 
   // Example: public request — userId is string | null

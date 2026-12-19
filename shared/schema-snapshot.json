@@ -42,6 +42,38 @@
       }
     ]
   },
+  "authEmailCode": {
+    "fields": {
+      "attempts": {
+        "type": "number",
+        "required": true
+      },
+      "codeHash": {
+        "type": "string",
+        "required": true
+      },
+      "createdAt": {
+        "type": "number",
+        "required": true
+      },
+      "email": {
+        "type": "string",
+        "required": true
+      },
+      "expiresAt": {
+        "type": "number",
+        "required": true
+      }
+    },
+    "indexes": [
+      {
+        "fields": {
+          "expiresAt": 1
+        },
+        "ttl": 86400
+      }
+    ]
+  },
   "authIdentity": {
     "fields": {
       "createdAt": {
@@ -89,6 +121,35 @@
       {
         "fields": {
           "userId": 1
+        }
+      }
+    ]
+  },
+  "emailSuppression": {
+    "fields": {
+      "category": {
+        "type": "string",
+        "required": true,
+        "nullable": true
+      },
+      "email": {
+        "type": "string",
+        "required": true
+      },
+      "reason": {
+        "type": "enum",
+        "values": [
+          "unsubscribed",
+          "bounced",
+          "complained"
+        ],
+        "required": true
+      }
+    },
+    "indexes": [
+      {
+        "fields": {
+          "email": 1
         }
       }
     ]
@@ -305,6 +366,29 @@
       }
     }
   },
+  "harnessComputer": {
+    "fields": {
+      "lastSeen": {
+        "type": "number",
+        "required": true
+      },
+      "name": {
+        "type": "string",
+        "required": true
+      },
+      "userId": {
+        "type": "string",
+        "required": true
+      }
+    },
+    "indexes": [
+      {
+        "fields": {
+          "userId": 1
+        }
+      }
+    ]
+  },
   "codingSession": {
     "fields": {
       "archived": {
@@ -313,6 +397,32 @@
       },
       "branch": {
         "type": "string",
+        "required": false
+      },
+      "cacheCreationTokens": {
+        "type": "number",
+        "required": false
+      },
+      "cacheReadTokens": {
+        "type": "number",
+        "required": false
+      },
+      "codebaseReadiness": {
+        "type": "object",
+        "fields": {
+          "diagnostics": {
+            "type": "unknown",
+            "required": false
+          },
+          "indexer": {
+            "type": "unknown",
+            "required": false
+          }
+        },
+        "required": false
+      },
+      "completionTokens": {
+        "type": "number",
         "required": false
       },
       "config": {
@@ -438,6 +548,18 @@
         },
         "required": false
       },
+      "contextBudget": {
+        "type": "number",
+        "required": false
+      },
+      "contextTokens": {
+        "type": "number",
+        "required": false
+      },
+      "contextWindow": {
+        "type": "number",
+        "required": false
+      },
       "costUsd": {
         "type": "number",
         "required": true
@@ -457,6 +579,10 @@
       "projectId": {
         "type": "string",
         "required": true
+      },
+      "promptTokens": {
+        "type": "number",
+        "required": false
       },
       "sessionId": {
         "type": "string",
@@ -530,6 +656,111 @@
           "sessionId": 1,
           "userId": 1,
           "seq": 1
+        }
+      }
+    ]
+  },
+  "codingRunRequest": {
+    "fields": {
+      "buildId": {
+        "type": "string",
+        "required": true
+      },
+      "createdAt": {
+        "type": "number",
+        "required": true
+      },
+      "error": {
+        "type": "string",
+        "required": false
+      },
+      "host": {
+        "type": "string",
+        "required": false
+      },
+      "projectId": {
+        "type": "string",
+        "required": true
+      },
+      "prompt": {
+        "type": "string",
+        "required": true
+      },
+      "selection": {
+        "type": "string",
+        "required": false
+      },
+      "seq": {
+        "type": "number",
+        "required": true
+      },
+      "sessionId": {
+        "type": "string",
+        "required": true
+      },
+      "status": {
+        "type": "string",
+        "required": true
+      },
+      "userId": {
+        "type": "string",
+        "required": true
+      }
+    },
+    "indexes": [
+      {
+        "fields": {
+          "userId": 1,
+          "status": 1
+        }
+      }
+    ]
+  },
+  "codingInteraction": {
+    "fields": {
+      "createdAt": {
+        "type": "number",
+        "required": true
+      },
+      "kind": {
+        "type": "string",
+        "required": true
+      },
+      "question": {
+        "type": "string",
+        "required": false
+      },
+      "response": {
+        "type": "string",
+        "required": false
+      },
+      "sessionId": {
+        "type": "string",
+        "required": true
+      },
+      "status": {
+        "type": "string",
+        "required": true
+      },
+      "stepId": {
+        "type": "string",
+        "required": false
+      },
+      "toolCallId": {
+        "type": "string",
+        "required": false
+      },
+      "userId": {
+        "type": "string",
+        "required": true
+      }
+    },
+    "indexes": [
+      {
+        "fields": {
+          "userId": 1,
+          "sessionId": 1,
+          "status": 1
         }
       }
     ]
