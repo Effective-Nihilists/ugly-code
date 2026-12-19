@@ -14,6 +14,10 @@ export interface ClaudeProc {
   ids: string[];
   /** claude is the command itself (or `node .../claude`), not just an argument like `grep claude`. */
   isCommand: boolean;
+  /** Driven by an Agent SDK host (`--input-format stream-json`), not a person at a terminal. */
+  sdk: boolean;
+  /** `-c` / `--continue`: picks up the folder's latest session. */
+  continues: boolean;
 }
 
 function isClaudeToken(tok: string): boolean {
@@ -45,7 +49,9 @@ export function claudeProcesses(psOutput: string): ClaudeProc[] {
     if (!Number.isInteger(pid) || !Number.isInteger(ppid)) continue;
     if (!tokens.some(isClaudeToken)) continue;
     const isCommand = isClaudeToken(tokens[0]) || (/(^|\/)node$/.test(tokens[0]) && tokens.length > 1 && isClaudeToken(tokens[1]));
-    out.push({ pid, ppid, ids: idsInArgs(tokens), isCommand });
+    const sdk = tokens.some((t, i) => (t === '--input-format' && tokens[i + 1] === 'stream-json') || t === '--input-format=stream-json');
+    const continues = tokens.includes('-c') || tokens.includes('--continue');
+    out.push({ pid, ppid, ids: idsInArgs(tokens), isCommand, sdk, continues });
   }
   return out;
 }
@@ -80,10 +86,14 @@ export function findWatchedSessions(
   return out;
 }
 
-/** Pids of claude processes that name no session id; their cwd decides "maybe in a terminal". */
+/**
+ * Pids of claude processes that name no session id; their cwd decides "maybe in a
+ * terminal". An SDK host (an IDE extension) without an id or --continue is writing
+ * a brand-new session, not one of the listed ones, so it does not count.
+ */
 export function pidsWithoutSessionId(psOutput: string): number[] {
   return claudeProcesses(psOutput)
-    .filter((p) => p.ids.length === 0 && p.isCommand)
+    .filter((p) => p.ids.length === 0 && p.isCommand && (!p.sdk || p.continues))
     .map((p) => p.pid);
 }
 
@@ -97,6 +107,8 @@ export function parseLsofCwds(out: string): Set<string> {
 /**
  * True when a claude process other than our own SDK child (a descendant of
  * `ourPid`) has `sessionId` on its command line, e.g. `claude --resume <id>` in a terminal.
+ * SDK-driven processes (stream-json input) never count: belt and braces in case
+ * our child is not reported as our descendant.
  */
 export function otherWritersOf(psOutput: string, sessionId: string, ourPid: number): boolean {
   const parent = new Map<number, number>();
@@ -113,5 +125,5 @@ export function otherWritersOf(psOutput: string, sessionId: string, ourPid: numb
     }
     return false;
   };
-  return claudeProcesses(psOutput).some((p) => p.ids.includes(sessionId) && !ours(p.pid));
+  return claudeProcesses(psOutput).some((p) => p.ids.includes(sessionId) && !p.sdk && !ours(p.pid));
 }

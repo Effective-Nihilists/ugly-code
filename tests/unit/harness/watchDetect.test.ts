@@ -56,8 +56,10 @@ describe('process helpers', () => {
       `13 1 claude --resume ${A}`,
       `14 1 grep claude`,
       `15 1 node /x/bin/claude`,
+      `16 1 /ext/claude --output-format stream-json --input-format stream-json`,
+      `17 1 /ext/claude --input-format stream-json --continue`,
     ].join('\n');
-    expect(pidsWithoutSessionId(ps)).toEqual([10, 11, 12, 15]);
+    expect(pidsWithoutSessionId(ps)).toEqual([10, 11, 12, 15, 17]);
   });
   it('parses lsof -Fn cwd output', () => {
     expect([...parseLsofCwds('p10\nfcwd\nn/repo\np11\nfcwd\nn/other dir\n')]).toEqual(['/repo', '/other dir']);
@@ -67,5 +69,9 @@ describe('process helpers', () => {
     expect(otherWritersOf(ours, A, 400)).toBe(false);
     expect(otherWritersOf(`${ours}\n900 800 /x/claude --resume ${A}\n800 1 -zsh`, A, 400)).toBe(true);
     expect(otherWritersOf(`${ours}\n900 800 /x/claude --resume ${B}`, A, 400)).toBe(false);
+  });
+  it('an SDK-driven claude (stream-json input) is never taken for a terminal, even if not our child', () => {
+    const sdkChild = `500 1 /x/claude --output-format stream-json --verbose --input-format stream-json --resume ${A}`;
+    expect(otherWritersOf(sdkChild, A, 400)).toBe(false);
   });
 });
