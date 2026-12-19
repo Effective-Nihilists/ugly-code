@@ -8,11 +8,20 @@ import { useRouter } from '../../router';
 import { deleteSessionViaTask, listSessionRowsFromTask } from '../index/indexClient';
 import { liveProxyStatuses, sessionIdFromNew } from '../proxy/proxyClient';
 import { buildHomeModel, formatActive, formatBytes, GB, type LiveStatus } from './homeModel';
+import { GlassTabs } from './GlassTabs';
 import { NewSessionPopup } from './NewSessionPopup';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
 type Filter = 'all' | 'running' | 'largest';
 const POLL_MS = 5000;
+
+// The framework Input carries Tailwind classes this app does not build, so the
+// field is styled here: a rounded search field as tall as the New session button.
+const SEARCH_CSS = `
+.h-search input{width:100%;height:44px;box-sizing:border-box;padding:0 18px 0 42px;border-radius:22px;border:1px solid var(--h-line);background:var(--h-surface);color:var(--h-text);font:inherit;font-size:14.5px;outline:none;box-shadow:var(--h-shadow);transition:border-color .15s,box-shadow .15s}
+.h-search input::placeholder{color:var(--h-muted)}
+.h-search input:focus{border-color:var(--h-accent);box-shadow:0 0 0 3px var(--h-accentSoft)}
+`;
 
 const STATUS_LABEL: Record<SessionRow['status'], string> = {
   needs_you: 'Needs you',
@@ -243,27 +252,6 @@ export default function HarnessHome(): React.ReactElement {
     );
   };
 
-  const pill = (id: Filter, label: string): React.ReactElement => (
-    <Pressable
-      key={id}
-      data-id={`filter-${id}`}
-      aria-label={label}
-      onPress={() => {
-        setFilter(id);
-      }}
-      style={{
-        padding: '7px 14px',
-        borderRadius: 16,
-        fontSize: 13.5,
-        background: filter === id ? v('raised') : 'transparent',
-        color: filter === id ? v('text') : v('muted'),
-        fontWeight: filter === id ? 600 : 400,
-      }}
-    >
-      {label}
-    </Pressable>
-  );
-
   return (
     <div
       data-id="harness-home"
@@ -291,13 +279,29 @@ export default function HarnessHome(): React.ReactElement {
         </span>
         ugly-code
       </header>
-      <div style={{ flex: 1, minHeight: 0 }}>
+      {/* ScrollView's root is a flex child: this column gives it the height left under the header. */}
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         <ScrollView data-id="home-scroll">
           <main style={{ width: '100%', maxWidth: 1080, margin: '0 auto', padding: '16px 32px 56px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 28 }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
               <h1 style={{ margin: '0 auto 0 0', fontSize: 34, fontWeight: 600, letterSpacing: '-0.02em' }}>Sessions</h1>
-              <div style={{ flex: '0 1 340px' }}>
-                <Input data-id="home-search" placeholder="Search sessions" value={query} onChange={setQuery} />
+              <div style={{ flex: '0 1 340px', minWidth: 200, position: 'relative' }}>
+                <style>{SEARCH_CSS}</style>
+                <svg
+                  aria-hidden="true"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  style={{ position: 'absolute', left: 16, top: 14, color: v('muted'), pointerEvents: 'none' }}
+                >
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M20 20l-3.5-3.5" />
+                </svg>
+                <Input data-id="home-search" className="h-search" placeholder="Search sessions" value={query} onChange={setQuery} />
               </div>
               <Button data-id="new-session" variant="primary" style={{ background: v('accent'), color: v('accentText'), borderRadius: 22, height: 44 }} onClick={startNew}>
                 New session
@@ -348,10 +352,22 @@ export default function HarnessHome(): React.ReactElement {
             )}
 
             <div style={{ background: v('surface'), borderRadius: 20, boxShadow: 'var(--h-shadow)', padding: '18px 8px 6px' }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, padding: '0 12px 16px' }}>
-                {pill('all', 'All')}
-                {pill('running', runningCount > 0 ? `Running ${runningCount}` : 'Running')}
-                {pill('largest', 'Largest first')}
+              <div style={{ display: 'flex', padding: '0 12px 16px' }}>
+                <div style={{ width: '100%', maxWidth: 380 }}>
+                  <GlassTabs
+                    data-id="home-filters"
+                    ariaLabel="Filter sessions"
+                    idPrefix="filter-"
+                    height={38}
+                    tabs={[
+                      { key: 'all', label: 'All' },
+                      { key: 'running', label: runningCount > 0 ? `Running ${runningCount}` : 'Running' },
+                      { key: 'largest', label: 'Largest first' },
+                    ]}
+                    selected={filter}
+                    onSelect={setFilter}
+                  />
+                </div>
               </div>
               <div role="table" aria-label="Sessions" data-id="session-table" style={{ fontSize: 14 }}>
                 <div role="row" style={{ display: 'flex', gap: 12, padding: '0 16px 10px', color: v('muted'), fontSize: 12.5, fontWeight: 500 }}>

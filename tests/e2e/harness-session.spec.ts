@@ -654,3 +654,58 @@ test('Code view: a file changed on disk never replaces unsaved edits; a notice s
   await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('// mine');
   expect((await callsOf(page)).filter((c) => c.channel === 'fs.writeFile')).toHaveLength(0);
 });
+
+const MARKDOWN = [
+  '## Plan',
+  '',
+  'I changed **two files**, see `server/leads/dedupe.ts`:',
+  '',
+  '- *dedupe* by phone',
+  '- call it from the webhook',
+  '',
+  '```ts',
+  'const byPhone = new Set<string>();',
+  '```',
+  '',
+  '| File | Lines |',
+  '|---|---|',
+  '| dedupe.ts | 4 |',
+].join('\n');
+
+test('assistant text renders as markdown with file links, user text in a bubble, tabs as a glass tablist', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await expect(page.locator('[data-id="assistant-a2"]')).toBeVisible();
+  await page.evaluate((text) => {
+    (window as unknown as { __emit: (e: unknown) => void }).__emit({ type: 'items', items: [{ kind: 'assistant', id: 'md1', turn: 1, text }] });
+  }, MARKDOWN);
+
+  const md = page.locator('[data-id="assistant-md1"]');
+  await expect(md.locator('h2')).toHaveText('Plan');
+  await expect(md.locator('strong')).toHaveText('two files');
+  await expect(md.locator('li')).toHaveCount(2);
+  await expect(md.locator('em')).toHaveText('dedupe');
+  await expect(md.locator('pre .hljs-keyword').first()).toHaveText('const');
+  await expect(md.locator('td').first()).toHaveText('dedupe.ts');
+  await expect(md).not.toContainText('**');
+  // A path in inline code still becomes a file link.
+  await expect(md.locator('code [data-id="file-link-open-/w/overhaul/server/leads/dedupe.ts"]')).toBeVisible();
+
+  // The user's message sits in a right-aligned bubble.
+  const bubble = page.locator('[data-id="user-u1"] [data-id="user-bubble"]');
+  const box = await bubble.boundingBox();
+  const row = await page.locator('[data-id="user-u1"]').boundingBox();
+  expect(box && row && Math.abs(box.x + box.width - (row.x + row.width)) < 2).toBe(true);
+
+  const tabs = page.locator('[data-id="session-tabs"]');
+  await expect(tabs).toHaveAttribute('role', 'tablist');
+  await expect(page.locator('[data-id="tab-chat"]')).toHaveAttribute('aria-selected', 'true');
+  await page.locator('[data-id="tab-changes"]').click();
+  await expect(page.locator('[data-id="tab-changes"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('[data-id="tab-chat"]')).toHaveAttribute('aria-selected', 'false');
+  await page.locator('[data-id="tab-changes"]').press('ArrowLeft');
+  await expect(page.locator('[data-id="tab-code"]')).toHaveAttribute('aria-selected', 'true');
+  expect(errors).toEqual([]);
+});

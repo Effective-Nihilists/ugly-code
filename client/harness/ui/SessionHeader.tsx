@@ -1,17 +1,17 @@
 // Header: back, title, Chat / Code / Changes, usage badge and the "..." menu.
 import React from 'react';
-import { HeaderTabPicker, Pressable } from 'ugly-app/client';
+import { Pressable } from 'ugly-app/client';
 import type { ProxySnapshot } from '../../../shared/harness/types';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import { useRouter } from '../../router';
 import type { TerminalResult } from './openInTerminal';
+import { GlassTabs } from './GlassTabs';
 import { SessionMenu } from './SessionMenu';
 import { UsageDetails } from './UsageDetails';
 import { usageBadgeText } from './usageModel';
 import { v } from './theme';
 
 export type SessionTab = 'chat' | 'code' | 'changes';
-const TABS: SessionTab[] = ['chat', 'code', 'changes'];
 
 const round = { width: 36, height: 36, borderRadius: 18, border: `1px solid ${v('line')}`, background: v('surface'), color: v('text'), display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 } as const;
 
@@ -94,15 +94,17 @@ export function SessionHeader({
         </div>
       </div>
       <div style={{ flex: '1 1 260px', maxWidth: 360 }}>
-        <HeaderTabPicker
-          tabs={TABS}
-          selectedTab={tab}
-          setSelectedTab={onTab}
-          tabDictionary={{
-            chat: { text: 'Chat', content: null },
-            code: { text: 'Code', content: null },
-            changes: { text: changesCount > 0 ? `Changes ${changesCount}` : 'Changes', content: null },
-          }}
+        <GlassTabs
+          data-id="session-tabs"
+          ariaLabel="Session view"
+          idPrefix="tab-"
+          tabs={[
+            { key: 'chat', label: 'Chat' },
+            { key: 'code', label: 'Code' },
+            { key: 'changes', label: changesCount > 0 ? `Changes ${changesCount}` : 'Changes' },
+          ]}
+          selected={tab}
+          onSelect={onTab}
         />
       </div>
       <div style={{ flex: '1 1 160px', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8 }}>

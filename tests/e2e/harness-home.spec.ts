@@ -119,3 +119,40 @@ test('the old studio shell stays reachable at /classic', async ({ page }) => {
   await page.goto('/classic');
   await expect(page.locator('[data-id="harness-home"]')).toHaveCount(0);
 });
+
+test('a long session list scrolls under a fixed header', async ({ page }) => {
+  const many = Array.from({ length: 40 }, (_, i) => ({ ...ROWS[2], sessionId: `many-${i}`, title: `Session ${i}` }));
+  await page.addInitScript((rows) => {
+    (window as unknown as Record<string, unknown>)['__rows'] = rows;
+  }, many);
+  await installScriptedNative(page, true);
+  await page.addInitScript(() => {
+    const w = window as unknown as { UglyNative: { invoke: (c: string, p: { method?: string }) => Promise<unknown> }; __rows: unknown };
+    const inner = w.UglyNative.invoke;
+    w.UglyNative.invoke = (c, p) => (c === 'task.call' && p.method === 'list' ? Promise.resolve(w.__rows) : inner(c, p));
+  });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/');
+  await expect(page.locator('[data-id="session-row-many-39"]')).toBeAttached();
+
+  // The scroller is ScrollView's inner overflow container; tag it to address it.
+  await page.locator('[data-id="home-scroll"]').evaluate((root) => {
+    const el = [...root.querySelectorAll('div')].find((d) => getComputedStyle(d).overflowY === 'auto');
+    el?.setAttribute('data-test-scroller', '1');
+  });
+  const scroller = page.locator('[data-test-scroller]');
+  const m = await scroller.evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight }));
+  expect(m.sh).toBeGreaterThan(m.ch);
+  expect(m.ch).toBeLessThanOrEqual(720);
+  await scroller.hover();
+  await page.mouse.wheel(0, 4000);
+  await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expect(page.locator('[data-id="session-row-many-39"]')).toBeInViewport();
+  // The search field and New session stay usable at the top of the page.
+  await page.mouse.wheel(0, -8000);
+  await page.locator('[data-id="home-search"] input').fill('Session 39');
+  await expect(page.locator('[data-id^="session-row-"]')).toHaveCount(1);
+  await expect(page.locator('[data-id="home-filters"]')).toHaveAttribute('role', 'tablist');
+  await page.locator('[data-id="filter-largest"]').click();
+  await expect(page.locator('[data-id="filter-largest"]')).toHaveAttribute('aria-selected', 'true');
+});
