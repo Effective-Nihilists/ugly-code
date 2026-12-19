@@ -1,12 +1,22 @@
 // Studio background task: one per session (id `harness:claude:<sessionId>`), owns a
 // SessionProxy so the Claude instance outlives the page. Params arrive at start via
 // task.ensure({ params }); every onCall payload is zod-validated.
-import { defineTask, taskContext, createNodeUglyNative } from 'ugly-app/native';
+import { defineTask, taskContext, createNodeUglyNative, native } from 'ugly-app/native';
 import { getSessionMessages, query } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { ApprovalDecisionSchema, ProxyParamsSchema } from '../../../shared/harness/schemas';
-import { restoreTurn, takeTurnSnapshot } from '../git/turnSnapshots';
-import { SessionProxy, type ProxyDeps } from './SessionProxy';
+import {
+  listRecoveries,
+  listTurnSnapshots,
+  RefExistsError,
+  restoreRecovery,
+  restoreTurn,
+  takeTurnEndSnapshot,
+  takeTurnSnapshot,
+  undoPreview,
+} from '../git/turnSnapshots';
+import { otherWritersOf } from '../index/watchDetect';
+import { ERROR_EXIT_MS, SessionProxy, type ProxyDeps } from './SessionProxy';
 
 const g = globalThis as typeof globalThis & { UglyNative?: unknown };
 g.UglyNative = createNodeUglyNative();
@@ -19,13 +29,42 @@ if (!parsed.success) {
 }
 const params = parsed.data;
 
+function runPs(): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let out = '';
+    const proc = native.process.spawn('ps', ['-axo', 'pid=,ppid=,args=']);
+    proc.onStdout((c) => (out += c));
+    proc.onError((e) => {
+      reject(new Error(e));
+    });
+    proc.onExit(() => {
+      resolve(out);
+    });
+  });
+}
+
 const deps: ProxyDeps = {
   startQuery: (prompt, options) => query({ prompt, options }),
   loadHistory: (sessionId, cwd) => getSessionMessages(sessionId, { dir: cwd }),
+  maxSnapshotTurn: async () => Math.max(0, ...(await listTurnSnapshots(params.cwd, params.sessionId))),
   snapshot: async (turn) => {
-    await takeTurnSnapshot(params.cwd, params.sessionId, turn);
+    try {
+      return (await takeTurnSnapshot(params.cwd, params.sessionId, turn)) !== null;
+    } catch (e) {
+      // Never overwrite an existing snapshot: send without one instead.
+      if (e instanceof RefExistsError) {
+        console.error('harness-proxy: snapshot ref exists, turn sent without a snapshot', e.ref);
+        return false;
+      }
+      throw e;
+    }
   },
+  snapshotEnd: (turn) => takeTurnEndSnapshot(params.cwd, params.sessionId, turn),
   restore: (turn) => restoreTurn(params.cwd, params.sessionId, turn),
+  undoPreview: (turn) => undoPreview(params.cwd, params.sessionId, turn),
+  listRecoveries: () => listRecoveries(params.cwd, params.sessionId),
+  restoreRecovery: (ref) => restoreRecovery(params.cwd, params.sessionId, ref),
+  otherWriters: async () => otherWritersOf(await runPs(), params.sessionId, process.pid),
   emit: (e) => {
     t.emit('proxy', e);
   },
@@ -40,9 +79,22 @@ const proxy = new SessionProxy(params, deps);
 const started = proxy.start();
 started.catch((e: unknown) => {
   console.error('harness-proxy: start failed', e);
+  // A task that cannot start must not be reused by the next open.
+  setTimeout(() => process.exit(1), ERROR_EXIT_MS);
 });
 
+// Exit on our own once the session ended (so the next open starts a fresh one) or
+// after IDLE_STOP_MS with nothing running and no viewer pinging.
+setInterval(() => {
+  if (proxy.shouldExit(Date.now())) process.exit(0);
+}, 1000);
+// A terminal that opens this session makes it watch-only here.
+setInterval(() => {
+  void proxy.checkElsewhere();
+}, 10_000);
+
 const SendP = z.object({ text: z.string() });
+const RecoveryP = z.object({ ref: z.string().regex(/^refs\/ugly-code\/[A-Za-z0-9_-]+\/recovery-[0-9-]+$/) });
 const AnswerP = z.object({ approvalId: z.string(), decision: ApprovalDecisionSchema });
 const ModelP = z.object({ model: z.string().min(1) });
 const UndoP = z.object({ turn: z.number().int().nonnegative() });
@@ -67,7 +119,12 @@ defineTask({
     send: async (p: unknown) => {
       const { text } = parse(SendP, p, 'send');
       await started;
-      await proxy.send(text);
+      const r = await proxy.send(text);
+      return { ok: true, queued: r.queued };
+    },
+    ping: async () => {
+      await started;
+      proxy.ping();
       return { ok: true };
     },
     answer: async (p: unknown) => {
@@ -77,8 +134,8 @@ defineTask({
     },
     interrupt: async () => {
       await started;
-      await proxy.interrupt();
-      return { ok: true };
+      const queued = await proxy.interrupt();
+      return { ok: true, queued };
     },
     setModel: async (p: unknown) => {
       const { model } = parse(ModelP, p, 'setModel');
@@ -89,8 +146,21 @@ defineTask({
     undoTurn: async (p: unknown) => {
       const { turn } = parse(UndoP, p, 'undoTurn');
       await started;
-      await proxy.undoTurn(turn);
-      return { ok: true };
+      return proxy.undoTurn(turn);
+    },
+    undoPreview: async (p: unknown) => {
+      const { turn } = parse(UndoP, p, 'undoPreview');
+      await started;
+      return proxy.undoPreview(turn);
+    },
+    recoveries: async () => {
+      await started;
+      return proxy.listRecoveries();
+    },
+    restoreRecovery: async (p: unknown) => {
+      const { ref } = parse(RecoveryP, p, 'restoreRecovery');
+      await started;
+      return proxy.restoreRecovery(ref);
     },
   },
 });

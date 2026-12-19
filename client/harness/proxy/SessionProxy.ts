@@ -16,6 +16,9 @@ import type {
   ProxyEvent,
   ProxySnapshot,
   ProxyState,
+  RecoveryPoint,
+  UndoPreview,
+  UndoResult,
   UsageInfo,
 } from '../../../shared/harness/types';
 import { initialAdapterState, itemsFromHistory, reduceSdkMessage, type AdapterState } from '../claude/adapter';
@@ -37,12 +40,28 @@ export interface ProxyParams {
 export interface ProxyDeps {
   startQuery(prompt: AsyncIterable<SDKUserMessage>, options: Options): QueryLike;
   loadHistory(sessionId: string, cwd: string): Promise<SessionMessage[]>;
-  snapshot(turn: number): Promise<void>;
-  restore(turn: number): Promise<void>;
+  /** Highest turn-<n> snapshot that already exists; new turns are numbered above it. */
+  maxSnapshotTurn(): Promise<number>;
+  /** Snapshot before turn n. false: no snapshot (not a repo, too slow), so the turn cannot be undone. */
+  snapshot(turn: number): Promise<boolean>;
+  /** Snapshot at the end of turn n; the absolute paths the turn changed, or null when unknown. */
+  snapshotEnd(turn: number): Promise<string[] | null>;
+  restore(turn: number): Promise<UndoResult>;
+  undoPreview(turn: number): Promise<UndoPreview>;
+  listRecoveries(): Promise<RecoveryPoint[]>;
+  restoreRecovery(ref: string): Promise<UndoResult>;
+  /** A claude process other than our own child has this session open (e.g. a terminal). */
+  otherWriters(): Promise<boolean>;
   emit(e: ProxyEvent): void;
   setTaskSnapshot(s: { state: ProxyState; pending: number }): void;
   now(): number;
 }
+
+/** Stop the proxy after this long with nothing running, nothing pending and no viewer pinging. */
+export const IDLE_STOP_MS = 15 * 60_000;
+/** After the session ends, stay up this long so attached viewers see why. */
+export const ERROR_EXIT_MS = 3000;
+export const ELSEWHERE_TEXT = 'This session was opened in a terminal, so it stopped here. You can watch it instead.';
 
 interface PendingEntry {
   approval: PendingApproval;
@@ -83,25 +102,36 @@ export class SessionProxy {
   private pending = new Map<string, PendingEntry>();
   private prompt = new PromptQueue();
   private query: QueryLike | undefined;
+  /** A prompt (ours or injected) is in flight, or its turn end is still being recorded. */
   private turnActive = false;
+  /** A send is snapshotting before it reaches the query. */
+  private dispatching = false;
+  private queued: string[] = [];
+  /** Turns sent without a snapshot; they cannot be undone. */
+  private noSnapshot = new Set<number>();
   private errorText: string | undefined;
+  private errorAt: number | undefined;
+  private warning: string | undefined;
+  private elsewhere = false;
   private state: ProxyState = 'starting';
   private usage: UsageInfo = {};
   private streamingText = '';
   private slashCommands: string[] = [];
   private model: string;
   private lastTask = '';
-  private sendChain: Promise<void> = Promise.resolve();
+  private lastTouch: number;
 
   constructor(
     private readonly p: ProxyParams,
     private readonly d: ProxyDeps,
   ) {
     this.model = p.model ?? '';
+    this.lastTouch = d.now();
   }
 
   async start(): Promise<void> {
     if (this.query) return;
+    let historyTurn = 0;
     if (this.p.resume) {
       try {
         const h = itemsFromHistory(await this.d.loadHistory(this.p.sessionId, this.p.cwd), this.p.cwd);
@@ -109,10 +139,18 @@ export class SessionProxy {
         for (const it of h.items) next.items.set(it.id, it);
         next.cwd = this.p.cwd;
         this.adapter = next;
+        historyTurn = h.turn;
       } catch (e) {
         console.warn('SessionProxy: loading history failed', e);
+        this.warning = `Earlier messages could not be loaded (${e instanceof Error ? e.message : String(e)}). New messages still work.`;
       }
     }
+    // Never reuse a turn number that already has a snapshot, so no ref is overwritten.
+    const maxSnap = await this.d.maxSnapshotTurn().catch((e: unknown) => {
+      console.warn('SessionProxy: listing snapshots failed', e);
+      return 0;
+    });
+    this.adapter = { ...this.adapter, turn: Math.max(historyTurn, maxSnap), cwd: this.p.cwd };
     const { sessionId, resume } = this.p;
     this.query = this.d.startQuery(this.prompt, {
       cwd: this.p.cwd,
@@ -130,6 +168,7 @@ export class SessionProxy {
   }
 
   attach(): ProxySnapshot {
+    this.touch();
     return {
       sessionId: this.p.sessionId,
       cwd: this.p.cwd,
@@ -142,42 +181,50 @@ export class SessionProxy {
       slashCommands: [...this.slashCommands],
       model: this.model,
       turn: this.adapter.turn,
+      queued: [...this.queued],
       ...(this.errorText !== undefined ? { error: this.errorText } : {}),
+      ...(this.warning !== undefined ? { warning: this.warning } : {}),
+      ...(this.elsewhere ? { elsewhere: true } : {}),
     };
   }
 
-  send(text: string): Promise<void> {
-    // Sends run one at a time so each snapshots its own turn number.
-    const run = this.sendChain.then(() => this.doSend(text));
-    this.sendChain = run.catch(() => undefined);
-    return run;
+  /** A viewer is still attached. */
+  ping(): void {
+    this.touch();
   }
 
-  private async doSend(text: string): Promise<void> {
+  /**
+   * Send a message. While a turn runs (or another send is being prepared) it is
+   * queued and sent, with its own snapshot, right after that turn ends.
+   */
+  async send(text: string): Promise<{ queued: boolean }> {
+    this.touch();
     if (!this.query) throw new Error('SessionProxy not started');
     if (this.state === 'error') throw new Error(`Session is in an error state: ${this.errorText ?? 'unknown'}`);
-    await this.d.snapshot(this.adapter.turn + 1);
-    const msg: SDKUserMessage = {
-      type: 'user',
-      uuid: newId() as SDKUserMessage['uuid'],
-      session_id: this.p.sessionId,
-      message: { role: 'user', content: text },
-      parent_tool_use_id: null,
-    };
-    this.turnActive = true;
-    this.reduce(msg);
-    this.publishState();
-    this.prompt.push(msg);
+    if (this.busy() || this.queued.length > 0) {
+      this.queued.push(text);
+      this.publishQueued();
+      return { queued: true };
+    }
+    try {
+      await this.dispatch(text);
+    } catch (e) {
+      this.drain(); // messages queued behind a failed send still go
+      throw e;
+    }
+    return { queued: false };
   }
 
   answer(approvalId: string, dec: ApprovalDecision): { ok: boolean } {
+    this.touch();
     const e = this.pending.get(approvalId);
     if (!e) return { ok: false };
     this.removePending(approvalId);
     if (dec.behavior === 'allow') {
+      const answers = e.approval.toolName === 'AskUserQuestion' && dec.answers ? { answers: dec.answers } : {};
       e.resolve({
         behavior: 'allow',
-        updatedInput: e.input,
+        updatedInput: { ...e.input, ...answers },
         ...(dec.always && e.suggestions ? { updatedPermissions: e.suggestions } : {}),
       });
     } else {
@@ -186,8 +233,14 @@ export class SessionProxy {
     return { ok: true };
   }
 
-  async interrupt(): Promise<void> {
+  /** Stop the running turn. Queued messages are not sent; they are handed back to the composer. */
+  async interrupt(): Promise<string[]> {
+    this.touch();
+    const back = this.queued;
+    this.queued = [];
+    if (back.length > 0) this.publishQueued();
     await this.query?.interrupt();
+    return back;
   }
 
   async setModel(model: string): Promise<void> {
@@ -196,11 +249,54 @@ export class SessionProxy {
     this.d.emit({ type: 'meta', slashCommands: this.slashCommands, model });
   }
 
-  async undoTurn(turn: number): Promise<void> {
-    if (this.state === 'running' || this.state === 'needs_you') {
-      throw new Error('Cannot undo while a turn is in progress');
+  private assertIdle(what: string): void {
+    if (this.busy() || this.queued.length > 0 || this.state === 'running' || this.state === 'needs_you') {
+      throw new Error(`Cannot ${what} while a turn is in progress`);
     }
-    await this.d.restore(turn);
+  }
+
+  async undoTurn(turn: number): Promise<UndoResult> {
+    this.touch();
+    this.assertIdle('undo');
+    return this.d.restore(turn);
+  }
+
+  undoPreview(turn: number): Promise<UndoPreview> {
+    return this.d.undoPreview(turn);
+  }
+
+  listRecoveries(): Promise<RecoveryPoint[]> {
+    return this.d.listRecoveries();
+  }
+
+  async restoreRecovery(ref: string): Promise<UndoResult> {
+    this.touch();
+    this.assertIdle('restore files');
+    return this.d.restoreRecovery(ref);
+  }
+
+  /** Called periodically by the task: true when the task should exit. */
+  shouldExit(now: number): boolean {
+    if (this.state === 'error') return this.errorAt !== undefined && now - this.errorAt >= ERROR_EXIT_MS;
+    if (this.state !== 'idle' || this.busy() || this.queued.length > 0 || this.pending.size > 0) return false;
+    return now - this.lastTouch >= IDLE_STOP_MS;
+  }
+
+  /** Called periodically by the task: a second writer (a terminal) stops this proxy. */
+  async checkElsewhere(): Promise<void> {
+    if (this.state === 'error' || this.state === 'starting') return;
+    let other = false;
+    try {
+      other = await this.d.otherWriters();
+    } catch (e) {
+      console.warn('SessionProxy: checking for other writers failed', e);
+      return;
+    }
+    // The stream may have ended while ps ran.
+    if (!other || this.ended()) return;
+    this.elsewhere = true;
+    await this.query?.interrupt().catch(() => undefined);
+    this.fail(ELSEWHERE_TEXT);
   }
 
   // ---------- internals ----------
@@ -244,6 +340,91 @@ export class SessionProxy {
     });
   }
 
+  private ended(): boolean {
+    return this.state === 'error';
+  }
+
+  private busy(): boolean {
+    return this.turnActive || this.dispatching || this.pending.size > 0;
+  }
+
+  private touch(): void {
+    this.lastTouch = this.d.now();
+  }
+
+  private publishQueued(): void {
+    this.d.emit({ type: 'queued', queued: [...this.queued] });
+  }
+
+  /** Snapshot turn n+1, then hand the message to the query. */
+  private async dispatch(text: string): Promise<void> {
+    this.dispatching = true;
+    try {
+      const turn = this.adapter.turn + 1;
+      const ok = await this.d.snapshot(turn);
+      if (!ok) this.noSnapshot.add(turn);
+      const msg: SDKUserMessage = {
+        type: 'user',
+        uuid: newId() as SDKUserMessage['uuid'],
+        session_id: this.p.sessionId,
+        message: { role: 'user', content: text },
+        parent_tool_use_id: null,
+      };
+      this.turnActive = true;
+      this.reduce(msg);
+      this.prompt.push(msg);
+    } finally {
+      this.dispatching = false;
+      this.publishState();
+    }
+  }
+
+  /** Send the next queued message once nothing is running. */
+  private drain(): void {
+    if (this.busy() || this.state === 'error') return;
+    const next = this.queued.shift();
+    if (next === undefined) return;
+    this.publishQueued();
+    this.dispatch(next).catch((e: unknown) => {
+      const why = e instanceof Error ? e.message : String(e);
+      this.setWarning(`A queued message could not be sent (${why}): ${next}`);
+      this.drain();
+    });
+  }
+
+  private setWarning(text: string): void {
+    this.warning = text;
+    this.d.emit({ type: 'warning', text });
+  }
+
+  /** Record the end of turn n, update its turn-end row, then let the next message go. */
+  private async finishTurn(q: QueryLike, turn: number): Promise<void> {
+    try {
+      const paths = this.noSnapshot.has(turn) ? null : await this.d.snapshotEnd(turn);
+      const id = `turnEnd-${turn}`;
+      const prev = this.adapter.items.get(id);
+      if (prev?.kind === 'turnEnd') {
+        const next: ChatItem = {
+          ...prev,
+          ...(paths !== null ? { paths } : {}),
+          ...(this.noSnapshot.has(turn) ? { undoable: false } : {}),
+        };
+        const items = new Map(this.adapter.items);
+        items.set(id, next);
+        this.adapter = { ...this.adapter, items };
+        this.d.emit({ type: 'items', items: [next] });
+      }
+    } catch (e) {
+      console.warn('SessionProxy: recording the turn end failed', e);
+    } finally {
+      this.turnActive = false;
+      this.touch();
+      this.publishState();
+      void this.refreshContext(q);
+      this.drain();
+    }
+  }
+
   private removePending(id: string): void {
     this.pending.get(id)?.cleanup();
     this.pending.delete(id);
@@ -264,10 +445,15 @@ export class SessionProxy {
   /** Recompute state, emit if it changed, and push the task snapshot on any state or pending change. */
   private publishState(): void {
     this.state = this.computeState();
-    const key = `${this.state}:${this.pending.size}:${this.errorText ?? ''}`;
+    const key = `${this.state}:${this.pending.size}:${this.errorText ?? ''}:${String(this.elsewhere)}`;
     if (key === this.lastTask) return;
     this.lastTask = key;
-    this.d.emit({ type: 'state', state: this.state, ...(this.errorText !== undefined ? { error: this.errorText } : {}) });
+    this.d.emit({
+      type: 'state',
+      state: this.state,
+      ...(this.errorText !== undefined ? { error: this.errorText } : {}),
+      ...(this.elsewhere ? { elsewhere: true } : {}),
+    });
     this.d.setTaskSnapshot({ state: this.state, pending: this.pending.size });
   }
 
@@ -293,11 +479,7 @@ export class SessionProxy {
     try {
       for await (const msg of q) {
         this.reduce(msg);
-        if (msg.type === 'result') {
-          this.turnActive = false;
-          this.publishState();
-          void this.refreshContext(q);
-        }
+        if (msg.type === 'result') void this.finishTurn(q, this.adapter.turn);
       }
       this.fail('Session ended');
     } catch (e) {
@@ -307,6 +489,7 @@ export class SessionProxy {
 
   /** The stream is over: deny every pending approval and park in the error state. */
   private fail(message: string): void {
+    if (this.state === 'error') return;
     const entries = [...this.pending.values()];
     this.pending.clear();
     for (const e of entries) {
@@ -315,6 +498,7 @@ export class SessionProxy {
     }
     if (entries.length) this.publishPending();
     this.errorText = message;
+    this.errorAt = this.d.now();
     this.state = 'error';
     this.lastTask = '';
     this.publishState();

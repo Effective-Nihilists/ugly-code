@@ -8,9 +8,21 @@ type CanUse = NonNullable<Options['canUseTool']>;
 function sdk(m: Record<string, unknown>): SDKMessage {
   return { session_id: 's', uuid: 'u-' + Math.random().toString(36).slice(2), ...m } as unknown as SDKMessage;
 }
-const flush = () => new Promise<void>((r) => setTimeout(r, 0));
+const flush = async () => {
+  for (let i = 0; i < 5; i++) await new Promise<void>((r) => setTimeout(r, 0));
+};
+const result = (extra: Record<string, unknown> = {}) => sdk({ type: 'result', subtype: 'success', is_error: false, result: 'ok', ...extra });
 
-function harness(opts: { snapshot?: (t: number) => Promise<void>; resume?: boolean; history?: SessionMessage[]; ctx?: () => Promise<unknown> } = {}) {
+function harness(opts: {
+  snapshot?: (t: number) => Promise<boolean | void>;
+  snapshotEnd?: (t: number) => Promise<string[] | null>;
+  resume?: boolean;
+  history?: SessionMessage[] | (() => Promise<SessionMessage[]>);
+  maxSnap?: number;
+  others?: boolean;
+  ctx?: () => Promise<unknown>;
+} = {}) {
+  let clock = 1000;
   const order: string[] = [];
   const events: ProxyEvent[] = [];
   const taskSnaps: { state: ProxyState; pending: number }[] = [];
@@ -49,15 +61,25 @@ function harness(opts: { snapshot?: (t: number) => Promise<void>; resume?: boole
       })();
       return query;
     },
-    loadHistory: vi.fn(async () => opts.history ?? []),
+    loadHistory: vi.fn(async () => (typeof opts.history === 'function' ? opts.history() : (opts.history ?? []))),
+    maxSnapshotTurn: vi.fn(async () => opts.maxSnap ?? 0),
     snapshot: vi.fn(async (t: number) => {
-      await opts.snapshot?.(t);
+      const r = await opts.snapshot?.(t);
       order.push(`snapshot:${t}`);
+      return r !== false;
     }),
-    restore: vi.fn(async () => undefined),
+    snapshotEnd: vi.fn(async (t: number) => {
+      order.push(`end:${t}`);
+      return opts.snapshotEnd ? opts.snapshotEnd(t) : null;
+    }),
+    restore: vi.fn(async () => ({ recoveryRef: 'refs/ugly-code/sid/recovery-1', restored: [], deleted: [], skipped: [] })),
+    undoPreview: vi.fn(async (turn: number) => ({ turn, files: [], skipped: [] })),
+    listRecoveries: vi.fn(async () => []),
+    restoreRecovery: vi.fn(async () => ({ recoveryRef: 'r2', restored: [], deleted: [], skipped: [] })),
+    otherWriters: vi.fn(async () => opts.others ?? false),
     emit: (e) => events.push(e),
     setTaskSnapshot: (s) => taskSnaps.push({ ...s }),
-    now: () => 1000,
+    now: () => clock,
   };
   const proxy = new SessionProxy(
     { sessionId: 'sid', cwd: '/w', resume: opts.resume ?? false, claudePath: '/bin/claude' },
@@ -65,6 +87,7 @@ function harness(opts: { snapshot?: (t: number) => Promise<void>; resume?: boole
   );
   return {
     proxy, deps, events, taskSnaps, prompts, order, query,
+    advance(ms: number) { clock += ms; },
     options: () => options as Options,
     canUse: () => (options as Options).canUseTool as CanUse,
     feed(m: SDKMessage) { queue.push(m); wake?.(); },
@@ -262,13 +285,36 @@ describe('SessionProxy', () => {
     expect(h.events.filter((e) => e.type === 'pending').at(-1)).toEqual({ type: 'pending', pending: [] });
   });
 
-  it('overlapping sends snapshot consecutive turns in order', async () => {
+  it('a send while a turn runs is queued, then sent with its own snapshot after the turn ends', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('a');
+    expect(await h.proxy.send('b')).toEqual({ queued: true });
+    await flush();
+    expect(h.order).toEqual(['snapshot:1', 'push']);
+    expect(h.proxy.attach().queued).toEqual(['b']);
+    expect(h.proxy.attach().turn).toBe(1);
+    expect(h.proxy.attach().state).toBe('running');
+    h.feed(result());
+    await flush();
+    expect(h.order).toEqual(['snapshot:1', 'push', 'end:1', 'snapshot:2', 'push']);
+    expect(h.proxy.attach().queued).toEqual([]);
+    // Still running: the queued message is its own turn now.
+    expect(h.proxy.attach().state).toBe('running');
+    expect(h.proxy.attach().turn).toBe(2);
+    await expect(h.proxy.undoTurn(1)).rejects.toThrow(/in progress/);
+    h.feed(result());
+    await flush();
+    expect(h.proxy.attach().state).toBe('idle');
+  });
+
+  it('overlapping sends never snapshot mid-turn', async () => {
     const h = harness({ snapshot: () => new Promise((r) => setTimeout(r, 10)) });
     await h.proxy.start();
     await Promise.all([h.proxy.send('a'), h.proxy.send('b')]);
     await flush();
-    expect(h.order).toEqual(['snapshot:1', 'push', 'snapshot:2', 'push']);
-    expect(h.proxy.attach().turn).toBe(2);
+    expect(h.order).toEqual(['snapshot:1', 'push']);
+    expect(h.proxy.attach().queued).toEqual(['b']);
   });
 
   it('a failed send does not poison later sends', async () => {
@@ -282,6 +328,85 @@ describe('SessionProxy', () => {
     await flush();
     expect(h.prompts).toHaveLength(1);
     expect(h.proxy.attach().turn).toBe(1);
+  });
+
+  it('interrupt hands queued messages back instead of sending them', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('a');
+    await h.proxy.send('b');
+    expect(await h.proxy.interrupt()).toEqual(['b']);
+    h.feed(result({ subtype: 'error_during_execution' }));
+    await flush();
+    expect(h.prompts).toHaveLength(1);
+    expect(h.proxy.attach().state).toBe('idle');
+  });
+
+  it('records the turn end and puts the turn diff paths on the turn-end row', async () => {
+    const h = harness({ snapshotEnd: async () => ['/w/made-by-bash.txt', '/w/a.ts'] });
+    await h.proxy.start();
+    await h.proxy.send('go');
+    h.feed(result());
+    await flush();
+    const end = h.proxy.attach().items.find((i) => i.kind === 'turnEnd');
+    expect(end).toMatchObject({ kind: 'turnEnd', turn: 1, paths: ['/w/made-by-bash.txt', '/w/a.ts'] });
+    expect(h.deps.snapshotEnd).toHaveBeenCalledWith(1);
+  });
+
+  it('a turn sent without a snapshot is marked not undoable', async () => {
+    const h = harness({ snapshot: async () => false });
+    await h.proxy.start();
+    await h.proxy.send('go');
+    h.feed(result());
+    await flush();
+    expect(h.proxy.attach().items.find((i) => i.kind === 'turnEnd')).toMatchObject({ undoable: false });
+    expect(h.deps.snapshotEnd).not.toHaveBeenCalled();
+  });
+
+  it('numbers new turns above existing snapshots, and surfaces a failed history load', async () => {
+    const h = harness({ resume: true, maxSnap: 7, history: async () => { throw new Error('bad transcript'); } });
+    await h.proxy.start();
+    expect(h.proxy.attach().warning).toMatch(/bad transcript/);
+    await h.proxy.send('x');
+    expect(h.order[0]).toBe('snapshot:8');
+  });
+
+  it('AskUserQuestion answers go back in updatedInput.answers', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const input = { questions: [{ question: 'Which?', header: 'Pick', options: [{ label: 'A', description: '' }, { label: 'B', description: '' }], multiSelect: false }] };
+    const p = h.canUse()('AskUserQuestion', input, { signal: sig(), toolUseID: 'q1' });
+    h.proxy.answer('q1', { behavior: 'allow', answers: { 'Which?': 'B' } });
+    expect(await p).toEqual({ behavior: 'allow', updatedInput: { ...input, answers: { 'Which?': 'B' } } });
+  });
+
+  it('exits after the session ends, and after 15 idle minutes with no viewer', async () => {
+    const h = harness();
+    await h.proxy.start();
+    expect(h.proxy.shouldExit(1000)).toBe(false);
+    h.advance(14 * 60_000);
+    h.proxy.ping();
+    h.advance(14 * 60_000);
+    expect(h.proxy.shouldExit(1000 + 28 * 60_000)).toBe(false);
+    expect(h.proxy.shouldExit(1000 + 29 * 60_000 + 1)).toBe(true);
+    await h.proxy.send('go');
+    expect(h.proxy.shouldExit(Number.MAX_SAFE_INTEGER)).toBe(false);
+    const e = harness();
+    await e.proxy.start();
+    e.endNow();
+    await flush();
+    expect(e.proxy.shouldExit(1000)).toBe(false);
+    expect(e.proxy.shouldExit(1000 + 3000)).toBe(true);
+  });
+
+  it('a terminal opening the session stops this proxy and says so', async () => {
+    const h = harness({ others: true });
+    await h.proxy.start();
+    await h.proxy.checkElsewhere();
+    const snap = h.proxy.attach();
+    expect(snap.state).toBe('error');
+    expect(snap.elsewhere).toBe(true);
+    expect(h.events).toContainEqual(expect.objectContaining({ type: 'state', state: 'error', elsewhere: true }));
   });
 
   it('a hung getContextUsage does not stall the stream', async () => {

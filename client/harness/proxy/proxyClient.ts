@@ -5,7 +5,10 @@ import { buildId } from '../../../shared/Build';
 import {
   ProxyEventSchema,
   ProxySnapshotSchema,
+  RecoveryPointSchema,
   StatusSchema,
+  UndoPreviewSchema,
+  UndoResultSchema,
 } from '../../../shared/harness/schemas';
 import type {
   ApprovalDecision,
@@ -13,11 +16,26 @@ import type {
   ProxyEvent,
   ProxySnapshot,
   ProxyState,
+  RecoveryPoint,
+  UndoPreview,
+  UndoResult,
 } from '../../../shared/harness/types';
 import { z } from 'zod';
 import { waitForTaskRunning } from '../../studio/hooks/taskReady';
 
 const ProxyOkSchema = z.object({ ok: z.boolean() });
+const SendReplySchema = z.object({ ok: z.boolean(), queued: z.boolean().optional() });
+const InterruptReplySchema = z.object({ ok: z.boolean(), queued: z.array(z.string()).optional() });
+
+/** Parse a task reply; a malformed one is logged and thrown, never cast. */
+function parseReply<S extends z.ZodType>(schema: S, raw: unknown, what: string): z.infer<S> {
+  const r = schema.safeParse(raw);
+  if (!r.success) {
+    console.error(`harness proxy: malformed ${what} reply`, r.error.message);
+    throw new Error(`The session sent a malformed ${what} reply.`);
+  }
+  return r.data;
+}
 
 export function proxyTaskId(harness: HarnessKind, sessionId: string): string {
   return `harness:${harness}:${sessionId}`;
@@ -31,11 +49,20 @@ export interface ProxyHandle {
   id: string;
   attach(): Promise<ProxySnapshot>;
   onEvent(cb: (e: ProxyEvent) => void): () => void;
-  send(text: string): Promise<void>;
+  /** queued: a turn was running, so the message waits and is sent when it ends. */
+  send(text: string): Promise<{ queued: boolean }>;
   answer(approvalId: string, d: ApprovalDecision): Promise<{ ok: boolean }>;
-  interrupt(): Promise<void>;
+  /** Stops the turn; returns queued messages that were not sent. */
+  interrupt(): Promise<string[]>;
   setModel(model: string): Promise<void>;
-  undoTurn(turn: number): Promise<void>;
+  undoTurn(turn: number): Promise<UndoResult>;
+  undoPreview(turn: number): Promise<UndoPreview>;
+  recoveries(): Promise<RecoveryPoint[]>;
+  restoreRecovery(ref: string): Promise<UndoResult>;
+  /** Tell the proxy a viewer is still attached (it stops itself when idle and unwatched). */
+  ping(): Promise<void>;
+  /** Stop the proxy task (and the Claude process it owns). */
+  stop(): Promise<void>;
 }
 
 export async function openProxy(o: {
@@ -46,24 +73,39 @@ export async function openProxy(o: {
   model?: string;
 }): Promise<ProxyHandle> {
   const id = proxyTaskId('claude', o.sessionId);
-  await native.task.ensure({
-    id,
-    entry: taskEntryUrl('harness-proxy', buildId),
-    kind: 'harness-proxy',
-    params: {
-      sessionId: o.sessionId,
-      cwd: o.cwd,
-      resume: o.resume,
-      claudePath: o.claudePath,
-      ...(o.model !== undefined ? { model: o.model } : {}),
-    },
-  });
-  await waitForTaskRunning(id, () => native.task.enum());
+  const ensure = async (): Promise<void> => {
+    await native.task.ensure({
+      id,
+      entry: taskEntryUrl('harness-proxy', buildId),
+      kind: 'harness-proxy',
+      params: {
+        sessionId: o.sessionId,
+        cwd: o.cwd,
+        resume: o.resume,
+        claudePath: o.claudePath,
+        ...(o.model !== undefined ? { model: o.model } : {}),
+      },
+    });
+    await waitForTaskRunning(id, () => native.task.enum());
+  };
+  await ensure();
+  // A proxy whose Claude process ended stays in `error` until it exits by itself;
+  // never reuse it: stop it and start a fresh one that resumes the session.
+  let raw: unknown = null;
+  try {
+    raw = await native.task.call(id, 'status');
+  } catch (e) {
+    console.warn('harness proxy: status after start failed', e);
+  }
+  const st = StatusSchema.safeParse(raw);
+  if (st.success && st.data.state === 'error') {
+    await native.task.stop(id);
+    await ensure();
+  }
   return {
     id,
     async attach() {
-      const raw = await native.task.call(id, 'attach');
-      return ProxySnapshotSchema.parse(raw);
+      return parseReply(ProxySnapshotSchema, await native.task.call(id, 'attach'), 'attach');
     },
     onEvent(cb) {
       return native.task.listen(id, (event, data) => {
@@ -77,7 +119,8 @@ export async function openProxy(o: {
       });
     },
     async send(text) {
-      await native.task.call(id, 'send', { text });
+      const r = parseReply(SendReplySchema, await native.task.call(id, 'send', { text }), 'send');
+      return { queued: r.queued === true };
     },
     async answer(approvalId, decision) {
       const raw = await native.task.call(id, 'answer', { approvalId, decision });
@@ -85,13 +128,28 @@ export async function openProxy(o: {
       return { ok: r.success && r.data.ok };
     },
     async interrupt() {
-      await native.task.call(id, 'interrupt');
+      return parseReply(InterruptReplySchema, await native.task.call(id, 'interrupt'), 'interrupt').queued ?? [];
     },
     async setModel(model) {
       await native.task.call(id, 'setModel', { model });
     },
     async undoTurn(turn) {
-      await native.task.call(id, 'undoTurn', { turn });
+      return parseReply(UndoResultSchema, await native.task.call(id, 'undoTurn', { turn }), 'undo');
+    },
+    async undoPreview(turn) {
+      return parseReply(UndoPreviewSchema, await native.task.call(id, 'undoPreview', { turn }), 'undo preview');
+    },
+    async recoveries() {
+      return parseReply(z.array(RecoveryPointSchema), await native.task.call(id, 'recoveries'), 'recoveries');
+    },
+    async restoreRecovery(ref) {
+      return parseReply(UndoResultSchema, await native.task.call(id, 'restoreRecovery', { ref }), 'restore');
+    },
+    async ping() {
+      await native.task.call(id, 'ping');
+    },
+    async stop() {
+      await native.task.stop(id);
     },
   };
 }
@@ -123,7 +181,12 @@ export async function liveProxyStatuses(): Promise<
     running.map(async (t) => {
       try {
         const raw = await withTimeout(native.task.call(t.id, 'status'), STATUS_TIMEOUT_MS);
-        const s = StatusSchema.parse(raw);
+        const r = StatusSchema.safeParse(raw);
+        if (!r.success) {
+          console.error('harness proxy: malformed status from', t.id, r.error.message);
+          return null;
+        }
+        const s = r.data;
         return { sessionId: t.id.split(':').slice(2).join(':'), ...s };
       } catch (e) {
         console.warn('harness proxy: status failed for', t.id, e);
@@ -152,10 +215,20 @@ export function applyProxyEvent(s: ProxySnapshot, e: ProxyEvent): ProxySnapshot 
     case 'pending':
       return { ...s, pending: e.pending };
     case 'state': {
-      const { error: _drop, ...rest } = s;
+      const { error: _drop, elsewhere: _gone, ...rest } = s;
       void _drop;
-      return { ...rest, state: e.state, ...(e.error !== undefined ? { error: e.error } : {}) };
+      void _gone;
+      return {
+        ...rest,
+        state: e.state,
+        ...(e.error !== undefined ? { error: e.error } : {}),
+        ...(e.elsewhere === true ? { elsewhere: true } : {}),
+      };
     }
+    case 'queued':
+      return { ...s, queued: e.queued };
+    case 'warning':
+      return { ...s, warning: e.text };
     case 'usage':
       return { ...s, usage: { ...s.usage, ...e.usage } };
     case 'meta':

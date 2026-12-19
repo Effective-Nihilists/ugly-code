@@ -5,6 +5,12 @@
 import { applyProxyEvent, type ProxyHandle } from '../proxy/proxyClient';
 import type { ChatItem, ProxyEvent, ProxySnapshot } from '../../../shared/harness/types';
 
+export interface HistoryStamp {
+  size: number;
+  mtimeMs: number;
+}
+export type HistoryRead = { items: ChatItem[]; turn: number; stamp?: HistoryStamp } | 'unchanged';
+
 export interface SessionView {
   snap: ProxySnapshot | null;
   handle: ProxyHandle | null;
@@ -14,7 +20,8 @@ export interface SessionView {
 
 export interface SessionDeps {
   openProxy: (o: { sessionId: string; cwd: string; resume: boolean; claudePath: string }) => Promise<ProxyHandle>;
-  readHistory: (sessionId: string, cwd: string) => Promise<{ items: ChatItem[]; turn: number }>;
+  /** With `since`, returns 'unchanged' when the transcript's size and mtime are the same. */
+  readHistory: (sessionId: string, cwd: string, since?: HistoryStamp) => Promise<HistoryRead>;
   claudePath: (cwd: string) => Promise<string | null>;
   isVisible: () => boolean;
 }
@@ -27,6 +34,8 @@ export interface SessionArgs {
 }
 
 export const WATCH_POLL_MS = 2000;
+/** Live viewers ping the proxy this often, so it knows someone is watching. */
+export const PING_MS = 60_000;
 /** Re-attach at most this many times when events race the snapshot. */
 const MAX_ATTACH_TRIES = 3;
 
@@ -37,7 +46,7 @@ function errText(e: unknown): string {
 function watchSnapshot(a: SessionArgs, r: { items: ChatItem[]; turn: number }): ProxySnapshot {
   return {
     sessionId: a.sessionId, cwd: a.cwd, harness: 'claude', state: 'idle', items: r.items, pending: [],
-    streamingText: '', usage: {}, slashCommands: [], model: '', turn: r.turn,
+    streamingText: '', usage: {}, slashCommands: [], model: '', turn: r.turn, queued: [],
   };
 }
 
@@ -87,6 +96,12 @@ export function createSessionController(
       publish({ snap: st.current, handle, readOnly: false });
     });
 
+    timer = setInterval(() => {
+      handle.ping().catch((e: unknown) => {
+        console.warn('harness: ping failed', e);
+      });
+    }, PING_MS);
+
     let snap = await handle.attach();
     for (let i = 1; !dead() && st.buffer.length > 0; i++) {
       if (i >= MAX_ATTACH_TRIES) {
@@ -108,11 +123,14 @@ export function createSessionController(
 
   function startWatch(): void {
     let inFlight = false;
+    let stamp: HistoryStamp | undefined;
     const read = async (): Promise<void> => {
       if (inFlight) return;
       inFlight = true;
       try {
-        const r = await deps.readHistory(a.sessionId, a.cwd);
+        const r = await deps.readHistory(a.sessionId, a.cwd, stamp);
+        if (r === 'unchanged') return;
+        stamp = r.stamp;
         publish({ snap: watchSnapshot(a, r), handle: null, readOnly: true });
       } catch (e) {
         publish({ ...view, error: errText(e) });

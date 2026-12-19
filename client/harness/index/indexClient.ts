@@ -4,6 +4,7 @@ import { native, taskEntryUrl } from 'ugly-app/native';
 import { z } from 'zod';
 import { buildId } from '../../../shared/Build';
 import {
+  ChangedSinceReplySchema,
   ChangesCommitsReplySchema,
   ChangesDiffReplySchema,
   ChangesTurnsReplySchema,
@@ -18,6 +19,16 @@ import { waitForTaskRunning } from '../../studio/hooks/taskReady';
 
 export const INDEX_TASK_ID = 'harness-index';
 const OkSchema = z.object({ ok: z.boolean() });
+
+/** Parse a task reply; a malformed one is logged and thrown, never cast. */
+function parseReply<S extends z.ZodType>(schema: S, raw: unknown, what: string): z.infer<S> {
+  const r = schema.safeParse(raw);
+  if (!r.success) {
+    console.error(`harness-index: malformed ${what} reply`, r.error.message);
+    throw new Error(`The session index sent a malformed ${what} reply.`);
+  }
+  return r.data;
+}
 
 let ready: Promise<void> | null = null;
 
@@ -39,12 +50,12 @@ function ensureIndexTask(): Promise<void> {
 export async function listSessionRowsFromTask(live: string[]): Promise<SessionRow[]> {
   await ensureIndexTask();
   const raw = await native.task.call(INDEX_TASK_ID, 'list', { live });
-  return z.array(SessionRowSchema).parse(raw);
+  return parseReply(z.array(SessionRowSchema), raw, 'list');
 }
 
 export async function sessionTotals(live: string[]) {
   await ensureIndexTask();
-  return IndexTotalsSchema.parse(await native.task.call(INDEX_TASK_ID, 'totals', { live }));
+  return parseReply(IndexTotalsSchema, await native.task.call(INDEX_TASK_ID, 'totals', { live }), 'totals');
 }
 
 export async function deleteSessionViaTask(
@@ -58,22 +69,43 @@ export async function deleteSessionViaTask(
   return { ok: r.success && r.data.ok };
 }
 
-/** Transcript of a watch-only session (the page cannot run the SDK itself). */
+export interface HistoryStamp {
+  size: number;
+  mtimeMs: number;
+}
+
+/**
+ * Transcript of a watch-only session (the page cannot run the SDK itself).
+ * With `since`, an unchanged transcript returns 'unchanged' without being re-read.
+ */
 export async function readSessionHistory(
   sessionId: string,
   cwd: string,
-): Promise<{ items: ChatItem[]; turn: number }> {
+  since?: HistoryStamp,
+): Promise<{ items: ChatItem[]; turn: number; stamp?: HistoryStamp } | 'unchanged'> {
   await ensureIndexTask();
-  const raw = await native.task.call(INDEX_TASK_ID, 'history', { sessionId, cwd });
-  const r = IndexHistoryReplySchema.parse(raw);
+  const raw = await native.task.call(INDEX_TASK_ID, 'history', { sessionId, cwd, ...(since ? { since } : {}) });
+  const r = parseReply(IndexHistoryReplySchema, raw, 'history');
   if ('error' in r) throw new Error(r.error);
+  if ('unchanged' in r) return 'unchanged';
   return r;
+}
+
+/** Files new or edited since the session's first snapshot; null when it has no snapshots. */
+export async function readChangedSince(
+  cwd: string,
+  sessionId: string,
+): Promise<{ root: string; entries: { path: string; change: 'new' | 'edited' }[] } | null> {
+  await ensureIndexTask();
+  const r = parseReply(ChangedSinceReplySchema, await native.task.call(INDEX_TASK_ID, 'changedSince', { cwd, sessionId }), 'changedSince');
+  if ('error' in r) throw new Error(r.error);
+  return r.changes;
 }
 
 /** Turn numbers that have a hidden snapshot for this session. */
 export async function listSessionTurns(cwd: string, sessionId: string): Promise<number[]> {
   await ensureIndexTask();
-  const r = ChangesTurnsReplySchema.parse(await native.task.call(INDEX_TASK_ID, 'turns', { cwd, sessionId }));
+  const r = parseReply(ChangesTurnsReplySchema, await native.task.call(INDEX_TASK_ID, 'turns', { cwd, sessionId }), 'turns');
   if (!Array.isArray(r)) throw new Error(r.error);
   return r;
 }
@@ -85,7 +117,7 @@ export async function readScopeDiff(
   scope: DiffScope,
 ): Promise<{ diff: string | null; truncated: boolean }> {
   await ensureIndexTask();
-  const r = ChangesDiffReplySchema.parse(await native.task.call(INDEX_TASK_ID, 'diff', { cwd, sessionId, scope }));
+  const r = parseReply(ChangesDiffReplySchema, await native.task.call(INDEX_TASK_ID, 'diff', { cwd, sessionId, scope }), 'diff');
   if ('error' in r) throw new Error(r.error);
   return { diff: r.diff, truncated: r.truncated === true };
 }
@@ -93,7 +125,7 @@ export async function readScopeDiff(
 /** The last 20 commits of the repo at cwd. */
 export async function listRecentCommits(cwd: string): Promise<CommitInfo[]> {
   await ensureIndexTask();
-  const r = ChangesCommitsReplySchema.parse(await native.task.call(INDEX_TASK_ID, 'commits', { cwd }));
+  const r = parseReply(ChangesCommitsReplySchema, await native.task.call(INDEX_TASK_ID, 'commits', { cwd }), 'commits');
   if (!Array.isArray(r)) throw new Error(r.error);
   return r;
 }

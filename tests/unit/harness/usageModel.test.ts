@@ -8,9 +8,10 @@ describe('usageModel', () => {
     expect(usageBadgeText({}, 2200 * 1024 * 1024)).toBe('2.1 GB');
   });
   it('lists details, with the reset time only when known', () => {
-    const rows = usageDetailRows({ contextPct: 10, fiveHourPct: 20, weekPct: 30, resetsAt: Date.UTC(2026, 0, 1) }, 1024 * 1024);
+    const rows = usageDetailRows({ contextPct: 10, fiveHourPct: 20, weekPct: 30, weekResetsAt: Date.UTC(2026, 0, 1) / 1000 }, 1024 * 1024);
     expect(rows.map((r) => r.label)).toEqual(['Context', '5-hour', 'Week', 'Session disk']);
-    expect(rows[2].value).toMatch(/^30% \(resets /);
+    expect(rows[1].value).toBe('20%');
+    expect(rows[2].value).toMatch(/^30% \(resets .*2026|^30% \(resets .*2025/);
     expect(usageDetailRows({ weekPct: 30 })[0].value).toBe('30%');
   });
 });

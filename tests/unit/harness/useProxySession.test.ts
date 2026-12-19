@@ -15,7 +15,7 @@ import type { ProxyEvent, ProxySnapshot } from '../../../shared/harness/types';
 function snap(over: Partial<ProxySnapshot> = {}): ProxySnapshot {
   return {
     sessionId: 's1', cwd: '/r', harness: 'claude', state: 'idle', items: [], pending: [],
-    streamingText: '', usage: {}, slashCommands: [], model: 'm', turn: 0, ...over,
+    streamingText: '', usage: {}, slashCommands: [], model: 'm', turn: 0, queued: [], ...over,
   };
 }
 
@@ -26,11 +26,16 @@ function fakeHandle(attach: () => Promise<ProxySnapshot>) {
     id: 'harness:claude:s1',
     attach: vi.fn(attach),
     onEvent: vi.fn((cb) => { listener = cb; return unsub; }),
-    send: vi.fn(async () => undefined),
+    send: vi.fn(async () => ({ queued: false })),
     answer: vi.fn(async () => ({ ok: true })),
-    interrupt: vi.fn(async () => undefined),
+    interrupt: vi.fn(async () => []),
     setModel: vi.fn(async () => undefined),
-    undoTurn: vi.fn(async () => undefined),
+    undoTurn: vi.fn(async () => ({ recoveryRef: 'r', restored: [], deleted: [], skipped: [] })),
+    undoPreview: vi.fn(async (turn: number) => ({ turn, files: [], skipped: [] })),
+    recoveries: vi.fn(async () => []),
+    restoreRecovery: vi.fn(async () => ({ recoveryRef: 'r', restored: [], deleted: [], skipped: [] })),
+    ping: vi.fn(async () => undefined),
+    stop: vi.fn(async () => undefined),
   };
   return { handle, emit: (e: ProxyEvent) => listener?.(e), unsub };
 }
@@ -69,6 +74,36 @@ describe('createSessionController', () => {
     c.dispose();
     await vi.advanceTimersByTimeAsync(6000);
     expect(s.deps.readHistory).toHaveBeenCalledTimes(2);
+  });
+
+  it('watch mode sends the last stamp and keeps the view when unchanged', async () => {
+    const h = fakeHandle(async () => snap());
+    const readHistory = vi
+      .fn<SessionDeps['readHistory']>()
+      .mockResolvedValueOnce({ items: [{ kind: 'user', id: 'u', turn: 1, text: 'hi' }], turn: 1, stamp: { size: 5, mtimeMs: 9 } })
+      .mockResolvedValue('unchanged');
+    const s = setup(h, { readHistory });
+    const c = createSessionController({ sessionId: 's1', cwd: '/r', mode: 'watch', resume: true }, s.deps, (v) => s.views.push(v));
+    c.start();
+    await flush();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(readHistory).toHaveBeenLastCalledWith('s1', '/r', { size: 5, mtimeMs: 9 });
+    expect(s.views).toHaveLength(1);
+    expect(s.last().snap?.items).toHaveLength(1);
+    c.dispose();
+  });
+
+  it('a live viewer pings the proxy every minute until disposed', async () => {
+    const h = fakeHandle(async () => snap());
+    const s = setup(h);
+    const c = createSessionController({ sessionId: 's1', cwd: '/r', mode: 'live', resume: true }, s.deps, (v) => s.views.push(v));
+    c.start();
+    await flush();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(h.handle.ping).toHaveBeenCalledTimes(2);
+    c.dispose();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(h.handle.ping).toHaveBeenCalledTimes(2);
   });
 
   it('watch mode skips hidden ticks and pending reads', async () => {

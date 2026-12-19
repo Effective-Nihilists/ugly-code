@@ -168,9 +168,11 @@ describe('reduceSdkMessage', () => {
     const rl = (rateLimitType: string, utilization: number, resetsAt?: number) =>
       sdk({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType, utilization, resetsAt } });
     const a = run([rl('five_hour', 0.37, 1000)]).events;
-    expect(a).toEqual([{ type: 'usage', usage: { fiveHourPct: 37, resetsAt: 1000 } }]);
+    expect(a).toEqual([{ type: 'usage', usage: { fiveHourPct: 37, fiveHourResetsAt: 1000 } }]);
     const b = run([rl('seven_day', 62)]).events;
     expect(b).toEqual([{ type: 'usage', usage: { weekPct: 62 } }]);
+    // Each window keeps its own reset time.
+    expect(run([rl('seven_day', 0.5, 2000)]).events).toEqual([{ type: 'usage', usage: { weekPct: 50, weekResetsAt: 2000 } }]);
     const c = run([rl('five_hour', 1)]).events;
     expect(c).toEqual([{ type: 'usage', usage: { fiveHourPct: 100 } }]);
   });
@@ -282,5 +284,21 @@ describe('itemsFromHistory', () => {
       { type: 'assistant', uuid: 'ag', session_id: 's', message: { content: [{ type: 'text', text: 'agent' }] }, parent_tool_use_id: null, parent_agent_id: 'A1' },
     ]);
     expect(items.map((i) => i.id)).toEqual(['u']);
+  });
+});
+
+describe('records that are not the user typing', () => {
+  const rec = (extra: Record<string, unknown>, text: string) =>
+    ({ type: 'user', uuid: 'r-' + text, session_id: 's', parent_tool_use_id: null, parent_agent_id: null, message: { role: 'user', content: text }, ...extra }) as unknown as SessionMessage;
+  it('isMeta, compaction summaries and transcript-only records make no bubble and no turn', () => {
+    const h = itemsFromHistory([
+      rec({}, 'real question'),
+      rec({ isMeta: true }, '<local-command-caveat>x</local-command-caveat>'),
+      rec({ isCompactSummary: true }, 'This session is being continued from a previous conversation...'),
+      rec({ isVisibleInTranscriptOnly: true }, 'summary text'),
+      rec({}, 'second question'),
+    ]);
+    expect(h.items.filter((i) => i.kind === 'user').map((i) => i.kind === 'user' && i.text)).toEqual(['real question', 'second question']);
+    expect(h.turn).toBe(2);
   });
 });

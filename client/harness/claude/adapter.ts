@@ -4,6 +4,7 @@
 // malformed or unknown is skipped, never thrown.
 import type { SDKMessage, SessionMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { resolveInCwd } from '../../../shared/harness/paths';
 import type { ChatItem, ProxyEvent, UsageInfo } from '../../../shared/harness/types';
 
 export interface AdapterState {
@@ -50,6 +51,10 @@ const envelope = z.object({
   // Only present on stored SessionMessage records (depth-1 subagent content).
   parent_agent_id: z.string().nullable().optional().catch(null),
   isSynthetic: z.boolean().optional().catch(undefined),
+  // Stored records the CLI injects or keeps for the transcript only: never a user bubble or a turn.
+  isMeta: z.boolean().optional().catch(undefined),
+  isCompactSummary: z.boolean().optional().catch(undefined),
+  isVisibleInTranscriptOnly: z.boolean().optional().catch(undefined),
   // Absent origin counts as human; any other kind (channel, peer, task-notification, ...) is injected.
   origin: z.object({ kind: z.string() }).optional().catch(undefined),
   message: z.unknown(),
@@ -90,22 +95,6 @@ function resultTextOf(content: unknown): string {
   return parts.join('\n');
 }
 
-function isAbsolute(p: string): boolean {
-  return p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p);
-}
-
-function resolvePath(p: string, cwd: string): string {
-  if (isAbsolute(p) || !cwd) return p;
-  const out: string[] = cwd.split('/');
-  for (const seg of p.split('/')) {
-    if (seg === '' || seg === '.') continue;
-    if (seg === '..') {
-      if (out.length > 1) out.pop();
-    } else out.push(seg);
-  }
-  return out.join('/') || '/';
-}
-
 const PATH_KEY: Record<string, string> = {
   Write: 'file_path',
   Edit: 'file_path',
@@ -118,7 +107,7 @@ export function pathsFromToolInput(name: string, input: Record<string, unknown>,
   const key = PATH_KEY[name];
   if (!key) return [];
   const v = input[key];
-  return typeof v === 'string' && v ? [resolvePath(v, cwd)] : [];
+  return typeof v === 'string' && v ? [resolveInCwd(v, cwd)] : [];
 }
 
 function pct(u: number): number {
@@ -151,7 +140,13 @@ function onUser(s: AdapterState, raw: unknown): Out {
   const body = messageBody.safeParse(env.data.message);
   if (!body.success) return { state: s, events: [] };
   const content = body.data.content;
-  const injected = env.data.isSynthetic === true || (env.data.origin !== undefined && env.data.origin.kind !== 'human');
+  const d = env.data;
+  const injected =
+    d.isSynthetic === true ||
+    d.isMeta === true ||
+    d.isCompactSummary === true ||
+    d.isVisibleInTranscriptOnly === true ||
+    (d.origin !== undefined && d.origin.kind !== 'human');
 
   const changed: ChatItem[] = [];
   let text = '';
@@ -255,11 +250,13 @@ function onRateLimit(s: AdapterState, raw: unknown): Out {
   if (!p.success) return { state: s, events: [] };
   const { rateLimitType, utilization, resetsAt } = p.data.rate_limit_info;
   const usage: UsageInfo = {};
-  if (utilization !== undefined) {
-    if (rateLimitType === 'five_hour') usage.fiveHourPct = pct(utilization);
-    else if (rateLimitType === 'seven_day') usage.weekPct = pct(utilization);
+  if (rateLimitType === 'five_hour') {
+    if (utilization !== undefined) usage.fiveHourPct = pct(utilization);
+    if (resetsAt !== undefined) usage.fiveHourResetsAt = resetsAt;
+  } else if (rateLimitType === 'seven_day') {
+    if (utilization !== undefined) usage.weekPct = pct(utilization);
+    if (resetsAt !== undefined) usage.weekResetsAt = resetsAt;
   }
-  if (resetsAt !== undefined) usage.resetsAt = resetsAt;
   return Object.keys(usage).length ? { state: s, events: [{ type: 'usage', usage }] } : { state: s, events: [] };
 }
 

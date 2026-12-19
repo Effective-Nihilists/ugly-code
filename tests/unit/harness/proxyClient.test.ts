@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('ugly-app/native', () => ({
   native: {
-    task: { ensure: vi.fn(), enum: vi.fn(), call: vi.fn(), listen: vi.fn() },
+    task: { ensure: vi.fn(), enum: vi.fn(), call: vi.fn(), listen: vi.fn(), stop: vi.fn() },
   },
   taskEntryUrl: (name: string, buildId: string) => `https://app/${buildId}/tasks/${name}.js`,
 }));
@@ -17,7 +17,7 @@ import {
 } from '../../../client/harness/proxy/proxyClient';
 import type { ProxySnapshot } from '../../../shared/harness/types';
 
-const task = native.task as unknown as Record<'ensure' | 'enum' | 'call' | 'listen', ReturnType<typeof vi.fn>>;
+const task = native.task as unknown as Record<'ensure' | 'enum' | 'call' | 'listen' | 'stop', ReturnType<typeof vi.fn>>;
 
 function snap(over: Partial<ProxySnapshot> = {}): ProxySnapshot {
   return {
@@ -32,6 +32,7 @@ function snap(over: Partial<ProxySnapshot> = {}): ProxySnapshot {
     slashCommands: [],
     model: 'm',
     turn: 0,
+    queued: [],
     ...over,
   };
 }
@@ -67,6 +68,14 @@ describe('applyProxyEvent', () => {
     s = applyProxyEvent(s, { type: 'streaming', text: '' });
     expect(s.streamingText).toBe('');
   });
+  it('queued, warning and elsewhere fold in', () => {
+    let s = applyProxyEvent(snap(), { type: 'queued', queued: ['b'] });
+    expect(s.queued).toEqual(['b']);
+    s = applyProxyEvent(s, { type: 'warning', text: 'w' });
+    expect(s.warning).toBe('w');
+    s = applyProxyEvent(s, { type: 'state', state: 'error', error: 'x', elsewhere: true });
+    expect(s.elsewhere).toBe(true);
+  });
 });
 
 describe('openProxy', () => {
@@ -89,6 +98,25 @@ describe('openProxy', () => {
       params: { sessionId: 's1', cwd: '/r', resume: false, claudePath: '/bin/claude' },
     });
     expect(order).toEqual(['ensure', 'enum']);
+  });
+
+  it('a proxy parked in error is stopped and started fresh, never reused', async () => {
+    task.ensure.mockResolvedValue({ handle: {}, reused: true });
+    task.enum.mockResolvedValue([{ id: 'harness:claude:s1', status: 'running' }]);
+    task.call.mockResolvedValueOnce({ state: 'error', pending: 0 });
+    task.stop.mockResolvedValue({ stopped: true });
+    await openProxy({ sessionId: 's1', cwd: '/r', resume: true, claudePath: '/c' });
+    expect(task.stop).toHaveBeenCalledWith('harness:claude:s1');
+    expect(task.ensure).toHaveBeenCalledTimes(2);
+  });
+
+  it('a live proxy is reused without a restart', async () => {
+    task.ensure.mockResolvedValue({ handle: {}, reused: true });
+    task.enum.mockResolvedValue([{ id: 'harness:claude:s1', status: 'running' }]);
+    task.call.mockResolvedValueOnce({ state: 'idle', pending: 0 });
+    await openProxy({ sessionId: 's1', cwd: '/r', resume: true, claudePath: '/c' });
+    expect(task.stop).not.toHaveBeenCalled();
+    expect(task.ensure).toHaveBeenCalledTimes(1);
   });
 
   it('malformed task event is dropped and logged, not thrown', async () => {
