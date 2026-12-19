@@ -135,18 +135,43 @@ modes. Multi-session features appear naturally once several sessions run.
 - **Attach** returns a snapshot (transcript tail, pending items, streaming state)
   then live events. Many clients may attach. A question is answered once; the first
   answer wins and other clients get a "resolved" event.
-- **Visibility and push.** Each client reports `document.visibilityState`. If a
-  question is waiting and no client has been visible for about 15 s, the proxy sends
-  one push (ugly-app `push.*`) linking to `code.ugly.bot/<computer>/<session>`.
+- **Visibility and push.** Each view (desktop webview or phone) reports whether it
+  is visible and focused (`visible && hasFocus()`), on change and every 15 s; a
+  "visible" report counts for 40 s. If a question has been waiting and no view has
+  been visible and focused for 15 s, the computer link sends one push (ugly-app
+  `app.pushSend`, only ever to the caller) linking to
+  `code.ugly.bot/<computer>/<session>`: once per needs-you episode, at most once a
+  minute per session. The push text carries no session content. A "done"
+  notification is not built (it would be off by default). Decided 2026-12-19, see
+  `docs/superpowers/plans/2026-12-19-harness-ui-remote.md`.
 - **If Studio restarts**, proxies are gone; opening the session starts a new proxy
   that resumes the conversation (`resume: <id>` in the SDK), same history, new
   process.
 
 ### Remote (phone) access
 
-The phone page talks to the proxy through Studio's existing cross-device relay (the
-`proxy.*` channels that already carry `fs` to other devices). The server relays and
-stores nothing. URL shape: `https://code.ugly.bot/<computer>/<session>`.
+Decided 2026-12-19 (plan: `docs/superpowers/plans/2026-12-19-harness-ui-remote.md`).
+Studio's WebRTC relay is not used: it needs a device key in the OS keychain, which
+a plain mobile browser does not have, and it exposes the whole desktop native API.
+Instead:
+
+- **Computer link.** The `harness-index` task (one per desktop) keeps one outbound
+  WebSocket to the app's own server with the user's Studio session token, registers
+  the computer (`harnessComputer { userId, name, lastSeen }`, the only server data),
+  and forwards phone calls to the per-session proxy tasks (`native.task.call`,
+  `native.task.listen`, which Studio forwards from a task to the host). It can also
+  resume a session that has no proxy yet.
+- **Relay.** Phone calls and desktop replies and events are `POST /api/remote*`
+  requests; the server checks the computer belongs to the caller and pushes the frame
+  to that same user's sockets only (one SessionDO per user on Workers, NATS on
+  Node). Nothing is stored or logged. Events flow only while a phone holds a lease.
+- **Identity.** `~/.ugly-code/computer.json` `{ id, name }`; id is a hostname slug
+  plus random characters (stable), name defaults to the hostname and is editable on
+  desktop Home. URL shape: `https://code.ugly.bot/<computerId>/<sessionId>`.
+- **Phone pages.** Home (`/remote`, and `/` outside Studio when signed in) lists the
+  user's computers and their sessions; the session page is chat only (approvals,
+  questions, plans, composer, Stop, status). Code and Changes stay on the desktop
+  for now. Touch-first layout with safe-area padding.
 
 ### Session discovery (home page)
 
@@ -273,8 +298,9 @@ composer autocompletes slash commands and skills from the SDK init list.
    `rate_limit_event` with `five_hour` / `seven_day` utilization and reset time, and
    has an experimental `Query.usage_...` method with the same windows. Use the event.
    Codex reports rate limits in its own events.
-2. **Phone relay.** Does Studio's cross-device relay work from a plain mobile
-   browser, or only from the Studio mobile app?
+2. **Phone relay.** Answered 2026-12-19: Studio's relay needs a keychain device key,
+   so only the Studio shells can use it. The phone uses the app's own socket instead
+   (see "Remote (phone) access").
 3. **Forks for Codex.** Does `codex app-server` support forking a thread? If not,
    forks are Claude-only at first.
 4. **SDK runtime in a host task.** Confirm the Agent SDK and `codex app-server` run
@@ -303,9 +329,9 @@ composer autocompletes slash commands and skills from the SDK init list.
    session scopes are rebuilt from `~/.claude/file-history/<id>` where it covers
    the files; otherwise only Uncommitted and commit scopes are offered. Codex
    sessions get Uncommitted and commit scopes only.
-6. **Phone access** is the same ugly.bot account only, through the existing relay
-   pairing; no sharing. `<computer>` is a readable device label mapped to the
-   relay's device id. The phone has its own home page listing sessions across the
+6. **Phone access** is the same ugly.bot account only; no sharing. `<computer>` is
+   a stable computer id (hostname slug plus random characters) registered to the
+   user; the readable name is shown in the UI. The phone has its own home page listing sessions across the
    user's computers.
 7. **Build order** (the plan may refine it): (1) session proxy, Claude chat,
    reload survival, home, diffs with snapshots, assets; (2) notes and the send
