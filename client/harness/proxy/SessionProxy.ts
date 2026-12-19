@@ -106,6 +106,10 @@ export class SessionProxy {
   private turnActive = false;
   /** A send is snapshotting before it reaches the query. */
   private dispatching = false;
+  /** The message being snapshotted, not yet sent; shown first in the queue. */
+  private dispatchingText: string | null = null;
+  /** Stop was pressed while a message was being snapshotted: interrupt it once it starts. */
+  private stopAfterDispatch = false;
   private queued: string[] = [];
   /** Turns sent without a snapshot; they cannot be undone. */
   private noSnapshot = new Set<number>();
@@ -181,7 +185,7 @@ export class SessionProxy {
       slashCommands: [...this.slashCommands],
       model: this.model,
       turn: this.adapter.turn,
-      queued: [...this.queued],
+      queued: this.queuedView(),
       ...(this.errorText !== undefined ? { error: this.errorText } : {}),
       ...(this.warning !== undefined ? { warning: this.warning } : {}),
       ...(this.elsewhere ? { elsewhere: true } : {}),
@@ -233,12 +237,20 @@ export class SessionProxy {
     return { ok: true };
   }
 
-  /** Stop the running turn. Queued messages are not sent; they are handed back to the composer. */
+  /**
+   * Stop the running turn. Queued messages are not sent; they are handed back
+   * to the composer. A message already being snapshotted cannot be pulled back
+   * (its snapshot is taken), so it is interrupted as soon as it starts.
+   */
   async interrupt(): Promise<string[]> {
     this.touch();
     const back = this.queued;
     this.queued = [];
     if (back.length > 0) this.publishQueued();
+    if (this.dispatching) {
+      this.stopAfterDispatch = true;
+      return back;
+    }
     await this.query?.interrupt();
     return back;
   }
@@ -352,13 +364,19 @@ export class SessionProxy {
     this.lastTouch = this.d.now();
   }
 
+  private queuedView(): string[] {
+    return this.dispatchingText !== null ? [this.dispatchingText, ...this.queued] : [...this.queued];
+  }
+
   private publishQueued(): void {
-    this.d.emit({ type: 'queued', queued: [...this.queued] });
+    this.d.emit({ type: 'queued', queued: this.queuedView() });
   }
 
   /** Snapshot turn n+1, then hand the message to the query. */
   private async dispatch(text: string): Promise<void> {
     this.dispatching = true;
+    this.dispatchingText = text;
+    this.publishState();
     try {
       const turn = this.adapter.turn + 1;
       const ok = await this.d.snapshot(turn);
@@ -371,10 +389,18 @@ export class SessionProxy {
         parent_tool_use_id: null,
       };
       this.turnActive = true;
+      this.dispatchingText = null;
+      this.publishQueued();
       this.reduce(msg);
       this.prompt.push(msg);
+      if (this.stopAfterDispatch) void this.query?.interrupt().catch(() => undefined);
     } finally {
       this.dispatching = false;
+      this.stopAfterDispatch = false;
+      if (this.dispatchingText !== null) {
+        this.dispatchingText = null;
+        this.publishQueued();
+      }
       this.publishState();
     }
   }
@@ -384,7 +410,7 @@ export class SessionProxy {
     if (this.busy() || this.state === 'error') return;
     const next = this.queued.shift();
     if (next === undefined) return;
-    this.publishQueued();
+    // dispatch shows it first in the queue until it is sent.
     this.dispatch(next).catch((e: unknown) => {
       const why = e instanceof Error ? e.message : String(e);
       this.setWarning(`A queued message could not be sent (${why}): ${next}`);
@@ -439,7 +465,7 @@ export class SessionProxy {
   private computeState(): ProxyState {
     if (this.state === 'error') return 'error';
     if (this.pending.size > 0) return 'needs_you';
-    return this.turnActive ? 'running' : 'idle';
+    return this.turnActive || this.dispatching ? 'running' : 'idle';
   }
 
   /** Recompute state, emit if it changed, and push the task snapshot on any state or pending change. */

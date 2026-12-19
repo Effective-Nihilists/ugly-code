@@ -342,6 +342,46 @@ describe('SessionProxy', () => {
     expect(h.proxy.attach().state).toBe('idle');
   });
 
+  it('while a message is being snapshotted, viewers see it running with the text still queued', async () => {
+    let release: (() => void) | undefined;
+    const h = harness({ snapshot: (t) => (t === 2 ? new Promise<void>((r) => (release = r)) : Promise.resolve()) });
+    await h.proxy.start();
+    await h.proxy.send('a');
+    await h.proxy.send('b');
+    h.feed(result());
+    await flush();
+    // Turn 1 is over; b is in its snapshot, not yet sent.
+    expect(h.order).toEqual(['snapshot:1', 'push', 'end:1']);
+    expect(h.proxy.attach().state).toBe('running');
+    expect(h.proxy.attach().queued).toEqual(['b']);
+    expect(h.taskSnaps.at(-1)?.state).toBe('running');
+    const lastQueued = h.events.filter((e) => e.type === 'queued').at(-1);
+    expect(lastQueued).toEqual({ type: 'queued', queued: ['b'] });
+    // Stop now: nothing to interrupt yet, so b is stopped as soon as it starts.
+    expect(await h.proxy.interrupt()).toEqual([]);
+    expect(h.query.interrupt).not.toHaveBeenCalled();
+    release?.();
+    await flush();
+    expect(h.prompts).toHaveLength(2);
+    expect(h.query.interrupt).toHaveBeenCalledTimes(1);
+    expect(h.proxy.attach().queued).toEqual([]);
+    h.feed(result({ subtype: 'error_during_execution' }));
+    await flush();
+    expect(h.proxy.attach().state).toBe('idle');
+  });
+
+  it('a first send counts as running during its snapshot', async () => {
+    let release: (() => void) | undefined;
+    const h = harness({ snapshot: () => new Promise<void>((r) => (release = r)) });
+    await h.proxy.start();
+    const sent = h.proxy.send('a');
+    await flush();
+    expect(h.proxy.attach().state).toBe('running');
+    release?.();
+    await sent;
+    expect(h.proxy.attach().state).toBe('running');
+  });
+
   it('records the turn end and puts the turn diff paths on the turn-end row', async () => {
     const h = harness({ snapshotEnd: async () => ['/w/made-by-bash.txt', '/w/a.ts'] });
     await h.proxy.start();
