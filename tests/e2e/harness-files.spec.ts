@@ -220,9 +220,7 @@ async function install(page: Page): Promise<void> {
   );
 }
 
-function callsOf(
-  page: Page,
-): Promise<
+function callsOf(page: Page): Promise<
   {
     channel: string;
     payload: { path?: string; method?: string; payload?: { cwd?: string } };
