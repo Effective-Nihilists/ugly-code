@@ -100,7 +100,11 @@ async function installScriptedNative(page: Page): Promise<void> {
 
 const open = (page: Page, sid: string, cwd: string) => page.goto(`/s/${sid}?cwd=${encodeURIComponent(cwd)}`);
 // A switch mounts the new page and fades the old one out (~300 ms): wait for one.
-const settled = (page: Page) => expect(page.locator('[data-id="session-frame"]')).toHaveCount(1);
+// Wait for the new page to mount (its panel marks the row current), then for the old one to go.
+const switchedTo = async (page: Page, sid: string) => {
+  await expect(page.locator(`[data-id="panel-row-${sid}"][aria-current="page"]`)).not.toHaveCount(0);
+  await expect(page.locator('[data-id="session-frame"]')).toHaveCount(1);
+};
 const panelRows = (page: Page) => page.locator('[data-id="session-panel"] [data-id^="panel-row-"]');
 
 test('the panel lists sessions with one mark each on desktop, and hides on a phone', async ({ page }) => {
@@ -164,7 +168,7 @@ test('switching sessions from the panel keeps the tab, and the keyboard moves th
   await page.locator('[data-id="tab-changes"]').click();
   await expect(page.locator('[data-id="changes-view"]')).toBeVisible();
   await page.locator('[data-id="panel-row-work-3"]').click();
-  await settled(page);
+  await switchedTo(page, 'work-3');
   await expect(page).toHaveURL(/\/s\/work-3\?.*cwd=%2Fw%2Fall-mine-sky/);
   await expect(page.locator('[data-id="tab-changes"]')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('[data-id="changes-view"]')).toBeVisible();
@@ -176,7 +180,7 @@ test('switching sessions from the panel keeps the tab, and the keyboard moves th
   await page.keyboard.press('ArrowUp');
   await expect(page.locator('[data-id="panel-row-ask-2"]')).toBeFocused();
   await page.keyboard.press('Enter');
-  await settled(page);
+  await switchedTo(page, 'ask-2');
   await expect(page).toHaveURL(/\/s\/ask-2\?/);
   await expect(page.locator('[data-id="assistant-a-ask-2"]')).toHaveCount(0); // still on Changes
   await expect(page.locator('[data-id="tab-changes"]')).toHaveAttribute('aria-selected', 'true');
@@ -193,11 +197,11 @@ test('a finished session you have not opened shows New until you open it', async
   await page.screenshot({ path: 'test-results/harness-home-new.png' });
 
   await page.locator('[data-id="open-cur-1"]').click();
-  await settled(page);
+  await switchedTo(page, 'cur-1');
   const panel = page.locator('[data-id="session-panel"]');
   await expect(panel.locator('[data-id="new-done-4"]')).toBeVisible();
   await page.locator('[data-id="panel-row-done-4"]').click();
-  await settled(page);
+  await switchedTo(page, 'done-4');
   await expect(page.locator('[data-id="assistant-a-done-4"]')).toBeVisible();
   await expect(panel.locator('[data-id="new-done-4"]')).toHaveCount(0);
   await expect(page.locator('[data-id="panel-row-done-4"]')).toHaveAttribute('aria-label', 'Studio sync conflicts');
