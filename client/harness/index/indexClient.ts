@@ -42,6 +42,9 @@ export function ensureIndexTask(): Promise<void> {
       id: INDEX_TASK_ID,
       entry: taskEntryUrl('harness-index', buildId),
       kind: 'harness-index',
+      // With an origin, Studio gives the task the user's session token, which
+      // the computer link (phone access) uses. Not secret; no token in params.
+      params: { origin: window.location.origin },
     });
     await waitForTaskRunning(INDEX_TASK_ID, () => native.task.enum());
   })().catch((e: unknown) => {
@@ -161,4 +164,44 @@ export async function findSessionRepos(cwd: string, paths: string[]): Promise<Se
   const r = parseReply(SessionReposReplySchema, await native.task.call(INDEX_TASK_ID, 'repos', { cwd, paths: paths.slice(0, 5000) }), 'repos');
   if ('error' in r) throw new Error(r.error);
   return r;
+}
+
+// ---- Phone access (the computer link lives in this task) ----
+
+const ComputerSchema = z.object({ id: z.string(), name: z.string() });
+export type ComputerInfo = z.infer<typeof ComputerSchema>;
+const RemoteStatusSchema = z.object({
+  enabled: z.boolean(),
+  reason: z.string().optional(),
+  connected: z.boolean(),
+  registered: z.boolean(),
+  error: z.string().optional(),
+  watching: z.number(),
+});
+export type RemoteLinkStatus = z.infer<typeof RemoteStatusSchema>;
+
+/** A task from an older build has no computer link: stop it once so a fresh one starts. */
+async function callFresh(method: string, payload?: unknown): Promise<unknown> {
+  await ensureIndexTask();
+  try {
+    return await native.task.call(INDEX_TASK_ID, method, payload);
+  } catch (e) {
+    if (!/unknown task method/i.test(e instanceof Error ? e.message : String(e))) throw e;
+    await native.task.stop(INDEX_TASK_ID);
+    ready = null;
+    await ensureIndexTask();
+    return native.task.call(INDEX_TASK_ID, method, payload);
+  }
+}
+
+export async function thisComputer(): Promise<ComputerInfo> {
+  return parseReply(ComputerSchema, await callFresh('computer'), 'computer');
+}
+
+export async function renameThisComputer(name: string): Promise<ComputerInfo> {
+  return parseReply(ComputerSchema, await callFresh('renameComputer', { name }), 'rename');
+}
+
+export async function remoteLinkStatus(): Promise<RemoteLinkStatus> {
+  return parseReply(RemoteStatusSchema, await callFresh('remoteStatus'), 'remote status');
 }

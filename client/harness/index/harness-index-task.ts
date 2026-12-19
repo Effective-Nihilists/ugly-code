@@ -1,7 +1,9 @@
 // Singleton Studio task `harness-index`: lists every local Claude session with its
 // disk size, from local files only; never reads transcript contents. Every payload
 // is safeParsed.
-import { defineTask, createNodeUglyNative } from 'ugly-app/native';
+import { defineTask, createNodeUglyNative, taskContext } from 'ugly-app/native';
+import { z } from 'zod';
+import { startComputerLink } from '../remote/computerLink';
 import { deleteSession, listSessions } from '@anthropic-ai/claude-agent-sdk';
 import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -60,6 +62,17 @@ const folders = createFolderService({
   stateDir: join(homedir(), '.ugly-code'),
   sessions: async () => (await listSessions()).map((s) => ({ cwd: s.cwd ?? '', lastActive: s.lastModified })),
 });
+
+// Phone access: the computer link. Studio hands a task started with an `origin`
+// param the user's session token as UGLY_AUTH_TOKEN; without both it stays off.
+const IndexParamsSchema = z.object({ origin: z.url().optional() }).nullish();
+const indexParams = IndexParamsSchema.safeParse(taskContext().params);
+const link = startComputerLink({
+  origin: indexParams.success ? (indexParams.data?.origin ?? undefined) : undefined,
+  token: (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.UGLY_AUTH_TOKEN,
+  listSessionRows: (live) => listSessionRows(deps, live),
+});
+const RenamePayloadSchema = z.object({ name: z.string().trim().min(1).max(60) });
 
 function liveOf(p: unknown): string[] {
   const r = IndexLivePayloadSchema.safeParse(p);
@@ -138,6 +151,13 @@ defineTask({
       }
     },
     listFavorites: async () => ({ ids: await readFavorites(favFs, deps.home) }),
+    computer: () => link.computer(),
+    renameComputer: async (p: unknown) => {
+      const r = RenamePayloadSchema.safeParse(p);
+      if (!r.success) throw new Error('harness-index: bad renameComputer payload');
+      return link.rename(r.data.name);
+    },
+    remoteStatus: () => link.status(),
     setFavorite: async (p: unknown) => {
       const r = SetFavoritePayloadSchema.safeParse(p);
       if (!r.success) {
