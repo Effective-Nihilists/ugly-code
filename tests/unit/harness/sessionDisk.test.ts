@@ -117,9 +117,11 @@ function deps(over: Partial<IndexDeps> = {}): IndexDeps {
     stat: async () => null,
     readdir: async () => [],
     runPs: async () => '',
+    cwdsOf: async () => new Set<string>(),
     now: () => 1_000_000,
     deleteSdkSession: vi.fn(async () => {}),
     rm: vi.fn(async () => {}),
+    pruneRefs: vi.fn(async () => {}),
     ...over,
   };
 }
@@ -137,6 +139,14 @@ describe('listSessionRows', () => {
     expect(rows).toEqual([
       { sessionId: ID, harness: 'claude', title: 'Mine', cwd: '/r', branch: 'main', lastActive: 5, diskBytes: 42, status: 'idle' },
     ]);
+  });
+  it('marks a session maybeTerminal when a plain claude runs in its folder', async () => {
+    const d = deps({
+      listSessions: async () => [{ sessionId: ID, summary: 's', lastModified: 5, cwd: '/r' }],
+      runPs: async () => '77 1 claude',
+      cwdsOf: async (pids) => (pids.includes(77) ? new Set(['/r']) : new Set()),
+    });
+    expect((await listSessionRows(d, []))[0]).toMatchObject({ status: 'watch_only', maybeTerminal: true });
   });
 });
 
@@ -168,7 +178,7 @@ describe('deleteSessionGuarded', () => {
     expect(d.rm).not.toHaveBeenCalled();
   });
   it('refuses a watch_only session (terminal process)', async () => {
-    const d = deps({ runPs: async () => `99 /usr/local/bin/claude --resume ${ID}` });
+    const d = deps({ runPs: async () => `99 1 /usr/local/bin/claude --resume ${ID}` });
     expect(await deleteSessionGuarded(d, ID, '/r', [])).toEqual({ ok: false });
     expect(d.deleteSdkSession).not.toHaveBeenCalled();
   });
@@ -178,5 +188,11 @@ describe('deleteSessionGuarded', () => {
     expect(d.deleteSdkSession).toHaveBeenCalledWith(ID, '/r');
     const [, dir, hist] = claudeSessionPaths(HOME, '/r', ID);
     expect(vi.mocked(d.rm).mock.calls.map((c) => c[0]).sort()).toEqual([dir, hist].sort());
+    expect(d.pruneRefs).toHaveBeenCalledWith('/r', ID);
+  });
+  it('refuses when a claude with no session id runs in the same folder', async () => {
+    const d = deps({ runPs: async () => '77 1 claude -c', cwdsOf: async () => new Set(['/r']) });
+    expect(await deleteSessionGuarded(d, ID, '/r', [])).toEqual({ ok: false });
+    expect(d.deleteSdkSession).not.toHaveBeenCalled();
   });
 });

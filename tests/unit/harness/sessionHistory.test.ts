@@ -21,3 +21,21 @@ describe('readHistory', () => {
     expect(r).toEqual({ error: 'boom' });
   });
 });
+
+describe('readHistory stamps', () => {
+  const msgs = async () => [
+    { type: 'user', uuid: 'u1', session_id: 's', parent_tool_use_id: null, message: { role: 'user', content: 'hello' } },
+  ];
+  it('skips the parse when size and mtime are unchanged', async () => {
+    const get = vi.fn(msgs);
+    const stamp = async () => ({ size: 10, mtimeMs: 5 });
+    const first = await readHistory(get as never, { sessionId: 's', cwd: '/r' }, stamp);
+    expect('stamp' in first && first.stamp).toEqual({ size: 10, mtimeMs: 5 });
+    const again = await readHistory(get as never, { sessionId: 's', cwd: '/r', since: { size: 10, mtimeMs: 5 } }, stamp);
+    expect(again).toEqual({ unchanged: true });
+    expect(get).toHaveBeenCalledTimes(1);
+    const grown = await readHistory(get as never, { sessionId: 's', cwd: '/r', since: { size: 9, mtimeMs: 5 } }, stamp);
+    expect('items' in grown).toBe(true);
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+});

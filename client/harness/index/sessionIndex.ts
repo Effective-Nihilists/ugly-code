@@ -1,7 +1,7 @@
 // Session index logic with injected IO, so the task file stays a thin shell.
 import type { SessionRow } from '../../../shared/harness/types';
 import { claudeSessionPaths, sessionDiskInfo, type ReaddirFn, type StatFn } from './sessionDisk';
-import { findWatchedSessions } from './watchDetect';
+import { findWatchedSessions, pidsWithoutSessionId, type WatchReason } from './watchDetect';
 
 export interface SdkSessionLite {
   sessionId: string;
@@ -18,10 +18,15 @@ export interface IndexDeps {
   listSessions: () => Promise<SdkSessionLite[]>;
   stat: StatFn;
   readdir: ReaddirFn;
+  /** `ps -axo pid=,ppid=,args=` */
   runPs: () => Promise<string>;
+  /** Working directories of these pids (time-bounded; empty on failure). */
+  cwdsOf: (pids: number[]) => Promise<Set<string>>;
   now: () => number;
   deleteSdkSession: (sessionId: string, cwd: string) => Promise<void>;
   rm: (path: string, o: { recursive: true; force: true }) => Promise<void>;
+  /** Delete refs/ugly-code/<id>/* in the session's repo. */
+  pruneRefs: (cwd: string, sessionId: string) => Promise<void>;
 }
 
 export const SESSION_ID_RE = /^[0-9a-f-]{8,64}$/i;
@@ -36,8 +41,36 @@ async function safePs(d: IndexDeps): Promise<string> {
   }
 }
 
+/** cwds of claude processes that name no session (plain `claude`, `-c`, the `-r` picker). */
+async function idleClaudeCwds(d: IndexDeps, ps: string): Promise<Set<string>> {
+  const pids = pidsWithoutSessionId(ps);
+  if (pids.length === 0) return new Set();
+  try {
+    return await d.cwdsOf(pids);
+  } catch (e) {
+    console.warn('harness-index: reading process cwds failed', e);
+    return new Set();
+  }
+}
+
+async function watched(
+  d: IndexDeps,
+  sessions: { sessionId: string; cwd?: string }[],
+  mtimes: number[],
+  live: string[],
+): Promise<Map<string, WatchReason>> {
+  const ps = await safePs(d);
+  const recent = new Map<string, number>();
+  const cwds = new Map<string, string>();
+  sessions.forEach((s, i) => {
+    recent.set(s.sessionId, mtimes[i]);
+    if (s.cwd) cwds.set(s.sessionId, s.cwd);
+  });
+  return findWatchedSessions(ps, recent, new Set(live), d.now(), await idleClaudeCwds(d, ps), cwds);
+}
+
 export async function listSessionRows(d: IndexDeps, live: string[]): Promise<SessionRow[]> {
-  const [sessions, ps] = await Promise.all([d.listSessions(), safePs(d)]);
+  const sessions = await d.listSessions();
   const infos = await Promise.all(
     sessions.map(async (s) =>
       s.cwd
@@ -45,9 +78,7 @@ export async function listSessionRows(d: IndexDeps, live: string[]): Promise<Ses
         : { bytes: s.fileSize ?? 0, mtimeMs: 0 },
     ),
   );
-  const recent = new Map<string, number>();
-  sessions.forEach((s, i) => recent.set(s.sessionId, infos[i].mtimeMs));
-  const watched = findWatchedSessions(ps, recent, new Set(live), d.now());
+  const w = await watched(d, sessions, infos.map((x) => x.mtimeMs), live);
   return sessions.map((s, i) => ({
     sessionId: s.sessionId,
     harness: 'claude' as const,
@@ -56,7 +87,8 @@ export async function listSessionRows(d: IndexDeps, live: string[]): Promise<Ses
     ...(s.gitBranch !== undefined ? { branch: s.gitBranch } : {}),
     lastActive: s.lastModified,
     diskBytes: infos[i].bytes,
-    status: watched.has(s.sessionId) ? ('watch_only' as const) : ('idle' as const),
+    status: w.has(s.sessionId) ? ('watch_only' as const) : ('idle' as const),
+    ...(w.get(s.sessionId) === 'maybe_terminal' ? { maybeTerminal: true } : {}),
   }));
 }
 
@@ -79,12 +111,17 @@ export async function deleteSessionGuarded(
 ): Promise<{ ok: boolean }> {
   if (!SESSION_ID_RE.test(sessionId)) return { ok: false };
   if (live.includes(sessionId)) return { ok: false };
-  const [paths, ps] = [claudeSessionPaths(d.home, cwd, sessionId), await safePs(d)];
+  const paths = claudeSessionPaths(d.home, cwd, sessionId);
   const info = await sessionDiskInfo(d.home, cwd, sessionId, d.stat, d.readdir);
-  const watched = findWatchedSessions(ps, new Map([[sessionId, info.mtimeMs]]), new Set(), d.now());
-  if (watched.has(sessionId)) return { ok: false };
+  // Refused also when a claude in the same folder might be this session.
+  if ((await watched(d, [{ sessionId, cwd }], [info.mtimeMs], [])).has(sessionId)) return { ok: false };
   await d.deleteSdkSession(sessionId, cwd);
   // paths[0] (the jsonl) is removed by the SDK; the folders are ours to clear.
   for (const p of paths.slice(1)) await d.rm(p, { recursive: true, force: true });
+  try {
+    await d.pruneRefs(cwd, sessionId);
+  } catch (e) {
+    console.warn('harness-index: pruning snapshot refs failed', e);
+  }
   return { ok: true };
 }

@@ -16,7 +16,17 @@ export type ChatItem =
       resultText?: string;
       paths: string[];
     }
-  | { kind: 'turnEnd'; id: string; turn: number; summary: string; costUsd?: number; paths: string[] };
+  | {
+      kind: 'turnEnd';
+      id: string;
+      turn: number;
+      summary: string;
+      costUsd?: number;
+      /** Files the turn changed: from the turn's snapshots when known, else from write/edit tools. */
+      paths: string[];
+      /** false: no snapshot was taken for this turn, so it cannot be undone. */
+      undoable?: boolean;
+    };
 
 export interface PendingApproval {
   id: string;
@@ -26,13 +36,23 @@ export interface PendingApproval {
   canAlwaysAllow: boolean;
 }
 
-export type ApprovalDecision = { behavior: 'allow'; always?: boolean } | { behavior: 'deny'; message: string };
+export type ApprovalDecision =
+  | {
+      behavior: 'allow';
+      always?: boolean;
+      /** AskUserQuestion: question text -> chosen label(s) (comma separated) or the user's own text. */
+      answers?: Record<string, string>;
+    }
+  | { behavior: 'deny'; message: string };
 
 export interface UsageInfo {
   contextPct?: number;
   fiveHourPct?: number;
   weekPct?: number;
-  resetsAt?: number;
+  /** Epoch seconds when the 5-hour window resets. */
+  fiveHourResetsAt?: number;
+  /** Epoch seconds when the weekly window resets. */
+  weekResetsAt?: number;
 }
 
 export type ProxyState = 'starting' | 'idle' | 'running' | 'needs_you' | 'error';
@@ -49,14 +69,22 @@ export interface ProxySnapshot {
   slashCommands: string[];
   model: string;
   turn: number;
+  /** Messages sent while a turn was running; each is sent when the turn before it ends. */
+  queued: string[];
   error?: string;
+  /** Something the user should know that did not stop the session (e.g. history failed to load). */
+  warning?: string;
+  /** The session was opened somewhere else (a terminal); this proxy stopped writing. */
+  elsewhere?: boolean;
 }
 
 export type ProxyEvent =
   | { type: 'items'; items: ChatItem[] } // upsert by id, in order
   | { type: 'streaming'; text: string } // replaces streamingText; '' clears
   | { type: 'pending'; pending: PendingApproval[] } // full replacement
-  | { type: 'state'; state: ProxyState; error?: string }
+  | { type: 'state'; state: ProxyState; error?: string; elsewhere?: boolean }
+  | { type: 'queued'; queued: string[] } // full replacement
+  | { type: 'warning'; text: string }
   | { type: 'usage'; usage: UsageInfo } // merged into current usage
   | { type: 'meta'; slashCommands: string[]; model: string };
 
@@ -69,4 +97,33 @@ export interface SessionRow {
   lastActive: number;
   diskBytes: number;
   status: 'needs_you' | 'working' | 'watch_only' | 'idle';
+  /** watch_only only because a claude process runs in the same folder (its session is unknown): may be taken over after a confirm. */
+  maybeTerminal?: boolean;
+}
+
+export interface UndoPreviewFile {
+  path: string;
+  action: 'restore' | 'delete';
+  changedLater: boolean;
+}
+
+export interface UndoPreview {
+  turn: number;
+  files: UndoPreviewFile[];
+  skipped: string[];
+}
+
+export interface UndoResult {
+  recoveryRef: string;
+  restored: string[];
+  deleted: string[];
+  skipped: string[];
+}
+
+export interface RecoveryPoint {
+  ref: string;
+  kind: 'undo' | 'restore';
+  turn?: number;
+  paths: string[];
+  at: number;
 }

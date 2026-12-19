@@ -9,7 +9,10 @@ import type {
   ProxyEvent,
   ProxySnapshot,
   ProxyState,
+  RecoveryPoint,
   SessionRow,
+  UndoPreview,
+  UndoResult,
   UsageInfo,
 } from './types';
 
@@ -35,6 +38,7 @@ export const ChatItemSchema = z.discriminatedUnion('kind', [
     summary: z.string(),
     costUsd: z.number().optional(),
     paths: z.array(z.string()),
+    undoable: z.boolean().optional(),
   }),
 ]);
 
@@ -47,7 +51,11 @@ export const PendingApprovalSchema = z.object({
 });
 
 export const ApprovalDecisionSchema = z.discriminatedUnion('behavior', [
-  z.object({ behavior: z.literal('allow'), always: z.boolean().optional() }),
+  z.object({
+    behavior: z.literal('allow'),
+    always: z.boolean().optional(),
+    answers: z.record(z.string(), z.string()).optional(),
+  }),
   z.object({ behavior: z.literal('deny'), message: z.string() }),
 ]);
 
@@ -55,7 +63,8 @@ export const UsageInfoSchema = z.object({
   contextPct: z.number().optional(),
   fiveHourPct: z.number().optional(),
   weekPct: z.number().optional(),
-  resetsAt: z.number().optional(),
+  fiveHourResetsAt: z.number().optional(),
+  weekResetsAt: z.number().optional(),
 });
 
 export const ProxyStateSchema = z.enum(['starting', 'idle', 'running', 'needs_you', 'error']);
@@ -72,14 +81,24 @@ export const ProxySnapshotSchema = z.object({
   slashCommands: z.array(z.string()),
   model: z.string(),
   turn: z.number(),
+  queued: z.array(z.string()),
   error: z.string().optional(),
+  warning: z.string().optional(),
+  elsewhere: z.boolean().optional(),
 });
 
 export const ProxyEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('items'), items: z.array(ChatItemSchema) }),
   z.object({ type: z.literal('streaming'), text: z.string() }),
   z.object({ type: z.literal('pending'), pending: z.array(PendingApprovalSchema) }),
-  z.object({ type: z.literal('state'), state: ProxyStateSchema, error: z.string().optional() }),
+  z.object({
+    type: z.literal('state'),
+    state: ProxyStateSchema,
+    error: z.string().optional(),
+    elsewhere: z.boolean().optional(),
+  }),
+  z.object({ type: z.literal('queued'), queued: z.array(z.string()) }),
+  z.object({ type: z.literal('warning'), text: z.string() }),
   z.object({ type: z.literal('usage'), usage: UsageInfoSchema }),
   z.object({ type: z.literal('meta'), slashCommands: z.array(z.string()), model: z.string() }),
 ]);
@@ -104,6 +123,30 @@ export const SessionRowSchema = z.object({
   lastActive: z.number(),
   diskBytes: z.number(),
   status: z.enum(['needs_you', 'working', 'watch_only', 'idle']),
+  maybeTerminal: z.boolean().optional(),
+});
+
+export const UndoPreviewSchema = z.object({
+  turn: z.number(),
+  files: z.array(
+    z.object({ path: z.string(), action: z.enum(['restore', 'delete']), changedLater: z.boolean() }),
+  ),
+  skipped: z.array(z.string()),
+});
+
+export const UndoResultSchema = z.object({
+  recoveryRef: z.string(),
+  restored: z.array(z.string()),
+  deleted: z.array(z.string()),
+  skipped: z.array(z.string()),
+});
+
+export const RecoveryPointSchema = z.object({
+  ref: z.string(),
+  kind: z.enum(['undo', 'restore']),
+  turn: z.number().optional(),
+  paths: z.array(z.string()),
+  at: z.number(),
 });
 
 /** Optional payload of the harness-index task: ids of our own running proxies. */
@@ -117,15 +160,20 @@ export const IndexDeletePayloadSchema = z.object({
   live: z.array(z.string()).optional(),
 });
 
+/** Transcript size + mtime, so a watch poll can skip an unchanged file. */
+export const HistoryStampSchema = z.object({ size: z.number(), mtimeMs: z.number() });
+
 /** Payload of the harness-index `history` call (read a watched transcript). */
 export const IndexHistoryPayloadSchema = z.object({
   sessionId: z.string().min(1),
   cwd: z.string().min(1),
+  since: HistoryStampSchema.optional(),
 });
 
-/** Reply of `history`: the rebuilt chat, or an error result (never a throw). */
+/** Reply of `history`: the rebuilt chat, "unchanged" since the stamp sent, or an error result (never a throw). */
 export const IndexHistoryReplySchema = z.union([
-  z.object({ items: z.array(ChatItemSchema), turn: z.number() }),
+  z.object({ items: z.array(ChatItemSchema), turn: z.number(), stamp: HistoryStampSchema.optional() }),
+  z.object({ unchanged: z.literal(true) }),
   z.object({ error: z.string() }),
 ]);
 
@@ -146,6 +194,9 @@ export type SchemaSyncChecks = [
   Assert<Same<z.infer<typeof ProxySnapshotSchema>, ProxySnapshot>>,
   Assert<Same<z.infer<typeof ProxyEventSchema>, ProxyEvent>>,
   Assert<Same<z.infer<typeof SessionRowSchema>, SessionRow>>,
+  Assert<Same<z.infer<typeof UndoPreviewSchema>, UndoPreview>>,
+  Assert<Same<z.infer<typeof UndoResultSchema>, UndoResult>>,
+  Assert<Same<z.infer<typeof RecoveryPointSchema>, RecoveryPoint>>,
 ];
 
 // ---- Changes view queries (harness-index task) ----
@@ -166,6 +217,7 @@ export const ChangesDiffPayloadSchema = z.object({
   scope: DiffScopeSchema,
 });
 export const ChangesCommitsPayloadSchema = z.object({ cwd: z.string().min(1) });
+export const ChangedSincePayloadSchema = z.object({ cwd: z.string().min(1), sessionId: RefSafeId });
 
 const ErrorReply = z.object({ error: z.string() });
 export const ChangesTurnsReplySchema = z.union([z.array(z.number()), ErrorReply]);
@@ -180,3 +232,16 @@ export const CommitInfoSchema = z.object({
   date: z.string(),
 });
 export const ChangesCommitsReplySchema = z.union([z.array(CommitInfoSchema), ErrorReply]);
+
+/** Reply of `changedSince`: files new/edited since the first snapshot; null when the session has none. */
+export const ChangedSinceReplySchema = z.union([
+  z.object({
+    changes: z
+      .object({
+        root: z.string(),
+        entries: z.array(z.object({ path: z.string(), change: z.enum(['new', 'edited']) })),
+      })
+      .nullable(),
+  }),
+  ErrorReply,
+]);
