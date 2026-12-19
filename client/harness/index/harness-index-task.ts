@@ -12,7 +12,10 @@ import {
   IndexLivePayloadSchema,
   MarkSeenPayloadSchema,
   SetFavoritePayloadSchema,
+  SubagentHistoryPayloadSchema,
 } from '../../../shared/harness/schemas';
+import { claudeProjectDir } from './sessionDisk';
+import { findSubagent, readSubagentItems } from './subagentHistory';
 import { FindReposPayloadSchema, PathPayloadSchema } from '../../../shared/harness/folderSchemas';
 import { createFolderService } from './folderService';
 import { handleCommits, handleDiff, handleRepos, handleTurns } from '../git/changesQueries';
@@ -119,6 +122,20 @@ defineTask({
         }
       }
       return res;
+    },
+    subagentHistory: async (p: unknown) => {
+      const r = SubagentHistoryPayloadSchema.safeParse(p);
+      if (!r.success) return { error: 'Invalid subagentHistory request' };
+      const { cwd, sessionId, toolUseId, agentId } = r.data;
+      try {
+        const dir = join(claudeProjectDir(deps.home, cwd), sessionId, 'subagents');
+        const meta = await findSubagent(dir, toolUseId, agentId);
+        if (meta === null) return { meta: null, items: [], omitted: 0 };
+        const h = await readSubagentItems(meta.path);
+        return { meta, items: h.items, omitted: h.omitted };
+      } catch (e) {
+        return { error: e instanceof Error ? e.message : String(e) };
+      }
     },
     listFavorites: async () => ({ ids: await readFavorites(favFs, deps.home) }),
     setFavorite: async (p: unknown) => {

@@ -210,6 +210,30 @@ export const IndexTotalsSchema = z.object({
   sessionsOver50MB: z.number(),
 });
 
+// ---- Sub-agent history (harness-index task) ----
+const PlainId = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/);
+export const SubagentHistoryPayloadSchema = z.object({
+  cwd: z.string().min(1),
+  sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
+  toolUseId: PlainId,
+  agentId: PlainId.optional(),
+});
+export const SubagentMetaSchema = z.object({
+  agentId: z.string(),
+  toolUseId: z.string(),
+  description: z.string(),
+  agentType: z.string().optional(),
+  model: z.string().optional(),
+  background: z.boolean(),
+  finished: z.boolean(),
+  parentAgentId: z.string().optional(),
+  path: z.string(),
+});
+export const SubagentHistoryReplySchema = z.union([
+  z.object({ meta: SubagentMetaSchema.nullable(), items: z.array(ChatItemSchema), omitted: z.number() }),
+  z.object({ error: z.string() }),
+]);
+
 // ---- type-level sync checks (both directions) ----
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type Assert<T extends true> = T;

@@ -13,8 +13,10 @@ import {
   SeenStateSchema,
   SessionReposReplySchema,
   SessionRowSchema,
+  SubagentHistoryReplySchema,
+  SubagentMetaSchema,
 } from '../../../shared/harness/schemas';
-import type { SessionRow } from '../../../shared/harness/types';
+import type { ChatItem, SessionRow } from '../../../shared/harness/types';
 import type { CommitInfo } from '../git/commitLog';
 import type { DiffScope } from '../git/turnSnapshots';
 import { waitForTaskRunning } from '../../studio/hooks/taskReady';
@@ -69,6 +71,21 @@ export async function deleteSessionViaTask(
   const raw = await native.task.call(INDEX_TASK_ID, 'deleteSession', { sessionId, cwd, live });
   const r = OkSchema.safeParse(raw);
   return { ok: r.success && r.data.ok };
+}
+
+export interface SubagentHistory {
+  meta: z.infer<typeof SubagentMetaSchema> | null;
+  items: ChatItem[];
+  omitted: number;
+}
+
+/** A sub-agent's messages from its transcript (last 300, long fields cut); meta null when not on disk yet. */
+export async function readSubagentHistory(cwd: string, sessionId: string, toolUseId: string, agentId?: string): Promise<SubagentHistory> {
+  await ensureIndexTask();
+  const raw = await native.task.call(INDEX_TASK_ID, 'subagentHistory', { cwd, sessionId, toolUseId, ...(agentId !== undefined ? { agentId } : {}) });
+  const r = parseReply(SubagentHistoryReplySchema, raw, 'subagentHistory');
+  if ('error' in r) throw new Error(r.error);
+  return r;
 }
 
 /** Favorite session ids, newest first. */
