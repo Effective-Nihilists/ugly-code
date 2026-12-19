@@ -23,12 +23,16 @@ export const GB = 1024 * MB;
 /** Status comes only from our own proxy tasks: no proxy means not running. */
 function applyLive(row: SessionRow, live: LiveStatus | undefined): SessionRow {
   if (!live) return { ...row, status: 'not_running' };
-  if (live.pending > 0 || live.state === 'needs_you') return { ...row, status: 'needs_you' };
+  if (live.pending > 0 || live.state === 'needs_you')
+    return { ...row, status: 'needs_you' };
   if (live.state === 'running') return { ...row, status: 'working' };
   return { ...row, status: 'idle' };
 }
 
-export function buildHomeModel(rows: SessionRow[], live: LiveStatus[]): HomeModel {
+export function buildHomeModel(
+  rows: SessionRow[],
+  live: LiveStatus[],
+): HomeModel {
   const byId = new Map(live.map((l) => [l.sessionId, l]));
   const merged = rows
     .map((r) => applyLive(r, byId.get(r.sessionId)))
@@ -58,7 +62,10 @@ export function formatActive(ts: number, now: number = Date.now()): string {
   const d = Math.floor(h / 24);
   if (d === 1) return 'Yesterday';
   if (d < 7) return `${d} days`;
-  return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return new Date(ts).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+  });
 }
 
 export type HomeFilter = 'all' | 'favorites' | 'running' | 'largest';
@@ -73,10 +80,20 @@ export function homeGroups(
   o: { query: string; filter: HomeFilter; favorites: ReadonlySet<string> },
 ): { favorites: SessionRow[]; rest: SessionRow[] } {
   const q = o.query.trim().toLowerCase();
-  let out = rows.filter((r) => q === '' || r.title.toLowerCase().includes(q) || r.cwd.toLowerCase().includes(q));
-  if (o.filter === 'running') out = out.filter((r) => r.status !== 'not_running');
-  if (o.filter === 'largest') out = [...out].sort((a, b) => b.diskBytes - a.diskBytes);
+  let out = rows.filter(
+    (r) =>
+      q === '' ||
+      r.title.toLowerCase().includes(q) ||
+      r.cwd.toLowerCase().includes(q),
+  );
+  if (o.filter === 'running')
+    out = out.filter((r) => r.status !== 'not_running');
+  if (o.filter === 'largest')
+    out = [...out].sort((a, b) => b.diskBytes - a.diskBytes);
   const favorites = out.filter((r) => o.favorites.has(r.sessionId));
-  const rest = o.filter === 'favorites' ? [] : out.filter((r) => !o.favorites.has(r.sessionId));
+  const rest =
+    o.filter === 'favorites'
+      ? []
+      : out.filter((r) => !o.favorites.has(r.sessionId));
   return { favorites, rest };
 }

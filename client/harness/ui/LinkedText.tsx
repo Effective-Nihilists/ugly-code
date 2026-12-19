@@ -2,11 +2,23 @@
 // from the conservative matcher, are limited to the session cwd, and only become
 // links once a stat confirms the file exists.
 import React from 'react';
-import { candidateMatches, confirmedMatches, resolveInCwd } from '../assets/linkable';
+import {
+  candidateMatches,
+  confirmedMatches,
+  resolveInCwd,
+} from '../assets/linkable';
 import { fileExists } from '../native/fileExists';
 import { FileLink } from './FileLink';
 
-export function LinkedText({ text, cwd, epoch = 0 }: { text: string; cwd: string; /** Bumps when negative stat results expire. */ epoch?: number }): React.ReactElement {
+export function LinkedText({
+  text,
+  cwd,
+  epoch = 0,
+}: {
+  text: string;
+  cwd: string;
+  /** Bumps when negative stat results expire. */ epoch?: number;
+}): React.ReactElement {
   const matches = React.useMemo(() => candidateMatches(text, cwd), [text, cwd]);
   const [ok, setOk] = React.useState<ReadonlySet<string>>(new Set());
   React.useEffect(() => {

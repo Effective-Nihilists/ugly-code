@@ -1,11 +1,42 @@
-import type { Options, PermissionResult, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { authenticateAs, expectClean, testAccount, type TestAccount } from 'ugly-app/playwright';
-import { SessionProxy, type ProxyDeps, type QueryLike } from '../../client/harness/proxy/SessionProxy';
-import { createRelayLink, nodeWsFactory, type RelayLink } from '../../client/harness/remote/relayLink';
+import type {
+  Options,
+  PermissionResult,
+  SDKMessage,
+  SDKUserMessage,
+} from '@anthropic-ai/claude-agent-sdk';
+import {
+  expect,
+  test,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from '@playwright/test';
+import {
+  authenticateAs,
+  expectClean,
+  testAccount,
+  type TestAccount,
+} from 'ugly-app/playwright';
+import {
+  SessionProxy,
+  type ProxyDeps,
+  type QueryLike,
+} from '../../client/harness/proxy/SessionProxy';
+import {
+  createRelayLink,
+  nodeWsFactory,
+  type RelayLink,
+} from '../../client/harness/remote/relayLink';
 import type { ComputerFs } from '../../client/harness/remote/computerIdentity';
-import { createRemoteHost, type RemoteHost } from '../../client/harness/remote/remoteHost';
-import { createPairing, createRemoteSettings, type Pairing } from '../../client/harness/remote/remoteSettings';
+import {
+  createRemoteHost,
+  type RemoteHost,
+} from '../../client/harness/remote/remoteHost';
+import {
+  createPairing,
+  createRemoteSettings,
+  type Pairing,
+} from '../../client/harness/remote/remoteSettings';
 import type { RemoteSessionRow } from '../../shared/harness/remote';
 import type { ProxyEvent } from '../../shared/harness/types';
 
@@ -23,7 +54,12 @@ import type { ProxyEvent } from '../../shared/harness/types';
 
 const SID = 'e2e-remote-session-1';
 const COMPUTER = { id: 'e2e-desk-k3m7q2zp', name: 'E2E Desk' };
-const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 };
+const PHONE = {
+  viewport: { width: 390, height: 844 },
+  isMobile: true,
+  hasTouch: true,
+  deviceScaleFactor: 3,
+};
 
 type CanUse = NonNullable<Options['canUseTool']>;
 
@@ -33,7 +69,9 @@ function memFs(): ComputerFs {
   return {
     readFile: (p) => {
       const f = files.get(p);
-      return f === undefined ? Promise.reject(new Error('ENOENT')) : Promise.resolve(f);
+      return f === undefined
+        ? Promise.reject(new Error('ENOENT'))
+        : Promise.resolve(f);
     },
     writeFile: (p, d) => {
       files.set(p, d);
@@ -62,14 +100,22 @@ function scriptedQuery(): QueryLike {
   return {
     interrupt: () => Promise.resolve(undefined),
     setModel: () => Promise.resolve(),
-    getContextUsage: (() => Promise.resolve({ percentage: 12 })) as unknown as QueryLike['getContextUsage'],
+    getContextUsage: (() =>
+      Promise.resolve({
+        percentage: 12,
+      })) as unknown as QueryLike['getContextUsage'],
     [Symbol.asyncIterator]() {
-      return { next: () => new Promise<IteratorResult<SDKMessage>>(() => undefined) };
+      return {
+        next: () => new Promise<IteratorResult<SDKMessage>>(() => undefined),
+      };
     },
   };
 }
 
-async function startDesktop(origin: string, acct: TestAccount): Promise<Desktop> {
+async function startDesktop(
+  origin: string,
+  acct: TestAccount,
+): Promise<Desktop> {
   let options: Options | undefined;
   const listeners = new Set<(e: ProxyEvent) => void>();
   const deps: ProxyDeps = {
@@ -87,7 +133,8 @@ async function startDesktop(origin: string, acct: TestAccount): Promise<Desktop>
     snapshot: () => Promise.resolve(false),
     snapshotEnd: () => Promise.resolve(null),
     restore: () => Promise.reject(new Error('no undo in e2e')),
-    undoPreview: (turn: number) => Promise.resolve({ turn, files: [], skipped: [] }),
+    undoPreview: (turn: number) =>
+      Promise.resolve({ turn, files: [], skipped: [] }),
     listRecoveries: () => Promise.resolve([]),
     restoreRecovery: () => Promise.reject(new Error('no recovery in e2e')),
     emit: (e) => {
@@ -96,7 +143,15 @@ async function startDesktop(origin: string, acct: TestAccount): Promise<Desktop>
     setTaskSnapshot: () => undefined,
     now: () => Date.now(),
   };
-  const proxy = new SessionProxy({ sessionId: SID, cwd: '/w/demo-app', resume: false, claudePath: '/bin/claude' }, deps);
+  const proxy = new SessionProxy(
+    {
+      sessionId: SID,
+      cwd: '/w/demo-app',
+      resume: false,
+      claudePath: '/bin/claude',
+    },
+    deps,
+  );
   await proxy.start();
   await proxy.send('Run the unit tests and fix what fails.');
 
@@ -104,8 +159,14 @@ async function startDesktop(origin: string, acct: TestAccount): Promise<Desktop>
   await settings.update((x) => ({ ...x, enabled: true }));
   const pairing = createPairing(settings, () => Date.now());
 
-  const link = createRelayLink({ origin, token: acct.token, ws: nodeWsFactory(), fetch: globalThis.fetch.bind(globalThis) });
-  const rec = (p: unknown): Record<string, unknown> => (typeof p === 'object' && p !== null ? (p as Record<string, unknown>) : {});
+  const link = createRelayLink({
+    origin,
+    token: acct.token,
+    ws: nodeWsFactory(),
+    fetch: globalThis.fetch.bind(globalThis),
+  });
+  const rec = (p: unknown): Record<string, unknown> =>
+    typeof p === 'object' && p !== null ? (p as Record<string, unknown>) : {};
   const host = createRemoteHost({
     link,
     computer: () => COMPUTER,
@@ -121,15 +182,26 @@ async function startDesktop(origin: string, acct: TestAccount): Promise<Desktop>
           case 'send':
             return proxy.send(String(p['text']));
           case 'answer':
-            return proxy.answer(String(p['approvalId']), p['decision'] as Parameters<SessionProxy['answer']>[1]);
+            return proxy.answer(
+              String(p['approvalId']),
+              p['decision'] as Parameters<SessionProxy['answer']>[1],
+            );
           case 'interrupt':
             return proxy.interrupt();
           case 'ping':
-            proxy.ping({ viewerId: String(p['viewerId']), visible: p['visible'] === true, remote: true });
+            proxy.ping({
+              viewerId: String(p['viewerId']),
+              visible: p['visible'] === true,
+              remote: true,
+            });
             return { ok: true };
           case 'status': {
             const s = proxy.attach();
-            return { state: s.state, pending: s.pending.length, ...proxy.presence(Date.now()) };
+            return {
+              state: s.state,
+              pending: s.pending.length,
+              ...proxy.presence(Date.now()),
+            };
           }
           default:
             throw new Error(`unknown method ${method}`);
@@ -143,15 +215,32 @@ async function startDesktop(origin: string, acct: TestAccount): Promise<Desktop>
     },
     listRows: () => {
       const s = proxy.attach();
-      const status: RemoteSessionRow['status'] = s.state === 'needs_you' ? 'needs_you' : s.state === 'running' ? 'working' : 'idle';
-      return Promise.resolve([{ sessionId: SID, title: 'Fix the failing unit tests', repo: 'demo-app', lastActive: Date.now() - 60_000, status, pending: s.pending.length }]);
+      const status: RemoteSessionRow['status'] =
+        s.state === 'needs_you'
+          ? 'needs_you'
+          : s.state === 'running'
+            ? 'working'
+            : 'idle';
+      return Promise.resolve([
+        {
+          sessionId: SID,
+          title: 'Fix the failing unit tests',
+          repo: 'demo-app',
+          lastActive: Date.now() - 60_000,
+          status,
+          pending: s.pending.length,
+        },
+      ]);
     },
   });
   const tick = setInterval(() => {
     void host.tick();
   }, 3000);
-  await expect.poll(() => host.status().registered, { timeout: 20_000 }).toBe(true);
-  if (options?.canUseTool === undefined) throw new Error('the proxy did not hand canUseTool to the query');
+  await expect
+    .poll(() => host.status().registered, { timeout: 20_000 })
+    .toBe(true);
+  if (options?.canUseTool === undefined)
+    throw new Error('the proxy did not hand canUseTool to the query');
   const canUse = options.canUseTool;
   return {
     pairing,
@@ -167,7 +256,10 @@ async function startDesktop(origin: string, acct: TestAccount): Promise<Desktop>
   };
 }
 
-async function phonePage(browser: Browser, acct: TestAccount): Promise<{ ctx: BrowserContext; page: Page }> {
+async function phonePage(
+  browser: Browser,
+  acct: TestAccount,
+): Promise<{ ctx: BrowserContext; page: Page }> {
   const ctx = await browser.newContext(PHONE);
   const page = await ctx.newPage();
   await authenticateAs(page, acct);
@@ -176,8 +268,14 @@ async function phonePage(browser: Browser, acct: TestAccount): Promise<{ ctx: Br
 
 test.describe('phone access', () => {
   test.describe.configure({ mode: 'serial' });
-  test.skip(({ browserName }) => browserName !== 'chromium', 'one engine is enough for the relay');
-  test.skip(process.env['PLAYWRIGHT_BASE_URL'] === undefined, 'needs a dev server started with NATS_URL (see the header)');
+  test.skip(
+    ({ browserName }) => browserName !== 'chromium',
+    'one engine is enough for the relay',
+  );
+  test.skip(
+    process.env['PLAYWRIGHT_BASE_URL'] === undefined,
+    'needs a dev server started with NATS_URL (see the header)',
+  );
 
   let owner: TestAccount;
   let stranger: TestAccount;
@@ -193,20 +291,40 @@ test.describe('phone access', () => {
     desktop.stop(); // idempotent
   });
 
-  test('a phone is refused until the desktop allows it, then answers approvals (also a large Write)', async ({ browser }, info) => {
-    const decided: Promise<PermissionResult> = desktop.canUse()('Bash', { command: 'pnpm run test' }, { signal: new AbortController().signal, toolUseID: 'tool-e2e-1', suggestions: [] });
+  test('a phone is refused until the desktop allows it, then answers approvals (also a large Write)', async ({
+    browser,
+  }, info) => {
+    const decided: Promise<PermissionResult> = desktop.canUse()(
+      'Bash',
+      { command: 'pnpm run test' },
+      {
+        signal: new AbortController().signal,
+        toolUseID: 'tool-e2e-1',
+        suggestions: [],
+      },
+    );
 
     const { ctx, page } = await phonePage(browser, owner);
     await page.goto('/');
     await expect(page.locator('[data-id="remote-home"]')).toBeVisible();
     const computer = page.locator(`[data-id="remote-computer-${COMPUTER.id}"]`);
-    await expect(computer.locator('[data-id="remote-computer-name"]')).toHaveText(COMPUTER.name);
+    await expect(
+      computer.locator('[data-id="remote-computer-name"]'),
+    ).toHaveText(COMPUTER.name);
 
     // Not paired yet: the computer says nothing about its sessions, and asks the desktop.
-    await expect(computer.locator('[data-id="remote-computer-offline"]')).toHaveText('Approve this phone on your computer.');
-    await expect(computer.locator('[data-id="remote-computer-state"]')).toHaveText('Waiting for approval');
-    await expect(page.locator(`[data-id="remote-session-${SID}"]`)).toHaveCount(0);
-    await expect.poll(() => desktop.pairing.requests(Date.now()).length).toBe(1);
+    await expect(
+      computer.locator('[data-id="remote-computer-offline"]'),
+    ).toHaveText('Approve this phone on your computer.');
+    await expect(
+      computer.locator('[data-id="remote-computer-state"]'),
+    ).toHaveText('Waiting for approval');
+    await expect(page.locator(`[data-id="remote-session-${SID}"]`)).toHaveCount(
+      0,
+    );
+    await expect
+      .poll(() => desktop.pairing.requests(Date.now()).length)
+      .toBe(1);
     const req = desktop.pairing.requests(Date.now())[0];
     expect(req?.label).toMatch(/ on /);
     await page.screenshot({ path: info.outputPath('phone-unpaired.png') });
@@ -216,22 +334,30 @@ test.describe('phone access', () => {
     await page.locator('[data-id="remote-refresh"]').click();
     const row = page.locator(`[data-id="remote-session-${SID}"]`);
     await expect(row).toContainText('Fix the failing unit tests');
-    await expect(page.locator(`[data-id="remote-status-${SID}"]`)).toHaveText('Needs you');
+    await expect(page.locator(`[data-id="remote-status-${SID}"]`)).toHaveText(
+      'Needs you',
+    );
     await page.screenshot({ path: info.outputPath('phone-home.png') });
     await expectClean(page);
 
     await row.click();
     await expect(page).toHaveURL(new RegExp(`/${COMPUTER.id}/${SID}$`));
-    await expect(page.locator('[data-id="remote-session-title"]')).toHaveText('Fix the failing unit tests');
+    await expect(page.locator('[data-id="remote-session-title"]')).toHaveText(
+      'Fix the failing unit tests',
+    );
     const card = page.locator('[data-id="approval-card-tool-e2e-1"]');
     await expect(card).toBeVisible();
     await expect(card).toContainText('pnpm run test');
-    await expect(page.locator('[data-id="remote-session-status"]')).toHaveText('Needs you');
+    await expect(page.locator('[data-id="remote-session-status"]')).toHaveText(
+      'Needs you',
+    );
     await page.screenshot({ path: info.outputPath('phone-session.png') });
     await expectClean(page);
 
     // The phone is a live viewer: the desktop proxy sees a remote viewer looking.
-    await expect.poll(() => desktop.proxy.presence(Date.now()).remoteViewers).toBeGreaterThan(0);
+    await expect
+      .poll(() => desktop.proxy.presence(Date.now()).remoteViewers)
+      .toBeGreaterThan(0);
 
     await card.locator('[data-id="approval-allow"]').click();
     const r = await decided;
@@ -240,7 +366,15 @@ test.describe('phone access', () => {
 
     // A 120 KB Write: the phone gets a preview, answers it, and Claude gets the full input.
     const content = `export const big = '${'x'.repeat(120 * 1024)}';\n`;
-    const write: Promise<PermissionResult> = desktop.canUse()('Write', { file_path: '/w/demo-app/big.ts', content }, { signal: new AbortController().signal, toolUseID: 'tool-e2e-write', suggestions: [] });
+    const write: Promise<PermissionResult> = desktop.canUse()(
+      'Write',
+      { file_path: '/w/demo-app/big.ts', content },
+      {
+        signal: new AbortController().signal,
+        toolUseID: 'tool-e2e-write',
+        suggestions: [],
+      },
+    );
     const wcard = page.locator('[data-id="approval-card-tool-e2e-write"]');
     await expect(wcard).toBeVisible();
     await expect(wcard).toContainText('big.ts');
@@ -258,8 +392,12 @@ test.describe('phone access', () => {
     const { ctx, page } = await phonePage(browser, owner);
     await page.goto('/remote');
     const computer = page.locator(`[data-id="remote-computer-${COMPUTER.id}"]`);
-    await expect(computer.locator('[data-id="remote-computer-state"]')).toHaveText('Offline', { timeout: 30_000 });
-    await expect(page.locator(`[data-id="remote-session-${SID}"]`)).toHaveCount(0);
+    await expect(
+      computer.locator('[data-id="remote-computer-state"]'),
+    ).toHaveText('Offline', { timeout: 30_000 });
+    await expect(page.locator(`[data-id="remote-session-${SID}"]`)).toHaveCount(
+      0,
+    );
     await ctx.close();
   });
 
@@ -267,7 +405,10 @@ test.describe('phone access', () => {
     const { ctx, page } = await phonePage(browser, stranger);
 
     // The stranger is signed in (their own list works, and is empty of the owner's computer).
-    const mine = await page.request.post(`${baseURL ?? ''}/api/remoteComputers`, { data: { input: {} } });
+    const mine = await page.request.post(
+      `${baseURL ?? ''}/api/remoteComputers`,
+      { data: { input: {} } },
+    );
     expect(mine.status()).toBe(200);
     expect(JSON.stringify(await mine.json())).not.toContain(COMPUTER.id);
 
@@ -286,24 +427,41 @@ test.describe('phone access', () => {
       },
     });
     expect([400, 403, 500]).toContain(res.status());
-    expect(JSON.stringify(await res.json())).toContain('not linked to your account');
+    expect(JSON.stringify(await res.json())).toContain(
+      'not linked to your account',
+    );
 
     // Registering the owner's computer id as their own is refused too.
-    const reg = await page.request.post(`${baseURL ?? ''}/api/remoteRegisterComputer`, {
-      data: { input: { computerId: COMPUTER.id, name: 'Mine now' } },
-    });
+    const reg = await page.request.post(
+      `${baseURL ?? ''}/api/remoteRegisterComputer`,
+      {
+        data: { input: { computerId: COMPUTER.id, name: 'Mine now' } },
+      },
+    );
     expect([400, 403, 500]).toContain(reg.status());
-    expect(JSON.stringify(await reg.json())).toContain('belongs to another account');
+    expect(JSON.stringify(await reg.json())).toContain(
+      'belongs to another account',
+    );
 
     // Their phone Home does not list it, and the session link says so.
     await page.goto('/remote');
     await expect(page.locator('[data-id="remote-home"]')).toBeVisible();
-    await expect(page.locator('[data-id="remote-home-empty"], [data-id^="remote-computer-"]').first()).toBeVisible();
-    await expect(page.locator(`[data-id="remote-computer-${COMPUTER.id}"]`)).toHaveCount(0);
+    await expect(
+      page
+        .locator('[data-id="remote-home-empty"], [data-id^="remote-computer-"]')
+        .first(),
+    ).toBeVisible();
+    await expect(
+      page.locator(`[data-id="remote-computer-${COMPUTER.id}"]`),
+    ).toHaveCount(0);
     await page.goto(`/${COMPUTER.id}/${SID}`);
-    await expect(page.locator('[data-id="remote-session-error"]')).toHaveText('This computer is not linked to your account.');
+    await expect(page.locator('[data-id="remote-session-error"]')).toHaveText(
+      'This computer is not linked to your account.',
+    );
     // The owner's session is untouched by the attempts.
-    expect(desktop.proxy.attach().items.some((i) => i.kind === 'user')).toBe(true);
+    expect(desktop.proxy.attach().items.some((i) => i.kind === 'user')).toBe(
+      true,
+    );
     await ctx.close();
   });
 });

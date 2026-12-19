@@ -7,10 +7,15 @@ export interface DecodedFile {
   editable: boolean;
 }
 
-export const LOCKED_NOTE = 'Editing is off for this file to keep its encoding and line endings.';
+export const LOCKED_NOTE =
+  'Editing is off for this file to keep its encoding and line endings.';
 
 export function decodeFile(bytes: Uint8Array): DecodedFile {
-  const bom = bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+  const bom =
+    bytes.length >= 3 &&
+    bytes[0] === 0xef &&
+    bytes[1] === 0xbb &&
+    bytes[2] === 0xbf;
   let strict = true;
   let text: string;
   try {

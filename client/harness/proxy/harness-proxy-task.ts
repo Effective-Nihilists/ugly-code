@@ -4,7 +4,10 @@
 import { defineTask, taskContext, createNodeUglyNative } from 'ugly-app/native';
 import { getSessionMessages, query } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { ApprovalDecisionSchema, ProxyParamsSchema } from '../../../shared/harness/schemas';
+import {
+  ApprovalDecisionSchema,
+  ProxyParamsSchema,
+} from '../../../shared/harness/schemas';
 import { ViewerPingSchema } from '../../../shared/harness/remote';
 import {
   listRecoveries,
@@ -25,27 +28,36 @@ const t = taskContext();
 
 const parsed = ProxyParamsSchema.safeParse(t.params);
 if (!parsed.success) {
-  throw new Error(`harness-proxy: invalid task params: ${parsed.error.message}`);
+  throw new Error(
+    `harness-proxy: invalid task params: ${parsed.error.message}`,
+  );
 }
 const params = parsed.data;
 
 const deps: ProxyDeps = {
   startQuery: (prompt, options) => query({ prompt, options }),
   loadHistory: (sessionId, cwd) => getSessionMessages(sessionId, { dir: cwd }),
-  maxSnapshotTurn: async () => Math.max(0, ...(await listTurnSnapshots(params.cwd, params.sessionId))),
+  maxSnapshotTurn: async () =>
+    Math.max(0, ...(await listTurnSnapshots(params.cwd, params.sessionId))),
   snapshot: async (turn) => {
     try {
-      return (await takeTurnSnapshot(params.cwd, params.sessionId, turn)) !== null;
+      return (
+        (await takeTurnSnapshot(params.cwd, params.sessionId, turn)) !== null
+      );
     } catch (e) {
       // Never overwrite an existing snapshot: send without one instead.
       if (e instanceof RefExistsError) {
-        console.error('harness-proxy: snapshot ref exists, turn sent without a snapshot', e.ref);
+        console.error(
+          'harness-proxy: snapshot ref exists, turn sent without a snapshot',
+          e.ref,
+        );
         return false;
       }
       throw e;
     }
   },
-  snapshotEnd: (turn) => takeTurnEndSnapshot(params.cwd, params.sessionId, turn),
+  snapshotEnd: (turn) =>
+    takeTurnEndSnapshot(params.cwd, params.sessionId, turn),
   restore: (turn) => restoreTurn(params.cwd, params.sessionId, turn),
   undoPreview: (turn) => undoPreview(params.cwd, params.sessionId, turn),
   listRecoveries: () => listRecoveries(params.cwd, params.sessionId),
@@ -75,15 +87,25 @@ setInterval(() => {
 }, 1000);
 
 const SendP = z.object({ text: z.string() });
-const RecoveryP = z.object({ ref: z.string().regex(/^refs\/ugly-code\/[A-Za-z0-9_-]+\/recovery-[0-9-]+$/) });
-const AnswerP = z.object({ approvalId: z.string(), decision: ApprovalDecisionSchema });
+const RecoveryP = z.object({
+  ref: z.string().regex(/^refs\/ugly-code\/[A-Za-z0-9_-]+\/recovery-[0-9-]+$/),
+});
+const AnswerP = z.object({
+  approvalId: z.string(),
+  decision: ApprovalDecisionSchema,
+});
 const ModelP = z.object({ model: z.string().min(1) });
 const UndoP = z.object({ turn: z.number().int().nonnegative() });
 const SubagentP = z.object({ toolUseId: z.string().min(1).max(200) });
 
-function parse<S extends z.ZodType>(schema: S, payload: unknown, method: string): z.infer<S> {
+function parse<S extends z.ZodType>(
+  schema: S,
+  payload: unknown,
+  method: string,
+): z.infer<S> {
   const r = schema.safeParse(payload);
-  if (!r.success) throw new Error(`harness-proxy ${method}: bad payload: ${r.error.message}`);
+  if (!r.success)
+    throw new Error(`harness-proxy ${method}: bad payload: ${r.error.message}`);
   return r.data;
 }
 
@@ -113,7 +135,10 @@ defineTask({
     },
     ping: async (p: unknown) => {
       // No payload: an older page that only keeps the proxy alive.
-      const v = p === undefined || p === null ? undefined : parse(ViewerPingSchema, p, 'ping');
+      const v =
+        p === undefined || p === null
+          ? undefined
+          : parse(ViewerPingSchema, p, 'ping');
       await started;
       proxy.ping(v);
       return { ok: true };

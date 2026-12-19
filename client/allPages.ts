@@ -28,5 +28,7 @@ export const allPages = {
     () => import('./pages/InspectFixtureOtherPage'),
   ),
   ['remote']: lazyPage(() => import('./pages/RemoteHomeRoute')),
-  [':computerId/:sessionId']: lazyPage(() => import('./pages/RemoteSessionRoute')),
+  [':computerId/:sessionId']: lazyPage(
+    () => import('./pages/RemoteSessionRoute'),
+  ),
 } satisfies PageMap<AppPages>;

@@ -1,7 +1,10 @@
 // Favorite sessions for a page: loaded from the harness-index task, toggled
 // optimistically (rolled back when the write fails).
 import React from 'react';
-import { listFavoritesFromTask, setFavoriteViaTask } from '../index/indexClient';
+import {
+  listFavoritesFromTask,
+  setFavoriteViaTask,
+} from '../index/indexClient';
 
 export interface Favorites {
   ids: ReadonlySet<string>;

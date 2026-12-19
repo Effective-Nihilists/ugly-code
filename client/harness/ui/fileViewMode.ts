@@ -15,7 +15,8 @@ function ext(path: string): string {
   return dot <= 0 ? '' : base.slice(dot + 1).toLowerCase();
 }
 
-export type JsonParse = { ok: true; value: unknown } | { ok: false; error: string };
+export type JsonParse =
+  { ok: true; value: unknown } | { ok: false; error: string };
 
 export function parseJson(text: string): JsonParse {
   try {
@@ -32,13 +33,22 @@ export function isHtmlPath(path: string): boolean {
 }
 
 export function fileViews(path: string, text: string): FileViews {
-  if (isHtmlPath(path)) return { views: ['preview', 'source'], initial: 'preview' };
+  if (isHtmlPath(path))
+    return { views: ['preview', 'source'], initial: 'preview' };
   if (ext(path) === 'json') {
     const r = parseJson(text);
     if (r.ok) return { views: ['tree', 'source'], initial: 'tree' };
-    return { views: ['source'], initial: 'source', note: `This JSON does not parse, so it opens as source: ${r.error}` };
+    return {
+      views: ['source'],
+      initial: 'source',
+      note: `This JSON does not parse, so it opens as source: ${r.error}`,
+    };
   }
   return { views: ['source'], initial: 'source' };
 }
 
-export const VIEW_LABEL: Record<FileView, string> = { preview: 'Preview', tree: 'Tree', source: 'Source' };
+export const VIEW_LABEL: Record<FileView, string> = {
+  preview: 'Preview',
+  tree: 'Tree',
+  source: 'Source',
+};

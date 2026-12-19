@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { crumbs, expandTyped, filterRepos, parentPath, tildify } from '../../../client/harness/ui/folderPickerModel';
+import {
+  crumbs,
+  expandTyped,
+  filterRepos,
+  parentPath,
+  tildify,
+} from '../../../client/harness/ui/folderPickerModel';
 
 const HOME = '/Users/a';
 
@@ -46,8 +52,15 @@ describe('folder picker model', () => {
       { path: '/Users/a/work/billing', name: 'billing' },
     ];
     expect(filterRepos(repos, '', HOME)).toHaveLength(3);
-    expect(filterRepos(repos, 'UGLY', HOME).map((r) => r.name)).toEqual(['ugly-code', 'ugly-app']);
-    expect(filterRepos(repos, 'github app', HOME).map((r) => r.name)).toEqual(['ugly-app']);
-    expect(filterRepos(repos, '~/work', HOME).map((r) => r.name)).toEqual(['billing']);
+    expect(filterRepos(repos, 'UGLY', HOME).map((r) => r.name)).toEqual([
+      'ugly-code',
+      'ugly-app',
+    ]);
+    expect(filterRepos(repos, 'github app', HOME).map((r) => r.name)).toEqual([
+      'ugly-app',
+    ]);
+    expect(filterRepos(repos, '~/work', HOME).map((r) => r.name)).toEqual([
+      'billing',
+    ]);
   });
 });

@@ -6,17 +6,25 @@ import React from 'react';
 import { Button, Input, Pressable, ScrollView } from 'ugly-app/client';
 import { MdastViewer } from 'ugly-app/markdown/client';
 import { z } from 'zod';
-import type { ApprovalDecision, PendingApproval } from '../../../shared/harness/types';
+import type {
+  ApprovalDecision,
+  PendingApproval,
+} from '../../../shared/harness/types';
 import { useHarnessMode, v } from './theme';
 
-const OptionSchema = z.object({ label: z.string(), description: z.string().optional().catch(undefined) });
+const OptionSchema = z.object({
+  label: z.string(),
+  description: z.string().optional().catch(undefined),
+});
 const QuestionSchema = z.object({
   question: z.string(),
   header: z.string().optional().catch(undefined),
   options: z.array(OptionSchema),
   multiSelect: z.boolean().optional().catch(undefined),
 });
-export const AskInputSchema = z.object({ questions: z.array(QuestionSchema).min(1) });
+export const AskInputSchema = z.object({
+  questions: z.array(QuestionSchema).min(1),
+});
 export const PlanInputSchema = z.object({ plan: z.string() });
 
 export type AskInput = z.infer<typeof AskInputSchema>;
@@ -29,7 +37,10 @@ export interface QuestionState {
 }
 
 /** The answers map for updatedInput, or null while a question is unanswered. */
-export function answersFor(input: AskInput, states: QuestionState[]): Record<string, string> | null {
+export function answersFor(
+  input: AskInput,
+  states: QuestionState[],
+): Record<string, string> | null {
   const out: Record<string, string> = {};
   for (let i = 0; i < input.questions.length; i++) {
     const q = input.questions[i];
@@ -43,24 +54,63 @@ export function answersFor(input: AskInput, states: QuestionState[]): Record<str
 }
 
 /** Toggle `label` in a question's state (single select replaces, multi select adds/removes). */
-export function pick(s: QuestionState, label: string, multi: boolean): QuestionState {
+export function pick(
+  s: QuestionState,
+  label: string,
+  multi: boolean,
+): QuestionState {
   if (multi) {
     const has = s.picked.includes(label);
-    return { ...s, picked: has ? s.picked.filter((l) => l !== label) : [...s.picked, label] };
+    return {
+      ...s,
+      picked: has ? s.picked.filter((l) => l !== label) : [...s.picked, label],
+    };
   }
   return { ...s, picked: [label], other: false };
 }
 
-function Shell({ id, title, children }: { id: string; title: string; children: React.ReactNode }): React.ReactElement {
+function Shell({
+  id,
+  title,
+  children,
+}: {
+  id: string;
+  title: string;
+  children: React.ReactNode;
+}): React.ReactElement {
   return (
     <div
       role="group"
       aria-label={title}
       data-id={id}
-      style={{ borderRadius: 20, background: v('surface'), boxShadow: `0 0 0 2px ${v('warn')}, var(--h-shadow)`, padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}
+      style={{
+        borderRadius: 20,
+        background: v('surface'),
+        boxShadow: `0 0 0 2px ${v('warn')}, var(--h-shadow)`,
+        padding: 20,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 14,
+      }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 14.5, fontWeight: 600 }}>
-        <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: v('warn') }} />
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 10,
+          fontSize: 14.5,
+          fontWeight: 600,
+        }}
+      >
+        <span
+          aria-hidden="true"
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: 4,
+            background: v('warn'),
+          }}
+        />
         <span data-id="approval-title">{title}</span>
       </div>
       {children}
@@ -72,8 +122,15 @@ const pill = { height: 42, borderRadius: 21, fontSize: 14 } as const;
 
 function useAnswer(
   approvalId: string,
-  onAnswer: (approvalId: string, d: ApprovalDecision) => Promise<{ ok: boolean }>,
-): { busy: boolean; note: string | null; answer: (d: ApprovalDecision) => void } {
+  onAnswer: (
+    approvalId: string,
+    d: ApprovalDecision,
+  ) => Promise<{ ok: boolean }>,
+): {
+  busy: boolean;
+  note: string | null;
+  answer: (d: ApprovalDecision) => void;
+} {
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState<string | null>(null);
   const answer = (d: ApprovalDecision): void => {
@@ -109,7 +166,10 @@ export function QuestionCard({
 }: {
   approval: PendingApproval;
   input: AskInput;
-  onAnswer: (approvalId: string, d: ApprovalDecision) => Promise<{ ok: boolean }>;
+  onAnswer: (
+    approvalId: string,
+    d: ApprovalDecision,
+  ) => Promise<{ ok: boolean }>;
 }): React.ReactElement {
   const [states, setStates] = React.useState<QuestionState[]>(() =>
     input.questions.map(() => ({ picked: [], other: false, otherText: '' })),
@@ -131,15 +191,34 @@ export function QuestionCard({
     color: v('text'),
   });
   return (
-    <Shell id={`question-card-${approval.id}`} title={input.questions.length === 1 ? 'Claude has a question' : 'Claude has some questions'}>
+    <Shell
+      id={`question-card-${approval.id}`}
+      title={
+        input.questions.length === 1
+          ? 'Claude has a question'
+          : 'Claude has some questions'
+      }
+    >
       {input.questions.map((q, i) => {
         const s = states[i];
         const multi = q.multiSelect === true;
         return (
-          <div key={i} data-id={`question-${i}`} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {q.header !== undefined && q.header !== '' && <span style={{ fontSize: 12, color: v('muted') }}>{q.header}</span>}
+          <div
+            key={i}
+            data-id={`question-${i}`}
+            style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+          >
+            {q.header !== undefined && q.header !== '' && (
+              <span style={{ fontSize: 12, color: v('muted') }}>
+                {q.header}
+              </span>
+            )}
             <div style={{ fontSize: 15, lineHeight: 1.45 }}>{q.question}</div>
-            {multi && <span style={{ fontSize: 12.5, color: v('muted') }}>Pick any that apply.</span>}
+            {multi && (
+              <span style={{ fontSize: 12.5, color: v('muted') }}>
+                Pick any that apply.
+              </span>
+            )}
             {q.options.map((o) => {
               const on = s.picked.includes(o.label);
               return (
@@ -153,8 +232,14 @@ export function QuestionCard({
                   }}
                   style={optStyle(on)}
                 >
-                  <span style={{ fontWeight: 500, fontSize: 14 }}>{o.label}</span>
-                  {o.description !== undefined && o.description !== '' && <span style={{ fontSize: 13, color: v('muted') }}>{o.description}</span>}
+                  <span style={{ fontWeight: 500, fontSize: 14 }}>
+                    {o.label}
+                  </span>
+                  {o.description !== undefined && o.description !== '' && (
+                    <span style={{ fontSize: 13, color: v('muted') }}>
+                      {o.description}
+                    </span>
+                  )}
                 </Pressable>
               );
             })}
@@ -163,7 +248,11 @@ export function QuestionCard({
               aria-label="Other, type your own answer"
               aria-pressed={s.other}
               onPress={() => {
-                set(i, { ...s, other: !s.other, picked: multi || s.other ? s.picked : [] });
+                set(i, {
+                  ...s,
+                  other: !s.other,
+                  picked: multi || s.other ? s.picked : [],
+                });
               }}
               style={optStyle(s.other)}
             >
@@ -187,7 +276,13 @@ export function QuestionCard({
           data-id="question-submit"
           variant="primary"
           disabled={busy || answers === null}
-          style={{ ...pill, background: v('text'), color: v('bg'), fontWeight: 600, padding: '0 20px' }}
+          style={{
+            ...pill,
+            background: v('text'),
+            color: v('bg'),
+            fontWeight: 600,
+            padding: '0 20px',
+          }}
           onClick={() => {
             if (answers !== null) answer({ behavior: 'allow', answers });
           }}
@@ -200,7 +295,11 @@ export function QuestionCard({
           disabled={busy}
           style={{ ...pill, color: v('muted'), padding: '0 18px' }}
           onClick={() => {
-            answer({ behavior: 'deny', message: 'The user chose not to answer. Continue without these answers or ask in chat.' });
+            answer({
+              behavior: 'deny',
+              message:
+                'The user chose not to answer. Continue without these answers or ask in chat.',
+            });
           }}
         >
           Skip
@@ -229,8 +328,19 @@ function PlanMarkdown({ text }: { text: string }): React.ReactElement {
     };
   }, []);
   return (
-    <div ref={ref} data-id="plan-text" style={{ width: '100%', minWidth: 0, fontSize: 14.5, lineHeight: 1.55 }}>
-      {width > 0 && <MdastViewer width={width} markdown={text} isDark={mode === 'dark'} streaming={false} />}
+    <div
+      ref={ref}
+      data-id="plan-text"
+      style={{ width: '100%', minWidth: 0, fontSize: 14.5, lineHeight: 1.55 }}
+    >
+      {width > 0 && (
+        <MdastViewer
+          width={width}
+          markdown={text}
+          isDark={mode === 'dark'}
+          streaming={false}
+        />
+      )}
     </div>
   );
 }
@@ -245,7 +355,10 @@ export function PlanCard({
 }: {
   approval: PendingApproval;
   plan: string;
-  onAnswer: (approvalId: string, d: ApprovalDecision) => Promise<{ ok: boolean }>;
+  onAnswer: (
+    approvalId: string,
+    d: ApprovalDecision,
+  ) => Promise<{ ok: boolean }>;
 }): React.ReactElement {
   const [denying, setDenying] = React.useState(false);
   const [reason, setReason] = React.useState('');
@@ -253,7 +366,20 @@ export function PlanCard({
   const long = plan.split('\n').length > PLAN_SCROLL_LINES;
   return (
     <Shell id={`plan-card-${approval.id}`} title="Review Claude's plan">
-      <div style={{ background: v('raised'), borderRadius: 12, padding: '4px 14px', ...(long ? { height: 'min(55vh, 520px)', display: 'flex', flexDirection: 'column' } : {}) }}>
+      <div
+        style={{
+          background: v('raised'),
+          borderRadius: 12,
+          padding: '4px 14px',
+          ...(long
+            ? {
+                height: 'min(55vh, 520px)',
+                display: 'flex',
+                flexDirection: 'column',
+              }
+            : {}),
+        }}
+      >
         {long ? (
           <ScrollView data-id="plan-scroll">
             <PlanMarkdown text={plan} />
@@ -264,7 +390,12 @@ export function PlanCard({
       </div>
       {denying ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <Input data-id="plan-deny-reason" placeholder="What should change? (optional)" value={reason} onChange={setReason} />
+          <Input
+            data-id="plan-deny-reason"
+            placeholder="What should change? (optional)"
+            value={reason}
+            onChange={setReason}
+          />
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             <Button
               data-id="plan-deny-confirm"
@@ -272,7 +403,13 @@ export function PlanCard({
               disabled={busy}
               style={pill}
               onClick={() => {
-                answer({ behavior: 'deny', message: reason.trim() === '' ? 'The user did not approve this plan. Keep planning.' : reason.trim() });
+                answer({
+                  behavior: 'deny',
+                  message:
+                    reason.trim() === ''
+                      ? 'The user did not approve this plan. Keep planning.'
+                      : reason.trim(),
+                });
               }}
             >
               Send back
@@ -295,7 +432,13 @@ export function PlanCard({
             data-id="plan-approve"
             variant="primary"
             disabled={busy}
-            style={{ ...pill, background: v('text'), color: v('bg'), fontWeight: 600, padding: '0 20px' }}
+            style={{
+              ...pill,
+              background: v('text'),
+              color: v('bg'),
+              fontWeight: 600,
+              padding: '0 20px',
+            }}
             onClick={() => {
               answer({ behavior: 'allow' });
             }}

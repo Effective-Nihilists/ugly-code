@@ -4,7 +4,8 @@ import React from 'react';
 import { Pressable } from 'ugly-app/client';
 import { v } from './theme';
 
-const STAR = 'M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z';
+const STAR =
+  'M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z';
 
 export function FavoriteStar({
   sessionId,
@@ -23,9 +24,27 @@ export function FavoriteStar({
       aria-label={on ? 'Remove from favorites' : 'Add to favorites'}
       aria-pressed={on}
       onPress={onToggle}
-      style={{ width: size, height: size, borderRadius: size / 2, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: on ? v('accent') : v('muted') }}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        flexShrink: 0,
+        color: on ? v('accent') : v('muted'),
+      }}
     >
-      <svg width="16" height="16" viewBox="0 0 24 24" fill={on ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+      <svg
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill={on ? 'currentColor' : 'none'}
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
         <path d={STAR} />
       </svg>
     </Pressable>

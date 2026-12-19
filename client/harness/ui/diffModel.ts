@@ -29,7 +29,17 @@ function unquote(s: string): string {
   const bytes: number[] = [];
   const enc = new TextEncoder();
   const body = s.slice(1, -1);
-  const simple: Record<string, number> = { n: 10, t: 9, r: 13, '"': 34, '\\': 92, a: 7, b: 8, f: 12, v: 11 };
+  const simple: Record<string, number> = {
+    'n': 10,
+    't': 9,
+    'r': 13,
+    '"': 34,
+    '\\': 92,
+    'a': 7,
+    'b': 8,
+    'f': 12,
+    'v': 11,
+  };
   for (let i = 0; i < body.length; i++) {
     const c = body[i];
     if (c === '\\' && i + 1 < body.length) {
@@ -67,12 +77,20 @@ function paths(rest: string): { a: string; b: string } {
   if ((rest.length - 5) % 2 === 0) {
     const n = (rest.length - 5) / 2;
     const left = rest.slice(0, 2 + n);
-    if (left.startsWith('a/') && rest.slice(2 + n, 3 + n + 2) === ' b/' && rest.slice(5 + n) === left.slice(2)) {
+    if (
+      left.startsWith('a/') &&
+      rest.slice(2 + n, 3 + n + 2) === ' b/' &&
+      rest.slice(5 + n) === left.slice(2)
+    ) {
       return { a: left.slice(2), b: left.slice(2) };
     }
   }
   const i = rest.lastIndexOf(' b/');
-  if (i > 0) return { a: stripPrefix(rest.slice(0, i), 'a/'), b: stripPrefix(rest.slice(i + 1), 'b/') };
+  if (i > 0)
+    return {
+      a: stripPrefix(rest.slice(0, i), 'a/'),
+      b: stripPrefix(rest.slice(i + 1), 'b/'),
+    };
   return { a: rest, b: rest };
 }
 
@@ -94,7 +112,14 @@ export function parseUnifiedDiff(diff: string): DiffFile[] {
   for (const line of raw) {
     if (line.startsWith('diff --git ')) {
       gitPaths = paths(line.slice('diff --git '.length));
-      file = { path: gitPaths.b, added: 0, removed: 0, binary: false, hunks: [], status: 'modified' };
+      file = {
+        path: gitPaths.b,
+        added: 0,
+        removed: 0,
+        binary: false,
+        hunks: [],
+        status: 'modified',
+      };
       files.push(file);
       hunk = null;
       skipBody = false;
@@ -124,7 +149,12 @@ export function parseUnifiedDiff(diff: string): DiffFile[] {
         hunk.lines.push({ kind: 'del', oldNo: oldNo++, text: line.slice(1) });
         file.removed++;
       } else {
-        hunk.lines.push({ kind: 'ctx', oldNo: oldNo++, newNo: newNo++, text: line.slice(1) });
+        hunk.lines.push({
+          kind: 'ctx',
+          oldNo: oldNo++,
+          newNo: newNo++,
+          text: line.slice(1),
+        });
       }
       continue;
     }
@@ -143,12 +173,19 @@ export function parseUnifiedDiff(diff: string): DiffFile[] {
       file.oldPath = unquote(line.slice('rename from '.length));
     } else if (line.startsWith('rename to ')) {
       file.path = unquote(line.slice('rename to '.length));
-    } else if (line.startsWith('Binary files ') || line === 'GIT binary patch') {
+    } else if (
+      line.startsWith('Binary files ') ||
+      line === 'GIT binary patch'
+    ) {
       file.binary = true;
       skipBody = true;
     } else if (line.startsWith('+++ ') && !line.startsWith('+++ /dev/null')) {
       file.path = stripPrefix(line.slice(4), 'b/');
-    } else if (line.startsWith('--- ') && file.status === 'deleted' && !line.startsWith('--- /dev/null')) {
+    } else if (
+      line.startsWith('--- ') &&
+      file.status === 'deleted' &&
+      !line.startsWith('--- /dev/null')
+    ) {
       file.path = stripPrefix(line.slice(4), 'a/');
     }
   }

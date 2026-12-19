@@ -18,7 +18,13 @@ async function readAsset(abs: string): Promise<Uint8Array | null> {
   }
 }
 
-export function HtmlPreview({ path, html }: { path: string; html: string }): React.ReactElement {
+export function HtmlPreview({
+  path,
+  html,
+}: {
+  path: string;
+  html: string;
+}): React.ReactElement {
   const [doc, setDoc] = React.useState<string | null>(null);
   React.useEffect(() => {
     let alive = true;
@@ -35,7 +41,10 @@ export function HtmlPreview({ path, html }: { path: string; html: string }): Rea
   }, [html, path]);
   if (doc === null) {
     return (
-      <div data-id="html-preview-loading" style={{ padding: 16, color: v('muted'), fontSize: 13 }}>
+      <div
+        data-id="html-preview-loading"
+        style={{ padding: 16, color: v('muted'), fontSize: 13 }}
+      >
         Rendering...
       </div>
     );
@@ -46,7 +55,14 @@ export function HtmlPreview({ path, html }: { path: string; html: string }): Rea
       title={`Preview of ${path.slice(path.lastIndexOf('/') + 1)}`}
       sandbox="allow-scripts"
       srcDoc={doc}
-      style={{ flex: 1, width: '100%', minHeight: 0, border: 0, borderRadius: 8, background: '#FFFFFF' }}
+      style={{
+        flex: 1,
+        width: '100%',
+        minHeight: 0,
+        border: 0,
+        borderRadius: 8,
+        background: '#FFFFFF',
+      }}
     />
   );
 }

@@ -126,7 +126,8 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, Props>(
         return;
       }
       // A selection that ends at the very start of a line does not include that line.
-      const endPos = to > from && v.state.doc.lineAt(to).from === to ? to - 1 : to;
+      const endPos =
+        to > from && v.state.doc.lineAt(to).from === to ? to - 1 : to;
       const a = v.coordsAtPos(from);
       const b = v.coordsAtPos(endPos, -1) ?? v.coordsAtPos(endPos);
       if (!a || !b) {
@@ -211,7 +212,13 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, Props>(
           EditorView.editable.of(!props.readOnly),
           EditorView.updateListener.of((u) => {
             if (u.docChanged) cb.current.onChange(u.state.doc.toString());
-            if (u.selectionSet || u.docChanged || u.viewportChanged || u.geometryChanged) reportSelection(u.view);
+            if (
+              u.selectionSet ||
+              u.docChanged ||
+              u.viewportChanged ||
+              u.geometryChanged
+            )
+              reportSelection(u.view);
           }),
           EditorView.domEventHandlers({
             scroll: (_e, v) => {

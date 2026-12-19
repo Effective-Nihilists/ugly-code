@@ -236,7 +236,9 @@ describe('turn-scoped undo and refs', () => {
     await takeTurnSnapshot(repo, 's1', 1);
     const first = sh(repo, 'rev-parse', turnRef('s1', 1)).trim();
     writeFileSync(join(repo, 'a.txt'), 'changed\n');
-    await expect(takeTurnSnapshot(repo, 's1', 1)).rejects.toBeInstanceOf(RefExistsError);
+    await expect(takeTurnSnapshot(repo, 's1', 1)).rejects.toBeInstanceOf(
+      RefExistsError,
+    );
     expect(sh(repo, 'rev-parse', turnRef('s1', 1)).trim()).toBe(first);
   });
 
@@ -261,8 +263,14 @@ describe('turn-scoped undo and refs', () => {
     const last = await diffForScope(repo, 's1', { kind: 'lastTurn' });
     expect(last).toContain('claude.txt');
     expect(last).not.toContain('mine.txt');
-    expect(await diffForScope(repo, 's1', { kind: 'uncommitted' })).toContain('mine.txt');
-    expect((await turnChangedPaths(repo, 's1', 1))?.map((p) => p.slice(p.lastIndexOf('/') + 1))).toEqual(['claude.txt']);
+    expect(await diffForScope(repo, 's1', { kind: 'uncommitted' })).toContain(
+      'mine.txt',
+    );
+    expect(
+      (await turnChangedPaths(repo, 's1', 1))?.map((p) =>
+        p.slice(p.lastIndexOf('/') + 1),
+      ),
+    ).toEqual(['claude.txt']);
   });
 
   it('undo of turn 2 touches only turn 2 paths; later turns, user edits and other sessions stay', async () => {
@@ -278,11 +286,23 @@ describe('turn-scoped undo and refs', () => {
       sh(join(repo, 'nested'), 'init', '-q');
       writeFileSync(join(repo, 'nested', 'n.txt'), 'n\n');
       sh(join(repo, 'nested'), 'add', '.');
-      sh(join(repo, 'nested'), '-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-q', '-m', 'n');
+      sh(
+        join(repo, 'nested'),
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@e',
+        'commit',
+        '-q',
+        '-m',
+        'n',
+      );
     });
     writeFileSync(join(repo, 'user.txt'), 'mine\n');
     const preview = await undoPreview(repo, 's1', 2);
-    expect(preview.files.map((f) => [f.path, f.action, f.changedLater]).sort()).toEqual([
+    expect(
+      preview.files.map((f) => [f.path, f.action, f.changedLater]).sort(),
+    ).toEqual([
       ['a.txt', 'restore', false],
       ['t2.txt', 'delete', false],
     ]);
@@ -310,7 +330,9 @@ describe('turn-scoped undo and refs', () => {
     const r2 = await restoreTurn(repo, 's1', 1, 5000);
     expect(r2.recoveryRef).not.toBe(r1.recoveryRef);
     const recs = await listRecoveries(repo, 's1');
-    expect(recs.map((x) => x.ref).sort()).toEqual([r1.recoveryRef, r2.recoveryRef].sort());
+    expect(recs.map((x) => x.ref).sort()).toEqual(
+      [r1.recoveryRef, r2.recoveryRef].sort(),
+    );
     expect(recs[0]?.paths).toEqual(['a.txt']);
     writeFileSync(join(repo, 'other.txt'), 'untouched\n');
     await restoreRecovery(repo, 's1', r1.recoveryRef, 6000);
@@ -323,7 +345,9 @@ describe('turn-scoped undo and refs', () => {
     await turn(2, () => writeFileSync(join(repo, 'b.txt'), 'b\n'));
     writeFileSync(join(repo, 'b.txt'), 'user changed it\n');
     const p2 = await undoPreview(repo, 's1', 2);
-    expect(p2.files).toEqual([{ path: 'b.txt', action: 'delete', changedLater: true, byTurn: true }]);
+    expect(p2.files).toEqual([
+      { path: 'b.txt', action: 'delete', changedLater: true, byTurn: true },
+    ]);
     await restoreTurn(repo, 's1', 1);
     expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('one\n');
     await expect(restoreTurn(repo, 's1', 9)).rejects.toThrow(/turn 9/);
@@ -349,18 +373,39 @@ describe('turn-scoped undo and refs', () => {
       sh(join(repo, 'foo', 'nested'), 'init', '-q');
       writeFileSync(join(repo, 'foo', 'nested', 'n.txt'), 'n\n');
       sh(join(repo, 'foo', 'nested'), 'add', '.');
-      sh(join(repo, 'foo', 'nested'), '-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-q', '-m', 'n');
+      sh(
+        join(repo, 'foo', 'nested'),
+        '-c',
+        'user.name=t',
+        '-c',
+        'user.email=t@e',
+        'commit',
+        '-q',
+        '-m',
+        'n',
+      );
       writeFileSync(join(repo, 'foo', 'build.log'), 'log\n');
     });
     const preview = await undoPreview(repo, 's1', 1);
-    expect(preview.skipped).toContainEqual({ path: 'foo/nested', reason: 'nested-repo' });
-    expect(preview.skipped).toContainEqual({ path: 'foo', reason: 'directory-in-the-way' });
+    expect(preview.skipped).toContainEqual({
+      path: 'foo/nested',
+      reason: 'nested-repo',
+    });
+    expect(preview.skipped).toContainEqual({
+      path: 'foo',
+      reason: 'directory-in-the-way',
+    });
     expect(preview.files.map((f) => f.path)).not.toContain('foo');
     const r = await restoreTurn(repo, 's1', 1, 777);
-    expect(r.skipped).toContainEqual({ path: 'foo', reason: 'directory-in-the-way' });
+    expect(r.skipped).toContainEqual({
+      path: 'foo',
+      reason: 'directory-in-the-way',
+    });
     expect(r.restored).not.toContain('foo');
     expect(existsSync(join(repo, 'foo', 'nested', '.git'))).toBe(true);
-    expect(readFileSync(join(repo, 'foo', 'nested', 'n.txt'), 'utf8')).toBe('n\n');
+    expect(readFileSync(join(repo, 'foo', 'nested', 'n.txt'), 'utf8')).toBe(
+      'n\n',
+    );
     expect(readFileSync(join(repo, 'foo', 'build.log'), 'utf8')).toBe('log\n');
   });
 
@@ -371,8 +416,12 @@ describe('turn-scoped undo and refs', () => {
     mkdirSync(join(repo, 'a.txt'));
     writeFileSync(join(repo, 'a.txt', 'keep.txt'), 'mine\n');
     const r2 = await restoreRecovery(repo, 's1', r1.recoveryRef, 6000);
-    expect(r2.skipped).toEqual([{ path: 'a.txt', reason: 'directory-in-the-way' }]);
-    expect(readFileSync(join(repo, 'a.txt', 'keep.txt'), 'utf8')).toBe('mine\n');
+    expect(r2.skipped).toEqual([
+      { path: 'a.txt', reason: 'directory-in-the-way' },
+    ]);
+    expect(readFileSync(join(repo, 'a.txt', 'keep.txt'), 'utf8')).toBe(
+      'mine\n',
+    );
   });
 
   it('undo never deletes through a symlinked folder', async () => {
@@ -386,10 +435,14 @@ describe('turn-scoped undo and refs', () => {
     rmSync(join(repo, 'link'), { recursive: true });
     symlinkSync(outside, join(repo, 'link'));
     const preview = await undoPreview(repo, 's1', 1);
-    expect(preview.skipped).toEqual([{ path: 'link/x.txt', reason: 'symlink-in-path' }]);
+    expect(preview.skipped).toEqual([
+      { path: 'link/x.txt', reason: 'symlink-in-path' },
+    ]);
     const r = await restoreTurn(repo, 's1', 1);
     expect(r.deleted).toEqual([]);
-    expect(r.skipped).toEqual([{ path: 'link/x.txt', reason: 'symlink-in-path' }]);
+    expect(r.skipped).toEqual([
+      { path: 'link/x.txt', reason: 'symlink-in-path' },
+    ]);
     expect(readFileSync(join(outside, 'x.txt'), 'utf8')).toBe('outside\n');
   });
 
@@ -402,12 +455,23 @@ describe('turn-scoped undo and refs', () => {
     });
     const p1 = await undoPreview(repo, 's1', 1);
     const by = Object.fromEntries(p1.files.map((f) => [f.path, f.byTurn]));
-    expect(by).toEqual({ '.gitignore': true, 'ignored.txt': false, 'made.txt': true });
+    expect(by).toEqual({
+      '.gitignore': true,
+      'ignored.txt': false,
+      'made.txt': true,
+    });
     // No end snapshot: the end point is the working tree, so the user may have made it.
     await takeTurnSnapshot(repo, 's1', 2);
     writeFileSync(join(repo, 'later.txt'), 'l\n');
     const p2 = await undoPreview(repo, 's1', 2);
-    expect(p2.files).toEqual([{ path: 'later.txt', action: 'delete', changedLater: false, byTurn: false }]);
+    expect(p2.files).toEqual([
+      {
+        path: 'later.txt',
+        action: 'delete',
+        changedLater: false,
+        byTurn: false,
+      },
+    ]);
   });
 
   it('changedSince lists files new or edited since the first snapshot, not older dirt', async () => {
@@ -416,8 +480,13 @@ describe('turn-scoped undo and refs', () => {
     await turn(1, () => writeFileSync(join(repo, 'made.txt'), 'm\n'));
     writeFileSync(join(repo, 'a.txt'), 'edited\n');
     const c = await changedSinceFirstSnapshot(repo, 's1');
-    const names = c?.entries.map((e) => [e.path.slice(e.path.lastIndexOf('/') + 1), e.change]).sort();
-    expect(names).toEqual([['a.txt', 'edited'], ['made.txt', 'new']]);
+    const names = c?.entries
+      .map((e) => [e.path.slice(e.path.lastIndexOf('/') + 1), e.change])
+      .sort();
+    expect(names).toEqual([
+      ['a.txt', 'edited'],
+      ['made.txt', 'new'],
+    ]);
   });
 
   it('pruneSessionRefs removes every ref of the session and nothing else', async () => {

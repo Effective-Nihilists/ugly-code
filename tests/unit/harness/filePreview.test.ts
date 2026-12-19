@@ -14,7 +14,14 @@ import { openInStudioTab } from '../../../client/harness/native/openInStudio';
 import { loadPreview } from '../../../client/harness/native/loadPreview';
 
 const bytes = (s: string): Uint8Array => new TextEncoder().encode(s);
-const stat = (size: number): { size: number; isFile: boolean; isDirectory: boolean; mtimeMs: number } => ({
+const stat = (
+  size: number,
+): {
+  size: number;
+  isFile: boolean;
+  isDirectory: boolean;
+  mtimeMs: number;
+} => ({
   size,
   isFile: true,
   isDirectory: false,
@@ -39,18 +46,30 @@ describe('loadPreview', () => {
   it('does not flag truncated when the file fits', async () => {
     fsMock.stat.mockResolvedValue(stat(5));
     fsMock.readFileBytes.mockResolvedValue(bytes('hello'));
-    expect(await loadPreview('/r/a.ts', 'code', 40)).toEqual({ type: 'text', text: 'hello', truncated: false });
+    expect(await loadPreview('/r/a.ts', 'code', 40)).toEqual({
+      type: 'text',
+      text: 'hello',
+      truncated: false,
+    });
   });
 
   it("binary bytes in a code-kind file return none with reason 'binary'", async () => {
     fsMock.stat.mockResolvedValue(stat(4));
-    fsMock.readFileBytes.mockResolvedValue(new Uint8Array([0x61, 0, 0x62, 0x63]));
-    expect(await loadPreview('/r/a.ts', 'code')).toEqual({ type: 'none', reason: 'binary' });
+    fsMock.readFileBytes.mockResolvedValue(
+      new Uint8Array([0x61, 0, 0x62, 0x63]),
+    );
+    expect(await loadPreview('/r/a.ts', 'code')).toEqual({
+      type: 'none',
+      reason: 'binary',
+    });
   });
 
   it('refuses a text file over 5 MB without reading it', async () => {
     fsMock.stat.mockResolvedValue(stat(6 * 1024 * 1024));
-    expect(await loadPreview('/r/big.log', 'other')).toEqual({ type: 'none', reason: 'too large' });
+    expect(await loadPreview('/r/big.log', 'other')).toEqual({
+      type: 'none',
+      reason: 'too large',
+    });
     expect(fsMock.readFileBytes).not.toHaveBeenCalled();
   });
 
@@ -66,24 +85,36 @@ describe('loadPreview', () => {
 
   it('refuses an image over 10 MB', async () => {
     fsMock.stat.mockResolvedValue(stat(11 * 1024 * 1024));
-    expect(await loadPreview('/r/p.png', 'image')).toEqual({ type: 'none', reason: 'too large' });
+    expect(await loadPreview('/r/p.png', 'image')).toEqual({
+      type: 'none',
+      reason: 'too large',
+    });
     expect(fsMock.readFileBytes).not.toHaveBeenCalled();
   });
 
   it('refuses an image over a caller-provided cap (thumbnails: 2 MB)', async () => {
     fsMock.stat.mockResolvedValue(stat(3 * 1024 * 1024));
-    expect(await loadPreview('/r/p.png', 'image', 0, 2 * 1024 * 1024)).toEqual({ type: 'none', reason: 'too large' });
+    expect(await loadPreview('/r/p.png', 'image', 0, 2 * 1024 * 1024)).toEqual({
+      type: 'none',
+      reason: 'too large',
+    });
     expect(fsMock.readFileBytes).not.toHaveBeenCalled();
   });
 
   it('returns none when the file cannot be read', async () => {
     fsMock.stat.mockRejectedValue(new Error('ENOENT'));
-    expect(await loadPreview('/r/gone.ts', 'code')).toEqual({ type: 'none', reason: 'unreadable' });
+    expect(await loadPreview('/r/gone.ts', 'code')).toEqual({
+      type: 'none',
+      reason: 'unreadable',
+    });
   });
 
   it('has no inline preview for pdf and video', async () => {
     fsMock.stat.mockResolvedValue(stat(10));
-    expect(await loadPreview('/r/a.pdf', 'pdf')).toEqual({ type: 'none', reason: 'no preview' });
+    expect(await loadPreview('/r/a.pdf', 'pdf')).toEqual({
+      type: 'none',
+      reason: 'no preview',
+    });
   });
 });
 
@@ -91,7 +122,9 @@ describe('openInStudioTab', () => {
   it('invokes studio.openPath and reports a tab', async () => {
     invokeMock.mockResolvedValue({ ok: true });
     expect(await openInStudioTab('/r/a.png')).toBe('tab');
-    expect(invokeMock).toHaveBeenCalledWith('studio.openPath', { path: '/r/a.png' });
+    expect(invokeMock).toHaveBeenCalledWith('studio.openPath', {
+      path: '/r/a.png',
+    });
   });
 
   it('returns unsupported when the channel rejects', async () => {

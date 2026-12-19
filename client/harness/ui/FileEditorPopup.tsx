@@ -8,13 +8,23 @@ import { Button, Modal, Pressable } from 'ugly-app/client';
 import { native } from 'ugly-app/native';
 import { CodeMirrorFileEditor } from '../../studio/components/CodeMirrorFileEditor';
 import { assetKind } from '../assets/sessionAssets';
-import { loadEditableFile, saveEditableFile, type EditorLoad } from '../native/editableFile';
+import {
+  loadEditableFile,
+  saveEditableFile,
+  type EditorLoad,
+} from '../native/editableFile';
 import { openInStudioTab } from '../native/openInStudio';
 import { shouldApplyReload } from '../native/reloadDecision';
 import { useRouter } from '../../router';
 import { ConfirmPopup } from './ConfirmPopup';
 import { FilePreview } from './FilePreview';
-import { fileViews, parseJson, VIEW_LABEL, type FileView, type FileViews } from './fileViewMode';
+import {
+  fileViews,
+  parseJson,
+  VIEW_LABEL,
+  type FileView,
+  type FileViews,
+} from './fileViewMode';
 import { HtmlPreview } from './HtmlPreview';
 import { JsonTree, jsonTreeVars } from './JsonTree';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
@@ -41,7 +51,8 @@ function useEditableFile(path: string, cwd: string) {
   const [dirty, setDirty] = React.useState<string | null>(null);
   const [saveError, setSaveError] = React.useState<string | null>(null);
   const [diskChanged, setDiskChanged] = React.useState(false);
-  const hasDirty = dirty !== null && loaded?.kind === 'text' && dirty !== loaded.text;
+  const hasDirty =
+    dirty !== null && loaded?.kind === 'text' && dirty !== loaded.text;
   const hasDirtyRef = React.useRef(hasDirty);
   hasDirtyRef.current = hasDirty;
   const mtimeRef = React.useRef<number | null>(null);
@@ -65,11 +76,21 @@ function useEditableFile(path: string, cwd: string) {
         if (known === null) return;
         try {
           const st = await native.fs.stat(path);
-          const d = shouldApplyReload({ dirtyNow: hasDirtyRef.current, selectedNow: path, requestedPath: path, diskChanged: st.mtimeMs !== known });
+          const d = shouldApplyReload({
+            dirtyNow: hasDirtyRef.current,
+            selectedNow: path,
+            requestedPath: path,
+            diskChanged: st.mtimeMs !== known,
+          });
           if (d === 'flag') setDiskChanged(true);
           if (d !== 'apply') return;
           const r = await loadEditableFile(path, cwd);
-          const again = shouldApplyReload({ dirtyNow: hasDirtyRef.current, selectedNow: path, requestedPath: path, diskChanged: true });
+          const again = shouldApplyReload({
+            dirtyNow: hasDirtyRef.current,
+            selectedNow: path,
+            requestedPath: path,
+            diskChanged: true,
+          });
           if (again === 'apply') {
             setLoaded(r);
             setDirty(null);
@@ -98,7 +119,13 @@ function useEditableFile(path: string, cwd: string) {
   };
 
   const save = async (): Promise<void> => {
-    if (loaded?.kind !== 'text' || !loaded.editable || dirty === null || !hasDirty) return;
+    if (
+      loaded?.kind !== 'text' ||
+      !loaded.editable ||
+      dirty === null ||
+      !hasDirty
+    )
+      return;
     const text = dirty;
     let diskMtime: number | null = null;
     try {
@@ -130,7 +157,15 @@ function useEditableFile(path: string, cwd: string) {
   return { loaded, dirty, setDirty, hasDirty, saveError, diskChanged, save };
 }
 
-function Note({ id, children, tone = 'muted' }: { id: string; children: React.ReactNode; tone?: 'muted' | 'error' | 'notice' }): React.ReactElement {
+function Note({
+  id,
+  children,
+  tone = 'muted',
+}: {
+  id: string;
+  children: React.ReactNode;
+  tone?: 'muted' | 'error' | 'notice';
+}): React.ReactElement {
   return (
     <div
       data-id={id}
@@ -139,7 +174,12 @@ function Note({ id, children, tone = 'muted' }: { id: string; children: React.Re
         lineHeight: 1.4,
         padding: tone === 'notice' ? '6px 10px' : 0,
         borderRadius: 8,
-        color: tone === 'error' ? v('del') : tone === 'notice' ? v('text') : v('muted'),
+        color:
+          tone === 'error'
+            ? v('del')
+            : tone === 'notice'
+              ? v('text')
+              : v('muted'),
         background: tone === 'notice' ? v('accentSoft') : 'transparent',
       }}
     >
@@ -148,7 +188,15 @@ function Note({ id, children, tone = 'muted' }: { id: string; children: React.Re
   );
 }
 
-function TextFile({ abs, cwd, onDirtyChange }: { abs: string; cwd: string; onDirtyChange: (dirty: boolean) => void }): React.ReactElement {
+function TextFile({
+  abs,
+  cwd,
+  onDirtyChange,
+}: {
+  abs: string;
+  cwd: string;
+  onDirtyChange: (dirty: boolean) => void;
+}): React.ReactElement {
   const mode = useHarnessMode();
   const f = useEditableFile(abs, cwd);
   const [views, setViews] = React.useState<FileViews | null>(null);
@@ -166,16 +214,31 @@ function TextFile({ abs, cwd, onDirtyChange }: { abs: string; cwd: string; onDir
 
   if (f.loaded === null) {
     return (
-      <div data-id="file-editor-loading" style={{ color: v('muted'), fontSize: 13 }}>
+      <div
+        data-id="file-editor-loading"
+        style={{ color: v('muted'), fontSize: 13 }}
+      >
         Loading...
       </div>
     );
   }
   if (f.loaded.kind === 'blocked') {
     return (
-      <div data-id="file-editor-blocked" style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'flex-start' }}>
-        <div style={{ fontSize: 15, fontWeight: 600 }}>Can't open this file here</div>
-        <div style={{ color: v('muted'), fontSize: 13.5 }}>{f.loaded.reason}</div>
+      <div
+        data-id="file-editor-blocked"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+          alignItems: 'flex-start',
+        }}
+      >
+        <div style={{ fontSize: 15, fontWeight: 600 }}>
+          Can't open this file here
+        </div>
+        <div style={{ color: v('muted'), fontSize: 13.5 }}>
+          {f.loaded.reason}
+        </div>
         <Button
           data-id="file-editor-open-in-studio"
           variant="secondary"
@@ -192,7 +255,9 @@ function TextFile({ abs, cwd, onDirtyChange }: { abs: string; cwd: string; onDir
   const json = view === 'tree' ? parseJson(text) : null;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 30 }}>
+      <div
+        style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 30 }}
+      >
         {views !== null && views.views.length > 1 && (
           <div data-id="file-views" style={{ display: 'flex', gap: 4 }}>
             {views.views.map((x) => (
@@ -213,7 +278,10 @@ function TextFile({ abs, cwd, onDirtyChange }: { abs: string; cwd: string; onDir
         )}
         <span style={{ flex: 1 }} />
         {f.hasDirty && (
-          <span data-id="file-editor-dirty" style={{ fontSize: 12.5, color: v('muted') }}>
+          <span
+            data-id="file-editor-dirty"
+            style={{ fontSize: 12.5, color: v('muted') }}
+          >
             Unsaved changes
           </span>
         )}
@@ -229,8 +297,12 @@ function TextFile({ abs, cwd, onDirtyChange }: { abs: string; cwd: string; onDir
           </Button>
         )}
       </div>
-      {f.loaded.lockNote !== null && <Note id="file-editor-locked">{f.loaded.lockNote}</Note>}
-      {views?.note !== undefined && <Note id="file-editor-json-note">{views.note}</Note>}
+      {f.loaded.lockNote !== null && (
+        <Note id="file-editor-locked">{f.loaded.lockNote}</Note>
+      )}
+      {views?.note !== undefined && (
+        <Note id="file-editor-json-note">{views.note}</Note>
+      )}
       {f.saveError !== null && (
         <Note id="file-editor-save-error" tone="error">
           {f.saveError}
@@ -238,17 +310,39 @@ function TextFile({ abs, cwd, onDirtyChange }: { abs: string; cwd: string; onDir
       )}
       {f.diskChanged && f.hasDirty && (
         <Note id="file-editor-disk-changed" tone="notice">
-          This file changed on disk. Your edits are kept; saving asks before it replaces the new version.
+          This file changed on disk. Your edits are kept; saving asks before it
+          replaces the new version.
         </Note>
       )}
       <div
         data-id="file-editor-body"
-        style={{ height: BODY_H, display: 'flex', flexDirection: 'column', minHeight: 0, border: `1px solid ${v('line')}`, borderRadius: 10, overflow: 'hidden', fontSize: 13 }}
+        style={{
+          height: BODY_H,
+          display: 'flex',
+          flexDirection: 'column',
+          minHeight: 0,
+          border: `1px solid ${v('line')}`,
+          borderRadius: 10,
+          overflow: 'hidden',
+          fontSize: 13,
+        }}
       >
         {view === 'preview' && <HtmlPreview path={abs} html={text} />}
         {view === 'tree' && json !== null && (
-          <div style={{ ...jsonTreeVars(mode === 'dark'), flex: 1, minHeight: 0, overflow: 'auto', padding: 12 }}>
-            {json.ok ? <JsonTree value={json.value} /> : <Note id="file-editor-json-invalid">{`This JSON does not parse right now: ${json.error}`}</Note>}
+          <div
+            style={{
+              ...jsonTreeVars(mode === 'dark'),
+              flex: 1,
+              minHeight: 0,
+              overflow: 'auto',
+              padding: 12,
+            }}
+          >
+            {json.ok ? (
+              <JsonTree value={json.value} />
+            ) : (
+              <Note id="file-editor-json-invalid">{`This JSON does not parse right now: ${json.error}`}</Note>
+            )}
           </div>
         )}
         {view === 'source' && (
@@ -273,7 +367,17 @@ function TextFile({ abs, cwd, onDirtyChange }: { abs: string; cwd: string; onDir
   );
 }
 
-export function FileEditorPopup({ abs, cwd, outside, onClose }: { abs: string; cwd: string; outside: boolean; onClose: () => void }): React.ReactElement {
+export function FileEditorPopup({
+  abs,
+  cwd,
+  outside,
+  onClose,
+}: {
+  abs: string;
+  cwd: string;
+  outside: boolean;
+  onClose: () => void;
+}): React.ReactElement {
   const mode = useHarnessMode();
   const router = useRouter();
   const name = abs.slice(abs.lastIndexOf('/') + 1);
@@ -305,17 +409,57 @@ export function FileEditorPopup({ abs, cwd, outside, onClose }: { abs: string; c
     );
   };
   return (
-    <Modal title={name} onClose={close} width={media ? 640 : 'min(1100px, calc(100vw - 2rem))'} data-id="file-preview-popup">
-      <div style={{ ...themeVars(mode), fontFamily: SANS, color: v('text'), display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div data-id="file-editor-path" title={abs} style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontFamily: MONO, fontSize: 12, color: v('muted'), minWidth: 0 }}>
-          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{abs}</span>
+    <Modal
+      title={name}
+      onClose={close}
+      width={media ? 640 : 'min(1100px, calc(100vw - 2rem))'}
+      data-id="file-preview-popup"
+    >
+      <div
+        style={{
+          ...themeVars(mode),
+          fontFamily: SANS,
+          color: v('text'),
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 10,
+        }}
+      >
+        <div
+          data-id="file-editor-path"
+          title={abs}
+          style={{
+            display: 'flex',
+            gap: 8,
+            alignItems: 'baseline',
+            fontFamily: MONO,
+            fontSize: 12,
+            color: v('muted'),
+            minWidth: 0,
+          }}
+        >
+          <span
+            style={{
+              flex: 1,
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {abs}
+          </span>
           {outside && (
             <span data-id="file-outside-repo" style={{ flexShrink: 0 }}>
               outside repo
             </span>
           )}
         </div>
-        {media ? <FilePreview path={abs} kind={kind} /> : <TextFile abs={abs} cwd={cwd} onDirtyChange={onDirtyChange} />}
+        {media ? (
+          <FilePreview path={abs} kind={kind} />
+        ) : (
+          <TextFile abs={abs} cwd={cwd} onDirtyChange={onDirtyChange} />
+        )}
       </div>
     </Modal>
   );

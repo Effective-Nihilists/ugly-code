@@ -11,11 +11,20 @@ import {
 } from '../../../shared/harness/folderSchemas';
 import { ensureIndexTask, INDEX_TASK_ID } from './indexClient';
 
-export type FolderListing = Exclude<z.infer<typeof ListDirReplySchema>, { error: string }>;
+export type FolderListing = Exclude<
+  z.infer<typeof ListDirReplySchema>,
+  { error: string }
+>;
 
-async function call<S extends z.ZodType>(schema: S, method: string, payload: unknown): Promise<z.infer<S>> {
+async function call<S extends z.ZodType>(
+  schema: S,
+  method: string,
+  payload: unknown,
+): Promise<z.infer<S>> {
   await ensureIndexTask();
-  const r = schema.safeParse(await native.task.call(INDEX_TASK_ID, method, payload));
+  const r = schema.safeParse(
+    await native.task.call(INDEX_TASK_ID, method, payload),
+  );
   if (!r.success) {
     console.error(`harness-index: malformed ${method} reply`, r.error.message);
     throw new Error(`The session index sent a malformed ${method} reply.`);

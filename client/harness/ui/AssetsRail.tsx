@@ -14,10 +14,17 @@ export const THUMB_MAX_BYTES = 2 * 1024 * 1024;
 const thumbSlot = createLimiter(2);
 
 /** Load a thumbnail only once visible, two reads at a time, images up to 2 MB. */
-function useThumb(path: string): { url: string | null; ready: boolean; ref: React.RefObject<HTMLElement | null> } {
+function useThumb(path: string): {
+  url: string | null;
+  ready: boolean;
+  ref: React.RefObject<HTMLElement | null>;
+} {
   const ref = React.useRef<HTMLElement | null>(null);
   const [visible, setVisible] = React.useState(false);
-  const [state, setState] = React.useState<{ url: string | null; ready: boolean }>({ url: null, ready: false });
+  const [state, setState] = React.useState<{
+    url: string | null;
+    ready: boolean;
+  }>({ url: null, ready: false });
   React.useEffect(() => {
     const el = ref.current;
     if (el === null) return;
@@ -56,7 +63,13 @@ function useThumb(path: string): { url: string | null; ready: boolean; ref: Reac
   return { ...state, ref };
 }
 
-function Thumb({ asset, cwd }: { asset: Asset; cwd: string }): React.ReactElement {
+function Thumb({
+  asset,
+  cwd,
+}: {
+  asset: Asset;
+  cwd: string;
+}): React.ReactElement {
   const open = useOpenFile(cwd);
   const { url, ready, ref: tileRef } = useThumb(asset.path);
   const ref = React.useRef(false);
@@ -76,16 +89,48 @@ function Thumb({ asset, cwd }: { asset: Asset; cwd: string }): React.ReactElemen
           ref.current = false;
           open(asset.path, mod);
         }}
-        style={{ borderRadius: 10, overflow: 'hidden', background: v('raised'), aspectRatio: '1 / 1', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}
+        style={{
+          borderRadius: 10,
+          overflow: 'hidden',
+          background: v('raised'),
+          aspectRatio: '1 / 1',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          position: 'relative',
+        }}
       >
         {url !== null ? (
-          <img alt="" src={url} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          <img
+            alt=""
+            src={url}
+            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+          />
         ) : (
-          <span style={{ fontSize: 11, color: v('muted'), padding: 6, textAlign: 'center', overflowWrap: 'anywhere' }}>
+          <span
+            style={{
+              fontSize: 11,
+              color: v('muted'),
+              padding: 6,
+              textAlign: 'center',
+              overflowWrap: 'anywhere',
+            }}
+          >
             {!ready ? '' : asset.path.slice(asset.path.lastIndexOf('/') + 1)}
           </span>
         )}
-        <span style={{ position: 'absolute', left: 6, bottom: 6, fontSize: 10.5, padding: '1px 6px', borderRadius: 6, background: v('surface'), color: v('muted') }}>
+        <span
+          style={{
+            position: 'absolute',
+            left: 6,
+            bottom: 6,
+            fontSize: 10.5,
+            padding: '1px 6px',
+            borderRadius: 6,
+            background: v('surface'),
+            color: v('muted'),
+          }}
+        >
           {asset.change}
         </span>
       </Pressable>
@@ -93,38 +138,88 @@ function Thumb({ asset, cwd }: { asset: Asset; cwd: string }): React.ReactElemen
   );
 }
 
-function FileRow({ asset, cwd }: { asset: Asset; cwd: string }): React.ReactElement {
+function FileRow({
+  asset,
+  cwd,
+}: {
+  asset: Asset;
+  cwd: string;
+}): React.ReactElement {
   const name = asset.path.slice(asset.path.lastIndexOf('/') + 1);
-  const tag: React.CSSProperties = { fontSize: 11, flexShrink: 0, whiteSpace: 'nowrap' };
+  const tag: React.CSSProperties = {
+    fontSize: 11,
+    flexShrink: 0,
+    whiteSpace: 'nowrap',
+  };
   return (
-    <div data-id={`asset-${asset.path}`} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', minWidth: 0 }}>
+    <div
+      data-id={`asset-${asset.path}`}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 8,
+        padding: '6px 0',
+        minWidth: 0,
+      }}
+    >
       <span style={{ flex: 1, minWidth: 0 }}>
         <FileLink path={asset.path} cwd={cwd} label={name} row />
       </span>
       {!asset.insideRepo && (
-        <span data-id="asset-outside" style={{ ...tag, color: v('muted'), opacity: 0.8 }}>
+        <span
+          data-id="asset-outside"
+          style={{ ...tag, color: v('muted'), opacity: 0.8 }}
+        >
           outside repo
         </span>
       )}
-      <span style={{ ...tag, color: asset.change === 'new' ? v('ok') : v('muted') }}>{asset.change}</span>
+      <span
+        style={{ ...tag, color: asset.change === 'new' ? v('ok') : v('muted') }}
+      >
+        {asset.change}
+      </span>
     </div>
   );
 }
 
-export function AssetsList({ assets, cwd }: { assets: Asset[]; cwd: string }): React.ReactElement {
+export function AssetsList({
+  assets,
+  cwd,
+}: {
+  assets: Asset[];
+  cwd: string;
+}): React.ReactElement {
   const images = assets.filter((a) => a.kind === 'image' && a.insideRepo);
   const others = assets.filter((a) => !(a.kind === 'image' && a.insideRepo));
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, fontFamily: SANS }}>
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 14,
+        fontFamily: SANS,
+      }}
+    >
       {images.length > 0 && (
-        <div data-id="assets-images" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        <div
+          data-id="assets-images"
+          style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}
+        >
           {images.map((a) => (
             <Thumb key={a.path} asset={a} cwd={cwd} />
           ))}
         </div>
       )}
       {others.length > 0 && (
-        <div data-id="assets-files" style={{ display: 'flex', flexDirection: 'column', fontSize: 13, fontFamily: MONO }}>
+        <div
+          data-id="assets-files"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            fontSize: 13,
+            fontFamily: MONO,
+          }}
+        >
           {others.map((a) => (
             <FileRow key={a.path} asset={a} cwd={cwd} />
           ))}
@@ -134,10 +229,23 @@ export function AssetsList({ assets, cwd }: { assets: Asset[]; cwd: string }): R
   );
 }
 
-function RailPopup({ assets, cwd, onClose }: { assets: Asset[]; cwd: string; onClose: () => void }): React.ReactElement {
+function RailPopup({
+  assets,
+  cwd,
+  onClose,
+}: {
+  assets: Asset[];
+  cwd: string;
+  onClose: () => void;
+}): React.ReactElement {
   const mode = useHarnessMode();
   return (
-    <Modal title={`Files (${assets.length})`} onClose={onClose} width={420} data-id="assets-popup">
+    <Modal
+      title={`Files (${assets.length})`}
+      onClose={onClose}
+      width={420}
+      data-id="assets-popup"
+    >
       <div style={{ ...themeVars(mode), color: v('text') }}>
         <AssetsList assets={assets} cwd={cwd} />
       </div>
@@ -145,7 +253,15 @@ function RailPopup({ assets, cwd, onClose }: { assets: Asset[]; cwd: string; onC
   );
 }
 
-export function AssetsRail({ assets, cwd, compact }: { assets: Asset[]; cwd: string; compact: boolean }): React.ReactElement | null {
+export function AssetsRail({
+  assets,
+  cwd,
+  compact,
+}: {
+  assets: Asset[];
+  cwd: string;
+  compact: boolean;
+}): React.ReactElement | null {
   const router = useRouter();
   if (assets.length === 0) return null;
   if (compact) {
@@ -175,9 +291,23 @@ export function AssetsRail({ assets, cwd, compact }: { assets: Asset[]; cwd: str
   return (
     <aside
       data-id="assets-rail"
-      style={{ width: 280, flexShrink: 0, overflowY: 'auto', padding: '22px 20px', borderLeft: `1px solid ${v('line')}`, boxSizing: 'border-box' }}
+      style={{
+        width: 280,
+        flexShrink: 0,
+        overflowY: 'auto',
+        padding: '22px 20px',
+        borderLeft: `1px solid ${v('line')}`,
+        boxSizing: 'border-box',
+      }}
     >
-      <div style={{ fontSize: 12.5, fontWeight: 600, color: v('muted'), marginBottom: 12 }}>{`Files (${assets.length})`}</div>
+      <div
+        style={{
+          fontSize: 12.5,
+          fontWeight: 600,
+          color: v('muted'),
+          marginBottom: 12,
+        }}
+      >{`Files (${assets.length})`}</div>
       <AssetsList assets={assets} cwd={cwd} />
     </aside>
   );

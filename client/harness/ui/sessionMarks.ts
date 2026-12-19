@@ -12,34 +12,64 @@ export interface SeenState {
 export type RowMark = 'needs_you' | 'working' | 'new' | null;
 
 /** When the session last finished a turn: its live proxy's last turn end, else the transcript's mtime. */
-export function lastFinishedAt(row: SessionRow, live: LiveStatus | undefined): number {
+export function lastFinishedAt(
+  row: SessionRow,
+  live: LiveStatus | undefined,
+): number {
   return live?.lastTurnEndedAt ?? row.lastActive;
 }
 
 /** Finished since you last looked, and not working or waiting on you now. False until seen state loads. */
-export function isNew(row: SessionRow, live: LiveStatus | undefined, seen: SeenState | null): boolean {
+export function isNew(
+  row: SessionRow,
+  live: LiveStatus | undefined,
+  seen: SeenState | null,
+): boolean {
   if (seen === null) return false;
   if (row.status === 'working' || row.status === 'needs_you') return false;
   const lastSeen = Math.max(seen.since, seen.seen[row.sessionId] ?? -Infinity);
   return lastFinishedAt(row, live) > lastSeen;
 }
 
-export function newSessionIds(rows: SessionRow[], live: LiveStatus[], seen: SeenState | null): Set<string> {
+export function newSessionIds(
+  rows: SessionRow[],
+  live: LiveStatus[],
+  seen: SeenState | null,
+): Set<string> {
   const byId = new Map(live.map((l) => [l.sessionId, l]));
-  return new Set(rows.filter((r) => isNew(r, byId.get(r.sessionId), seen)).map((r) => r.sessionId));
+  return new Set(
+    rows
+      .filter((r) => isNew(r, byId.get(r.sessionId), seen))
+      .map((r) => r.sessionId),
+  );
 }
 
-export function rowMark(status: SessionRow['status'], unseen: boolean): RowMark {
+export function rowMark(
+  status: SessionRow['status'],
+  unseen: boolean,
+): RowMark {
   if (status === 'needs_you') return 'needs_you';
   if (status === 'working') return 'working';
   return unseen ? 'new' : null;
 }
 
 /** Favorites first, then most recent activity; filtered by title or folder. */
-export function panelOrder(rows: SessionRow[], favorites: ReadonlySet<string>, query: string): SessionRow[] {
+export function panelOrder(
+  rows: SessionRow[],
+  favorites: ReadonlySet<string>,
+  query: string,
+): SessionRow[] {
   const q = query.trim().toLowerCase();
   const hit = rows
-    .filter((r) => q === '' || r.title.toLowerCase().includes(q) || r.cwd.toLowerCase().includes(q))
+    .filter(
+      (r) =>
+        q === '' ||
+        r.title.toLowerCase().includes(q) ||
+        r.cwd.toLowerCase().includes(q),
+    )
     .sort((a, b) => b.lastActive - a.lastActive);
-  return [...hit.filter((r) => favorites.has(r.sessionId)), ...hit.filter((r) => !favorites.has(r.sessionId))];
+  return [
+    ...hit.filter((r) => favorites.has(r.sessionId)),
+    ...hit.filter((r) => !favorites.has(r.sessionId)),
+  ];
 }

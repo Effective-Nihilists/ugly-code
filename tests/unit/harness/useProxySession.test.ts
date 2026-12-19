@@ -14,26 +14,56 @@ import type { ProxyEvent, ProxySnapshot } from '../../../shared/harness/types';
 
 function snap(over: Partial<ProxySnapshot> = {}): ProxySnapshot {
   return {
-    sessionId: 's1', cwd: '/r', harness: 'claude', state: 'idle', items: [], pending: [],
-    streamingText: '', usage: {}, slashCommands: [], model: 'm', turn: 0, queued: [], ...over,
+    sessionId: 's1',
+    cwd: '/r',
+    harness: 'claude',
+    state: 'idle',
+    items: [],
+    pending: [],
+    streamingText: '',
+    usage: {},
+    slashCommands: [],
+    model: 'm',
+    turn: 0,
+    queued: [],
+    ...over,
   };
 }
 
 function fakeHandle(attach: () => Promise<ProxySnapshot>) {
   let listener: ((e: ProxyEvent) => void) | null = null;
-  const unsub = vi.fn(() => { listener = null; });
+  const unsub = vi.fn(() => {
+    listener = null;
+  });
   const handle: ProxyHandle = {
     id: 'harness:claude:s1',
     attach: vi.fn(attach),
-    onEvent: vi.fn((cb) => { listener = cb; return unsub; }),
+    onEvent: vi.fn((cb) => {
+      listener = cb;
+      return unsub;
+    }),
     send: vi.fn(async () => ({ queued: false })),
     answer: vi.fn(async () => ({ ok: true })),
     interrupt: vi.fn(async () => []),
     setModel: vi.fn(async () => undefined),
-    undoTurn: vi.fn(async () => ({ recoveryRef: 'r', restored: [], deleted: [], skipped: [] })),
-    undoPreview: vi.fn(async (turn: number) => ({ turn, files: [], skipped: [] })),
+    undoTurn: vi.fn(async () => ({
+      recoveryRef: 'r',
+      restored: [],
+      deleted: [],
+      skipped: [],
+    })),
+    undoPreview: vi.fn(async (turn: number) => ({
+      turn,
+      files: [],
+      skipped: [],
+    })),
     recoveries: vi.fn(async () => []),
-    restoreRecovery: vi.fn(async () => ({ recoveryRef: 'r', restored: [], deleted: [], skipped: [] })),
+    restoreRecovery: vi.fn(async () => ({
+      recoveryRef: 'r',
+      restored: [],
+      deleted: [],
+      skipped: [],
+    })),
     ping: vi.fn(async () => undefined),
     stop: vi.fn(async () => undefined),
     subagent: vi.fn(async () => []),
@@ -42,7 +72,10 @@ function fakeHandle(attach: () => Promise<ProxySnapshot>) {
   return { handle, emit: (e: ProxyEvent) => listener?.(e), unsub };
 }
 
-function setup(h: ReturnType<typeof fakeHandle>, over: Partial<SessionDeps> = {}) {
+function setup(
+  h: ReturnType<typeof fakeHandle>,
+  over: Partial<SessionDeps> = {},
+) {
   const views: SessionView[] = [];
   const deps: SessionDeps = {
     openProxy: vi.fn(async () => h.handle),
@@ -52,19 +85,39 @@ function setup(h: ReturnType<typeof fakeHandle>, over: Partial<SessionDeps> = {}
   return { views, deps, last: () => views[views.length - 1] };
 }
 
-const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+const flush = async () => {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+};
 
-beforeEach(() => { vi.useFakeTimers(); });
-afterEach(() => { vi.useRealTimers(); });
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('createSessionController', () => {
   it('a session with a transcript opens through a resuming proxy', async () => {
-    const h = fakeHandle(async () => snap({ items: [{ kind: 'user', id: 'u1', turn: 1, text: 'from the terminal' }], turn: 1 }));
+    const h = fakeHandle(async () =>
+      snap({
+        items: [{ kind: 'user', id: 'u1', turn: 1, text: 'from the terminal' }],
+        turn: 1,
+      }),
+    );
     const s = setup(h);
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: true }, s.deps, (v) => s.views.push(v));
+    const c = createSessionController(
+      { sessionId: 's1', cwd: '/r', resume: true },
+      s.deps,
+      (v) => s.views.push(v),
+    );
     c.start();
     await flush();
-    expect(s.deps.openProxy).toHaveBeenCalledWith({ sessionId: 's1', cwd: '/r', resume: true, claudePath: '/bin/claude' });
+    expect(s.deps.openProxy).toHaveBeenCalledWith({
+      sessionId: 's1',
+      cwd: '/r',
+      resume: true,
+      claudePath: '/bin/claude',
+    });
     expect(s.last().handle).toBe(h.handle);
     expect(s.last().snap?.items).toHaveLength(1);
     c.dispose();
@@ -74,18 +127,38 @@ describe('createSessionController', () => {
     const h = fakeHandle(async () => snap());
     let looking = true;
     let changed: (() => void) | null = null;
-    const s = setup(h, { looking: { now: () => looking, subscribe: (cb) => { changed = cb; return () => { changed = null; }; } } });
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: true }, s.deps, (v) => s.views.push(v));
+    const s = setup(h, {
+      looking: {
+        now: () => looking,
+        subscribe: (cb) => {
+          changed = cb;
+          return () => {
+            changed = null;
+          };
+        },
+      },
+    });
+    const c = createSessionController(
+      { sessionId: 's1', cwd: '/r', resume: true },
+      s.deps,
+      (v) => s.views.push(v),
+    );
     c.start();
     await flush();
     expect(h.handle.ping).toHaveBeenCalledTimes(1);
-    expect(h.handle.ping).toHaveBeenLastCalledWith({ viewerId: expect.any(String) as string, visible: true });
+    expect(h.handle.ping).toHaveBeenLastCalledWith({
+      viewerId: expect.any(String) as string,
+      visible: true,
+    });
     await vi.advanceTimersByTimeAsync(30_000);
     expect(h.handle.ping).toHaveBeenCalledTimes(3);
     looking = false;
     changed?.();
     expect(h.handle.ping).toHaveBeenCalledTimes(4);
-    expect(h.handle.ping).toHaveBeenLastCalledWith({ viewerId: expect.any(String) as string, visible: false });
+    expect(h.handle.ping).toHaveBeenLastCalledWith({
+      viewerId: expect.any(String) as string,
+      visible: false,
+    });
     c.dispose();
     expect(changed).toBeNull();
     await vi.advanceTimersByTimeAsync(120_000);
@@ -93,16 +166,38 @@ describe('createSessionController', () => {
   });
 
   it('live session attaches and applies events in order', async () => {
-    const h = fakeHandle(async () => snap({ items: [{ kind: 'user', id: 'u1', turn: 1, text: 'go' }], turn: 1 }));
+    const h = fakeHandle(async () =>
+      snap({
+        items: [{ kind: 'user', id: 'u1', turn: 1, text: 'go' }],
+        turn: 1,
+      }),
+    );
     const s = setup(h);
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: false }, s.deps, (v) => s.views.push(v));
+    const c = createSessionController(
+      { sessionId: 's1', cwd: '/r', resume: false },
+      s.deps,
+      (v) => s.views.push(v),
+    );
     c.start();
     await flush();
-    expect(s.deps.openProxy).toHaveBeenCalledWith({ sessionId: 's1', cwd: '/r', resume: false, claudePath: '/bin/claude' });
-    h.emit({ type: 'items', items: [{ kind: 'assistant', id: 'a1', turn: 1, text: 'one' }] });
-    h.emit({ type: 'items', items: [{ kind: 'assistant', id: 'a1', turn: 1, text: 'one two' }] });
+    expect(s.deps.openProxy).toHaveBeenCalledWith({
+      sessionId: 's1',
+      cwd: '/r',
+      resume: false,
+      claudePath: '/bin/claude',
+    });
+    h.emit({
+      type: 'items',
+      items: [{ kind: 'assistant', id: 'a1', turn: 1, text: 'one' }],
+    });
+    h.emit({
+      type: 'items',
+      items: [{ kind: 'assistant', id: 'a1', turn: 1, text: 'one two' }],
+    });
     h.emit({ type: 'state', state: 'running' });
-    expect(s.last().snap?.items.map((i) => (i.kind === 'assistant' ? i.text : i.id))).toEqual(['u1', 'one two']);
+    expect(
+      s.last().snap?.items.map((i) => (i.kind === 'assistant' ? i.text : i.id)),
+    ).toEqual(['u1', 'one two']);
     expect(s.last().snap?.state).toBe('running');
     c.dispose();
     expect(h.unsub).toHaveBeenCalled();
@@ -110,16 +205,28 @@ describe('createSessionController', () => {
 
   it('sub-agent events neither trigger a re-attach nor change the snapshot', async () => {
     const h = fakeHandle(async () => {
-      h.emit({ type: 'subItems', toolUseId: 'T1', items: [{ kind: 'assistant', id: 'x', turn: 0, text: 'sub' }] });
+      h.emit({
+        type: 'subItems',
+        toolUseId: 'T1',
+        items: [{ kind: 'assistant', id: 'x', turn: 0, text: 'sub' }],
+      });
       return snap();
     });
     const s = setup(h);
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: true }, s.deps, (v) => s.views.push(v));
+    const c = createSessionController(
+      { sessionId: 's1', cwd: '/r', resume: true },
+      s.deps,
+      (v) => s.views.push(v),
+    );
     c.start();
     await flush();
     expect(h.handle.attach).toHaveBeenCalledTimes(1);
     const before = s.views.length;
-    h.emit({ type: 'subItems', toolUseId: 'T1', items: [{ kind: 'assistant', id: 'y', turn: 0, text: 'sub' }] });
+    h.emit({
+      type: 'subItems',
+      toolUseId: 'T1',
+      items: [{ kind: 'assistant', id: 'y', turn: 0, text: 'sub' }],
+    });
     expect(s.views.length).toBe(before);
     expect(s.last().snap?.items).toEqual([]);
     c.dispose();
@@ -128,10 +235,29 @@ describe('createSessionController', () => {
   it('a nested sub-agent card in subItems updates nestedAgents', async () => {
     const h = fakeHandle(async () => snap());
     const s = setup(h);
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: true }, s.deps, (v) => s.views.push(v));
+    const c = createSessionController(
+      { sessionId: 's1', cwd: '/r', resume: true },
+      s.deps,
+      (v) => s.views.push(v),
+    );
     c.start();
     await flush();
-    h.emit({ type: 'subItems', toolUseId: 'T1', items: [{ kind: 'subagent', id: 'T2', turn: 0, description: 'Inner', prompt: 'p', background: false, status: 'running', toolUses: 0 }] });
+    h.emit({
+      type: 'subItems',
+      toolUseId: 'T1',
+      items: [
+        {
+          kind: 'subagent',
+          id: 'T2',
+          turn: 0,
+          description: 'Inner',
+          prompt: 'p',
+          background: false,
+          status: 'running',
+          toolUses: 0,
+        },
+      ],
+    });
     expect(s.last().snap?.nestedAgents?.map((a) => a.id)).toEqual(['T2']);
     c.dispose();
   });
@@ -146,10 +272,17 @@ describe('createSessionController', () => {
         h.emit({ type: 'state', state: 'running' });
         return snap({ state: 'idle' });
       }
-      return snap({ state: 'running', items: [{ kind: 'assistant', id: 'a', turn: 1, text: 'x' }] });
+      return snap({
+        state: 'running',
+        items: [{ kind: 'assistant', id: 'a', turn: 1, text: 'x' }],
+      });
     });
     const s = setup(h);
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: true }, s.deps, (v) => s.views.push(v));
+    const c = createSessionController(
+      { sessionId: 's1', cwd: '/r', resume: true },
+      s.deps,
+      (v) => s.views.push(v),
+    );
     c.start();
     await flush();
     expect(h.handle.attach).toHaveBeenCalledTimes(2);
@@ -164,12 +297,27 @@ describe('createSessionController', () => {
       n++;
       // every attach races an event, so the limit is reached
       h.emit({ type: 'state', state: 'running' });
-      h.emit({ type: 'pending', pending: [{ id: 'old', toolName: 'Bash', input: {}, askedAt: 1, canAlwaysAllow: false }] });
+      h.emit({
+        type: 'pending',
+        pending: [
+          {
+            id: 'old',
+            toolName: 'Bash',
+            input: {},
+            askedAt: 1,
+            canAlwaysAllow: false,
+          },
+        ],
+      });
       h.emit({ type: 'usage', usage: { weekPct: 5 } });
       return snap({ state: 'idle', turn: n });
     });
     const s = setup(h);
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: true }, s.deps, (v) => s.views.push(v));
+    const c = createSessionController(
+      { sessionId: 's1', cwd: '/r', resume: true },
+      s.deps,
+      (v) => s.views.push(v),
+    );
     c.start();
     await flush();
     expect(s.last().snap?.state).toBe('idle');
@@ -181,7 +329,11 @@ describe('createSessionController', () => {
   it('dispose before openProxy resolves unsubscribes nothing and never publishes', async () => {
     const h = fakeHandle(async () => snap());
     const s = setup(h);
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: true }, s.deps, (v) => s.views.push(v));
+    const c = createSessionController(
+      { sessionId: 's1', cwd: '/r', resume: true },
+      s.deps,
+      (v) => s.views.push(v),
+    );
     c.start();
     c.dispose();
     const before = s.views.length;
@@ -191,14 +343,33 @@ describe('createSessionController', () => {
   });
 
   it('answer from the card calls handle.answer with the approval id', async () => {
-    const h = fakeHandle(async () => snap({ pending: [{ id: 'ap1', toolName: 'Bash', input: { command: 'ls' }, askedAt: 1, canAlwaysAllow: true }], state: 'needs_you' }));
+    const h = fakeHandle(async () =>
+      snap({
+        pending: [
+          {
+            id: 'ap1',
+            toolName: 'Bash',
+            input: { command: 'ls' },
+            askedAt: 1,
+            canAlwaysAllow: true,
+          },
+        ],
+        state: 'needs_you',
+      }),
+    );
     const s = setup(h);
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: true }, s.deps, (v) => s.views.push(v));
+    const c = createSessionController(
+      { sessionId: 's1', cwd: '/r', resume: true },
+      s.deps,
+      (v) => s.views.push(v),
+    );
     c.start();
     await flush();
     const view = s.last();
     expect(view.snap?.pending[0].id).toBe('ap1');
-    await view.handle?.answer(view.snap?.pending[0].id ?? '', { behavior: 'allow' });
+    await view.handle?.answer(view.snap?.pending[0].id ?? '', {
+      behavior: 'allow',
+    });
     expect(h.handle.answer).toHaveBeenCalledWith('ap1', { behavior: 'allow' });
     c.dispose();
   });
@@ -206,7 +377,11 @@ describe('createSessionController', () => {
   it('reports an error instead of throwing when the proxy cannot open', async () => {
     const h = fakeHandle(async () => snap());
     const s = setup(h, { claudePath: vi.fn(async () => null) });
-    const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: true }, s.deps, (v) => s.views.push(v));
+    const c = createSessionController(
+      { sessionId: 's1', cwd: '/r', resume: true },
+      s.deps,
+      (v) => s.views.push(v),
+    );
     c.start();
     await flush();
     expect(s.last().error).toMatch(/Claude Code/);

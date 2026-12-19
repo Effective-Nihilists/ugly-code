@@ -16,13 +16,50 @@ const SNAPSHOT = {
   harness: 'claude',
   state: 'needs_you',
   items: [
-    { kind: 'user', id: 'u1', turn: 1, text: 'Dedupe Meta leads by phone number.' },
-    { kind: 'assistant', id: 'a1', turn: 1, text: 'I added a check in dedupe.ts and call it from metaWebhook.ts.' },
-    { kind: 'tool', id: 't1', turn: 1, name: 'Edit', input: { file_path: 'server/leads/dedupe.ts' }, status: 'done', paths: ['server/leads/dedupe.ts'] },
-    { kind: 'assistant', id: 'a3', turn: 1, text: 'Never touch /etc/passwd, ../x.ts or ~/.ssh/id_rsa.' },
-    { kind: 'turnEnd', id: 'e1', turn: 1, summary: 'new leads are matched by phone before saving.', paths: ['server/leads/dedupe.ts', 'server/leads/metaWebhook.ts'] },
+    {
+      kind: 'user',
+      id: 'u1',
+      turn: 1,
+      text: 'Dedupe Meta leads by phone number.',
+    },
+    {
+      kind: 'assistant',
+      id: 'a1',
+      turn: 1,
+      text: 'I added a check in dedupe.ts and call it from metaWebhook.ts.',
+    },
+    {
+      kind: 'tool',
+      id: 't1',
+      turn: 1,
+      name: 'Edit',
+      input: { file_path: 'server/leads/dedupe.ts' },
+      status: 'done',
+      paths: ['server/leads/dedupe.ts'],
+    },
+    {
+      kind: 'assistant',
+      id: 'a3',
+      turn: 1,
+      text: 'Never touch /etc/passwd, ../x.ts or ~/.ssh/id_rsa.',
+    },
+    {
+      kind: 'turnEnd',
+      id: 'e1',
+      turn: 1,
+      summary: 'new leads are matched by phone before saving.',
+      paths: ['server/leads/dedupe.ts', 'server/leads/metaWebhook.ts'],
+    },
   ],
-  pending: [{ id: 'ap1', toolName: 'Bash', input: { command: 'pnpm run test:e2e -- tests/leads.spec.ts' }, askedAt: Date.now() - 4 * 60_000, canAlwaysAllow: true }],
+  pending: [
+    {
+      id: 'ap1',
+      toolName: 'Bash',
+      input: { command: 'pnpm run test:e2e -- tests/leads.spec.ts' },
+      askedAt: Date.now() - 4 * 60_000,
+      canAlwaysAllow: true,
+    },
+  ],
   streamingText: '',
   usage: { weekPct: 78, contextPct: 42 },
   slashCommands: ['compact', 'clear', 'review'],
@@ -32,7 +69,15 @@ const SNAPSHOT = {
 };
 
 // A session started outside ugly-code (e.g. `claude` in a terminal): on disk, no proxy of ours.
-const OUTSIDE_ROW = { sessionId: 'term-3', harness: 'claude', title: 'Studio sync', cwd: '/w/ugly-studio', lastActive: Date.now(), diskBytes: 1000, status: 'not_running' };
+const OUTSIDE_ROW = {
+  sessionId: 'term-3',
+  harness: 'claude',
+  title: 'Studio sync',
+  cwd: '/w/ugly-studio',
+  lastActive: Date.now(),
+  diskBytes: 1000,
+  status: 'not_running',
+};
 
 const DIFF = [
   'diff --git a/server/leads/dedupe.ts b/server/leads/dedupe.ts',
@@ -51,22 +96,36 @@ const DIFF = [
   '',
 ].join('\n');
 
-const CODE = ['export function dedupe(leads) {', '  const seen = new Set();', '  return leads.filter((l) => !seen.has(l.phone));', '}', ''].join('\n');
+const CODE = [
+  'export function dedupe(leads) {',
+  '  const seen = new Set();',
+  '  return leads.filter((l) => !seen.has(l.phone));',
+  '}',
+  '',
+].join('\n');
 
 async function installScriptedNative(page: Page): Promise<void> {
   await page.addInitScript(
     ([snapshot, taskId, sid, outsideRow, diffText, codeText]) => {
       const w = window as unknown as Record<string, unknown>;
-      w['__AUTH_TOKEN__'] = 'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
+      w['__AUTH_TOKEN__'] =
+        'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
       const calls: { channel: string; payload: unknown }[] = [];
       w['__nativeCalls'] = calls;
       const subs = new Map<string, ((d: unknown) => void)[]>();
       const emit = (e: unknown): void => {
-        for (const cb of subs.get(`task.event:${taskId}`) ?? []) cb({ event: 'proxy', data: e });
+        for (const cb of subs.get(`task.event:${taskId}`) ?? [])
+          cb({ event: 'proxy', data: e });
       };
       w['__emit'] = emit;
-      const answered = (): boolean => sessionStorage.getItem('answered') === '1';
-      const started = (): { id: string; status: string; entry: string; kind: string }[] => {
+      const answered = (): boolean =>
+        sessionStorage.getItem('answered') === '1';
+      const started = (): {
+        id: string;
+        status: string;
+        entry: string;
+        kind: string;
+      }[] => {
         const raw = sessionStorage.getItem('tasks');
         return raw === null ? [] : JSON.parse(raw);
       };
@@ -75,23 +134,44 @@ async function installScriptedNative(page: Page): Promise<void> {
         subscribe: (channel: string, cb: (d: unknown) => void) => {
           subs.set(channel, [...(subs.get(channel) ?? []), cb]);
           return () => {
-            subs.set(channel, (subs.get(channel) ?? []).filter((x) => x !== cb));
+            subs.set(
+              channel,
+              (subs.get(channel) ?? []).filter((x) => x !== cb),
+            );
           };
         },
-        invoke: (channel: string, payload: { id?: string; method?: string; payload?: { approvalId?: string } }) => {
+        invoke: (
+          channel: string,
+          payload: {
+            id?: string;
+            method?: string;
+            payload?: { approvalId?: string };
+          },
+        ) => {
           calls.push({ channel, payload });
-          if (channel === 'permissions.query') return Promise.resolve({ granted: { fs: 'granted', process: 'granted', terminal: 'granted' } });
+          if (channel === 'permissions.query')
+            return Promise.resolve({
+              granted: {
+                fs: 'granted',
+                process: 'granted',
+                terminal: 'granted',
+              },
+            });
           if (channel === 'fs.readFileBytes') {
             const path = (payload as unknown as { path: string }).path;
             // metaWebhook.ts stands in for a binary file; everything else is a small source file.
-            if (path.endsWith('crlf.ts')) return Promise.resolve({ data: 'a\r\nb\r\n' });
-            if (path.endsWith('metaWebhook.ts')) return Promise.resolve({ data: 'ab\u0000cd' });
+            if (path.endsWith('crlf.ts'))
+              return Promise.resolve({ data: 'a\r\nb\r\n' });
+            if (path.endsWith('metaWebhook.ts'))
+              return Promise.resolve({ data: 'ab\u0000cd' });
             return Promise.resolve({ data: codeText });
           }
           if (channel === 'fs.realpath') {
             // A folder called linkout is a symlink that leads outside the project.
             const path = (payload as unknown as { path: string }).path;
-            return Promise.resolve({ path: path.includes('/linkout') ? '/elsewhere/secret' : path });
+            return Promise.resolve({
+              path: path.includes('/linkout') ? '/elsewhere/secret' : path,
+            });
           }
           if (channel === 'fs.readdir') {
             return Promise.resolve({
@@ -103,35 +183,94 @@ async function installScriptedNative(page: Page): Promise<void> {
               ],
             });
           }
-          if (channel === 'fs.stat') return Promise.resolve({ size: 1, isDirectory: false, isFile: true, mtimeMs: Number(sessionStorage.getItem('mtime') ?? '1') });
-          if (channel === 'task.enum') return Promise.resolve({ tasks: started() });
+          if (channel === 'fs.stat')
+            return Promise.resolve({
+              size: 1,
+              isDirectory: false,
+              isFile: true,
+              mtimeMs: Number(sessionStorage.getItem('mtime') ?? '1'),
+            });
+          if (channel === 'task.enum')
+            return Promise.resolve({ tasks: started() });
           if (channel === 'task.stop') {
-            sessionStorage.setItem('tasks', JSON.stringify(started().filter((t) => t.id !== payload.id)));
+            sessionStorage.setItem(
+              'tasks',
+              JSON.stringify(started().filter((t) => t.id !== payload.id)),
+            );
             return Promise.resolve({ stopped: true });
           }
-          if (channel === 'terminal.open') return Promise.resolve({ id: 'term-1' });
+          if (channel === 'terminal.open')
+            return Promise.resolve({ id: 'term-1' });
           if (channel === 'task.start') {
-            const p = payload as unknown as { id: string; entry: string; kind: string };
+            const p = payload as unknown as {
+              id: string;
+              entry: string;
+              kind: string;
+            };
             const all = started().filter((t) => t.id !== p.id);
-            all.push({ id: p.id, status: 'running', entry: p.entry, kind: p.kind });
+            all.push({
+              id: p.id,
+              status: 'running',
+              entry: p.entry,
+              kind: p.kind,
+            });
             sessionStorage.setItem('tasks', JSON.stringify(all));
             return Promise.resolve({ id: p.id });
           }
           if (channel === 'task.call' && payload.id === taskId) {
-            if (payload.method === 'status') return Promise.resolve({ state: answered() ? 'running' : 'needs_you', pending: answered() ? 0 : 1 });
+            if (payload.method === 'status')
+              return Promise.resolve({
+                state: answered() ? 'running' : 'needs_you',
+                pending: answered() ? 0 : 1,
+              });
             if (payload.method === 'attach') {
               // A late event lands right after the snapshot, like a live stream.
               setTimeout(() => {
-                emit({ type: 'items', items: [{ kind: 'assistant', id: 'a2', turn: 2, text: 'Streamed after attach.' }] });
+                emit({
+                  type: 'items',
+                  items: [
+                    {
+                      kind: 'assistant',
+                      id: 'a2',
+                      turn: 2,
+                      text: 'Streamed after attach.',
+                    },
+                  ],
+                });
               }, 300);
-              const snap = { ...(snapshot as object), ...(answered() ? { pending: [], state: 'running' } : {}) };
+              const snap = {
+                ...(snapshot as object),
+                ...(answered() ? { pending: [], state: 'running' } : {}),
+              };
               return Promise.resolve(snap);
             }
             if (payload.method === 'undoPreview') {
-              return Promise.resolve({ turn: 1, files: [{ path: 'server/leads/dedupe.ts', action: 'restore', changedLater: true, byTurn: true }, { path: 'notes.md', action: 'delete', changedLater: false, byTurn: false }], skipped: [{ path: 'foo', reason: 'directory-in-the-way' }] });
+              return Promise.resolve({
+                turn: 1,
+                files: [
+                  {
+                    path: 'server/leads/dedupe.ts',
+                    action: 'restore',
+                    changedLater: true,
+                    byTurn: true,
+                  },
+                  {
+                    path: 'notes.md',
+                    action: 'delete',
+                    changedLater: false,
+                    byTurn: false,
+                  },
+                ],
+                skipped: [{ path: 'foo', reason: 'directory-in-the-way' }],
+              });
             }
             if (payload.method === 'undoTurn') {
-              return Promise.resolve({ recoveryRef: 'refs/ugly-code/x/recovery-1', restored: ['server/leads/dedupe.ts'], deleted: ['notes.md'], skipped: [{ path: 'foo', reason: 'directory-in-the-way' }] });
+              return Promise.resolve({
+                recoveryRef: 'refs/ugly-code/x/recovery-1',
+                restored: ['server/leads/dedupe.ts'],
+                deleted: ['notes.md'],
+                skipped: [{ path: 'foo', reason: 'directory-in-the-way' }],
+              });
             }
             if (payload.method === 'recoveries') return Promise.resolve([]);
             if (payload.method === 'answer') {
@@ -144,13 +283,29 @@ async function installScriptedNative(page: Page): Promise<void> {
             }
           }
           // Any other session's proxy: a resting one whose chat came from the transcript.
-          if (channel === 'task.call' && payload.id?.startsWith('harness:claude:') === true && payload.id !== taskId) {
+          if (
+            channel === 'task.call' &&
+            payload.id?.startsWith('harness:claude:') === true &&
+            payload.id !== taskId
+          ) {
             const other = outsideRow as { sessionId: string; cwd: string };
-            if (payload.method === 'status') return Promise.resolve({ state: 'idle', pending: 0 });
+            if (payload.method === 'status')
+              return Promise.resolve({ state: 'idle', pending: 0 });
             if (payload.method === 'attach') {
               return Promise.resolve({
-                ...(snapshot as object), sessionId: other.sessionId, cwd: other.cwd, state: 'idle', pending: [],
-                items: [{ kind: 'user', id: 'h1', turn: 1, text: 'History from the terminal.' }],
+                ...(snapshot as object),
+                sessionId: other.sessionId,
+                cwd: other.cwd,
+                state: 'idle',
+                pending: [],
+                items: [
+                  {
+                    kind: 'user',
+                    id: 'h1',
+                    turn: 1,
+                    text: 'History from the terminal.',
+                  },
+                ],
               });
             }
             if (payload.method === 'ping') return Promise.resolve({ ok: true });
@@ -158,20 +313,42 @@ async function installScriptedNative(page: Page): Promise<void> {
           if (channel === 'task.call' && payload.id === 'harness-index') {
             if (payload.method === 'list') return Promise.resolve([outsideRow]);
             if (payload.method === 'turns') return Promise.resolve([1]);
-            if (payload.method === 'changedSince') return Promise.resolve({ changes: null });
-            if (payload.method === 'commits') return Promise.resolve([{ sha: 'abc1234def', subject: 'Earlier work', author: 'Ada', date: '2026-12-01T10:00:00+00:00' }]);
-            if (payload.method === 'diff') return Promise.resolve({ diff: diffText });
-            if (payload.method === 'repos') return Promise.resolve({ kind: 'single', root: '/w/overhaul' });
-            if (payload.method === 'listFavorites') return Promise.resolve({ ids: JSON.parse(sessionStorage.getItem('favs') ?? '[]') as string[] });
-            if (payload.method === 'listSeen' || payload.method === 'markSeen') return Promise.resolve({ since: Date.now(), seen: {} });
+            if (payload.method === 'changedSince')
+              return Promise.resolve({ changes: null });
+            if (payload.method === 'commits')
+              return Promise.resolve([
+                {
+                  sha: 'abc1234def',
+                  subject: 'Earlier work',
+                  author: 'Ada',
+                  date: '2026-12-01T10:00:00+00:00',
+                },
+              ]);
+            if (payload.method === 'diff')
+              return Promise.resolve({ diff: diffText });
+            if (payload.method === 'repos')
+              return Promise.resolve({ kind: 'single', root: '/w/overhaul' });
+            if (payload.method === 'listFavorites')
+              return Promise.resolve({
+                ids: JSON.parse(
+                  sessionStorage.getItem('favs') ?? '[]',
+                ) as string[],
+              });
+            if (payload.method === 'listSeen' || payload.method === 'markSeen')
+              return Promise.resolve({ since: Date.now(), seen: {} });
             if (payload.method === 'setFavorite') {
-              const p = (payload as unknown as { payload: { sessionId: string; favorite: boolean } }).payload;
+              const p = (
+                payload as unknown as {
+                  payload: { sessionId: string; favorite: boolean };
+                }
+              ).payload;
               const ids = p.favorite ? [p.sessionId] : [];
               sessionStorage.setItem('favs', JSON.stringify(ids));
               return Promise.resolve({ ids });
             }
           }
-          if (channel === 'task.call' && payload.id === 'harness-index') return Promise.resolve([]);
+          if (channel === 'task.call' && payload.id === 'harness-index')
+            return Promise.resolve([]);
           void sid;
           return Promise.resolve(undefined);
         },
@@ -181,27 +358,55 @@ async function installScriptedNative(page: Page): Promise<void> {
   );
 }
 
-function callsOf(page: Page): Promise<{ channel: string; payload: { method?: string; payload?: { approvalId?: string; decision?: unknown } } }[]> {
-  return page.evaluate(() => (window as unknown as { __nativeCalls: never[] }).__nativeCalls);
+function callsOf(
+  page: Page,
+): Promise<
+  {
+    channel: string;
+    payload: {
+      method?: string;
+      payload?: { approvalId?: string; decision?: unknown };
+    };
+  }[]
+> {
+  return page.evaluate(
+    () => (window as unknown as { __nativeCalls: never[] }).__nativeCalls,
+  );
 }
 
-test('approval card renders, Allow answers by id, and a reload re-attaches', async ({ page }) => {
+test('approval card renders, Allow answers by id, and a reload re-attaches', async ({
+  page,
+}) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
-    if (m.type() === 'error' && !/\[socket\]|fetching the script/.test(m.text())) errors.push(m.text());
+    if (
+      m.type() === 'error' &&
+      !/\[socket\]|fetching the script/.test(m.text())
+    )
+      errors.push(m.text());
   });
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
 
   const card = page.locator('[data-id="approval-card-ap1"]');
   await expect(card).toBeVisible();
-  await expect(card.locator('[data-id="approval-target"]')).toHaveText('pnpm run test:e2e -- tests/leads.spec.ts');
-  await expect(page.locator('[data-id="user-u1"]')).toContainText('Dedupe Meta leads');
+  await expect(card.locator('[data-id="approval-target"]')).toHaveText(
+    'pnpm run test:e2e -- tests/leads.spec.ts',
+  );
+  await expect(page.locator('[data-id="user-u1"]')).toContainText(
+    'Dedupe Meta leads',
+  );
   await expect(page.locator('[data-id="tool-t1"]')).toContainText('dedupe.ts');
-  await expect(page.locator('[data-id="turn-end-1"]')).toContainText('Review 2 files');
-  await expect(page.locator('[data-id="assistant-a2"]')).toHaveText('Streamed after attach.');
-  await expect(page.locator('[data-id="usage-badge"]')).toContainText('78% of week');
+  await expect(page.locator('[data-id="turn-end-1"]')).toContainText(
+    'Review 2 files',
+  );
+  await expect(page.locator('[data-id="assistant-a2"]')).toHaveText(
+    'Streamed after attach.',
+  );
+  await expect(page.locator('[data-id="usage-badge"]')).toContainText(
+    '78% of week',
+  );
 
   // Desktop and phone layouts are clean (no overlaps, no safe-area violations).
   await expectClean(page);
@@ -215,25 +420,38 @@ test('approval card renders, Allow answers by id, and a reload re-attaches', asy
   // Reload: same card, rebuilt from attach().
   await page.reload();
   await expect(page.locator('[data-id="approval-card-ap1"]')).toBeVisible();
-  const attaches = (await callsOf(page)).filter((c) => c.channel === 'task.call' && c.payload.method === 'attach');
+  const attaches = (await callsOf(page)).filter(
+    (c) => c.channel === 'task.call' && c.payload.method === 'attach',
+  );
   expect(attaches.length).toBeGreaterThan(0);
 
   await page.locator('[data-id="approval-allow"]').click();
   await expect(page.locator('[data-id="approval-card-ap1"]')).toHaveCount(0);
-  const answers = (await callsOf(page)).filter((c) => c.channel === 'task.call' && c.payload.method === 'answer');
+  const answers = (await callsOf(page)).filter(
+    (c) => c.channel === 'task.call' && c.payload.method === 'answer',
+  );
   expect(answers).toHaveLength(1);
-  expect(answers[0].payload.payload).toMatchObject({ approvalId: 'ap1', decision: { behavior: 'allow' } });
+  expect(answers[0].payload.payload).toMatchObject({
+    approvalId: 'ap1',
+    decision: { behavior: 'allow' },
+  });
   expect(errors).toEqual([]);
 });
 
-test('Review opens the Changes view: files, line numbers, and Ask Claude to commit prefills the composer', async ({ page }) => {
+test('Review opens the Changes view: files, line numbers, and Ask Claude to commit prefills the composer', async ({
+  page,
+}) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await page.locator('[data-id="review-turn-1"]').click();
   await expect(page.locator('[data-id="changes-view"]')).toBeVisible();
   await expect(page.locator('[data-id="scope-turn"]')).toHaveText('Last turn');
-  const diffCalls = (await callsOf(page)).filter((c) => c.channel === 'task.call' && c.payload.method === 'diff');
-  expect(JSON.stringify(diffCalls[0].payload.payload)).toContain('"kind":"lastTurn"');
+  const diffCalls = (await callsOf(page)).filter(
+    (c) => c.channel === 'task.call' && c.payload.method === 'diff',
+  );
+  expect(JSON.stringify(diffCalls[0].payload.payload)).toContain(
+    '"kind":"lastTurn"',
+  );
 
   const file = page.locator('[data-id="diff-file-server/leads/dedupe.ts"]');
   await expect(file).toBeVisible();
@@ -243,16 +461,22 @@ test('Review opens the Changes view: files, line numbers, and Ask Claude to comm
   await expect(added).toContainText('const byPhone');
   await expect(added.locator('span').nth(1)).toHaveText('11');
   await expect(page.locator('[data-id="binary-logo.png"]')).toBeVisible();
-  await expect(page.locator('[data-id="changes-summary"]')).toContainText('2 files');
+  await expect(page.locator('[data-id="changes-summary"]')).toContainText(
+    '2 files',
+  );
 
   await page.locator('[data-id="reviewed-server/leads/dedupe.ts"]').click();
-  await expect(page.locator('[data-id="changes-summary"]')).toContainText('1 of 2 reviewed');
+  await expect(page.locator('[data-id="changes-summary"]')).toContainText(
+    '1 of 2 reviewed',
+  );
 
   await page.waitForTimeout(600); // tab indicator animation
   await expectClean(page);
 
   await page.locator('[data-id="scope-commit"]').click();
-  await expect(page.locator('[data-id="commit-row-abc1234"]')).toContainText('Earlier work');
+  await expect(page.locator('[data-id="commit-row-abc1234"]')).toContainText(
+    'Earlier work',
+  );
   await page.locator('[data-id="scope-turn"]').click();
 
   // Committing waits while Claude still needs an answer or is working.
@@ -266,7 +490,9 @@ test('Review opens the Changes view: files, line numbers, and Ask Claude to comm
   await expect(page.locator('[data-id="commit-open"]')).toBeEnabled();
 
   await page.locator('[data-id="ask-claude-commit"]').click();
-  await expect(page.locator('[data-id="composer-input"]')).toHaveValue('Commit these changes with a clear message.');
+  await expect(page.locator('[data-id="composer-input"]')).toHaveValue(
+    'Commit these changes with a clear message.',
+  );
 });
 
 function emitFromPage(page: Page, events: unknown[]): Promise<void> {
@@ -276,7 +502,9 @@ function emitFromPage(page: Page, events: unknown[]): Promise<void> {
   }, events);
 }
 
-test('AskUserQuestion shows the questions and sends the answers back', async ({ page }) => {
+test('AskUserQuestion shows the questions and sends the answers back', async ({
+  page,
+}) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await expect(page.locator('[data-id="approval-card-ap1"]')).toBeVisible();
@@ -285,7 +513,19 @@ test('AskUserQuestion shows the questions and sends the answers back', async ({ 
     toolName: 'AskUserQuestion',
     askedAt: Date.now(),
     canAlwaysAllow: false,
-    input: { questions: [{ question: 'Which phone format?', header: 'Format', options: [{ label: 'E.164', description: 'Plus and country code' }, { label: 'Local', description: 'As typed' }], multiSelect: false }] },
+    input: {
+      questions: [
+        {
+          question: 'Which phone format?',
+          header: 'Format',
+          options: [
+            { label: 'E.164', description: 'Plus and country code' },
+            { label: 'Local', description: 'As typed' },
+          ],
+          multiSelect: false,
+        },
+      ],
+    },
   };
   await emitFromPage(page, [{ type: 'pending', pending: [question] }]);
   const card = page.locator('[data-id="question-card-q1"]');
@@ -295,39 +535,85 @@ test('AskUserQuestion shows the questions and sends the answers back', async ({ 
   await page.locator('[data-id="question-0-option-E.164"]').click();
   await page.locator('[data-id="question-submit"]').click();
   await expect
-    .poll(async () => (await callsOf(page)).filter((c) => c.channel === 'task.call' && c.payload.method === 'answer').map((c) => c.payload.payload?.decision))
-    .toContainEqual({ behavior: 'allow', answers: { 'Which phone format?': 'E.164' } });
+    .poll(async () =>
+      (await callsOf(page))
+        .filter(
+          (c) => c.channel === 'task.call' && c.payload.method === 'answer',
+        )
+        .map((c) => c.payload.payload?.decision),
+    )
+    .toContainEqual({
+      behavior: 'allow',
+      answers: { 'Which phone format?': 'E.164' },
+    });
 });
 
-test('ExitPlanMode shows the whole plan, not 200 characters', async ({ page }) => {
+test('ExitPlanMode shows the whole plan, not 200 characters', async ({
+  page,
+}) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await expect(page.locator('[data-id="approval-card-ap1"]')).toBeVisible();
   const plan = `# Plan\n\n${'Step one is long. '.repeat(30)}\n\nFINAL STEP: ship it.`;
-  await emitFromPage(page, [{ type: 'pending', pending: [{ id: 'p1', toolName: 'ExitPlanMode', askedAt: Date.now(), canAlwaysAllow: false, input: { plan } }] }]);
-  await expect(page.locator('[data-id="plan-text"]')).toContainText('FINAL STEP: ship it.');
+  await emitFromPage(page, [
+    {
+      type: 'pending',
+      pending: [
+        {
+          id: 'p1',
+          toolName: 'ExitPlanMode',
+          askedAt: Date.now(),
+          canAlwaysAllow: false,
+          input: { plan },
+        },
+      ],
+    },
+  ]);
+  await expect(page.locator('[data-id="plan-text"]')).toContainText(
+    'FINAL STEP: ship it.',
+  );
   await page.locator('[data-id="plan-deny"]').click();
-  await page.locator('[data-id="plan-deny-reason"] input, input[data-id="plan-deny-reason"]').first().fill('Add tests first');
+  await page
+    .locator(
+      '[data-id="plan-deny-reason"] input, input[data-id="plan-deny-reason"]',
+    )
+    .first()
+    .fill('Add tests first');
   await page.locator('[data-id="plan-deny-confirm"]').click();
   await expect
-    .poll(async () => (await callsOf(page)).filter((c) => c.channel === 'task.call' && c.payload.method === 'answer').map((c) => c.payload.payload?.decision))
+    .poll(async () =>
+      (await callsOf(page))
+        .filter(
+          (c) => c.channel === 'task.call' && c.payload.method === 'answer',
+        )
+        .map((c) => c.payload.payload?.decision),
+    )
     .toContainEqual({ behavior: 'deny', message: 'Add tests first' });
 });
 
-test('Undo lists the files it will touch, then tells Claude which ones', async ({ page }) => {
+test('Undo lists the files it will touch, then tells Claude which ones', async ({
+  page,
+}) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await expect(page.locator('[data-id="undo-turn-1"]')).toBeDisabled();
-  await emitFromPage(page, [{ type: 'pending', pending: [] }, { type: 'state', state: 'idle' }]);
+  await emitFromPage(page, [
+    { type: 'pending', pending: [] },
+    { type: 'state', state: 'idle' },
+  ]);
   await page.locator('[data-id="undo-turn-1"]').click();
   const modal = page.locator('[data-id="undo-turn-modal"]');
   await expect(modal).toContainText('server/leads/dedupe.ts');
   await expect(modal).toContainText('changed again after the turn');
   await expect(modal).toContainText('notes.md');
   await expect(modal).toContainText('removed (added since turn 1)');
-  await expect(page.locator('[data-id="undo-turn-skipped"]')).toContainText('foo: a folder with files in it stands there now');
+  await expect(page.locator('[data-id="undo-turn-skipped"]')).toContainText(
+    'foo: a folder with files in it stands there now',
+  );
   await page.locator('[data-id="undo-turn-confirm"]').click();
-  await expect(page.locator('[data-id="composer-input"]')).toHaveValue(/I reverted turn 1\..*server\/leads\/dedupe\.ts, notes\.md/);
+  await expect(page.locator('[data-id="composer-input"]')).toHaveValue(
+    /I reverted turn 1\..*server\/leads\/dedupe\.ts, notes\.md/,
+  );
 });
 
 test('Changes view is clean on a phone', async ({ page }) => {
@@ -336,18 +622,31 @@ test('Changes view is clean on a phone', async ({ page }) => {
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await setDevice(page, 'ios');
   await page.locator('[data-id="review-turn-1"]').click();
-  await expect(page.locator('[data-id="diff-file-server/leads/dedupe.ts"]')).toBeVisible();
+  await expect(
+    page.locator('[data-id="diff-file-server/leads/dedupe.ts"]'),
+  ).toBeVisible();
   await page.waitForTimeout(600);
   await expectClean(page);
 });
 
-const proxyStarts = (calls: { channel: string; payload: unknown }[], sessionId: string) =>
-  calls.filter((c) => c.channel === 'task.start' && JSON.stringify(c.payload).includes(`harness:claude:${sessionId}`));
+const proxyStarts = (
+  calls: { channel: string; payload: unknown }[],
+  sessionId: string,
+) =>
+  calls.filter(
+    (c) =>
+      c.channel === 'task.start' &&
+      JSON.stringify(c.payload).includes(`harness:claude:${sessionId}`),
+  );
 
-test('a session started outside ugly-code opens through a resuming proxy, with composer and commit', async ({ page }) => {
+test('a session started outside ugly-code opens through a resuming proxy, with composer and commit', async ({
+  page,
+}) => {
   await installScriptedNative(page);
   await page.goto(`/s/term-3?cwd=${encodeURIComponent('/w/ugly-studio')}`);
-  await expect(page.locator('[data-id="user-h1"]')).toHaveText('History from the terminal.');
+  await expect(page.locator('[data-id="user-h1"]')).toHaveText(
+    'History from the terminal.',
+  );
   await expect(page.locator('[data-id="composer-input"]')).toBeVisible();
   await expect(page.locator('[data-id="composer-watch-only"]')).toHaveCount(0);
   await expect(page.locator('[data-id="take-over-open"]')).toHaveCount(0);
@@ -360,13 +659,17 @@ test('a session started outside ugly-code opens through a resuming proxy, with c
   await expect(page.locator('[data-id="commit-open"]')).toBeVisible();
 });
 
-test('Open in terminal confirms, stops the task, and Open here again starts the proxy again', async ({ page }) => {
+test('Open in terminal confirms, stops the task, and Open here again starts the proxy again', async ({
+  page,
+}) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await expect(page.locator('[data-id="approval-card-ap1"]')).toBeVisible();
   await page.locator('[data-id="session-menu-open"]').click();
   await page.locator('[data-id="menu-open-terminal"]').click();
-  await expect(page.locator('[data-id="terminal-confirm"]')).toContainText('Claude is still working. Stop this turn and continue in a terminal?');
+  await expect(page.locator('[data-id="terminal-confirm"]')).toContainText(
+    'Claude is still working. Stop this turn and continue in a terminal?',
+  );
   await page.locator('[data-id="terminal-confirm-yes"]').click();
   await expect(page.locator('[data-id="handed-off"]')).toBeVisible();
   const before = await callsOf(page);
@@ -376,37 +679,57 @@ test('Open in terminal confirms, stops the task, and Open here again starts the 
 
   await page.locator('[data-id="handed-off-reopen"]').click();
   await expect(page.locator('[data-id="composer-input"]')).toBeVisible();
-  await expect.poll(async () => proxyStarts(await callsOf(page), SID).length).toBe(startsBefore + 1);
+  await expect
+    .poll(async () => proxyStarts(await callsOf(page), SID).length)
+    .toBe(startsBefore + 1);
 });
 
-test('a link without a cwd shows a clear error and a Back button', async ({ page }) => {
+test('a link without a cwd shows a clear error and a Back button', async ({
+  page,
+}) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}`);
-  await expect(page.locator('[data-id="session-bad-params"]')).toContainText('project folder');
+  await expect(page.locator('[data-id="session-bad-params"]')).toContainText(
+    'project folder',
+  );
   await expect(page.locator('[data-id="session-error-back"]')).toBeVisible();
 });
 
-test('file links render in chat and the assets rail lists the asset (desktop and phone)', async ({ page }) => {
+test('file links render in chat and the assets rail lists the asset (desktop and phone)', async ({
+  page,
+}) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   const abs = `${CWD}/server/leads/dedupe.ts`;
   // The scripted fs.stat says every path is a file, so prose paths become links.
-  await expect(page.locator('[data-id="assistant-a1"] [data-id^="file-link-/w/overhaul/dedupe.ts"]')).toBeVisible();
-  await expect(page.locator('[data-id="tool-t1"]').locator(`[data-id="file-link-${abs}"]`)).toBeVisible();
+  await expect(
+    page.locator(
+      '[data-id="assistant-a1"] [data-id^="file-link-/w/overhaul/dedupe.ts"]',
+    ),
+  ).toBeVisible();
+  await expect(
+    page.locator('[data-id="tool-t1"]').locator(`[data-id="file-link-${abs}"]`),
+  ).toBeVisible();
   const rail = page.locator('[data-id="assets-rail"]');
   await expect(rail).toBeVisible();
   await expect(rail.locator(`[data-id="asset-${abs}"]`)).toBeVisible();
   await expectClean(page);
 
   // Outside-repo and home paths in prose are never linked (fs.stat says yes to everything here).
-  await expect(page.locator('[data-id="assistant-a3"]')).toContainText('/etc/passwd');
-  await expect(page.locator('[data-id="assistant-a3"] [data-id^="file-link-"]')).toHaveCount(0);
+  await expect(page.locator('[data-id="assistant-a3"]')).toContainText(
+    '/etc/passwd',
+  );
+  await expect(
+    page.locator('[data-id="assistant-a3"] [data-id^="file-link-"]'),
+  ).toHaveCount(0);
 
   // Hover a tool-row link (inside an overflow:hidden row): the card shows and stays on screen.
   // Wait for the late streamed item first so the list is done moving under the pointer.
   await expect(page.locator('[data-id="assistant-a2"]')).toBeVisible();
   await page.waitForTimeout(500);
-  await page.locator(`[data-id="tool-t1"] [data-id="file-link-open-${abs}"]`).hover();
+  await page
+    .locator(`[data-id="tool-t1"] [data-id="file-link-open-${abs}"]`)
+    .hover();
   const card = page.locator('[data-id="file-hover-preview"]');
   await expect(card).toBeVisible();
   const box = await card.boundingBox();
@@ -420,7 +743,9 @@ test('file links render in chat and the assets rail lists the asset (desktop and
   await expect(card).toHaveCount(0);
 
   // Click opens the popup with a preview.
-  await page.locator(`[data-id="tool-t1"] [data-id="file-link-open-${abs}"]`).click();
+  await page
+    .locator(`[data-id="tool-t1"] [data-id="file-link-open-${abs}"]`)
+    .click();
   await expect(page.locator('[data-id="file-preview-popup"]')).toBeVisible();
   await page.keyboard.press('Escape');
 
@@ -432,15 +757,23 @@ test('file links render in chat and the assets rail lists the asset (desktop and
   await expect(button).toContainText('Files (');
   await expectClean(page);
   await button.click();
-  await expect(page.locator('[data-id="assets-popup"]').locator(`[data-id="asset-${abs}"]`)).toBeVisible();
+  await expect(
+    page
+      .locator('[data-id="assets-popup"]')
+      .locator(`[data-id="asset-${abs}"]`),
+  ).toBeVisible();
 });
 
-test('clicking a link in history does not move the chat list', async ({ page }) => {
+test('clicking a link in history does not move the chat list', async ({
+  page,
+}) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   const abs = `${CWD}/server/leads/dedupe.ts`;
   const list = page.locator('[data-id="chat-list"]');
-  const link = page.locator(`[data-id="tool-t1"] [data-id="file-link-open-${abs}"]`);
+  const link = page.locator(
+    `[data-id="tool-t1"] [data-id="file-link-open-${abs}"]`,
+  );
   await expect(link).toBeVisible();
   await expect(page.locator('[data-id="assistant-a2"]')).toBeVisible();
   await page.waitForTimeout(500);
@@ -455,7 +788,9 @@ test('clicking a link in history does not move the chat list', async ({ page }) 
   // A short window makes the content clearly taller than the view (more than 80 px above the bottom).
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 1280, height: 360 });
-  await expect.poll(() => list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(200);
+  await expect
+    .poll(() => list.evaluate((el) => el.scrollHeight - el.clientHeight))
+    .toBeGreaterThan(200);
   await list.evaluate((el) => {
     el.scrollTop = 0;
   });
@@ -464,7 +799,9 @@ test('clicking a link in history does not move the chat list', async ({ page }) 
   // Playwright's own scroll-into-view retries cannot move the list.
   await link.evaluate((n) => {
     const l = document.querySelector('[data-id="chat-list"]');
-    if (l !== null) l.scrollTop += n.getBoundingClientRect().top - l.getBoundingClientRect().top - 20;
+    if (l !== null)
+      l.scrollTop +=
+        n.getBoundingClientRect().top - l.getBoundingClientRect().top - 20;
   });
   await page.waitForTimeout(300);
   const reading = await list.evaluate((el) => el.scrollTop);
@@ -476,14 +813,20 @@ test('clicking a link in history does not move the chat list', async ({ page }) 
   expect(await list.evaluate((el) => el.scrollTop)).toBe(reading);
 });
 
-test('Code view: pick a changed file, select lines, Explain fills the composer in Chat (desktop and phone)', async ({ page }) => {
+test('Code view: pick a changed file, select lines, Explain fills the composer in Chat (desktop and phone)', async ({
+  page,
+}) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await page.getByText('Code', { exact: true }).first().click();
   await expect(page.locator('[data-id="code-view"]')).toBeVisible();
   await expect(page.locator('[data-id="code-scope-changed"]')).toBeVisible();
-  await page.locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`).click();
-  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('const seen = new Set();');
+  await page
+    .locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`)
+    .click();
+  await expect(
+    page.locator('[data-id="code-editor"] .cm-content'),
+  ).toContainText('const seen = new Set();');
   await expect(page.locator('[data-id="code-mode-edit"]')).toBeVisible();
   await expect(page.locator('[data-id="selection-bar"]')).toHaveCount(0);
   await page.waitForTimeout(600); // tab indicator animation
@@ -491,11 +834,19 @@ test('Code view: pick a changed file, select lines, Explain fills the composer i
 
   // Select lines 2-3 by dragging, as a user would (Read mode is not editable, so no keyboard caret).
   const dragLines = async (): Promise<void> => {
-    const l2 = (await page.locator('[data-id="code-editor"] .cm-line').nth(1).boundingBox())!;
-    const l3 = (await page.locator('[data-id="code-editor"] .cm-line').nth(2).boundingBox())!;
+    const l2 = (await page
+      .locator('[data-id="code-editor"] .cm-line')
+      .nth(1)
+      .boundingBox())!;
+    const l3 = (await page
+      .locator('[data-id="code-editor"] .cm-line')
+      .nth(2)
+      .boundingBox())!;
     await page.mouse.move(l2.x + 2, l2.y + l2.height / 2);
     await page.mouse.down();
-    await page.mouse.move(l3.x + l3.width - 2, l3.y + l3.height / 2, { steps: 6 });
+    await page.mouse.move(l3.x + l3.width - 2, l3.y + l3.height / 2, {
+      steps: 6,
+    });
     await page.mouse.up();
   };
   await dragLines();
@@ -504,7 +855,10 @@ test('Code view: pick a changed file, select lines, Explain fills the composer i
   await expect(page.locator('[data-id="selection-ask"]')).toBeDisabled();
   // The bar does not cover the selected lines.
   const barBox = await bar.boundingBox();
-  const lastSel = await page.locator('[data-id="code-editor"] .cm-line').nth(2).boundingBox();
+  const lastSel = await page
+    .locator('[data-id="code-editor"] .cm-line')
+    .nth(2)
+    .boundingBox();
   expect(barBox!.y).toBeGreaterThanOrEqual(lastSel!.y + lastSel!.height - 1);
   // The bar floats over the editor pane on purpose, so overlap is allowed for this check only.
   await expectClean(page, { allowOverlaps: true });
@@ -516,7 +870,14 @@ test('Code view: pick a changed file, select lines, Explain fills the composer i
 
   await page.locator('[data-id="selection-explain"]').click();
   await expect(page.locator('[data-id="composer-input"]')).toHaveValue(
-    ['About server/leads/dedupe.ts lines 2-3:', '```typescript', '  const seen = new Set();', '  return leads.filter((l) => !seen.has(l.phone));', '```', 'Explain this code.'].join('\n'),
+    [
+      'About server/leads/dedupe.ts lines 2-3:',
+      '```typescript',
+      '  const seen = new Set();',
+      '  return leads.filter((l) => !seen.has(l.phone));',
+      '```',
+      'Explain this code.',
+    ].join('\n'),
   );
 
   // Phone: the list and the editor take turns, and the bar fits.
@@ -526,46 +887,74 @@ test('Code view: pick a changed file, select lines, Explain fills the composer i
   await expect(page.locator('[data-id="code-files"]')).toBeVisible();
   await page.waitForTimeout(600);
   await expectClean(page);
-  await page.locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`).click();
-  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('const seen');
-  const first = (await page.locator('[data-id="code-editor"] .cm-line').first().boundingBox())!;
+  await page
+    .locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`)
+    .click();
+  await expect(
+    page.locator('[data-id="code-editor"] .cm-content'),
+  ).toContainText('const seen');
+  const first = (await page
+    .locator('[data-id="code-editor"] .cm-line')
+    .first()
+    .boundingBox())!;
   await page.mouse.move(first.x + 2, first.y + first.height / 2);
   await page.mouse.down();
-  await page.mouse.move(first.x + first.width - 2, first.y + first.height / 2, { steps: 4 });
+  await page.mouse.move(first.x + first.width - 2, first.y + first.height / 2, {
+    steps: 4,
+  });
   await page.mouse.up();
   await expect(page.locator('[data-id="selection-bar"]')).toBeVisible();
   await expectClean(page, { allowOverlaps: true });
 });
 
-test('Code view: a binary file says it cannot be shown, and All files lists the tree', async ({ page }) => {
+test('Code view: a binary file says it cannot be shown, and All files lists the tree', async ({
+  page,
+}) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await page.getByText('Code', { exact: true }).first().click();
-  await page.locator(`[data-id="code-file-${CWD}/server/leads/metaWebhook.ts"]`).click();
-  await expect(page.locator('[data-id="code-cant-show"]')).toContainText("Can't show this file here");
+  await page
+    .locator(`[data-id="code-file-${CWD}/server/leads/metaWebhook.ts"]`)
+    .click();
+  await expect(page.locator('[data-id="code-cant-show"]')).toContainText(
+    "Can't show this file here",
+  );
   await expect(page.locator('[data-id="code-open-in-studio"]')).toBeVisible();
   await page.locator('[data-id="code-scope-all"]').click();
-  await expect(page.locator(`[data-id="code-tree-dir-${CWD}/server"]`)).toBeVisible();
+  await expect(
+    page.locator(`[data-id="code-tree-dir-${CWD}/server"]`),
+  ).toBeVisible();
   await page.locator(`[data-id="code-tree-file-${CWD}/README.md"]`).click();
-  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('const seen');
+  await expect(
+    page.locator('[data-id="code-editor"] .cm-content'),
+  ).toContainText('const seen');
 });
 
-test('Code view: Edit saves, and a file changed on disk asks before it is overwritten', async ({ page }) => {
+test('Code view: Edit saves, and a file changed on disk asks before it is overwritten', async ({
+  page,
+}) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await page.getByText('Code', { exact: true }).first().click();
-  await page.locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`).click();
-  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('const seen');
+  await page
+    .locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`)
+    .click();
+  await expect(
+    page.locator('[data-id="code-editor"] .cm-content'),
+  ).toContainText('const seen');
   await page.locator('[data-id="code-mode-edit"]').click();
   await page.locator('[data-id="code-editor"] .cm-content').click();
   await page.keyboard.type('// mine\n');
   await expect(page.locator('[data-id="code-dirty"]')).toBeVisible();
-  const writes = async (): Promise<number> => (await callsOf(page)).filter((c) => c.channel === 'fs.writeFile').length;
+  const writes = async (): Promise<number> =>
+    (await callsOf(page)).filter((c) => c.channel === 'fs.writeFile').length;
 
   // The file changes on disk (Claude edited it) after it was opened: ask first.
   await page.evaluate(() => sessionStorage.setItem('mtime', '2'));
   await page.locator('[data-id="code-save"]').click();
-  await expect(page.locator('[data-id="code-confirm-modal"]')).toContainText('changed on disk');
+  await expect(page.locator('[data-id="code-confirm-modal"]')).toContainText(
+    'changed on disk',
+  );
   expect(await writes()).toBe(0);
   await page.locator('[data-id="code-confirm-cancel"]').click();
   expect(await writes()).toBe(0);
@@ -577,56 +966,96 @@ test('Code view: Edit saves, and a file changed on disk asks before it is overwr
   expect(await writes()).toBe(1);
 });
 
-test('Code view: Explain from Edit mode keeps the unsaved edit when you come back', async ({ page }) => {
+test('Code view: Explain from Edit mode keeps the unsaved edit when you come back', async ({
+  page,
+}) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await page.getByText('Code', { exact: true }).first().click();
-  await page.locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`).click();
-  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('const seen');
+  await page
+    .locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`)
+    .click();
+  await expect(
+    page.locator('[data-id="code-editor"] .cm-content'),
+  ).toContainText('const seen');
   await page.locator('[data-id="code-mode-edit"]').click();
   await page.locator('[data-id="code-editor"] .cm-content').click();
   await page.keyboard.type('// mine\n');
   await expect(page.locator('[data-id="code-dirty"]')).toBeVisible();
-  const l2 = (await page.locator('[data-id="code-editor"] .cm-line').nth(1).boundingBox())!;
-  const l3 = (await page.locator('[data-id="code-editor"] .cm-line').nth(2).boundingBox())!;
+  const l2 = (await page
+    .locator('[data-id="code-editor"] .cm-line')
+    .nth(1)
+    .boundingBox())!;
+  const l3 = (await page
+    .locator('[data-id="code-editor"] .cm-line')
+    .nth(2)
+    .boundingBox())!;
   await page.mouse.move(l2.x + 2, l2.y + l2.height / 2);
   await page.mouse.down();
-  await page.mouse.move(l3.x + l3.width - 2, l3.y + l3.height / 2, { steps: 6 });
+  await page.mouse.move(l3.x + l3.width - 2, l3.y + l3.height / 2, {
+    steps: 6,
+  });
   await page.mouse.up();
   await page.locator('[data-id="selection-explain"]').click();
-  await expect(page.locator('[data-id="composer-input"]')).toHaveValue(/Explain this code\.$/);
+  await expect(page.locator('[data-id="composer-input"]')).toHaveValue(
+    /Explain this code\.$/,
+  );
 
   await page.getByText('Code', { exact: true }).first().click();
   await expect(page.locator('[data-id="code-dirty"]')).toBeVisible();
-  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('// mine');
-  await expect(page.locator('[data-id="code-path"]')).toContainText('server/leads/dedupe.ts');
+  await expect(
+    page.locator('[data-id="code-editor"] .cm-content'),
+  ).toContainText('// mine');
+  await expect(page.locator('[data-id="code-path"]')).toContainText(
+    'server/leads/dedupe.ts',
+  );
   await expect(page.locator('[data-id="selection-bar"]')).toHaveCount(0);
 });
 
-test('Code view: links outside the project are refused, CRLF files open read-only', async ({ page }) => {
+test('Code view: links outside the project are refused, CRLF files open read-only', async ({
+  page,
+}) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await page.getByText('Code', { exact: true }).first().click();
   await page.locator('[data-id="code-scope-all"]').click();
   await page.locator(`[data-id="code-tree-dir-${CWD}/linkout"]`).click();
-  await expect(page.locator('[data-id="code-tree-error"]')).toContainText('outside this project');
-  const reads = (await callsOf(page)).filter((c) => c.channel === 'fs.readdir' && JSON.stringify(c.payload).includes('linkout'));
+  await expect(page.locator('[data-id="code-tree-error"]')).toContainText(
+    'outside this project',
+  );
+  const reads = (await callsOf(page)).filter(
+    (c) =>
+      c.channel === 'fs.readdir' &&
+      JSON.stringify(c.payload).includes('linkout'),
+  );
   expect(reads).toHaveLength(0);
 
   await page.locator(`[data-id="code-tree-file-${CWD}/crlf.ts"]`).click();
-  await expect(page.locator('[data-id="code-locked-note"]')).toContainText('Editing is off for this file');
+  await expect(page.locator('[data-id="code-locked-note"]')).toContainText(
+    'Editing is off for this file',
+  );
   await expect(page.locator('[data-id="code-mode-edit"]')).toHaveCount(0);
 });
 
-test('Code view: a hidden Code tab does not poll the file', async ({ page }) => {
+test('Code view: a hidden Code tab does not poll the file', async ({
+  page,
+}) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await page.getByText('Code', { exact: true }).first().click();
-  await page.locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`).click();
-  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('const seen');
+  await page
+    .locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`)
+    .click();
+  await expect(
+    page.locator('[data-id="code-editor"] .cm-content'),
+  ).toContainText('const seen');
   // While Code is visible the open file is polled every 2 s.
   const dedupeStats = async (): Promise<number> =>
-    (await callsOf(page)).filter((c) => c.channel === 'fs.stat' && JSON.stringify(c.payload).includes('dedupe.ts')).length;
+    (await callsOf(page)).filter(
+      (c) =>
+        c.channel === 'fs.stat' &&
+        JSON.stringify(c.payload).includes('dedupe.ts'),
+    ).length;
   const shown = await dedupeStats();
   await expect.poll(dedupeStats, { timeout: 8000 }).toBeGreaterThan(shown);
 
@@ -638,12 +1067,18 @@ test('Code view: a hidden Code tab does not poll the file', async ({ page }) => 
   expect(await dedupeStats()).toBe(before);
 });
 
-test('Code view: a file changed on disk never replaces unsaved edits; a notice shows instead', async ({ page }) => {
+test('Code view: a file changed on disk never replaces unsaved edits; a notice shows instead', async ({
+  page,
+}) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await page.getByText('Code', { exact: true }).first().click();
-  await page.locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`).click();
-  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('const seen');
+  await page
+    .locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`)
+    .click();
+  await expect(
+    page.locator('[data-id="code-editor"] .cm-content'),
+  ).toContainText('const seen');
   await page.locator('[data-id="code-mode-edit"]').click();
   await page.locator('[data-id="code-editor"] .cm-content').click();
   await page.keyboard.type('// mine\n');
@@ -654,13 +1089,21 @@ test('Code view: a file changed on disk never replaces unsaved edits; a notice s
   await expect(page.locator('[data-id="composer-input"]')).toBeVisible();
   await page.evaluate(() => sessionStorage.setItem('mtime', '9'));
   await page.getByText('Code', { exact: true }).first().click();
-  await expect(page.locator('[data-id="code-disk-changed"]')).toContainText('This file changed on disk.');
+  await expect(page.locator('[data-id="code-disk-changed"]')).toContainText(
+    'This file changed on disk.',
+  );
   await expect(page.locator('[data-id="code-dirty"]')).toBeVisible();
-  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('// mine');
+  await expect(
+    page.locator('[data-id="code-editor"] .cm-content'),
+  ).toContainText('// mine');
   // The poll keeps running while it is shown and still leaves the edit alone.
   await page.waitForTimeout(2500);
-  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('// mine');
-  expect((await callsOf(page)).filter((c) => c.channel === 'fs.writeFile')).toHaveLength(0);
+  await expect(
+    page.locator('[data-id="code-editor"] .cm-content'),
+  ).toContainText('// mine');
+  expect(
+    (await callsOf(page)).filter((c) => c.channel === 'fs.writeFile'),
+  ).toHaveLength(0);
 });
 
 const MARKDOWN = [
@@ -680,14 +1123,19 @@ const MARKDOWN = [
   '| dedupe.ts | 4 |',
 ].join('\n');
 
-test('assistant text renders as markdown with file links, user text in a bubble, tabs as a glass tablist', async ({ page }) => {
+test('assistant text renders as markdown with file links, user text in a bubble, tabs as a glass tablist', async ({
+  page,
+}) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await expect(page.locator('[data-id="assistant-a2"]')).toBeVisible();
   await page.evaluate((text) => {
-    (window as unknown as { __emit: (e: unknown) => void }).__emit({ type: 'items', items: [{ kind: 'assistant', id: 'md1', turn: 1, text }] });
+    (window as unknown as { __emit: (e: unknown) => void }).__emit({
+      type: 'items',
+      items: [{ kind: 'assistant', id: 'md1', turn: 1, text }],
+    });
   }, MARKDOWN);
 
   const md = page.locator('[data-id="assistant-md1"]');
@@ -699,29 +1147,52 @@ test('assistant text renders as markdown with file links, user text in a bubble,
   await expect(md.locator('td').first()).toHaveText('dedupe.ts');
   await expect(md).not.toContainText('**');
   // A path in inline code still becomes a file link.
-  await expect(md.locator('code [data-id="file-link-open-/w/overhaul/server/leads/dedupe.ts"]')).toBeVisible();
+  await expect(
+    md.locator(
+      'code [data-id="file-link-open-/w/overhaul/server/leads/dedupe.ts"]',
+    ),
+  ).toBeVisible();
 
   // The user's message sits in a right-aligned bubble.
   const bubble = page.locator('[data-id="user-u1"] [data-id="user-bubble"]');
   const box = await bubble.boundingBox();
   const row = await page.locator('[data-id="user-u1"]').boundingBox();
-  expect(box && row && Math.abs(box.x + box.width - (row.x + row.width)) < 2).toBe(true);
+  expect(
+    box && row && Math.abs(box.x + box.width - (row.x + row.width)) < 2,
+  ).toBe(true);
 
   const tabs = page.locator('[data-id="session-tabs"]');
   await expect(tabs).toHaveAttribute('role', 'tablist');
-  await expect(page.locator('[data-id="tab-chat"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('[data-id="tab-chat"]')).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await page.locator('[data-id="tab-changes"]').click();
-  await expect(page.locator('[data-id="tab-changes"]')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('[data-id="tab-chat"]')).toHaveAttribute('aria-selected', 'false');
+  await expect(page.locator('[data-id="tab-changes"]')).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(page.locator('[data-id="tab-chat"]')).toHaveAttribute(
+    'aria-selected',
+    'false',
+  );
   await page.locator('[data-id="tab-changes"]').press('ArrowLeft');
-  await expect(page.locator('[data-id="tab-code"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('[data-id="tab-code"]')).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
 
   // The header's star favorites this session.
-  const star = page.locator(`[data-id="session-header"] [data-id="favorite-${SID}"]`);
+  const star = page.locator(
+    `[data-id="session-header"] [data-id="favorite-${SID}"]`,
+  );
   await expect(star).toHaveAttribute('aria-pressed', 'false');
   await star.click();
   await expect(star).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
-  await expect(page.locator(`[data-id="favorite-${SID}"]`)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator(`[data-id="favorite-${SID}"]`)).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   expect(errors).toEqual([]);
 });

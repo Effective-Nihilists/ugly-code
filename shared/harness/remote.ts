@@ -4,7 +4,11 @@
 // streams session events while a phone holds a lease. Every frame is validated
 // with these schemas on the server, on the desktop and on the phone.
 import { z } from 'zod';
-import { ApprovalDecisionSchema, ProxyEventSchema, ProxySnapshotSchema } from './schemas';
+import {
+  ApprovalDecisionSchema,
+  ProxyEventSchema,
+  ProxySnapshotSchema,
+} from './schemas';
 import type { ChatItem, PendingApproval, ProxySnapshot } from './types';
 
 export const RELAY_TAG = 'ugly-code/1';
@@ -12,7 +16,13 @@ export const RELAY_TAG = 'ugly-code/1';
 /** Calls on the computer itself (no session). */
 export const COMPUTER_METHODS = ['list', 'start'] as const;
 /** Calls on one session's proxy. The phone can do nothing else. */
-export const SESSION_METHODS = ['attach', 'send', 'answer', 'interrupt', 'ping'] as const;
+export const SESSION_METHODS = [
+  'attach',
+  'send',
+  'answer',
+  'interrupt',
+  'ping',
+] as const;
 export type ComputerMethod = (typeof COMPUTER_METHODS)[number];
 export type SessionMethod = (typeof SESSION_METHODS)[number];
 
@@ -71,16 +81,30 @@ export const RemoteEventInputSchema = z.object({
 export type RemoteEventInput = z.infer<typeof RemoteEventInputSchema>;
 
 export const RelayFrameSchema = z.discriminatedUnion('kind', [
-  RemoteCallInputSchema.extend({ r: z.literal(RELAY_TAG), kind: z.literal('call') }),
-  RemoteReplyInputSchema.extend({ r: z.literal(RELAY_TAG), kind: z.literal('reply') }),
-  RemoteEventInputSchema.extend({ r: z.literal(RELAY_TAG), kind: z.literal('event') }),
+  RemoteCallInputSchema.extend({
+    r: z.literal(RELAY_TAG),
+    kind: z.literal('call'),
+  }),
+  RemoteReplyInputSchema.extend({
+    r: z.literal(RELAY_TAG),
+    kind: z.literal('reply'),
+  }),
+  RemoteEventInputSchema.extend({
+    r: z.literal(RELAY_TAG),
+    kind: z.literal('event'),
+  }),
 ]);
 export type RelayFrame = z.infer<typeof RelayFrameSchema>;
 
 // ---- method payloads and results ----
 
-export const SendPayloadSchema = z.object({ text: z.string().min(1).max(16_000) });
-export const AnswerPayloadSchema = z.object({ approvalId: z.string().min(1).max(200), decision: ApprovalDecisionSchema });
+export const SendPayloadSchema = z.object({
+  text: z.string().min(1).max(16_000),
+});
+export const AnswerPayloadSchema = z.object({
+  approvalId: z.string().min(1).max(200),
+  decision: ApprovalDecisionSchema,
+});
 export const PingPayloadSchema = z.object({ visible: z.boolean() });
 export const StartPayloadSchema = z.object({ sessionId: SessionIdSchema });
 
@@ -145,7 +169,10 @@ export function makeComputerId(hostname: string, random: () => string): string {
 
 /** A readable default computer name from the hostname. */
 export function defaultComputerName(hostname: string): string {
-  const n = hostname.replace(/\.local$/, '').replace(/-/g, ' ').trim();
+  const n = hostname
+    .replace(/\.local$/, '')
+    .replace(/-/g, ' ')
+    .trim();
   return n === '' ? 'My computer' : n.slice(0, 60);
 }
 
@@ -155,12 +182,29 @@ function cut(s: string | undefined, max: number): string | undefined {
 }
 
 /** Keys whose value says what a tool acts on; kept longer than other strings. */
-const KEY_FIELDS = new Set(['file_path', 'path', 'notebook_path', 'command', 'url', 'pattern']);
+const KEY_FIELDS = new Set([
+  'file_path',
+  'path',
+  'notebook_path',
+  'command',
+  'url',
+  'pattern',
+]);
 
-function trimAny(v: unknown, maxText: number, depth: number, key?: string): unknown {
+function trimAny(
+  v: unknown,
+  maxText: number,
+  depth: number,
+  key?: string,
+): unknown {
   if (typeof v === 'string') {
-    const max = key !== undefined && KEY_FIELDS.has(key) ? Math.max(maxText, 4000) : maxText;
-    return v.length <= max ? v : `${v.slice(0, max)}... (${v.length - max} more characters)`;
+    const max =
+      key !== undefined && KEY_FIELDS.has(key)
+        ? Math.max(maxText, 4000)
+        : maxText;
+    return v.length <= max
+      ? v
+      : `${v.slice(0, max)}... (${v.length - max} more characters)`;
   }
   if (v === null || typeof v !== 'object') return v;
   if (depth >= 6) return '...';
@@ -170,7 +214,8 @@ function trimAny(v: unknown, maxText: number, depth: number, key?: string): unkn
     return out;
   }
   const out: Record<string, unknown> = {};
-  for (const [k, x] of Object.entries(v)) out[k] = trimAny(x, maxText, depth + 1, k);
+  for (const [k, x] of Object.entries(v))
+    out[k] = trimAny(x, maxText, depth + 1, k);
   return out;
 }
 
@@ -179,9 +224,14 @@ function trimAny(v: unknown, maxText: number, depth: number, key?: string): unkn
  * command kept). The desktop never takes the phone's copy back: an answer only
  * names the approval, and the proxy resolves it with its own full input.
  */
-export function trimInput(input: Record<string, unknown>, maxText = 2000): Record<string, unknown> {
+export function trimInput(
+  input: Record<string, unknown>,
+  maxText = 2000,
+): Record<string, unknown> {
   const t = trimAny(input, maxText, 0);
-  return typeof t === 'object' && t !== null && !Array.isArray(t) ? (t as Record<string, unknown>) : {};
+  return typeof t === 'object' && t !== null && !Array.isArray(t)
+    ? (t as Record<string, unknown>)
+    : {};
 }
 
 function inputIsLong(input: Record<string, unknown>, maxText: number): boolean {
@@ -189,26 +239,48 @@ function inputIsLong(input: Record<string, unknown>, maxText: number): boolean {
 }
 
 /** One chat item for the phone: long tool output and input cut. */
-export function trimItem(it: ChatItem, maxText = 2000, maxProse = 20_000): { item: ChatItem; trimmed: boolean } {
+export function trimItem(
+  it: ChatItem,
+  maxText = 2000,
+  maxProse = 20_000,
+): { item: ChatItem; trimmed: boolean } {
   if (it.kind === 'tool') {
-    const longResult = it.resultText !== undefined && it.resultText.length > maxText;
+    const longResult =
+      it.resultText !== undefined && it.resultText.length > maxText;
     const longInput = inputIsLong(it.input, maxText);
     if (!longResult && !longInput) return { item: it, trimmed: false };
     return {
       item: {
         ...it,
-        ...(longResult ? { resultText: cut(it.resultText, maxText) ?? '' } : {}),
+        ...(longResult
+          ? { resultText: cut(it.resultText, maxText) ?? '' }
+          : {}),
         ...(longInput ? { input: trimInput(it.input, maxText) } : {}),
       },
       trimmed: true,
     };
   }
-  if ((it.kind === 'assistant' || it.kind === 'user') && it.text.length > maxProse) {
-    return { item: { ...it, text: cut(it.text, maxProse) ?? '' }, trimmed: true };
-  }
-  if (it.kind === 'subagent' && (it.prompt.length > maxProse || (it.report?.length ?? 0) > maxProse)) {
+  if (
+    (it.kind === 'assistant' || it.kind === 'user') &&
+    it.text.length > maxProse
+  ) {
     return {
-      item: { ...it, prompt: cut(it.prompt, maxProse) ?? '', ...(it.report !== undefined ? { report: cut(it.report, maxProse) ?? '' } : {}) },
+      item: { ...it, text: cut(it.text, maxProse) ?? '' },
+      trimmed: true,
+    };
+  }
+  if (
+    it.kind === 'subagent' &&
+    (it.prompt.length > maxProse || (it.report?.length ?? 0) > maxProse)
+  ) {
+    return {
+      item: {
+        ...it,
+        prompt: cut(it.prompt, maxProse) ?? '',
+        ...(it.report !== undefined
+          ? { report: cut(it.report, maxProse) ?? '' }
+          : {}),
+      },
       trimmed: true,
     };
   }
@@ -216,7 +288,10 @@ export function trimItem(it: ChatItem, maxText = 2000, maxProse = 20_000): { ite
 }
 
 /** Pending approvals for the phone: their inputs cut like tool inputs. */
-export function trimPending(p: PendingApproval[], maxText = 2000): { pending: PendingApproval[]; trimmed: boolean } {
+export function trimPending(
+  p: PendingApproval[],
+  maxText = 2000,
+): { pending: PendingApproval[]; trimmed: boolean } {
   let trimmed = false;
   const pending = p.map((a) => {
     if (!inputIsLong(a.input, maxText)) return a;
@@ -240,15 +315,22 @@ export function trimSnapshot(
   });
   const p = trimPending(s.pending, maxText);
   if (p.trimmed) trimmed = true;
-  const streamingText = s.streamingText.length > 20_000 ? s.streamingText.slice(-20_000) : s.streamingText;
+  const streamingText =
+    s.streamingText.length > 20_000
+      ? s.streamingText.slice(-20_000)
+      : s.streamingText;
   if (streamingText !== s.streamingText) trimmed = true;
   if (!trimmed) return { snap: s, trimmed: false };
-  return { snap: { ...s, items, pending: p.pending, streamingText }, trimmed: true };
+  return {
+    snap: { ...s, items, pending: p.pending, streamingText },
+    trimmed: true,
+  };
 }
 
 /** Bytes of a value as JSON (UTF-8). */
 export function jsonBytes(v: unknown): number {
-  return new TextEncoder().encode(JSON.stringify(v === undefined ? null : v)).length;
+  return new TextEncoder().encode(JSON.stringify(v === undefined ? null : v))
+    .length;
 }
 
 /** The production relay: where every production build's computer link connects. */
@@ -263,7 +345,12 @@ export function relayOriginAllowed(origin: string): boolean {
   if (origin === PROD_ORIGIN) return true;
   try {
     const u = new URL(origin);
-    return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1') && u.pathname === '/' && origin === u.origin;
+    return (
+      u.protocol === 'http:' &&
+      (u.hostname === 'localhost' || u.hostname === '127.0.0.1') &&
+      u.pathname === '/' &&
+      origin === u.origin
+    );
   } catch {
     return false;
   }

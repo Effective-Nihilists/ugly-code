@@ -27,11 +27,17 @@ function mimeFor(path: string): string {
   return IMAGE_MIME[ext] ?? 'application/octet-stream';
 }
 
-export async function loadPreview(path: string, kind: AssetKind, maxBytes = 65536, maxImageBytes = MAX_IMAGE_FILE): Promise<Preview> {
+export async function loadPreview(
+  path: string,
+  kind: AssetKind,
+  maxBytes = 65536,
+  maxImageBytes = MAX_IMAGE_FILE,
+): Promise<Preview> {
   try {
     const st = await native.fs.stat(path);
     if (!st.isFile) return { type: 'none', reason: 'not a file' };
-    if (kind === 'pdf' || kind === 'video') return { type: 'none', reason: 'no preview' };
+    if (kind === 'pdf' || kind === 'video')
+      return { type: 'none', reason: 'no preview' };
     if (kind === 'image') {
       if (st.size > maxImageBytes) return { type: 'none', reason: 'too large' };
       const data = await native.fs.readFileBytes(path);

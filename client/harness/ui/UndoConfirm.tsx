@@ -18,14 +18,19 @@ export function skipLine(s: SkippedPath): string {
 }
 
 /** One plain line per file for the confirm list. */
-export function undoLine(f: UndoPreview['files'][number], turn: number): string {
+export function undoLine(
+  f: UndoPreview['files'][number],
+  turn: number,
+): string {
   const what =
     f.action === 'restore'
       ? 'put back to before this turn'
       : f.byTurn
         ? 'removed (Claude created it in this turn)'
         : `removed (added since turn ${turn})`;
-  return f.changedLater ? `${what}; it changed again after the turn, and that change is replaced too` : what;
+  return f.changedLater
+    ? `${what}; it changed again after the turn, and that change is replaced too`
+    : what;
 }
 
 export function UndoConfirm({
@@ -61,31 +66,86 @@ export function UndoConfirm({
   const files = preview?.files ?? [];
   const nothing = preview !== null && files.length === 0;
   return (
-    <Modal title={`Undo turn ${turn}?`} onClose={onCancel} width={520} data-id="undo-turn-modal">
-      <div style={{ ...themeVars(mode), fontFamily: SANS, color: v('text'), display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <Modal
+      title={`Undo turn ${turn}?`}
+      onClose={onCancel}
+      width={520}
+      data-id="undo-turn-modal"
+    >
+      <div
+        style={{
+          ...themeVars(mode),
+          fontFamily: SANS,
+          color: v('text'),
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 14,
+        }}
+      >
         <div style={{ lineHeight: 1.45 }}>
           {nothing
             ? 'This turn did not change any files, so there is nothing to undo.'
             : 'Only the files this turn changed go back to how they were before it. Every other file stays as it is. The conversation stays, and Claude is told about the revert.'}
         </div>
-        {preview === null && error === null && <div style={{ color: v('muted'), fontSize: 13.5 }}>Checking which files this turn changed...</div>}
+        {preview === null && error === null && (
+          <div style={{ color: v('muted'), fontSize: 13.5 }}>
+            Checking which files this turn changed...
+          </div>
+        )}
         {files.length > 0 && (
-          <div style={{ height: Math.min(260, 26 + files.length * 46), display: 'flex', flexDirection: 'column', border: `1px solid ${v('line')}`, borderRadius: 12 }}>
+          <div
+            style={{
+              height: Math.min(260, 26 + files.length * 46),
+              display: 'flex',
+              flexDirection: 'column',
+              border: `1px solid ${v('line')}`,
+              borderRadius: 12,
+            }}
+          >
             <ScrollView data-id="undo-turn-files">
               {files.map((f) => (
-                <div key={f.path} data-id={`undo-file-${f.path}`} style={{ padding: '6px 12px', display: 'flex', flexDirection: 'column', gap: 2 }}>
-                  <span style={{ fontFamily: MONO, fontSize: 12.5, overflowWrap: 'anywhere' }}>{f.path}</span>
-                  <span style={{ fontSize: 12.5, color: v('muted') }}>{undoLine(f, turn)}</span>
+                <div
+                  key={f.path}
+                  data-id={`undo-file-${f.path}`}
+                  style={{
+                    padding: '6px 12px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 2,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontFamily: MONO,
+                      fontSize: 12.5,
+                      overflowWrap: 'anywhere',
+                    }}
+                  >
+                    {f.path}
+                  </span>
+                  <span style={{ fontSize: 12.5, color: v('muted') }}>
+                    {undoLine(f, turn)}
+                  </span>
                 </div>
               ))}
             </ScrollView>
           </div>
         )}
         {preview !== null && preview.skipped.length > 0 && (
-          <div data-id="undo-turn-skipped" style={{ fontSize: 13, color: v('muted') }}>
+          <div
+            data-id="undo-turn-skipped"
+            style={{ fontSize: 13, color: v('muted') }}
+          >
             <div>Left alone, not changed or removed:</div>
             {preview.skipped.map((s) => (
-              <div key={s.path} style={{ fontFamily: MONO, fontSize: 12.5, overflowWrap: 'anywhere' }}>
+              <div
+                key={s.path}
+                style={{
+                  fontFamily: MONO,
+                  fontSize: 12.5,
+                  overflowWrap: 'anywhere',
+                }}
+              >
                 {skipLine(s)}
               </div>
             ))}
@@ -93,11 +153,15 @@ export function UndoConfirm({
         )}
         {files.length > 0 && (
           <div style={{ fontSize: 13, color: v('muted'), lineHeight: 1.4 }}>
-            The current version of these files is saved first. To get it back, use "Restore what Undo replaced" in the session menu.
+            The current version of these files is saved first. To get it back,
+            use "Restore what Undo replaced" in the session menu.
           </div>
         )}
         {error !== null && (
-          <div data-id="undo-turn-error" style={{ color: v('del'), fontSize: 13.5, lineHeight: 1.4 }}>
+          <div
+            data-id="undo-turn-error"
+            style={{ color: v('del'), fontSize: 13.5, lineHeight: 1.4 }}
+          >
             {error}
           </div>
         )}
@@ -117,7 +181,9 @@ export function UndoConfirm({
               });
             }}
           >
-            {files.length > 0 ? `Undo ${files.length} ${files.length === 1 ? 'file' : 'files'}` : 'Undo'}
+            {files.length > 0
+              ? `Undo ${files.length} ${files.length === 1 ? 'file' : 'files'}`
+              : 'Undo'}
           </Button>
         </div>
       </div>

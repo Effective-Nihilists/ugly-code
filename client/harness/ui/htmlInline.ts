@@ -32,19 +32,31 @@ function mimeOf(path: string): string | null {
 
 function base64(bytes: Uint8Array): string {
   let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(s);
 }
 
 /** Tag attributes that load an asset: script src, link href, img/source src. */
-const REF = /<(script|link|img|source)\b([^>]*?)\s(src|href)\s*=\s*(["'])([^"']*)\4/gi;
+const REF =
+  /<(script|link|img|source)\b([^>]*?)\s(src|href)\s*=\s*(["'])([^"']*)\4/gi;
 
-export async function inlineHtmlAssets(html: string, filePath: string, read: (abs: string) => Promise<Uint8Array | null>): Promise<string> {
+export async function inlineHtmlAssets(
+  html: string,
+  filePath: string,
+  read: (abs: string) => Promise<Uint8Array | null>,
+): Promise<string> {
   const dir = filePath.slice(0, filePath.lastIndexOf('/'));
   const refs: { rel: string; abs: string }[] = [];
   for (const m of html.matchAll(REF)) {
     const rel = m[5];
-    if (rel === '' || /^[a-z][a-z0-9+.-]*:/i.test(rel) || rel.startsWith('/') || rel.startsWith('#')) continue;
+    if (
+      rel === '' ||
+      /^[a-z][a-z0-9+.-]*:/i.test(rel) ||
+      rel.startsWith('/') ||
+      rel.startsWith('#')
+    )
+      continue;
     if (mimeOf(rel) === null) continue;
     const abs = normalize(`${dir}/${rel.split(/[?#]/)[0]}`);
     if (!abs.startsWith(`${dir}/`)) continue;
@@ -57,11 +69,24 @@ export async function inlineHtmlAssets(html: string, filePath: string, read: (ab
     const bytes = await read(r.abs).catch(() => null);
     if (bytes === null || bytes.length > budget) continue;
     budget -= bytes.length;
-    urls.set(r.rel, `data:${mimeOf(r.rel) ?? 'application/octet-stream'};base64,${base64(bytes)}`);
+    urls.set(
+      r.rel,
+      `data:${mimeOf(r.rel) ?? 'application/octet-stream'};base64,${base64(bytes)}`,
+    );
   }
   if (urls.size === 0) return html;
-  return html.replace(REF, (all: string, tag: string, mid: string, attr: string, q: string, rel: string) => {
-    const url = urls.get(rel);
-    return url === undefined ? all : `<${tag}${mid} ${attr}=${q}${url}${q}`;
-  });
+  return html.replace(
+    REF,
+    (
+      all: string,
+      tag: string,
+      mid: string,
+      attr: string,
+      q: string,
+      rel: string,
+    ) => {
+      const url = urls.get(rel);
+      return url === undefined ? all : `<${tag}${mid} ${attr}=${q}${url}${q}`;
+    },
+  );
 }

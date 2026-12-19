@@ -1,8 +1,15 @@
 // Header: back, title, Chat / Code / Changes, usage badge and the "..." menu.
 import React from 'react';
 import { Pressable } from 'ugly-app/client';
-import type { ProxySnapshot, SubagentItem } from '../../../shared/harness/types';
-import { createValueStore, RunningAgents, runningAgentsLabel } from './RunningAgents';
+import type {
+  ProxySnapshot,
+  SubagentItem,
+} from '../../../shared/harness/types';
+import {
+  createValueStore,
+  RunningAgents,
+  runningAgentsLabel,
+} from './RunningAgents';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import { useRouter } from '../../router';
 import type { TerminalResult } from './openInTerminal';
@@ -17,7 +24,18 @@ import { v } from './theme';
 
 export type SessionTab = 'chat' | 'code' | 'changes';
 
-const round = { width: 36, height: 36, borderRadius: 18, border: `1px solid ${v('line')}`, background: v('surface'), color: v('text'), display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 } as const;
+const round = {
+  width: 36,
+  height: 36,
+  borderRadius: 18,
+  border: `1px solid ${v('line')}`,
+  background: v('surface'),
+  color: v('text'),
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  flexShrink: 0,
+} as const;
 
 export function SessionHeader({
   sessionId,
@@ -77,7 +95,9 @@ export function SessionHeader({
   };
 
   // The popup keeps showing the live list after it opens.
-  const [agentsStore] = React.useState(() => createValueStore<SubagentItem[]>(runningAgents));
+  const [agentsStore] = React.useState(() =>
+    createValueStore<SubagentItem[]>(runningAgents),
+  );
   React.useEffect(() => {
     agentsStore.set(runningAgents);
   }, [agentsStore, runningAgents]);
@@ -115,12 +135,31 @@ export function SessionHeader({
   };
 
   return (
-    <header data-id="session-header" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '14px 24px' }}>
-      <div style={{ flex: '1 1 240px', display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+    <header
+      data-id="session-header"
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 12,
+        padding: '14px 24px',
+      }}
+    >
+      <div
+        style={{
+          flex: '1 1 240px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+          minWidth: 0,
+        }}
+      >
         {frame?.desktop === true && (
           <Pressable
             data-id="panel-toggle"
-            aria-label={frame.panelOpen ? 'Hide session list' : 'Show session list'}
+            aria-label={
+              frame.panelOpen ? 'Hide session list' : 'Show session list'
+            }
             aria-expanded={frame.panelOpen}
             onPress={frame.togglePanel}
             style={round}
@@ -128,18 +167,54 @@ export function SessionHeader({
             <PanelToggleIcon />
           </Pressable>
         )}
-        <Pressable data-id="session-back" aria-label="All sessions" onPress={onBack} style={round}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+        <Pressable
+          data-id="session-back"
+          aria-label="All sessions"
+          onPress={onBack}
+          style={round}
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            aria-hidden="true"
+          >
             <path d="M15 6l-6 6 6 6" />
           </svg>
         </Pressable>
         <div style={{ minWidth: 0 }}>
-          <div data-id="session-title" style={{ fontWeight: 600, fontSize: 14.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <div
+            data-id="session-title"
+            style={{
+              fontWeight: 600,
+              fontSize: 14.5,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
             {title}
           </div>
-          <div style={{ color: v('muted'), fontSize: 12.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{subtitle}</div>
+          <div
+            style={{
+              color: v('muted'),
+              fontSize: 12.5,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {subtitle}
+          </div>
         </div>
-        <FavoriteStar sessionId={sessionId} on={favorite} onToggle={onToggleFavorite} />
+        <FavoriteStar
+          sessionId={sessionId}
+          on={favorite}
+          onToggle={onToggleFavorite}
+        />
       </div>
       <div style={{ flex: '1 1 260px', maxWidth: 360 }}>
         <GlassTabs
@@ -149,21 +224,52 @@ export function SessionHeader({
           tabs={[
             { key: 'chat', label: 'Chat' },
             { key: 'code', label: 'Code' },
-            { key: 'changes', label: changesCount > 0 ? `Changes ${changesCount}` : 'Changes' },
+            {
+              key: 'changes',
+              label: changesCount > 0 ? `Changes ${changesCount}` : 'Changes',
+            },
           ]}
           selected={tab}
           onSelect={onTab}
         />
       </div>
-      <div style={{ flex: '1 1 160px', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8 }}>
+      <div
+        style={{
+          flex: '1 1 160px',
+          display: 'flex',
+          justifyContent: 'flex-end',
+          alignItems: 'center',
+          gap: 8,
+        }}
+      >
         {runningAgents.length > 0 && (
           <Pressable
             data-id="running-agents-badge"
             aria-label={`${runningAgentsLabel(runningAgents.length)}: show them`}
             onPress={openAgents}
-            style={{ height: 36, padding: '0 14px', borderRadius: 18, background: v('accentSoft'), color: v('accent'), fontSize: 12.5, fontWeight: 500, display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}
+            style={{
+              height: 36,
+              padding: '0 14px',
+              borderRadius: 18,
+              background: v('accentSoft'),
+              color: v('accent'),
+              fontSize: 12.5,
+              fontWeight: 500,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              whiteSpace: 'nowrap',
+            }}
           >
-            <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: 4, background: v('accent') }} />
+            <span
+              aria-hidden="true"
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: 4,
+                background: v('accent'),
+              }}
+            />
             {runningAgentsLabel(runningAgents.length)}
           </Pressable>
         )}
@@ -172,20 +278,64 @@ export function SessionHeader({
             data-id="usage-badge"
             aria-label="Usage details"
             onPress={openUsage}
-            style={{ height: 36, padding: '0 14px', borderRadius: 18, border: `1px solid ${v('line')}`, background: v('surface'), color: v('muted'), fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}
+            style={{
+              height: 36,
+              padding: '0 14px',
+              borderRadius: 18,
+              border: `1px solid ${v('line')}`,
+              background: v('surface'),
+              color: v('muted'),
+              fontSize: 12.5,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              whiteSpace: 'nowrap',
+            }}
           >
             {week !== undefined && (
-              <svg width="16" height="16" viewBox="0 0 36 36" aria-hidden="true">
-                <circle cx="18" cy="18" r="14" fill="none" stroke="var(--h-line)" strokeWidth="5" />
-                <circle cx="18" cy="18" r="14" fill="none" stroke="var(--h-accent)" strokeWidth="5" strokeDasharray={`${Math.min(100, Math.max(0, week)) * 0.88} 88`} transform="rotate(-90 18 18)" />
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 36 36"
+                aria-hidden="true"
+              >
+                <circle
+                  cx="18"
+                  cy="18"
+                  r="14"
+                  fill="none"
+                  stroke="var(--h-line)"
+                  strokeWidth="5"
+                />
+                <circle
+                  cx="18"
+                  cy="18"
+                  r="14"
+                  fill="none"
+                  stroke="var(--h-accent)"
+                  strokeWidth="5"
+                  strokeDasharray={`${Math.min(100, Math.max(0, week)) * 0.88} 88`}
+                  transform="rotate(-90 18 18)"
+                />
               </svg>
             )}
             {usage}
           </Pressable>
         )}
         {handle !== null && (
-          <Pressable data-id="session-menu-open" aria-label="More: model, interrupt, open in terminal, stop" onPress={openMenu} style={round}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <Pressable
+            data-id="session-menu-open"
+            aria-label="More: model, interrupt, open in terminal, stop"
+            onPress={openMenu}
+            style={round}
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              aria-hidden="true"
+            >
               <circle cx="5" cy="12" r="1.8" />
               <circle cx="12" cy="12" r="1.8" />
               <circle cx="19" cy="12" r="1.8" />

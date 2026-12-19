@@ -10,7 +10,15 @@
  * so "Restore what Undo replaced" can put those paths back.
  */
 import { randomBytes } from 'node:crypto';
-import { lstatSync, readdirSync, realpathSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  lstatSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  rmdirSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
@@ -178,7 +186,9 @@ async function createRef(
   const r = await gitEnv(repo, ['update-ref', ref, commit, ''], {});
   if (r.code === 0) return;
   if (await refExists(repo, ref)) throw new RefExistsError(ref);
-  throw new Error(`git update-ref ${ref} failed (${r.code}): ${r.stderr.trim()}`);
+  throw new Error(
+    `git update-ref ${ref} failed (${r.code}): ${r.stderr.trim()}`,
+  );
 }
 
 /**
@@ -213,7 +223,9 @@ export async function takeTurnSnapshot(
     if (r === 'timeout') {
       ctl.timedOut = true;
       work.catch(() => undefined);
-      console.warn(`ugly-code: snapshot for turn ${turn} took over ${ms} ms; sent without one`);
+      console.warn(
+        `ugly-code: snapshot for turn ${turn} took over ${ms} ms; sent without one`,
+      );
       return null;
     }
     return r;
@@ -238,7 +250,11 @@ export async function takeTurnEndSnapshot(
   const end = turnEndRef(sessionId, turn);
   if (!(await refExists(repo, end))) {
     const tree = await workingTreeSha(repo);
-    await createRef(repo, end, await commitTree(repo, tree, `ugly-code turn ${turn} end`));
+    await createRef(
+      repo,
+      end,
+      await commitTree(repo, tree, `ugly-code turn ${turn} end`),
+    );
   }
   return turnChangedPaths(repo, sessionId, turn);
 }
@@ -309,15 +325,24 @@ export async function diffForScope(
     case 'session': {
       const turns = await listTurnSnapshots(repo, sessionId);
       if (turns.length === 0) return '';
-      return diffBetween(repo, turnRef(sessionId, turns[0]), await workingTreeSha(repo));
+      return diffBetween(
+        repo,
+        turnRef(sessionId, turns[0]),
+        await workingTreeSha(repo),
+      );
     }
     case 'lastTurn':
     case 'turn': {
       const turns = await listTurnSnapshots(repo, sessionId);
       if (turns.length === 0) return '';
-      const start = scope.kind === 'lastTurn' ? turns[turns.length - 1] : scope.turn;
+      const start =
+        scope.kind === 'lastTurn' ? turns[turns.length - 1] : scope.turn;
       if (!turns.includes(start)) return '';
-      return diffBetween(repo, turnRef(sessionId, start), await turnEndPoint(repo, sessionId, start));
+      return diffBetween(
+        repo,
+        turnRef(sessionId, start),
+        await turnEndPoint(repo, sessionId, start),
+      );
     }
   }
 }
@@ -330,8 +355,16 @@ interface RawEntry {
 }
 
 /** `git diff --raw -z --no-renames` between two tree-ish, repo-root relative. */
-async function rawDiff(top: string, from: string, to: string): Promise<RawEntry[]> {
-  const out = await run(top, ['diff', '--raw', '-z', '--no-renames', '--no-ext-diff', from, to], {});
+async function rawDiff(
+  top: string,
+  from: string,
+  to: string,
+): Promise<RawEntry[]> {
+  const out = await run(
+    top,
+    ['diff', '--raw', '-z', '--no-renames', '--no-ext-diff', from, to],
+    {},
+  );
   const parts = out.split('\0');
   const entries: RawEntry[] = [];
   for (let i = 0; i + 1 < parts.length; i += 2) {
@@ -373,7 +406,11 @@ export async function turnChangedPaths(
   return [...paths, ...skipped].map((p) => join(top, p));
 }
 
-async function assertTurn(repo: string, sessionId: string, turn: number): Promise<string> {
+async function assertTurn(
+  repo: string,
+  sessionId: string,
+  turn: number,
+): Promise<string> {
   if (!(await isGitRepo(repo)))
     throw new Error(`Cannot restore turn ${turn}: ${repo} is not a git repo`);
   const top = await topLevel(repo);
@@ -404,8 +441,15 @@ export interface UndoPreview {
 }
 
 /** Blob (mode + sha) per path in a tree-ish. */
-async function treeEntries(top: string, treeish: string): Promise<Map<string, string>> {
-  const out = await run(top, ['ls-tree', '-r', '-z', '--full-tree', treeish], {});
+async function treeEntries(
+  top: string,
+  treeish: string,
+): Promise<Map<string, string>> {
+  const out = await run(
+    top,
+    ['ls-tree', '-r', '-z', '--full-tree', treeish],
+    {},
+  );
   const m = new Map<string, string>();
   for (const rec of out.split('\0')) {
     const tab = rec.indexOf('\t');
@@ -436,8 +480,15 @@ async function unIgnoredByTurn(
     for (const p of added) if (p.startsWith(dir)) out.add(p);
   }
   if (!changed.includes('.gitignore') || !start.has('.gitignore')) return out;
-  const before = await run(top, ['cat-file', 'blob', (start.get('.gitignore') ?? '').split(' ')[1]], {});
-  const file = join(tmpdir(), `ugly-code-ignore-${randomBytes(8).toString('hex')}`);
+  const before = await run(
+    top,
+    ['cat-file', 'blob', (start.get('.gitignore') ?? '').split(' ')[1]],
+    {},
+  );
+  const file = join(
+    tmpdir(),
+    `ugly-code-ignore-${randomBytes(8).toString('hex')}`,
+  );
   try {
     writeFileSync(file, before);
     for (let i = 0; i < added.length; i += ARG_CHUNK) {
@@ -479,7 +530,10 @@ export async function undoPreview(
   const unIgnored = await unIgnoredByTurn(top, start, paths, plan.remove);
   return {
     turn,
-    skipped: [...skipped.map((path) => ({ path, reason: 'nested-repo' as const })), ...plan.skipped],
+    skipped: [
+      ...skipped.map((path) => ({ path, reason: 'nested-repo' as const })),
+      ...plan.skipped,
+    ],
     files: [...plan.restore, ...plan.remove].map((p) => {
       const action = start.has(p) ? ('restore' as const) : ('delete' as const);
       return {
@@ -507,8 +561,15 @@ async function recordRecovery(
   body: z.infer<typeof RecoveryBody>,
 ): Promise<string> {
   const tree = await workingTreeSha(top);
-  const subject = body.kind === 'undo' ? `ugly-code before undo of turn ${body.turn ?? '?'}` : 'ugly-code before restore';
-  const commit = await commitTree(top, tree, `${subject}\n\n${JSON.stringify(body)}`);
+  const subject =
+    body.kind === 'undo'
+      ? `ugly-code before undo of turn ${body.turn ?? '?'}`
+      : 'ugly-code before restore';
+  const commit = await commitTree(
+    top,
+    tree,
+    `${subject}\n\n${JSON.stringify(body)}`,
+  );
   for (let i = 0; ; i++) {
     const ref = `${sessionPrefix(sessionId)}recovery-${body.at}${i === 0 ? '' : `-${i}`}`;
     try {
@@ -539,7 +600,11 @@ function pruneParents(top: string, abs: string): void {
  * land elsewhere), or a file standing where a parent folder goes and is not
  * itself being removed.
  */
-function parentBlocker(top: string, rel: string, removing: Set<string>): SkipReason | null {
+function parentBlocker(
+  top: string,
+  rel: string,
+  removing: Set<string>,
+): SkipReason | null {
   const parts = rel.split('/');
   let cur = top;
   for (let i = 0; i < parts.length - 1; i++) {
@@ -551,12 +616,16 @@ function parentBlocker(top: string, rel: string, removing: Set<string>): SkipRea
       return null; // missing: nothing further down exists either
     }
     if (st.isSymbolicLink()) return 'symlink-in-path';
-    if (!st.isDirectory()) return removing.has(parts.slice(0, i + 1).join('/')) ? null : 'file-in-the-way';
+    if (!st.isDirectory())
+      return removing.has(parts.slice(0, i + 1).join('/'))
+        ? null
+        : 'file-in-the-way';
   }
   try {
     const realTop = realpathSync(top);
     const realParent = realpathSync(dirname(join(top, rel)));
-    if (realParent !== realTop && !realParent.startsWith(realTop + sep)) return 'symlink-in-path';
+    if (realParent !== realTop && !realParent.startsWith(realTop + sep))
+      return 'symlink-in-path';
   } catch {
     // parent missing: nothing to escape through
   }
@@ -564,7 +633,11 @@ function parentBlocker(top: string, rel: string, removing: Set<string>): SkipRea
 }
 
 /** True when directory `abs` holds anything besides paths in `removing` (early exit). */
-function holdsOtherThan(top: string, abs: string, removing: Set<string>): boolean {
+function holdsOtherThan(
+  top: string,
+  abs: string,
+  removing: Set<string>,
+): boolean {
   let names: string[];
   try {
     names = readdirSync(abs);
@@ -573,7 +646,10 @@ function holdsOtherThan(top: string, abs: string, removing: Set<string>): boolea
   }
   for (const name of names) {
     const child = join(abs, name);
-    const rel = child.slice(top.length + 1).split(sep).join('/');
+    const rel = child
+      .slice(top.length + 1)
+      .split(sep)
+      .join('/');
     if (removing.has(rel)) continue;
     let st;
     try {
@@ -599,7 +675,11 @@ interface ApplyPlan {
  * and a restore never lands on a folder that holds anything (a nested
  * repository, ignored build output) other than the turn's own removals.
  */
-function planApply(top: string, src: Map<string, string>, paths: string[]): ApplyPlan {
+function planApply(
+  top: string,
+  src: Map<string, string>,
+  paths: string[],
+): ApplyPlan {
   const removing = new Set<string>();
   for (const rel of paths) {
     if (src.has(rel)) continue;
@@ -632,7 +712,8 @@ function planApply(top: string, src: Map<string, string>, paths: string[]): Appl
       st = null;
     }
     if (entry !== undefined) {
-      if (st?.isDirectory() === true && holdsOtherThan(top, abs, removing)) skip(rel, 'directory-in-the-way');
+      if (st?.isDirectory() === true && holdsOtherThan(top, abs, removing))
+        skip(rel, 'directory-in-the-way');
       else plan.restore.push(rel);
       continue;
     }
@@ -675,14 +756,25 @@ async function applyFromSource(
       // missing: fine
     }
     if (blocker !== null) plan.skipped.push({ path: rel, reason: blocker });
-    else if (dirInWay) plan.skipped.push({ path: rel, reason: 'directory-in-the-way' });
+    else if (dirInWay)
+      plan.skipped.push({ path: rel, reason: 'directory-in-the-way' });
     else restore.push(rel);
   }
   if (restore.length > 0) {
     await withTempIndex(async (env) => {
       await run(top, ['read-tree', source], env);
       for (let i = 0; i < restore.length; i += ARG_CHUNK) {
-        await run(top, ['--literal-pathspecs', 'checkout-index', '-f', '--', ...restore.slice(i, i + ARG_CHUNK)], env);
+        await run(
+          top,
+          [
+            '--literal-pathspecs',
+            'checkout-index',
+            '-f',
+            '--',
+            ...restore.slice(i, i + ARG_CHUNK),
+          ],
+          env,
+        );
       }
     });
   }
@@ -717,21 +809,40 @@ export async function restoreTurn(
 ): Promise<UndoResult> {
   const top = await assertTurn(repo, sessionId, turn);
   const { paths, skipped } = await turnEntries(top, sessionId, turn);
-  const recoveryRef = await recordRecovery(top, sessionId, { kind: 'undo', turn, paths, at: now });
+  const recoveryRef = await recordRecovery(top, sessionId, {
+    kind: 'undo',
+    turn,
+    paths,
+    at: now,
+  });
   try {
     const r = await applyFromSource(top, turnRef(sessionId, turn), paths);
-    return { recoveryRef, ...r, skipped: [...skipped.map((path) => ({ path, reason: 'nested-repo' as const })), ...r.skipped] };
+    return {
+      recoveryRef,
+      ...r,
+      skipped: [
+        ...skipped.map((path) => ({ path, reason: 'nested-repo' as const })),
+        ...r.skipped,
+      ],
+    };
   } catch (e) {
     throw partway(e, recoveryRef);
   }
 }
 
 /** Recovery points of a session, newest first. */
-export async function listRecoveries(repo: string, sessionId: string): Promise<RecoveryInfo[]> {
+export async function listRecoveries(
+  repo: string,
+  sessionId: string,
+): Promise<RecoveryInfo[]> {
   if (!(await isGitRepo(repo))) return [];
   const prefix = `${sessionPrefix(sessionId)}recovery-`;
-    // for-each-ref matches whole path components, so list the session and filter.
-  const r = await git(repo, ['for-each-ref', '--format=%(refname)%00%(contents:body)%00', sessionPrefix(sessionId)]);
+  // for-each-ref matches whole path components, so list the session and filter.
+  const r = await git(repo, [
+    'for-each-ref',
+    '--format=%(refname)%00%(contents:body)%00',
+    sessionPrefix(sessionId),
+  ]);
   if (r.code !== 0) return [];
   const out: RecoveryInfo[] = [];
   const parts = r.stdout.split('\0');
@@ -761,10 +872,16 @@ export async function restoreRecovery(
   ref: string,
   now: number = Date.now(),
 ): Promise<UndoResult> {
-  const found = (await listRecoveries(repo, sessionId)).find((x) => x.ref === ref);
+  const found = (await listRecoveries(repo, sessionId)).find(
+    (x) => x.ref === ref,
+  );
   if (!found) throw new Error(`No recovery point ${ref} for this session`);
   const top = await topLevel(repo);
-  const recoveryRef = await recordRecovery(top, sessionId, { kind: 'restore', paths: found.paths, at: now });
+  const recoveryRef = await recordRecovery(top, sessionId, {
+    kind: 'restore',
+    paths: found.paths,
+    at: now,
+  });
   try {
     return { recoveryRef, ...(await applyFromSource(top, ref, found.paths)) };
   } catch (e) {
@@ -776,22 +893,39 @@ export async function restoreRecovery(
 export async function changedSinceFirstSnapshot(
   repo: string,
   sessionId: string,
-): Promise<{ root: string; entries: { path: string; change: 'new' | 'edited' }[] } | null> {
+): Promise<{
+  root: string;
+  entries: { path: string; change: 'new' | 'edited' }[];
+} | null> {
   const turns = await listTurnSnapshots(repo, sessionId);
   if (turns.length === 0) return null;
   const top = await topLevel(repo);
   const entries: { path: string; change: 'new' | 'edited' }[] = [];
-  for (const e of await rawDiff(top, turnRef(sessionId, turns[0]), await workingTreeSha(top))) {
+  for (const e of await rawDiff(
+    top,
+    turnRef(sessionId, turns[0]),
+    await workingTreeSha(top),
+  )) {
     if (e.status === 'D') continue;
-    entries.push({ path: join(top, e.path), change: e.status === 'A' ? 'new' : 'edited' });
+    entries.push({
+      path: join(top, e.path),
+      change: e.status === 'A' ? 'new' : 'edited',
+    });
   }
   return { root: top, entries };
 }
 
 /** Delete every ref of a session (snapshots and recovery points). */
-export async function pruneSessionRefs(repo: string, sessionId: string): Promise<number> {
+export async function pruneSessionRefs(
+  repo: string,
+  sessionId: string,
+): Promise<number> {
   if (!(await isGitRepo(repo))) return 0;
-  const r = await git(repo, ['for-each-ref', '--format=%(refname)', sessionPrefix(sessionId)]);
+  const r = await git(repo, [
+    'for-each-ref',
+    '--format=%(refname)',
+    sessionPrefix(sessionId),
+  ]);
   if (r.code !== 0) return 0;
   let n = 0;
   for (const ref of r.stdout.split('\n').filter(Boolean)) {

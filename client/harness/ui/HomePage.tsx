@@ -8,7 +8,13 @@ import { useRouter } from '../../router';
 import { PhoneAccessRow, PhoneRequests } from '../remote/PhoneAccessRow';
 import { deleteSessionViaTask } from '../index/indexClient';
 import { sessionIdFromNew } from '../proxy/proxyClient';
-import { formatActive, formatBytes, GB, homeGroups, type HomeFilter } from './homeModel';
+import {
+  formatActive,
+  formatBytes,
+  GB,
+  homeGroups,
+  type HomeFilter,
+} from './homeModel';
 import { FAVORITE_ROW_CSS, FavoriteStar } from './FavoriteStar';
 import { GlassTabs } from './GlassTabs';
 import { NewSessionPopup } from './NewSessionPopup';
@@ -35,9 +41,27 @@ const SEARCH_CSS = `
 .h-search input:focus{border-color:var(--h-accent);box-shadow:0 0 0 3px var(--h-accentSoft)}
 `;
 
-function GroupLabel({ id, text }: { id: string; text: string }): React.ReactElement {
+function GroupLabel({
+  id,
+  text,
+}: {
+  id: string;
+  text: string;
+}): React.ReactElement {
   return (
-    <div role="row" data-id={id} style={{ padding: '14px 16px 8px', borderTop: `1px solid ${v('line')}`, color: v('muted'), fontSize: 12, fontWeight: 600, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+    <div
+      role="row"
+      data-id={id}
+      style={{
+        padding: '14px 16px 8px',
+        borderTop: `1px solid ${v('line')}`,
+        color: v('muted'),
+        fontSize: 12,
+        fontWeight: 600,
+        letterSpacing: '0.04em',
+        textTransform: 'uppercase',
+      }}
+    >
       <span role="cell">{text}</span>
     </div>
   );
@@ -101,11 +125,26 @@ function ConfirmDelete({
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   return (
-    <Modal title="Delete session?" onClose={onCancel} width={420} data-id="delete-session-modal">
-      <div style={{ ...themeVars(mode), fontFamily: SANS, color: v('text'), display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <Modal
+      title="Delete session?"
+      onClose={onCancel}
+      width={420}
+      data-id="delete-session-modal"
+    >
+      <div
+        style={{
+          ...themeVars(mode),
+          fontFamily: SANS,
+          color: v('text'),
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 14,
+        }}
+      >
         <div style={{ lineHeight: 1.45 }}>
           <b>{row.title}</b> will be deleted from this computer, freeing{' '}
-          <b data-id="delete-session-size">{formatBytes(row.diskBytes)}</b>. This cannot be undone.
+          <b data-id="delete-session-size">{formatBytes(row.diskBytes)}</b>.
+          This cannot be undone.
         </div>
         {error !== null && (
           <div data-id="delete-session-error" style={{ color: v('del') }}>
@@ -113,7 +152,11 @@ function ConfirmDelete({
           </div>
         )}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-          <Button data-id="delete-session-cancel" variant="ghost" onClick={onCancel}>
+          <Button
+            data-id="delete-session-cancel"
+            variant="ghost"
+            onClick={onCancel}
+          >
             Cancel
           </Button>
           <Button
@@ -149,9 +192,27 @@ function RowMenu({
 }): React.ReactElement {
   const mode = useHarnessMode();
   return (
-    <Modal title={row.title} onClose={onClose} width={320} data-id="session-menu">
-      <div style={{ ...themeVars(mode), fontFamily: SANS, display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <Button data-id="session-menu-delete" variant="error" disabled={!canDelete} onClick={onDelete}>
+    <Modal
+      title={row.title}
+      onClose={onClose}
+      width={320}
+      data-id="session-menu"
+    >
+      <div
+        style={{
+          ...themeVars(mode),
+          fontFamily: SANS,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 8,
+        }}
+      >
+        <Button
+          data-id="session-menu-delete"
+          variant="error"
+          disabled={!canDelete}
+          onClick={onDelete}
+        >
           Delete
         </Button>
         {!canDelete && (
@@ -171,9 +232,17 @@ export default function HarnessHome(): React.ReactElement {
   const [filter, setFilter] = React.useState<HomeFilter>('all');
   const { rawRows, live, model, error, refresh } = useSessionList();
   const seen = useSeen();
-  const unseen = React.useMemo(() => newSessionIds(model.rows, live, seen), [model.rows, live, seen]);
-  const liveIds = React.useMemo(() => new Set(live.map((l) => l.sessionId)), [live]);
-  const runningCount = model.rows.filter((r) => r.status !== 'not_running').length;
+  const unseen = React.useMemo(
+    () => newSessionIds(model.rows, live, seen),
+    [model.rows, live, seen],
+  );
+  const liveIds = React.useMemo(
+    () => new Set(live.map((l) => l.sessionId)),
+    [live],
+  );
+  const runningCount = model.rows.filter(
+    (r) => r.status !== 'not_running',
+  ).length;
 
   const favorites = useFavorites();
   const groups = React.useMemo(
@@ -195,7 +264,11 @@ export default function HarnessHome(): React.ReactElement {
         }}
         onStart={(cwd) => {
           popup.hide();
-          router.push('s/:sessionId', { sessionId: sessionIdFromNew(), cwd, new: '1' });
+          router.push('s/:sessionId', {
+            sessionId: sessionIdFromNew(),
+            cwd,
+            new: '1',
+          });
         }}
       />,
       { mode: 'transient' },
@@ -211,8 +284,11 @@ export default function HarnessHome(): React.ReactElement {
         }}
         onConfirm={async () => {
           try {
-            const res = await deleteSessionViaTask(r.sessionId, r.cwd, [...liveIds]);
-            if (!res.ok) return "This session is running, so it can't be deleted.";
+            const res = await deleteSessionViaTask(r.sessionId, r.cwd, [
+              ...liveIds,
+            ]);
+            if (!res.ok)
+              return "This session is running, so it can't be deleted.";
             confirm.hide();
             await refresh();
             return null;
@@ -250,7 +326,13 @@ export default function HarnessHome(): React.ReactElement {
       role="row"
       className="h-row"
       data-id={`session-row-${r.sessionId}`}
-      style={{ display: 'flex', alignItems: 'center', gap: 12, borderTop: `1px solid ${v('line')}`, padding: ROW_PAD }}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 12,
+        borderTop: `1px solid ${v('line')}`,
+        padding: ROW_PAD,
+      }}
     >
       <Pressable
         data-id={`open-${r.sessionId}`}
@@ -258,32 +340,81 @@ export default function HarnessHome(): React.ReactElement {
         onPress={() => {
           openSession(r);
         }}
-        style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 12, padding: '12px 0 12px 16px' }}
+        style={{
+          flex: 1,
+          minWidth: 0,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+          padding: '12px 0 12px 16px',
+        }}
       >
         <span role="cell" style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {unseen.has(r.sessionId) && <NewDot sessionId={r.sessionId} style={{ marginRight: 8, verticalAlign: 2 }} />}
+          <div
+            style={{
+              fontWeight: 500,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {unseen.has(r.sessionId) && (
+              <NewDot
+                sessionId={r.sessionId}
+                style={{ marginRight: 8, verticalAlign: 2 }}
+              />
+            )}
             {r.title}
           </div>
-          <div style={{ color: v('muted'), fontSize: 13, marginTop: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <div
+            style={{
+              color: v('muted'),
+              fontSize: 13,
+              marginTop: 3,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
             {repoName(r.cwd)}
             {r.branch !== undefined ? ` · ${r.branch}` : ''} · Claude
           </div>
         </span>
-        <span role="cell" style={{ width: 96, display: 'inline-flex', alignItems: 'center', gap: 7, color: statusColor(r.status), fontWeight: 500 }}>
+        <span
+          role="cell"
+          style={{
+            width: 96,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 7,
+            color: statusColor(r.status),
+            fontWeight: 500,
+          }}
+        >
           <Dot s={r.status} />
           {STATUS_LABEL[r.status]}
         </span>
-        <span role="cell" style={{ width: 72, color: v('muted') }}>{formatActive(r.lastActive)}</span>
+        <span role="cell" style={{ width: 72, color: v('muted') }}>
+          {formatActive(r.lastActive)}
+        </span>
         <span
           role="cell"
           data-id={`disk-${r.sessionId}`}
-          style={{ width: 72, textAlign: 'right', color: r.diskBytes > GB ? v('del') : v('muted'), fontWeight: r.diskBytes > GB ? 500 : 400 }}
+          style={{
+            width: 72,
+            textAlign: 'right',
+            color: r.diskBytes > GB ? v('del') : v('muted'),
+            fontWeight: r.diskBytes > GB ? 500 : 400,
+          }}
         >
           {formatBytes(r.diskBytes)}
         </span>
       </Pressable>
-      <span className="h-fav" data-on={favorites.ids.has(r.sessionId) ? '1' : '0'} style={{ width: FAV_W, display: 'flex', justifyContent: 'center' }}>
+      <span
+        className="h-fav"
+        data-on={favorites.ids.has(r.sessionId) ? '1' : '0'}
+        style={{ width: FAV_W, display: 'flex', justifyContent: 'center' }}
+      >
         <FavoriteStar
           sessionId={r.sessionId}
           on={favorites.ids.has(r.sessionId)}
@@ -292,7 +423,9 @@ export default function HarnessHome(): React.ReactElement {
           }}
         />
       </span>
-      <span style={{ width: MENU_W, display: 'flex', justifyContent: 'center' }}>
+      <span
+        style={{ width: MENU_W, display: 'flex', justifyContent: 'center' }}
+      >
         <Button
           data-id={`menu-${r.sessionId}`}
           aria-label={`Actions for ${r.title}`}
@@ -326,22 +459,82 @@ export default function HarnessHome(): React.ReactElement {
         flexDirection: 'column',
       }}
     >
-      <header style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '18px 32px', fontWeight: 600, fontSize: 15 }}>
+      <header
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 10,
+          padding: '18px 32px',
+          fontWeight: 600,
+          fontSize: 15,
+        }}
+      >
         <span
           aria-hidden="true"
-          style={{ width: 28, height: 28, borderRadius: 9, background: v('text'), color: v('bg'), display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: MONO, fontSize: 12 }}
+          style={{
+            width: 28,
+            height: 28,
+            borderRadius: 9,
+            background: v('text'),
+            color: v('bg'),
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontFamily: MONO,
+            fontSize: 12,
+          }}
         >
           {'</>'}
         </span>
         ugly-code
       </header>
       {/* ScrollView's root is a flex child: this column gives it the height left under the header. */}
-      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          flexDirection: 'column',
+        }}
+      >
         <ScrollView data-id="home-scroll">
-          <main style={{ width: '100%', maxWidth: 1080, margin: '0 auto', padding: '16px 32px 56px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 28 }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
-              <h1 style={{ margin: '0 auto 0 0', fontSize: 34, fontWeight: 600, letterSpacing: '-0.02em' }}>Sessions</h1>
-              <div style={{ flex: '0 1 340px', minWidth: 200, position: 'relative' }}>
+          <main
+            style={{
+              width: '100%',
+              maxWidth: 1080,
+              margin: '0 auto',
+              padding: '16px 32px 56px',
+              boxSizing: 'border-box',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 28,
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 12,
+              }}
+            >
+              <h1
+                style={{
+                  margin: '0 auto 0 0',
+                  fontSize: 34,
+                  fontWeight: 600,
+                  letterSpacing: '-0.02em',
+                }}
+              >
+                Sessions
+              </h1>
+              <div
+                style={{
+                  flex: '0 1 340px',
+                  minWidth: 200,
+                  position: 'relative',
+                }}
+              >
                 <style>{SEARCH_CSS + FAVORITE_ROW_CSS}</style>
                 <svg
                   aria-hidden="true"
@@ -352,20 +545,45 @@ export default function HarnessHome(): React.ReactElement {
                   stroke="currentColor"
                   strokeWidth="2.2"
                   strokeLinecap="round"
-                  style={{ position: 'absolute', left: 16, top: 14, color: v('muted'), pointerEvents: 'none' }}
+                  style={{
+                    position: 'absolute',
+                    left: 16,
+                    top: 14,
+                    color: v('muted'),
+                    pointerEvents: 'none',
+                  }}
                 >
                   <circle cx="11" cy="11" r="7" />
                   <path d="M20 20l-3.5-3.5" />
                 </svg>
-                <Input data-id="home-search" className="h-search" placeholder="Search sessions" value={query} onChange={setQuery} />
+                <Input
+                  data-id="home-search"
+                  className="h-search"
+                  placeholder="Search sessions"
+                  value={query}
+                  onChange={setQuery}
+                />
               </div>
-              <Button data-id="new-session" variant="primary" style={{ background: v('accent'), color: v('accentText'), borderRadius: 22, height: 44 }} onClick={startNew}>
+              <Button
+                data-id="new-session"
+                variant="primary"
+                style={{
+                  background: v('accent'),
+                  color: v('accentText'),
+                  borderRadius: 22,
+                  height: 44,
+                }}
+                onClick={startNew}
+              >
                 New session
               </Button>
             </div>
 
             {error !== null && (
-              <div data-id="home-error" style={{ color: v('del'), fontSize: 14 }}>
+              <div
+                data-id="home-error"
+                style={{ color: v('del'), fontSize: 14 }}
+              >
                 Could not load sessions: {error}
               </div>
             )}
@@ -373,8 +591,14 @@ export default function HarnessHome(): React.ReactElement {
             <PhoneRequests />
 
             {model.inbox.length > 0 && (
-              <section aria-label="Waiting on you" data-id="inbox" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>Waiting on you</h2>
+              <section
+                aria-label="Waiting on you"
+                data-id="inbox"
+                style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+              >
+                <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>
+                  Waiting on you
+                </h2>
                 {model.inbox.map((r, i) => (
                   <Pressable
                     key={r.sessionId}
@@ -394,14 +618,41 @@ export default function HarnessHome(): React.ReactElement {
                       boxShadow: i === 0 ? 'none' : 'var(--h-shadow)',
                     }}
                   >
-                    <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 5, background: v('warn') }} />
-                    <span style={{ flex: '999 1 280px', minWidth: 0, fontSize: 14.5, lineHeight: 1.45 }}>
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 9,
+                        height: 9,
+                        borderRadius: 5,
+                        background: v('warn'),
+                      }}
+                    />
+                    <span
+                      style={{
+                        flex: '999 1 280px',
+                        minWidth: 0,
+                        fontSize: 14.5,
+                        lineHeight: 1.45,
+                      }}
+                    >
                       <b style={{ fontWeight: 600 }}>{r.title}</b>{' '}
                       <span style={{ color: v('muted') }}>
                         {repoName(r.cwd)} · {formatActive(r.lastActive)}
                       </span>
                     </span>
-                    <span style={{ height: 36, padding: '0 16px', borderRadius: 18, background: v('text'), color: v('bg'), fontWeight: 600, fontSize: 13, display: 'flex', alignItems: 'center' }}>
+                    <span
+                      style={{
+                        height: 36,
+                        padding: '0 16px',
+                        borderRadius: 18,
+                        background: v('text'),
+                        color: v('bg'),
+                        fontWeight: 600,
+                        fontSize: 13,
+                        display: 'flex',
+                        alignItems: 'center',
+                      }}
+                    >
                       Answer
                     </span>
                   </Pressable>
@@ -409,7 +660,14 @@ export default function HarnessHome(): React.ReactElement {
               </section>
             )}
 
-            <div style={{ background: v('surface'), borderRadius: 20, boxShadow: 'var(--h-shadow)', padding: '18px 8px 6px' }}>
+            <div
+              style={{
+                background: v('surface'),
+                borderRadius: 20,
+                boxShadow: 'var(--h-shadow)',
+                padding: '18px 8px 6px',
+              }}
+            >
               <div style={{ display: 'flex', padding: '0 12px 16px' }}>
                 <div style={{ width: '100%', maxWidth: 480 }}>
                   <GlassTabs
@@ -420,7 +678,13 @@ export default function HarnessHome(): React.ReactElement {
                     tabs={[
                       { key: 'all', label: 'All' },
                       { key: 'favorites', label: 'Favorites' },
-                      { key: 'running', label: runningCount > 0 ? `Running ${runningCount}` : 'Running' },
+                      {
+                        key: 'running',
+                        label:
+                          runningCount > 0
+                            ? `Running ${runningCount}`
+                            : 'Running',
+                      },
                       { key: 'largest', label: 'Largest first' },
                     ]}
                     selected={filter}
@@ -428,33 +692,81 @@ export default function HarnessHome(): React.ReactElement {
                   />
                 </div>
               </div>
-              <div role="table" aria-label="Sessions" data-id="session-table" style={{ fontSize: 14 }}>
-                <div role="row" style={{ display: 'flex', gap: 12, padding: HEADER_PAD, color: v('muted'), fontSize: 12.5, fontWeight: 500 }}>
-                  <span role="columnheader" style={{ flex: 1, minWidth: 0 }}>Session</span>
-                  <span role="columnheader" style={{ width: 96 }}>Status</span>
-                  <span role="columnheader" style={{ width: 72 }}>Active</span>
-                  <span role="columnheader" style={{ width: 72, textAlign: 'right' }}>Disk</span>
+              <div
+                role="table"
+                aria-label="Sessions"
+                data-id="session-table"
+                style={{ fontSize: 14 }}
+              >
+                <div
+                  role="row"
+                  style={{
+                    display: 'flex',
+                    gap: 12,
+                    padding: HEADER_PAD,
+                    color: v('muted'),
+                    fontSize: 12.5,
+                    fontWeight: 500,
+                  }}
+                >
+                  <span role="columnheader" style={{ flex: 1, minWidth: 0 }}>
+                    Session
+                  </span>
+                  <span role="columnheader" style={{ width: 96 }}>
+                    Status
+                  </span>
+                  <span role="columnheader" style={{ width: 72 }}>
+                    Active
+                  </span>
+                  <span
+                    role="columnheader"
+                    style={{ width: 72, textAlign: 'right' }}
+                  >
+                    Disk
+                  </span>
                   <span style={{ width: FAV_W }} />
                   <span style={{ width: MENU_W }} />
                 </div>
                 {rawRows === null && error === null && (
-                  <div style={{ padding: 16, color: v('muted') }}>Loading sessions...</div>
-                )}
-                {rawRows !== null && visibleCount === 0 && (
-                  <div data-id="session-empty" style={{ padding: 16, color: v('muted'), borderTop: `1px solid ${v('line')}` }}>
-                    {filter === 'favorites' && query.trim() === '' ? 'No favorites yet. Star a session to keep it here.' : 'No sessions found.'}
+                  <div style={{ padding: 16, color: v('muted') }}>
+                    Loading sessions...
                   </div>
                 )}
-                {groups.favorites.length > 0 && filter !== 'favorites' && <GroupLabel id="group-favorites" text="Favorites" />}
+                {rawRows !== null && visibleCount === 0 && (
+                  <div
+                    data-id="session-empty"
+                    style={{
+                      padding: 16,
+                      color: v('muted'),
+                      borderTop: `1px solid ${v('line')}`,
+                    }}
+                  >
+                    {filter === 'favorites' && query.trim() === ''
+                      ? 'No favorites yet. Star a session to keep it here.'
+                      : 'No sessions found.'}
+                  </div>
+                )}
+                {groups.favorites.length > 0 && filter !== 'favorites' && (
+                  <GroupLabel id="group-favorites" text="Favorites" />
+                )}
                 {groups.favorites.map(renderRow)}
-                {groups.favorites.length > 0 && groups.rest.length > 0 && <GroupLabel id="group-rest" text="All sessions" />}
+                {groups.favorites.length > 0 && groups.rest.length > 0 && (
+                  <GroupLabel id="group-rest" text="All sessions" />
+                )}
                 {groups.rest.map(renderRow)}
               </div>
             </div>
 
-            <div data-id="home-footer" style={{ fontSize: 13.5, color: v('muted') }}>
-              Claude keeps <b style={{ color: v('text'), fontWeight: 600 }}>{formatBytes(model.totalBytes)}</b> of session data on this
-              computer. {model.over50MB} {model.over50MB === 1 ? 'session is' : 'sessions are'} over 50 MB.
+            <div
+              data-id="home-footer"
+              style={{ fontSize: 13.5, color: v('muted') }}
+            >
+              Claude keeps{' '}
+              <b style={{ color: v('text'), fontWeight: 600 }}>
+                {formatBytes(model.totalBytes)}
+              </b>{' '}
+              of session data on this computer. {model.over50MB}{' '}
+              {model.over50MB === 1 ? 'session is' : 'sessions are'} over 50 MB.
             </div>
             <PhoneAccessRow />
           </main>

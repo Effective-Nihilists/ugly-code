@@ -1,26 +1,51 @@
-import type { Options, PermissionResult, SDKMessage, SDKUserMessage, SessionMessage } from '@anthropic-ai/claude-agent-sdk';
+import type {
+  Options,
+  PermissionResult,
+  SDKMessage,
+  SDKUserMessage,
+  SessionMessage,
+} from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { IDLE_STOP_MS, SessionProxy, SUBAGENT_IDLE_CEILING_MS, type ProxyDeps, type QueryLike } from '../../../client/harness/proxy/SessionProxy';
+import {
+  IDLE_STOP_MS,
+  SessionProxy,
+  SUBAGENT_IDLE_CEILING_MS,
+  type ProxyDeps,
+  type QueryLike,
+} from '../../../client/harness/proxy/SessionProxy';
 import type { ProxyEvent, ProxyState } from '../../../shared/harness/types';
 
 type CanUse = NonNullable<Options['canUseTool']>;
 
 function sdk(m: Record<string, unknown>): SDKMessage {
-  return { session_id: 's', uuid: 'u-' + Math.random().toString(36).slice(2), ...m } as unknown as SDKMessage;
+  return {
+    session_id: 's',
+    uuid: 'u-' + Math.random().toString(36).slice(2),
+    ...m,
+  } as unknown as SDKMessage;
 }
 const flush = async () => {
   for (let i = 0; i < 5; i++) await new Promise<void>((r) => setTimeout(r, 0));
 };
-const result = (extra: Record<string, unknown> = {}) => sdk({ type: 'result', subtype: 'success', is_error: false, result: 'ok', ...extra });
+const result = (extra: Record<string, unknown> = {}) =>
+  sdk({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result: 'ok',
+    ...extra,
+  });
 
-function harness(opts: {
-  snapshot?: (t: number) => Promise<boolean | void>;
-  snapshotEnd?: (t: number) => Promise<string[] | null>;
-  resume?: boolean;
-  history?: SessionMessage[] | (() => Promise<SessionMessage[]>);
-  maxSnap?: number;
-  ctx?: () => Promise<unknown>;
-} = {}) {
+function harness(
+  opts: {
+    snapshot?: (t: number) => Promise<boolean | void>;
+    snapshotEnd?: (t: number) => Promise<string[] | null>;
+    resume?: boolean;
+    history?: SessionMessage[] | (() => Promise<SessionMessage[]>);
+    maxSnap?: number;
+    ctx?: () => Promise<unknown>;
+  } = {},
+) {
   let clock = 1000;
   const order: string[] = [];
   const events: ProxyEvent[] = [];
@@ -34,7 +59,8 @@ function harness(opts: {
   const query: QueryLike = {
     interrupt: vi.fn(async () => undefined),
     setModel: vi.fn(async () => undefined),
-    getContextUsage: (opts.ctx ?? (async () => ({ percentage: 42 }))) as QueryLike['getContextUsage'],
+    getContextUsage: (opts.ctx ??
+      (async () => ({ percentage: 42 }))) as QueryLike['getContextUsage'],
     [Symbol.asyncIterator]() {
       return {
         async next(): Promise<IteratorResult<SDKMessage>> {
@@ -60,7 +86,11 @@ function harness(opts: {
       })();
       return query;
     },
-    loadHistory: vi.fn(async () => (typeof opts.history === 'function' ? opts.history() : (opts.history ?? []))),
+    loadHistory: vi.fn(async () =>
+      typeof opts.history === 'function'
+        ? opts.history()
+        : (opts.history ?? []),
+    ),
     maxSnapshotTurn: vi.fn(async () => opts.maxSnap ?? 0),
     snapshot: vi.fn(async (t: number) => {
       const r = await opts.snapshot?.(t);
@@ -71,26 +101,62 @@ function harness(opts: {
       order.push(`end:${t}`);
       return opts.snapshotEnd ? opts.snapshotEnd(t) : null;
     }),
-    restore: vi.fn(async () => ({ recoveryRef: 'refs/ugly-code/sid/recovery-1', restored: [], deleted: [], skipped: [] })),
-    undoPreview: vi.fn(async (turn: number) => ({ turn, files: [], skipped: [] })),
+    restore: vi.fn(async () => ({
+      recoveryRef: 'refs/ugly-code/sid/recovery-1',
+      restored: [],
+      deleted: [],
+      skipped: [],
+    })),
+    undoPreview: vi.fn(async (turn: number) => ({
+      turn,
+      files: [],
+      skipped: [],
+    })),
     listRecoveries: vi.fn(async () => []),
-    restoreRecovery: vi.fn(async () => ({ recoveryRef: 'r2', restored: [], deleted: [], skipped: [] })),
+    restoreRecovery: vi.fn(async () => ({
+      recoveryRef: 'r2',
+      restored: [],
+      deleted: [],
+      skipped: [],
+    })),
     emit: (e) => events.push(e),
     setTaskSnapshot: (s) => taskSnaps.push({ ...s }),
     now: () => clock,
   };
   const proxy = new SessionProxy(
-    { sessionId: 'sid', cwd: '/w', resume: opts.resume ?? false, claudePath: '/bin/claude' },
+    {
+      sessionId: 'sid',
+      cwd: '/w',
+      resume: opts.resume ?? false,
+      claudePath: '/bin/claude',
+    },
     deps,
   );
   return {
-    proxy, deps, events, taskSnaps, prompts, order, query,
-    advance(ms: number) { clock += ms; },
+    proxy,
+    deps,
+    events,
+    taskSnaps,
+    prompts,
+    order,
+    query,
+    advance(ms: number) {
+      clock += ms;
+    },
     options: () => options as Options,
     canUse: () => (options as Options).canUseTool as CanUse,
-    feed(m: SDKMessage) { queue.push(m); wake?.(); },
-    throwNow(e: Error) { fail = e; wake?.(); },
-    endNow() { ended = true; wake?.(); },
+    feed(m: SDKMessage) {
+      queue.push(m);
+      wake?.();
+    },
+    throwNow(e: Error) {
+      fail = e;
+      wake?.();
+    },
+    endNow() {
+      ended = true;
+      wake?.();
+    },
   };
 }
 
@@ -99,8 +165,25 @@ const sig = () => new AbortController().signal;
 describe('SessionProxy', () => {
   it('resume loads history into the snapshot before the first send', async () => {
     const history = [
-      { type: 'user', uuid: 'h1', session_id: 's', parent_tool_use_id: null, parent_agent_id: null, message: { role: 'user', content: 'old question' } },
-      { type: 'assistant', uuid: 'h2', session_id: 's', parent_tool_use_id: null, parent_agent_id: null, message: { role: 'assistant', content: [{ type: 'text', text: 'old answer' }] } },
+      {
+        type: 'user',
+        uuid: 'h1',
+        session_id: 's',
+        parent_tool_use_id: null,
+        parent_agent_id: null,
+        message: { role: 'user', content: 'old question' },
+      },
+      {
+        type: 'assistant',
+        uuid: 'h2',
+        session_id: 's',
+        parent_tool_use_id: null,
+        parent_agent_id: null,
+        message: {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'old answer' }],
+        },
+      },
     ] as unknown as SessionMessage[];
     const h = harness({ resume: true, history });
     await h.proxy.start();
@@ -123,7 +206,11 @@ describe('SessionProxy', () => {
     expect(h.prompts).toHaveLength(1);
     const snap = h.proxy.attach();
     expect(snap.turn).toBe(1);
-    expect(snap.items[0]).toMatchObject({ kind: 'user', text: 'hello', turn: 1 });
+    expect(snap.items[0]).toMatchObject({
+      kind: 'user',
+      text: 'hello',
+      turn: 1,
+    });
   });
 
   it('an echoed user message with the same uuid does not double-bump the turn', async () => {
@@ -132,7 +219,14 @@ describe('SessionProxy', () => {
     await h.proxy.send('hello');
     await flush();
     const echoed = h.prompts[0] as SDKUserMessage;
-    h.feed(sdk({ type: 'user', uuid: echoed.uuid, message: echoed.message, parent_tool_use_id: null }));
+    h.feed(
+      sdk({
+        type: 'user',
+        uuid: echoed.uuid,
+        message: echoed.message,
+        parent_tool_use_id: null,
+      }),
+    );
     await flush();
     const snap = h.proxy.attach();
     expect(snap.turn).toBe(1);
@@ -142,9 +236,18 @@ describe('SessionProxy', () => {
   it('keeps a pending approval across detach and reattach', async () => {
     const h = harness();
     await h.proxy.start();
-    const p = h.canUse()('Bash', { command: 'ls' }, { signal: sig(), toolUseID: 't1', suggestions: [] });
+    const p = h.canUse()(
+      'Bash',
+      { command: 'ls' },
+      { signal: sig(), toolUseID: 't1', suggestions: [] },
+    );
     expect(h.proxy.attach().pending).toHaveLength(1);
-    expect(h.proxy.attach().pending[0]).toMatchObject({ id: 't1', toolName: 'Bash', canAlwaysAllow: false, askedAt: 1000 });
+    expect(h.proxy.attach().pending[0]).toMatchObject({
+      id: 't1',
+      toolName: 'Bash',
+      canAlwaysAllow: false,
+      askedAt: 1000,
+    });
     expect(h.proxy.attach().state).toBe('needs_you');
     expect(h.proxy.answer('t1', { behavior: 'allow' })).toEqual({ ok: true });
     const r = await p;
@@ -157,7 +260,9 @@ describe('SessionProxy', () => {
     const h = harness();
     await h.proxy.start();
     const p = h.canUse()('Bash', {}, { signal: sig(), toolUseID: 't1' });
-    expect(h.proxy.answer('t1', { behavior: 'deny', message: 'no' })).toEqual({ ok: true });
+    expect(h.proxy.answer('t1', { behavior: 'deny', message: 'no' })).toEqual({
+      ok: true,
+    });
     expect(h.proxy.answer('t1', { behavior: 'allow' })).toEqual({ ok: false });
     expect(((await p) as PermissionResult).behavior).toBe('deny');
   });
@@ -173,12 +278,27 @@ describe('SessionProxy', () => {
   it('always allow returns updatedPermissions from suggestions', async () => {
     const h = harness();
     await h.proxy.start();
-    const suggestions = [{ type: 'addRules', rules: [{ toolName: 'Bash' }], behavior: 'allow', destination: 'session' }] as never;
+    const suggestions = [
+      {
+        type: 'addRules',
+        rules: [{ toolName: 'Bash' }],
+        behavior: 'allow',
+        destination: 'session',
+      },
+    ] as never;
     const input = { command: 'ls' };
-    const p = h.canUse()('Bash', input, { signal: sig(), toolUseID: 't1', suggestions });
+    const p = h.canUse()('Bash', input, {
+      signal: sig(),
+      toolUseID: 't1',
+      suggestions,
+    });
     expect(h.proxy.attach().pending[0]?.canAlwaysAllow).toBe(true);
     h.proxy.answer('t1', { behavior: 'allow', always: true });
-    expect(await p).toEqual({ behavior: 'allow', updatedInput: input, updatedPermissions: suggestions });
+    expect(await p).toEqual({
+      behavior: 'allow',
+      updatedInput: input,
+      updatedPermissions: suggestions,
+    });
   });
 
   it('aborting while pending denies with Cancelled and clears the approval', async () => {
@@ -200,7 +320,15 @@ describe('SessionProxy', () => {
     expect(h.proxy.attach().state).toBe('idle');
     await h.proxy.send('go');
     expect(h.proxy.attach().state).toBe('running');
-    h.feed(sdk({ type: 'result', subtype: 'success', is_error: false, result: 'ok', total_cost_usd: 0.01 }));
+    h.feed(
+      sdk({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: 'ok',
+        total_cost_usd: 0.01,
+      }),
+    );
     await flush();
     expect(h.proxy.attach().state).toBe('idle');
     h.throwNow(new Error('boom'));
@@ -208,7 +336,11 @@ describe('SessionProxy', () => {
     const snap = h.proxy.attach();
     expect(snap.state).toBe('error');
     expect(snap.error).toContain('boom');
-    expect(h.events).toContainEqual({ type: 'state', state: 'error', error: 'boom' });
+    expect(h.events).toContainEqual({
+      type: 'state',
+      state: 'error',
+      error: 'boom',
+    });
     await expect(h.proxy.send('again')).rejects.toThrow(/error/i);
     expect(h.taskSnaps.at(-1)).toEqual({ state: 'error', pending: 0 });
   });
@@ -217,9 +349,35 @@ describe('SessionProxy', () => {
     const h = harness();
     await h.proxy.start();
     await h.proxy.send('go');
-    h.feed(sdk({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', utilization: 0.3, resetsAt: 5 } }));
-    h.feed(sdk({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', utilization: 0.5 } }));
-    h.feed(sdk({ type: 'result', subtype: 'success', is_error: false, result: 'ok' }));
+    h.feed(
+      sdk({
+        type: 'rate_limit_event',
+        rate_limit_info: {
+          status: 'allowed',
+          rateLimitType: 'five_hour',
+          utilization: 0.3,
+          resetsAt: 5,
+        },
+      }),
+    );
+    h.feed(
+      sdk({
+        type: 'rate_limit_event',
+        rate_limit_info: {
+          status: 'allowed',
+          rateLimitType: 'seven_day',
+          utilization: 0.5,
+        },
+      }),
+    );
+    h.feed(
+      sdk({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: 'ok',
+      }),
+    );
     await flush();
     await flush();
     const u = h.proxy.attach().usage;
@@ -229,10 +387,21 @@ describe('SessionProxy', () => {
   });
 
   it('a getContextUsage failure is ignored', async () => {
-    const h = harness({ ctx: async () => { throw new Error('nope'); } });
+    const h = harness({
+      ctx: async () => {
+        throw new Error('nope');
+      },
+    });
     await h.proxy.start();
     await h.proxy.send('go');
-    h.feed(sdk({ type: 'result', subtype: 'success', is_error: false, result: 'ok' }));
+    h.feed(
+      sdk({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: 'ok',
+      }),
+    );
     await flush();
     await flush();
     expect(h.proxy.attach().state).toBe('idle');
@@ -276,11 +445,17 @@ describe('SessionProxy', () => {
     await h.proxy.start();
     const p = h.canUse()('Bash', {}, { signal: sig(), toolUseID: 't1' });
     h.endNow();
-    expect(await p).toMatchObject({ behavior: 'deny', message: 'Session ended' });
+    expect(await p).toMatchObject({
+      behavior: 'deny',
+      message: 'Session ended',
+    });
     const snap = h.proxy.attach();
     expect(snap.pending).toHaveLength(0);
     expect(snap.state).toBe('error');
-    expect(h.events.filter((e) => e.type === 'pending').at(-1)).toEqual({ type: 'pending', pending: [] });
+    expect(h.events.filter((e) => e.type === 'pending').at(-1)).toEqual({
+      type: 'pending',
+      pending: [],
+    });
   });
 
   it('a send while a turn runs is queued, then sent with its own snapshot after the turn ends', async () => {
@@ -295,7 +470,13 @@ describe('SessionProxy', () => {
     expect(h.proxy.attach().state).toBe('running');
     h.feed(result());
     await flush();
-    expect(h.order).toEqual(['snapshot:1', 'push', 'end:1', 'snapshot:2', 'push']);
+    expect(h.order).toEqual([
+      'snapshot:1',
+      'push',
+      'end:1',
+      'snapshot:2',
+      'push',
+    ]);
     expect(h.proxy.attach().queued).toEqual([]);
     // Still running: the queued message is its own turn now.
     expect(h.proxy.attach().state).toBe('running');
@@ -307,7 +488,9 @@ describe('SessionProxy', () => {
   });
 
   it('overlapping sends never snapshot mid-turn', async () => {
-    const h = harness({ snapshot: () => new Promise((r) => setTimeout(r, 10)) });
+    const h = harness({
+      snapshot: () => new Promise((r) => setTimeout(r, 10)),
+    });
     await h.proxy.start();
     await Promise.all([h.proxy.send('a'), h.proxy.send('b')]);
     await flush();
@@ -317,7 +500,11 @@ describe('SessionProxy', () => {
 
   it('a failed send does not poison later sends', async () => {
     let n = 0;
-    const h = harness({ snapshot: async () => { if (n++ === 0) throw new Error('git broke'); } });
+    const h = harness({
+      snapshot: async () => {
+        if (n++ === 0) throw new Error('git broke');
+      },
+    });
     await h.proxy.start();
     const first = h.proxy.send('a');
     const second = h.proxy.send('b');
@@ -342,7 +529,10 @@ describe('SessionProxy', () => {
 
   it('while a message is being snapshotted, viewers see it running with the text still queued', async () => {
     let release: (() => void) | undefined;
-    const h = harness({ snapshot: (t) => (t === 2 ? new Promise<void>((r) => (release = r)) : Promise.resolve()) });
+    const h = harness({
+      snapshot: (t) =>
+        t === 2 ? new Promise<void>((r) => (release = r)) : Promise.resolve(),
+    });
     await h.proxy.start();
     await h.proxy.send('a');
     await h.proxy.send('b');
@@ -370,7 +560,9 @@ describe('SessionProxy', () => {
 
   it('a first send counts as running during its snapshot', async () => {
     let release: (() => void) | undefined;
-    const h = harness({ snapshot: () => new Promise<void>((r) => (release = r)) });
+    const h = harness({
+      snapshot: () => new Promise<void>((r) => (release = r)),
+    });
     await h.proxy.start();
     const sent = h.proxy.send('a');
     await flush();
@@ -381,13 +573,19 @@ describe('SessionProxy', () => {
   });
 
   it('records the turn end and puts the turn diff paths on the turn-end row', async () => {
-    const h = harness({ snapshotEnd: async () => ['/w/made-by-bash.txt', '/w/a.ts'] });
+    const h = harness({
+      snapshotEnd: async () => ['/w/made-by-bash.txt', '/w/a.ts'],
+    });
     await h.proxy.start();
     await h.proxy.send('go');
     h.feed(result());
     await flush();
     const end = h.proxy.attach().items.find((i) => i.kind === 'turnEnd');
-    expect(end).toMatchObject({ kind: 'turnEnd', turn: 1, paths: ['/w/made-by-bash.txt', '/w/a.ts'] });
+    expect(end).toMatchObject({
+      kind: 'turnEnd',
+      turn: 1,
+      paths: ['/w/made-by-bash.txt', '/w/a.ts'],
+    });
     expect(h.deps.snapshotEnd).toHaveBeenCalledWith(1);
   });
 
@@ -397,12 +595,20 @@ describe('SessionProxy', () => {
     await h.proxy.send('go');
     h.feed(result());
     await flush();
-    expect(h.proxy.attach().items.find((i) => i.kind === 'turnEnd')).toMatchObject({ undoable: false });
+    expect(
+      h.proxy.attach().items.find((i) => i.kind === 'turnEnd'),
+    ).toMatchObject({ undoable: false });
     expect(h.deps.snapshotEnd).not.toHaveBeenCalled();
   });
 
   it('numbers new turns above existing snapshots, and surfaces a failed history load', async () => {
-    const h = harness({ resume: true, maxSnap: 7, history: async () => { throw new Error('bad transcript'); } });
+    const h = harness({
+      resume: true,
+      maxSnap: 7,
+      history: async () => {
+        throw new Error('bad transcript');
+      },
+    });
     await h.proxy.start();
     expect(h.proxy.attach().warning).toMatch(/bad transcript/);
     await h.proxy.send('x');
@@ -412,10 +618,28 @@ describe('SessionProxy', () => {
   it('AskUserQuestion answers go back in updatedInput.answers', async () => {
     const h = harness();
     await h.proxy.start();
-    const input = { questions: [{ question: 'Which?', header: 'Pick', options: [{ label: 'A', description: '' }, { label: 'B', description: '' }], multiSelect: false }] };
-    const p = h.canUse()('AskUserQuestion', input, { signal: sig(), toolUseID: 'q1' });
+    const input = {
+      questions: [
+        {
+          question: 'Which?',
+          header: 'Pick',
+          options: [
+            { label: 'A', description: '' },
+            { label: 'B', description: '' },
+          ],
+          multiSelect: false,
+        },
+      ],
+    };
+    const p = h.canUse()('AskUserQuestion', input, {
+      signal: sig(),
+      toolUseID: 'q1',
+    });
     h.proxy.answer('q1', { behavior: 'allow', answers: { 'Which?': 'B' } });
-    expect(await p).toEqual({ behavior: 'allow', updatedInput: { ...input, answers: { 'Which?': 'B' } } });
+    expect(await p).toEqual({
+      behavior: 'allow',
+      updatedInput: { ...input, answers: { 'Which?': 'B' } },
+    });
   });
 
   it('exits after the session ends, and after 15 idle minutes with no viewer', async () => {
@@ -448,7 +672,9 @@ describe('SessionProxy', () => {
     expect(snap.state).toBe('idle');
     expect(snap).not.toHaveProperty('elsewhere');
     expect(snap.error).toBeUndefined();
-    expect(h.events.some((e) => e.type === 'state' && e.state === 'error')).toBe(false);
+    expect(
+      h.events.some((e) => e.type === 'state' && e.state === 'error'),
+    ).toBe(false);
     expect(h.proxy.shouldExit(1000 + 10 * 60_000)).toBe(false);
   });
 
@@ -456,8 +682,24 @@ describe('SessionProxy', () => {
     const h = harness({ ctx: () => new Promise(() => undefined) });
     await h.proxy.start();
     await h.proxy.send('go');
-    h.feed(sdk({ type: 'result', subtype: 'success', is_error: false, result: 'ok' }));
-    h.feed(sdk({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', utilization: 0.3 } }));
+    h.feed(
+      sdk({
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: 'ok',
+      }),
+    );
+    h.feed(
+      sdk({
+        type: 'rate_limit_event',
+        rate_limit_info: {
+          status: 'allowed',
+          rateLimitType: 'five_hour',
+          utilization: 0.3,
+        },
+      }),
+    );
     await flush();
     expect(h.proxy.attach().usage.fiveHourPct).toBe(30);
   });
@@ -480,27 +722,77 @@ describe('SessionProxy lastTurnEndedAt', () => {
 
 describe('SessionProxy sub-agents', () => {
   const agentUse = (id: string) =>
-    sdk({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id, name: 'Agent', input: { description: 'Fix it', prompt: 'p' } }] } });
+    sdk({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: {
+        content: [
+          {
+            type: 'tool_use',
+            id,
+            name: 'Agent',
+            input: { description: 'Fix it', prompt: 'p' },
+          },
+        ],
+      },
+    });
 
   it('sub-agent messages are kept per tool use and emitted as subItems', async () => {
     const h = harness();
     await h.proxy.start();
     h.feed(agentUse('T1'));
-    h.feed(sdk({ type: 'assistant', parent_tool_use_id: 'T1', message: { content: [{ type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'ls' } }] } }));
+    h.feed(
+      sdk({
+        type: 'assistant',
+        parent_tool_use_id: 'T1',
+        message: {
+          content: [
+            {
+              type: 'tool_use',
+              id: 'b1',
+              name: 'Bash',
+              input: { command: 'ls' },
+            },
+          ],
+        },
+      }),
+    );
     await flush();
     expect(h.proxy.attach().items.map((i) => i.kind)).toEqual(['subagent']);
-    expect(h.proxy.attach().items[0]).toMatchObject({ toolUses: 1, startedAt: 1000 });
+    expect(h.proxy.attach().items[0]).toMatchObject({
+      toolUses: 1,
+      startedAt: 1000,
+    });
     expect(h.proxy.subagent('T1').items.map((i) => i.id)).toEqual(['b1']);
-    expect(h.events.some((e) => e.type === 'subItems' && e.toolUseId === 'T1')).toBe(true);
+    expect(
+      h.events.some((e) => e.type === 'subItems' && e.toolUseId === 'T1'),
+    ).toBe(true);
   });
 
   it('attach() lists cards started by sub-agents as nestedAgents', async () => {
     const h = harness();
     await h.proxy.start();
     h.feed(agentUse('T1'));
-    h.feed(sdk({ type: 'assistant', parent_tool_use_id: 'T1', message: { content: [{ type: 'tool_use', id: 'T2', name: 'Agent', input: { description: 'Inner', prompt: 'q' } }] } }));
+    h.feed(
+      sdk({
+        type: 'assistant',
+        parent_tool_use_id: 'T1',
+        message: {
+          content: [
+            {
+              type: 'tool_use',
+              id: 'T2',
+              name: 'Agent',
+              input: { description: 'Inner', prompt: 'q' },
+            },
+          ],
+        },
+      }),
+    );
     await flush();
-    expect(h.proxy.attach().nestedAgents?.map((a) => [a.id, a.status])).toEqual([['T2', 'running']]);
+    expect(h.proxy.attach().nestedAgents?.map((a) => [a.id, a.status])).toEqual(
+      [['T2', 'running']],
+    );
   });
 
   it('subagent() returns [] for an unknown id', async () => {
@@ -515,9 +807,31 @@ describe('SessionProxy sub-agents', () => {
     (h.query as QueryLike & { stopTask: typeof stopTask }).stopTask = stopTask;
     await h.proxy.start();
     h.feed(agentUse('T1'));
-    h.feed(sdk({ type: 'system', subtype: 'task_started', task_id: 'k1', tool_use_id: 'T1', description: 'Fix it' }));
+    h.feed(
+      sdk({
+        type: 'system',
+        subtype: 'task_started',
+        task_id: 'k1',
+        tool_use_id: 'T1',
+        description: 'Fix it',
+      }),
+    );
     h.feed(agentUse('T2'));
-    h.feed(sdk({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'T2', content: 'Async agent launched successfully.\nagentId: a2' }] } }));
+    h.feed(
+      sdk({
+        type: 'user',
+        parent_tool_use_id: null,
+        message: {
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'T2',
+              content: 'Async agent launched successfully.\nagentId: a2',
+            },
+          ],
+        },
+      }),
+    );
     await flush();
     expect(await h.proxy.stopSubagent('T1')).toEqual({ ok: true });
     expect(stopTask).toHaveBeenCalledWith('k1');
@@ -531,7 +845,21 @@ describe('SessionProxy sub-agents', () => {
     (h.query as QueryLike & { stopTask: typeof stopTask }).stopTask = stopTask;
     await h.proxy.start();
     h.feed(agentUse('T1'));
-    h.feed(sdk({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'T1', content: 'Report.\nagentId: a1' }] } }));
+    h.feed(
+      sdk({
+        type: 'user',
+        parent_tool_use_id: null,
+        message: {
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'T1',
+              content: 'Report.\nagentId: a1',
+            },
+          ],
+        },
+      }),
+    );
     await flush();
     expect(await h.proxy.stopSubagent('T1')).toEqual({ ok: false });
     expect(await h.proxy.stopSubagent('zzz')).toEqual({ ok: false });
@@ -544,9 +872,17 @@ describe('presence (push notifications)', () => {
     const h = harness();
     await h.proxy.start();
     expect(h.proxy.presence(1000).needsYouSince).toBeUndefined();
-    void h.canUse()('Bash', { command: 'ls' }, { signal: sig(), toolUseID: 'q1' });
+    void h.canUse()(
+      'Bash',
+      { command: 'ls' },
+      { signal: sig(), toolUseID: 'q1' },
+    );
     h.advance(2000);
-    void h.canUse()('Bash', { command: 'pwd' }, { signal: sig(), toolUseID: 'q2' });
+    void h.canUse()(
+      'Bash',
+      { command: 'pwd' },
+      { signal: sig(), toolUseID: 'q2' },
+    );
     expect(h.proxy.presence(3000).needsYouSince).toBe(1000);
     h.proxy.answer('q1', { behavior: 'allow' });
     expect(h.proxy.presence(3000).needsYouSince).toBe(1000);
@@ -558,11 +894,20 @@ describe('presence (push notifications)', () => {
     const h = harness();
     await h.proxy.start();
     h.proxy.ping({ viewerId: 'desk', visible: true });
-    expect(h.proxy.presence(1000 + 39_000)).toMatchObject({ lookingNow: true, lastLookedAt: 1000 + 39_000 });
-    expect(h.proxy.presence(1000 + 41_000)).toMatchObject({ lookingNow: false, lastLookedAt: 1000 });
+    expect(h.proxy.presence(1000 + 39_000)).toMatchObject({
+      lookingNow: true,
+      lastLookedAt: 1000 + 39_000,
+    });
+    expect(h.proxy.presence(1000 + 41_000)).toMatchObject({
+      lookingNow: false,
+      lastLookedAt: 1000,
+    });
     h.advance(5000);
     h.proxy.ping({ viewerId: 'desk', visible: false });
-    expect(h.proxy.presence(6000)).toMatchObject({ lookingNow: false, lastLookedAt: 1000 });
+    expect(h.proxy.presence(6000)).toMatchObject({
+      lookingNow: false,
+      lastLookedAt: 1000,
+    });
   });
 
   it('a remote viewer is counted and can be the one looking', async () => {
@@ -570,20 +915,43 @@ describe('presence (push notifications)', () => {
     await h.proxy.start();
     h.proxy.ping({ viewerId: 'desk', visible: false });
     h.proxy.ping({ viewerId: 'phone', visible: true, remote: true });
-    expect(h.proxy.presence(1000)).toMatchObject({ lookingNow: true, remoteViewers: 1 });
+    expect(h.proxy.presence(1000)).toMatchObject({
+      lookingNow: true,
+      remoteViewers: 1,
+    });
   });
 
   it('a plain ping still keeps the proxy alive and says nothing about looking', async () => {
     const h = harness();
     await h.proxy.start();
     h.proxy.ping();
-    expect(h.proxy.presence(1000)).toEqual({ lookingNow: false, remoteViewers: 0 });
+    expect(h.proxy.presence(1000)).toEqual({
+      lookingNow: false,
+      remoteViewers: 0,
+    });
   });
 });
 
 describe('SessionProxy sub-agents: review fixes', () => {
   const agentUse = (id: string, bg = false) =>
-    sdk({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id, name: 'Agent', input: { description: 'Fix it', prompt: 'p', run_in_background: bg } }] } });
+    sdk({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: {
+        content: [
+          {
+            type: 'tool_use',
+            id,
+            name: 'Agent',
+            input: {
+              description: 'Fix it',
+              prompt: 'p',
+              run_in_background: bg,
+            },
+          },
+        ],
+      },
+    });
 
   it('when the stream ends, running cards become stopped and are emitted', async () => {
     const h = harness();
@@ -595,7 +963,16 @@ describe('SessionProxy sub-agents: review fixes', () => {
     await flush();
     const card = h.proxy.attach().items.find((i) => i.id === 'T1');
     expect(card).toMatchObject({ kind: 'subagent', status: 'stopped' });
-    expect(h.events.some((e) => e.type === 'items' && e.items.some((i) => i.id === 'T1' && i.kind === 'subagent' && i.status === 'stopped'))).toBe(true);
+    expect(
+      h.events.some(
+        (e) =>
+          e.type === 'items' &&
+          e.items.some(
+            (i) =>
+              i.id === 'T1' && i.kind === 'subagent' && i.status === 'stopped',
+          ),
+      ),
+    ).toBe(true);
   });
 
   it('does not exit while a sub-agent runs (up to 2 hours), and sub-agent messages count as activity', async () => {
@@ -603,7 +980,21 @@ describe('SessionProxy sub-agents: review fixes', () => {
     await h.proxy.start();
     await h.proxy.send('go');
     h.feed(agentUse('T1', true));
-    h.feed(sdk({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'T1', content: 'Async agent launched successfully.\nagentId: a1' }] } }));
+    h.feed(
+      sdk({
+        type: 'user',
+        parent_tool_use_id: null,
+        message: {
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'T1',
+              content: 'Async agent launched successfully.\nagentId: a1',
+            },
+          ],
+        },
+      }),
+    );
     h.feed(result());
     await flush();
     expect(h.proxy.attach().state).toBe('idle');
@@ -613,9 +1004,17 @@ describe('SessionProxy sub-agents: review fixes', () => {
     expect(h.proxy.shouldExit(1000 + SUBAGENT_IDLE_CEILING_MS + 1)).toBe(true);
     // A sub-agent message is activity.
     h.advance(SUBAGENT_IDLE_CEILING_MS);
-    h.feed(sdk({ type: 'assistant', parent_tool_use_id: 'T1', message: { content: [{ type: 'text', text: 'still going' }] } }));
+    h.feed(
+      sdk({
+        type: 'assistant',
+        parent_tool_use_id: 'T1',
+        message: { content: [{ type: 'text', text: 'still going' }] },
+      }),
+    );
     await flush();
-    expect(h.proxy.shouldExit(1000 + SUBAGENT_IDLE_CEILING_MS + 60_000)).toBe(false);
+    expect(h.proxy.shouldExit(1000 + SUBAGENT_IDLE_CEILING_MS + 60_000)).toBe(
+      false,
+    );
   });
 
   it('a turn the CLI starts by itself (background completion while idle) is turn n+1 with its own snapshot', async () => {
@@ -627,29 +1026,72 @@ describe('SessionProxy sub-agents: review fixes', () => {
     expect(h.proxy.attach().turn).toBe(1);
     expect(h.proxy.attach().state).toBe('idle');
     // The notice arrives as a user record, then Claude answers on its own.
-    h.feed(sdk({ type: 'user', origin: { kind: 'task-notification' }, parent_tool_use_id: null, message: { role: 'user', content: '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>x</summary>\n</task-notification>' } }));
-    h.feed(sdk({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text: 'The agent finished.' }] } }));
+    h.feed(
+      sdk({
+        type: 'user',
+        origin: { kind: 'task-notification' },
+        parent_tool_use_id: null,
+        message: {
+          role: 'user',
+          content:
+            '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>x</summary>\n</task-notification>',
+        },
+      }),
+    );
+    h.feed(
+      sdk({
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: { content: [{ type: 'text', text: 'The agent finished.' }] },
+      }),
+    );
     await flush();
     expect(h.proxy.attach().state).toBe('running');
     expect(h.proxy.attach().turn).toBe(2);
     expect(h.order).toContain('snapshot:2');
-    const said = h.proxy.attach().items.find((i) => i.kind === 'assistant' && i.text === 'The agent finished.');
+    const said = h.proxy
+      .attach()
+      .items.find(
+        (i) => i.kind === 'assistant' && i.text === 'The agent finished.',
+      );
     expect(said?.turn).toBe(2);
     h.feed(result());
     await flush();
     expect(h.proxy.attach().state).toBe('idle');
     expect(h.proxy.attach().items.some((i) => i.id === 'turnEnd-2')).toBe(true);
-    expect(h.order.indexOf('snapshot:2')).toBeLessThan(h.order.indexOf('end:2'));
+    expect(h.order.indexOf('snapshot:2')).toBeLessThan(
+      h.order.indexOf('end:2'),
+    );
     // A sub-agent's own message while idle does not start a turn.
-    h.feed(sdk({ type: 'assistant', parent_tool_use_id: 'T9', message: { content: [{ type: 'text', text: 'sub' }] } }));
+    h.feed(
+      sdk({
+        type: 'assistant',
+        parent_tool_use_id: 'T9',
+        message: { content: [{ type: 'text', text: 'sub' }] },
+      }),
+    );
     await flush();
     expect(h.proxy.attach().state).toBe('idle');
   });
 
   const notice = () =>
-    sdk({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>x</summary>\n</task-notification>' } });
-  const said = (text: string) => sdk({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text }] } });
-  const count = (order: string[], k: string) => order.filter((o) => o === k).length;
+    sdk({
+      type: 'user',
+      parent_tool_use_id: null,
+      message: {
+        role: 'user',
+        content:
+          '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>x</summary>\n</task-notification>',
+      },
+    });
+  const said = (text: string) =>
+    sdk({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: { content: [{ type: 'text', text }] },
+    });
+  const count = (order: string[], k: string) =>
+    order.filter((o) => o === k).length;
 
   it("a background sub-agent's permission request while idle asks but does not start a turn", async () => {
     const h = harness();
@@ -657,7 +1099,11 @@ describe('SessionProxy sub-agents: review fixes', () => {
     await h.proxy.send('go');
     h.feed(result());
     await flush();
-    const p = h.canUse()('Bash', { command: 'ls' }, { signal: sig(), toolUseID: 'sb1', agentID: 'a1' });
+    const p = h.canUse()(
+      'Bash',
+      { command: 'ls' },
+      { signal: sig(), toolUseID: 'sb1', agentID: 'a1' },
+    );
     await flush();
     expect(h.proxy.attach().state).toBe('needs_you');
     expect(h.proxy.attach().turn).toBe(1);
@@ -681,7 +1127,10 @@ describe('SessionProxy sub-agents: review fixes', () => {
   it('a turn the CLI starts while the last turn is still ending becomes n+1 after it', async () => {
     let release: (() => void) | undefined;
     const h = harness({
-      snapshotEnd: (t) => (t === 1 ? new Promise<null>((r) => (release = () => r(null))) : Promise.resolve(null)),
+      snapshotEnd: (t) =>
+        t === 1
+          ? new Promise<null>((r) => (release = () => r(null)))
+          : Promise.resolve(null),
     });
     await h.proxy.start();
     await h.proxy.send('go');
@@ -692,12 +1141,16 @@ describe('SessionProxy sub-agents: review fixes', () => {
     h.feed(said('Back again.'));
     await flush();
     expect(h.proxy.attach().turn).toBe(2);
-    const it2 = h.proxy.attach().items.find((i) => i.kind === 'assistant' && i.text === 'Back again.');
+    const it2 = h.proxy
+      .attach()
+      .items.find((i) => i.kind === 'assistant' && i.text === 'Back again.');
     expect(it2?.turn).toBe(2);
     expect(h.order).not.toContain('snapshot:2'); // waits for turn 1 to finish recording
     release?.();
     await flush();
-    expect(h.order.indexOf('end:1')).toBeLessThan(h.order.indexOf('snapshot:2'));
+    expect(h.order.indexOf('end:1')).toBeLessThan(
+      h.order.indexOf('snapshot:2'),
+    );
     expect(h.proxy.attach().state).toBe('running'); // turn 1 ending does not end turn 2
     h.feed(result());
     await flush();
@@ -707,19 +1160,32 @@ describe('SessionProxy sub-agents: review fixes', () => {
 
   it("a main-thread tool in a turn the CLI started waits for that turn's snapshot", async () => {
     let release: (() => void) | undefined;
-    const h = harness({ snapshot: (t) => (t === 2 ? new Promise<void>((r) => (release = r)) : Promise.resolve()) });
+    const h = harness({
+      snapshot: (t) =>
+        t === 2 ? new Promise<void>((r) => (release = r)) : Promise.resolve(),
+    });
     await h.proxy.start();
     await h.proxy.send('go');
     h.feed(result());
     await flush();
     h.feed(notice());
-    h.feed(sdk({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 'e1', name: 'Edit', input: {} }] } }));
+    h.feed(
+      sdk({
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          content: [{ type: 'tool_use', id: 'e1', name: 'Edit', input: {} }],
+        },
+      }),
+    );
     await flush();
     let done = false;
-    const p = h.canUse()('Edit', {}, { signal: sig(), toolUseID: 'e1' }).then((r) => {
-      done = true;
-      return r;
-    });
+    const p = h
+      .canUse()('Edit', {}, { signal: sig(), toolUseID: 'e1' })
+      .then((r) => {
+        done = true;
+        return r;
+      });
     await flush();
     h.proxy.answer('e1', { behavior: 'allow' });
     await flush();
@@ -734,11 +1200,27 @@ describe('SessionProxy sub-agents: review fixes', () => {
     await h.proxy.send('go');
     for (let i = 0; i < 12; i++) {
       h.feed(agentUse(`T${i}`));
-      h.feed(sdk({ type: 'assistant', parent_tool_use_id: `T${i}`, message: { content: [{ type: 'text', text: 'hi' }] } }));
+      h.feed(
+        sdk({
+          type: 'assistant',
+          parent_tool_use_id: `T${i}`,
+          message: { content: [{ type: 'text', text: 'hi' }] },
+        }),
+      );
     }
     for (let i = 0; i < 12; i++) {
       h.advance(10);
-      h.feed(sdk({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: `T${i}`, content: 'Report.' }] } }));
+      h.feed(
+        sdk({
+          type: 'user',
+          parent_tool_use_id: null,
+          message: {
+            content: [
+              { type: 'tool_result', tool_use_id: `T${i}`, content: 'Report.' },
+            ],
+          },
+        }),
+      );
     }
     await flush();
     expect(h.proxy.subagent('T0').items).toEqual([]);

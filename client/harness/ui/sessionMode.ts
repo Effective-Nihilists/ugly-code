@@ -14,7 +14,10 @@ export interface ResolvedSession {
   diskBytes?: number;
 }
 
-export async function resolveSession(sessionId: string, d: ResolveDeps): Promise<ResolvedSession> {
+export async function resolveSession(
+  sessionId: string,
+  d: ResolveDeps,
+): Promise<ResolvedSession> {
   const live = await d.liveSessionIds();
   const rows = await d.listRows(live).catch((e: unknown) => {
     // Our proxy already runs it, so attaching works without the index.
@@ -27,6 +30,9 @@ export async function resolveSession(sessionId: string, d: ResolveDeps): Promise
 }
 
 /** Resume whenever the session already exists; only a truly new id starts fresh. */
-export function shouldResume(isNew: boolean, resolved: ResolvedSession): boolean {
+export function shouldResume(
+  isNew: boolean,
+  resolved: ResolvedSession,
+): boolean {
   return !isNew || resolved.exists;
 }

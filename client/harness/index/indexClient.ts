@@ -26,7 +26,11 @@ export const INDEX_TASK_ID = 'harness-index';
 const OkSchema = z.object({ ok: z.boolean() });
 
 /** Parse a task reply; a malformed one is logged and thrown, never cast. */
-function parseReply<S extends z.ZodType>(schema: S, raw: unknown, what: string): z.infer<S> {
+function parseReply<S extends z.ZodType>(
+  schema: S,
+  raw: unknown,
+  what: string,
+): z.infer<S> {
   const r = schema.safeParse(raw);
   if (!r.success) {
     console.error(`harness-index: malformed ${what} reply`, r.error.message);
@@ -47,7 +51,9 @@ export function ensureIndexTask(): Promise<void> {
       // the computer link (phone access) uses. Not secret; no token in params.
       // Production builds always link to production; only a dev build (Vite dev
       // server) links to the server it is served from.
-      params: { origin: import.meta.env.DEV ? window.location.origin : PROD_ORIGIN },
+      params: {
+        origin: import.meta.env.DEV ? window.location.origin : PROD_ORIGIN,
+      },
     });
     await waitForTaskRunning(INDEX_TASK_ID, () => native.task.enum());
   })().catch((e: unknown) => {
@@ -57,7 +63,9 @@ export function ensureIndexTask(): Promise<void> {
   return ready;
 }
 
-export async function listSessionRowsFromTask(live: string[]): Promise<SessionRow[]> {
+export async function listSessionRowsFromTask(
+  live: string[],
+): Promise<SessionRow[]> {
   await ensureIndexTask();
   const raw = await native.task.call(INDEX_TASK_ID, 'list', { live });
   return parseReply(z.array(SessionRowSchema), raw, 'list');
@@ -65,7 +73,11 @@ export async function listSessionRowsFromTask(live: string[]): Promise<SessionRo
 
 export async function sessionTotals(live: string[]) {
   await ensureIndexTask();
-  return parseReply(IndexTotalsSchema, await native.task.call(INDEX_TASK_ID, 'totals', { live }), 'totals');
+  return parseReply(
+    IndexTotalsSchema,
+    await native.task.call(INDEX_TASK_ID, 'totals', { live }),
+    'totals',
+  );
 }
 
 export async function deleteSessionViaTask(
@@ -74,7 +86,11 @@ export async function deleteSessionViaTask(
   live: string[],
 ): Promise<{ ok: boolean }> {
   await ensureIndexTask();
-  const raw = await native.task.call(INDEX_TASK_ID, 'deleteSession', { sessionId, cwd, live });
+  const raw = await native.task.call(INDEX_TASK_ID, 'deleteSession', {
+    sessionId,
+    cwd,
+    live,
+  });
   const r = OkSchema.safeParse(raw);
   return { ok: r.success && r.data.ok };
 }
@@ -88,9 +104,19 @@ export interface SubagentHistory {
 }
 
 /** A sub-agent's messages from its transcript (last 300, long fields cut); meta null when not on disk yet. */
-export async function readSubagentHistory(cwd: string, sessionId: string, toolUseId: string, agentId?: string): Promise<SubagentHistory> {
+export async function readSubagentHistory(
+  cwd: string,
+  sessionId: string,
+  toolUseId: string,
+  agentId?: string,
+): Promise<SubagentHistory> {
   await ensureIndexTask();
-  const raw = await native.task.call(INDEX_TASK_ID, 'subagentHistory', { cwd, sessionId, toolUseId, ...(agentId !== undefined ? { agentId } : {}) });
+  const raw = await native.task.call(INDEX_TASK_ID, 'subagentHistory', {
+    cwd,
+    sessionId,
+    toolUseId,
+    ...(agentId !== undefined ? { agentId } : {}),
+  });
   const r = parseReply(SubagentHistoryReplySchema, raw, 'subagentHistory');
   if ('error' in r) throw new Error(r.error);
   return r;
@@ -99,42 +125,84 @@ export async function readSubagentHistory(cwd: string, sessionId: string, toolUs
 /** Favorite session ids, newest first. */
 export async function listFavoritesFromTask(): Promise<string[]> {
   await ensureIndexTask();
-  return parseReply(FavoritesReplySchema, await native.task.call(INDEX_TASK_ID, 'listFavorites', {}), 'listFavorites').ids;
+  return parseReply(
+    FavoritesReplySchema,
+    await native.task.call(INDEX_TASK_ID, 'listFavorites', {}),
+    'listFavorites',
+  ).ids;
 }
 
 /** Star or unstar a session; returns the new list. */
-export async function setFavoriteViaTask(sessionId: string, favorite: boolean): Promise<string[]> {
+export async function setFavoriteViaTask(
+  sessionId: string,
+  favorite: boolean,
+): Promise<string[]> {
   await ensureIndexTask();
-  return parseReply(FavoritesReplySchema, await native.task.call(INDEX_TASK_ID, 'setFavorite', { sessionId, favorite }), 'setFavorite').ids;
+  return parseReply(
+    FavoritesReplySchema,
+    await native.task.call(INDEX_TASK_ID, 'setFavorite', {
+      sessionId,
+      favorite,
+    }),
+    'setFavorite',
+  ).ids;
 }
 
 /** When each session was last looked at, and when seen-tracking began. */
-export async function listSeenFromTask(): Promise<{ since: number; seen: Record<string, number> }> {
+export async function listSeenFromTask(): Promise<{
+  since: number;
+  seen: Record<string, number>;
+}> {
   await ensureIndexTask();
-  return parseReply(SeenStateSchema, await native.task.call(INDEX_TASK_ID, 'listSeen', {}), 'listSeen');
+  return parseReply(
+    SeenStateSchema,
+    await native.task.call(INDEX_TASK_ID, 'listSeen', {}),
+    'listSeen',
+  );
 }
 
 /** Record that a session was looked at `at` (ms); returns the new state. */
-export async function markSeenViaTask(sessionId: string, at: number): Promise<{ since: number; seen: Record<string, number> }> {
+export async function markSeenViaTask(
+  sessionId: string,
+  at: number,
+): Promise<{ since: number; seen: Record<string, number> }> {
   await ensureIndexTask();
-  return parseReply(SeenStateSchema, await native.task.call(INDEX_TASK_ID, 'markSeen', { sessionId, at }), 'markSeen');
+  return parseReply(
+    SeenStateSchema,
+    await native.task.call(INDEX_TASK_ID, 'markSeen', { sessionId, at }),
+    'markSeen',
+  );
 }
 
 /** Files new or edited since the session's first snapshot; null when it has no snapshots. */
 export async function readChangedSince(
   cwd: string,
   sessionId: string,
-): Promise<{ root: string; entries: { path: string; change: 'new' | 'edited' }[] } | null> {
+): Promise<{
+  root: string;
+  entries: { path: string; change: 'new' | 'edited' }[];
+} | null> {
   await ensureIndexTask();
-  const r = parseReply(ChangedSinceReplySchema, await native.task.call(INDEX_TASK_ID, 'changedSince', { cwd, sessionId }), 'changedSince');
+  const r = parseReply(
+    ChangedSinceReplySchema,
+    await native.task.call(INDEX_TASK_ID, 'changedSince', { cwd, sessionId }),
+    'changedSince',
+  );
   if ('error' in r) throw new Error(r.error);
   return r.changes;
 }
 
 /** Turn numbers that have a hidden snapshot for this session. */
-export async function listSessionTurns(cwd: string, sessionId: string): Promise<number[]> {
+export async function listSessionTurns(
+  cwd: string,
+  sessionId: string,
+): Promise<number[]> {
   await ensureIndexTask();
-  const r = parseReply(ChangesTurnsReplySchema, await native.task.call(INDEX_TASK_ID, 'turns', { cwd, sessionId }), 'turns');
+  const r = parseReply(
+    ChangesTurnsReplySchema,
+    await native.task.call(INDEX_TASK_ID, 'turns', { cwd, sessionId }),
+    'turns',
+  );
   if (!Array.isArray(r)) throw new Error(r.error);
   return r;
 }
@@ -146,7 +214,11 @@ export async function readScopeDiff(
   scope: DiffScope,
 ): Promise<{ diff: string | null; truncated: boolean }> {
   await ensureIndexTask();
-  const r = parseReply(ChangesDiffReplySchema, await native.task.call(INDEX_TASK_ID, 'diff', { cwd, sessionId, scope }), 'diff');
+  const r = parseReply(
+    ChangesDiffReplySchema,
+    await native.task.call(INDEX_TASK_ID, 'diff', { cwd, sessionId, scope }),
+    'diff',
+  );
   if ('error' in r) throw new Error(r.error);
   return { diff: r.diff, truncated: r.truncated === true };
 }
@@ -154,19 +226,37 @@ export async function readScopeDiff(
 /** The last 20 commits of the repo at cwd. */
 export async function listRecentCommits(cwd: string): Promise<CommitInfo[]> {
   await ensureIndexTask();
-  const r = parseReply(ChangesCommitsReplySchema, await native.task.call(INDEX_TASK_ID, 'commits', { cwd }), 'commits');
+  const r = parseReply(
+    ChangesCommitsReplySchema,
+    await native.task.call(INDEX_TASK_ID, 'commits', { cwd }),
+    'commits',
+  );
   if (!Array.isArray(r)) throw new Error(r.error);
   return r;
 }
 
 export type SessionReposInfo =
   | { kind: 'single'; root: string }
-  | { kind: 'multi'; repos: { root: string; touched: number; dirty: number }[]; partial: boolean };
+  | {
+      kind: 'multi';
+      repos: { root: string; touched: number; dirty: number }[];
+      partial: boolean;
+    };
 
 /** The repos a session works in: cwd's repo, or for a folder of repos the ones it touched or left dirty. */
-export async function findSessionRepos(cwd: string, paths: string[]): Promise<SessionReposInfo> {
+export async function findSessionRepos(
+  cwd: string,
+  paths: string[],
+): Promise<SessionReposInfo> {
   await ensureIndexTask();
-  const r = parseReply(SessionReposReplySchema, await native.task.call(INDEX_TASK_ID, 'repos', { cwd, paths: paths.slice(0, 5000) }), 'repos');
+  const r = parseReply(
+    SessionReposReplySchema,
+    await native.task.call(INDEX_TASK_ID, 'repos', {
+      cwd,
+      paths: paths.slice(0, 5000),
+    }),
+    'repos',
+  );
   if ('error' in r) throw new Error(r.error);
   return r;
 }
@@ -196,7 +286,10 @@ async function callFresh(method: string, payload?: unknown): Promise<unknown> {
   try {
     return await native.task.call(INDEX_TASK_ID, method, payload);
   } catch (e) {
-    if (!/unknown task method/i.test(e instanceof Error ? e.message : String(e))) throw e;
+    if (
+      !/unknown task method/i.test(e instanceof Error ? e.message : String(e))
+    )
+      throw e;
     await native.task.stop(INDEX_TASK_ID);
     ready = null;
     await ensureIndexTask();
@@ -209,25 +302,50 @@ export async function thisComputer(): Promise<ComputerInfo> {
 }
 
 export async function renameThisComputer(name: string): Promise<ComputerInfo> {
-  return parseReply(ComputerSchema, await callFresh('renameComputer', { name }), 'rename');
+  return parseReply(
+    ComputerSchema,
+    await callFresh('renameComputer', { name }),
+    'rename',
+  );
 }
 
 export async function remoteLinkStatus(): Promise<RemoteLinkStatus> {
-  return parseReply(RemoteStatusSchema, await callFresh('remoteStatus'), 'remote status');
+  return parseReply(
+    RemoteStatusSchema,
+    await callFresh('remoteStatus'),
+    'remote status',
+  );
 }
 
 /** Switch phone access on or off on this computer. */
-export async function setPhoneAccess(enabled: boolean): Promise<RemoteLinkStatus> {
-  return parseReply(RemoteStatusSchema, await callFresh('setPhoneAccess', { enabled }), 'phone access');
+export async function setPhoneAccess(
+  enabled: boolean,
+): Promise<RemoteLinkStatus> {
+  return parseReply(
+    RemoteStatusSchema,
+    await callFresh('setPhoneAccess', { enabled }),
+    'phone access',
+  );
 }
 
 /** Allow or deny a phone that asked to use this computer. */
-export async function decidePhone(deviceId: string, allow: boolean): Promise<RemoteLinkStatus> {
-  return parseReply(RemoteStatusSchema, await callFresh('decidePhone', { deviceId, allow }), 'decide phone');
+export async function decidePhone(
+  deviceId: string,
+  allow: boolean,
+): Promise<RemoteLinkStatus> {
+  return parseReply(
+    RemoteStatusSchema,
+    await callFresh('decidePhone', { deviceId, allow }),
+    'decide phone',
+  );
 }
 
 export async function removePhone(deviceId: string): Promise<RemoteLinkStatus> {
-  return parseReply(RemoteStatusSchema, await callFresh('removePhone', { deviceId }), 'remove phone');
+  return parseReply(
+    RemoteStatusSchema,
+    await callFresh('removePhone', { deviceId }),
+    'remove phone',
+  );
 }
 
 /** The index task's sign-in ended: start it again so Studio hands it the current token. */
@@ -239,10 +357,16 @@ export async function restartIndexTask(): Promise<void> {
 
 /** This computer's id without ever restarting the index task (for redirects from a URL). */
 export async function thisComputerIfRunning(): Promise<ComputerInfo | null> {
-  const running = (await native.task.enum()).some((t) => t.id === INDEX_TASK_ID && t.status === 'running');
+  const running = (await native.task.enum()).some(
+    (t) => t.id === INDEX_TASK_ID && t.status === 'running',
+  );
   if (!running) return null;
   try {
-    return parseReply(ComputerSchema, await native.task.call(INDEX_TASK_ID, 'computer'), 'computer');
+    return parseReply(
+      ComputerSchema,
+      await native.task.call(INDEX_TASK_ID, 'computer'),
+      'computer',
+    );
   } catch {
     return null;
   }

@@ -18,7 +18,9 @@ export interface LivePresence {
 export const NOTIFY_GRACE_MS = 15_000;
 export const NOTIFY_COOLDOWN_MS = 60_000;
 
-export function createNotifyPolicy(o: { graceMs?: number; cooldownMs?: number } = {}): {
+export function createNotifyPolicy(
+  o: { graceMs?: number; cooldownMs?: number } = {},
+): {
   decide(now: number, live: LivePresence[]): string[];
 } {
   const grace = o.graceMs ?? NOTIFY_GRACE_MS;

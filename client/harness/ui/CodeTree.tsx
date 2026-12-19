@@ -7,7 +7,15 @@ import { native } from 'ugly-app/native';
 import { resolveInside } from '../native/containment';
 import { MONO, v } from './theme';
 
-const IGNORED = new Set(['.git', 'node_modules', '.next', 'dist', '.turbo', '.cache', '.DS_Store']);
+const IGNORED = new Set([
+  '.git',
+  'node_modules',
+  '.next',
+  'dist',
+  '.turbo',
+  '.cache',
+  '.DS_Store',
+]);
 
 interface Entry {
   name: string;
@@ -19,13 +27,29 @@ async function list(dir: string): Promise<Entry[]> {
   const ents = await native.fs.readdir(dir);
   return ents
     .filter((e) => !IGNORED.has(e.name))
-    .map((e) => ({ name: e.name, path: `${dir}/${e.name}`, isDir: e.isDirectory }))
-    .sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1));
+    .map((e) => ({
+      name: e.name,
+      path: `${dir}/${e.name}`,
+      isDir: e.isDirectory,
+    }))
+    .sort((a, b) =>
+      a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1,
+    );
 }
 
-export function CodeTree({ root, selected, onPick }: { root: string; selected: string | null; onPick: (abs: string) => void }): React.ReactElement {
+export function CodeTree({
+  root,
+  selected,
+  onPick,
+}: {
+  root: string;
+  selected: string | null;
+  onPick: (abs: string) => void;
+}): React.ReactElement {
   const base = root.replace(/\/+$/, '');
-  const [open, setOpen] = React.useState<Record<string, Entry[] | undefined>>({});
+  const [open, setOpen] = React.useState<Record<string, Entry[] | undefined>>(
+    {},
+  );
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
   const [error, setError] = React.useState<string | null>(null);
 
@@ -73,8 +97,14 @@ export function CodeTree({ root, selected, onPick }: { root: string; selected: s
     (open[dir] ?? []).map((e) => (
       <React.Fragment key={e.path}>
         <Pressable
-          data-id={e.isDir ? `code-tree-dir-${e.path}` : `code-tree-file-${e.path}`}
-          aria-label={e.isDir ? `${expanded.has(e.path) ? 'Collapse' : 'Expand'} ${e.name}` : `Open ${e.name}`}
+          data-id={
+            e.isDir ? `code-tree-dir-${e.path}` : `code-tree-file-${e.path}`
+          }
+          aria-label={
+            e.isDir
+              ? `${expanded.has(e.path) ? 'Collapse' : 'Expand'} ${e.name}`
+              : `Open ${e.name}`
+          }
           onPress={() => {
             if (e.isDir) void toggle(e.path);
             else onPick(e.path);
@@ -92,8 +122,18 @@ export function CodeTree({ root, selected, onPick }: { root: string; selected: s
             color: selected === e.path ? v('accent') : v('text'),
           }}
         >
-          <span style={{ width: 10, color: v('muted') }}>{e.isDir ? (expanded.has(e.path) ? '▾' : '▸') : ''}</span>
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.name}</span>
+          <span style={{ width: 10, color: v('muted') }}>
+            {e.isDir ? (expanded.has(e.path) ? '▾' : '▸') : ''}
+          </span>
+          <span
+            style={{
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {e.name}
+          </span>
         </Pressable>
         {e.isDir && expanded.has(e.path) && render(e.path, depth + 1)}
       </React.Fragment>
@@ -102,7 +142,10 @@ export function CodeTree({ root, selected, onPick }: { root: string; selected: s
   return (
     <div data-id="code-tree">
       {error !== null && (
-        <div data-id="code-tree-error" style={{ padding: 10, color: v('del'), fontSize: 12.5 }}>
+        <div
+          data-id="code-tree-error"
+          style={{ padding: 10, color: v('del'), fontSize: 12.5 }}
+        >
           {error}
         </div>
       )}

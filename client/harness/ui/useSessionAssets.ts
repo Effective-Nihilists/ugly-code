@@ -5,7 +5,11 @@
 import React from 'react';
 import type { ChatItem } from '../../../shared/harness/types';
 import { resolveInCwd } from '../../../shared/harness/paths';
-import { collectAssetsFrom, type Asset, type ChangedFile } from '../assets/sessionAssets';
+import {
+  collectAssetsFrom,
+  type Asset,
+  type ChangedFile,
+} from '../assets/sessionAssets';
 import { readChangedSince } from '../index/indexClient';
 
 interface Changes {
@@ -13,9 +17,19 @@ interface Changes {
   entries: ChangedFile[];
 }
 
-export function useSessionAssets(items: ChatItem[] | undefined, cwd: string, sessionId: string): Asset[] {
-  const [changes, setChanges] = React.useState<Changes>({ root: cwd, entries: [] });
-  const turnEnds = (items ?? []).reduce((n, i) => (i.kind === 'turnEnd' ? n + 1 : n), 0);
+export function useSessionAssets(
+  items: ChatItem[] | undefined,
+  cwd: string,
+  sessionId: string,
+): Asset[] {
+  const [changes, setChanges] = React.useState<Changes>({
+    root: cwd,
+    entries: [],
+  });
+  const turnEnds = (items ?? []).reduce(
+    (n, i) => (i.kind === 'turnEnd' ? n + 1 : n),
+    0,
+  );
 
   React.useEffect(() => {
     let alive = true;
@@ -43,9 +57,14 @@ export function useSessionAssets(items: ChatItem[] | undefined, cwd: string, ses
   const absolute = React.useMemo(
     () =>
       (items ?? []).map((it) =>
-        it.kind === 'tool' || it.kind === 'turnEnd' ? { ...it, paths: it.paths.map((p) => resolveInCwd(p, cwd)) } : it,
+        it.kind === 'tool' || it.kind === 'turnEnd'
+          ? { ...it, paths: it.paths.map((p) => resolveInCwd(p, cwd)) }
+          : it,
       ),
     [items, cwd],
   );
-  return React.useMemo(() => collectAssetsFrom(absolute, changes.entries, changes.root), [absolute, changes]);
+  return React.useMemo(
+    () => collectAssetsFrom(absolute, changes.entries, changes.root),
+    [absolute, changes],
+  );
 }

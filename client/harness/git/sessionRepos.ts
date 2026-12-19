@@ -32,13 +32,22 @@ export const DISCOVER_TIMEOUT_MS = 5000;
 const MAX_DIRS = 200;
 const PARALLEL = 6;
 
-function gitOut(cwd: string, args: string[], timeoutMs: number): Promise<string | null> {
+function gitOut(
+  cwd: string,
+  args: string[],
+  timeoutMs: number,
+): Promise<string | null> {
   if (timeoutMs <= 0) return Promise.resolve(null);
   return new Promise((resolve) => {
     execFile(
       'git',
       args,
-      { cwd, timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } },
+      {
+        cwd,
+        timeout: timeoutMs,
+        maxBuffer: 8 * 1024 * 1024,
+        env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+      },
       (err, stdout) => {
         resolve(err ? null : stdout);
       },
@@ -65,10 +74,19 @@ async function exists(p: string): Promise<boolean> {
 
 /** Best first: most session-touched files, then most uncommitted entries, then path. */
 export function rankRepos(repos: RepoSummary[]): RepoSummary[] {
-  return [...repos].sort((a, b) => b.touched - a.touched || b.dirty - a.dirty || (a.root < b.root ? -1 : a.root > b.root ? 1 : 0));
+  return [...repos].sort(
+    (a, b) =>
+      b.touched - a.touched ||
+      b.dirty - a.dirty ||
+      (a.root < b.root ? -1 : a.root > b.root ? 1 : 0),
+  );
 }
 
-async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>): Promise<void> {
+async function pool<T>(
+  items: T[],
+  n: number,
+  fn: (t: T) => Promise<void>,
+): Promise<void> {
   let i = 0;
   await Promise.all(
     Array.from({ length: Math.min(n, items.length) }, async () => {
@@ -80,7 +98,11 @@ async function pool<T>(items: T[], n: number, fn: (t: T) => Promise<void>): Prom
   );
 }
 
-export async function discoverSessionRepos(cwd: string, touchedPaths: string[], opts: DiscoverOptions = {}): Promise<SessionRepos> {
+export async function discoverSessionRepos(
+  cwd: string,
+  touchedPaths: string[],
+  opts: DiscoverOptions = {},
+): Promise<SessionRepos> {
   const maxRepos = opts.maxRepos ?? MAX_REPOS;
   const deadline = Date.now() + (opts.timeoutMs ?? DISCOVER_TIMEOUT_MS);
   const left = (): number => deadline - Date.now();
@@ -88,7 +110,8 @@ export async function discoverSessionRepos(cwd: string, touchedPaths: string[], 
 
   if (left() > 0 && (await isDir(cwd))) {
     const top = await gitOut(cwd, ['rev-parse', '--show-toplevel'], left());
-    if (top !== null && top.trim() !== '') return { kind: 'single', root: top.trim() };
+    if (top !== null && top.trim() !== '')
+      return { kind: 'single', root: top.trim() };
   }
   if (left() <= 0) partial = true;
 
@@ -104,12 +127,14 @@ export async function discoverSessionRepos(cwd: string, touchedPaths: string[], 
 
   // 1. The repo of every file the session wrote (nearest existing folder up the path).
   const perDir = new Map<string, number>();
-  for (const p of touchedPaths) perDir.set(dirname(p), (perDir.get(dirname(p)) ?? 0) + 1);
+  for (const p of touchedPaths)
+    perDir.set(dirname(p), (perDir.get(dirname(p)) ?? 0) + 1);
   const dirs = [...perDir.keys()].slice(0, opts.maxDirs ?? MAX_DIRS);
   const topOf = new Map<string, string | null>();
   await pool(dirs, PARALLEL, async (d) => {
     let dir = d;
-    while (dir !== '/' && dir !== '.' && !(await isDir(dir))) dir = dirname(dir);
+    while (dir !== '/' && dir !== '.' && !(await isDir(dir)))
+      dir = dirname(dir);
     if (left() <= 0) {
       partial = true;
       return;
@@ -126,7 +151,10 @@ export async function discoverSessionRepos(cwd: string, touchedPaths: string[], 
   // 2. Repos directly under cwd (depth 1) with uncommitted changes.
   let names: string[] = [];
   try {
-    names = (await readdir(cwd, { withFileTypes: true })).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name).sort();
+    names = (await readdir(cwd, { withFileTypes: true }))
+      .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
+      .map((e) => e.name)
+      .sort();
   } catch {
     names = [];
   }
@@ -136,13 +164,18 @@ export async function discoverSessionRepos(cwd: string, touchedPaths: string[], 
     if (await exists(join(root, '.git'))) candidates.push(root);
   }
   // Touched repos also get a dirty count.
-  for (const r of byRoot.keys()) if (!candidates.includes(r)) candidates.push(r);
+  for (const r of byRoot.keys())
+    if (!candidates.includes(r)) candidates.push(r);
   await pool(candidates, PARALLEL, async (root) => {
     if (left() <= 0) {
       partial = true;
       return;
     }
-    const out = await gitOut(root, ['status', '--porcelain', '--untracked-files=normal'], left());
+    const out = await gitOut(
+      root,
+      ['status', '--porcelain', '--untracked-files=normal'],
+      left(),
+    );
     if (out === null) {
       if (left() <= 0) partial = true;
       return;
@@ -151,5 +184,9 @@ export async function discoverSessionRepos(cwd: string, touchedPaths: string[], 
     if (dirty > 0 || byRoot.has(root)) entry(root).dirty = dirty;
   });
 
-  return { kind: 'multi', repos: rankRepos([...byRoot.values()]).slice(0, maxRepos), partial };
+  return {
+    kind: 'multi',
+    repos: rankRepos([...byRoot.values()]).slice(0, maxRepos),
+    partial,
+  };
 }

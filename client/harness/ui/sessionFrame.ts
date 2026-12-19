@@ -16,7 +16,9 @@ export interface SessionFrame {
   tabRef: React.RefObject<SessionTab>;
 }
 
-export const SessionFrameContext = React.createContext<SessionFrame | null>(null);
+export const SessionFrameContext = React.createContext<SessionFrame | null>(
+  null,
+);
 
 export const PANEL_STORAGE_KEY = 'ugly-code:session-panel';
 
@@ -37,7 +39,9 @@ export function writePanelOpen(open: boolean): void {
 }
 
 export function useMediaQuery(q: string): boolean {
-  const [hit, setHit] = React.useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches);
+  const [hit, setHit] = React.useState(
+    () => typeof window !== 'undefined' && window.matchMedia(q).matches,
+  );
   React.useEffect(() => {
     const m = window.matchMedia(q);
     const on = (): void => {

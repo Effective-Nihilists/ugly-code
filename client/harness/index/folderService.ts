@@ -49,7 +49,13 @@ export function createFolderService(d: FolderServiceDeps): FolderService {
   const file = join(d.stateDir, 'new-session.json');
   const scan =
     d.scan ??
-    (() => scanRepos({ roots: defaultScanRoots(d.home), maxDepth: 3, cap: SCAN_CAP, timeBudgetMs: SCAN_TIME_BUDGET_MS }));
+    (() =>
+      scanRepos({
+        roots: defaultScanRoots(d.home),
+        maxDepth: 3,
+        cap: SCAN_CAP,
+        timeBudgetMs: SCAN_TIME_BUDGET_MS,
+      }));
 
   let state: NewSessionState | null = null;
   let mem: { at: number; repos: ScannedRepo[] } | null = null;
@@ -58,8 +64,14 @@ export function createFolderService(d: FolderServiceDeps): FolderService {
   async function load(): Promise<NewSessionState> {
     if (state) return state;
     try {
-      const r = NewSessionStateSchema.safeParse(JSON.parse(await readFile(file, 'utf8')));
-      if (!r.success) console.error('harness-index: ignoring malformed new-session.json', r.error.message);
+      const r = NewSessionStateSchema.safeParse(
+        JSON.parse(await readFile(file, 'utf8')),
+      );
+      if (!r.success)
+        console.error(
+          'harness-index: ignoring malformed new-session.json',
+          r.error.message,
+        );
       state = r.success ? r.data : {};
     } catch {
       state = {};
@@ -100,16 +112,26 @@ export function createFolderService(d: FolderServiceDeps): FolderService {
     try {
       sessions = await d.sessions();
     } catch (e) {
-      console.warn('harness-index: listing sessions for the repo list failed', e);
+      console.warn(
+        'harness-index: listing sessions for the repo list failed',
+        e,
+      );
     }
-    return { repos: rankRepos(snap?.repos ?? [], sessions), scannedAt: snap?.at ?? 0, refreshing };
+    return {
+      repos: rankRepos(snap?.repos ?? [], sessions),
+      scannedAt: snap?.at ?? 0,
+      refreshing,
+    };
   }
 
   return {
     homeDir: () => ({ home: d.home }),
     pickerStart: async () => {
       const s = await load();
-      return { home: d.home, start: await resolveStartFolder(s.lastFolder ?? null, d.home) };
+      return {
+        home: d.home,
+        start: await resolveStartFolder(s.lastFolder ?? null, d.home),
+      };
     },
     setLastFolder: async (path) => {
       if (!path.startsWith('/')) return { ok: false };
@@ -123,7 +145,8 @@ export function createFolderService(d: FolderServiceDeps): FolderService {
         if (s.scan) mem = s.scan;
       }
       if (!mem) await rescan();
-      else if (refresh === true || now() - mem.at > SCAN_STALE_MS) void rescan();
+      else if (refresh === true || now() - mem.at > SCAN_STALE_MS)
+        void rescan();
       return reply();
     },
     idle: async () => {

@@ -40,8 +40,17 @@ describe('parseUnifiedDiff', () => {
       { kind: 'ctx', oldNo: 3, newNo: 3, text: 'three' },
       { kind: 'ctx', oldNo: 4, newNo: 4, text: 'four' },
     ]);
-    expect(a.hunks[1].lines[1]).toEqual({ kind: 'add', newNo: 11, text: 'eleven' });
-    expect(a.hunks[1].lines[2]).toEqual({ kind: 'ctx', oldNo: 11, newNo: 12, text: 'twelve' });
+    expect(a.hunks[1].lines[1]).toEqual({
+      kind: 'add',
+      newNo: 11,
+      text: 'eleven',
+    });
+    expect(a.hunks[1].lines[2]).toEqual({
+      kind: 'ctx',
+      oldNo: 11,
+      newNo: 12,
+      text: 'twelve',
+    });
   });
 
   it('handles a hunk header with omitted counts', () => {
@@ -71,16 +80,34 @@ describe('parseUnifiedDiff', () => {
       'diff --git a/n.ts b/n.ts\nnew file mode 100644\nindex 0..1\n--- /dev/null\n+++ b/n.ts\n@@ -0,0 +1,2 @@\n+x\n+y\n' +
         'diff --git a/d.ts b/d.ts\ndeleted file mode 100644\nindex 1..0\n--- a/d.ts\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-p\n-q\n',
     );
-    expect(files[0]).toMatchObject({ path: 'n.ts', status: 'added', added: 2, removed: 0 });
-    expect(files[0].hunks[0].lines[1]).toEqual({ kind: 'add', newNo: 2, text: 'y' });
-    expect(files[1]).toMatchObject({ path: 'd.ts', status: 'deleted', added: 0, removed: 2 });
+    expect(files[0]).toMatchObject({
+      path: 'n.ts',
+      status: 'added',
+      added: 2,
+      removed: 0,
+    });
+    expect(files[0].hunks[0].lines[1]).toEqual({
+      kind: 'add',
+      newNo: 2,
+      text: 'y',
+    });
+    expect(files[1]).toMatchObject({
+      path: 'd.ts',
+      status: 'deleted',
+      added: 0,
+      removed: 2,
+    });
   });
 
   it('rename shows the new path', () => {
     const [f] = parseUnifiedDiff(
       'diff --git a/old/name.ts b/new/name.ts\nsimilarity index 90%\nrename from old/name.ts\nrename to new/name.ts\nindex 1..2 100644\n--- a/old/name.ts\n+++ b/new/name.ts\n@@ -1 +1 @@\n-a\n+b\n',
     );
-    expect(f).toMatchObject({ path: 'new/name.ts', oldPath: 'old/name.ts', status: 'renamed' });
+    expect(f).toMatchObject({
+      path: 'new/name.ts',
+      oldPath: 'old/name.ts',
+      status: 'renamed',
+    });
     const [pure] = parseUnifiedDiff(
       'diff --git a/a.ts b/b.ts\nsimilarity index 100%\nrename from a.ts\nrename to b.ts\n',
     );
@@ -116,6 +143,10 @@ describe('parseUnifiedDiff', () => {
 
   it('returns nothing for empty input and tolerates a truncated tail', () => {
     expect(parseUnifiedDiff('')).toEqual([]);
-    expect(parseUnifiedDiff('diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,3 +1,3 @@\n a\n-b')).toHaveLength(1);
+    expect(
+      parseUnifiedDiff(
+        'diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,3 +1,3 @@\n a\n-b',
+      ),
+    ).toHaveLength(1);
   });
 });

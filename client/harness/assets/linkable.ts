@@ -6,7 +6,9 @@ import { isInside, resolveInCwd } from '../../../shared/harness/paths';
 export { resolveInCwd };
 
 export function candidateMatches(text: string, cwd: string): PathMatch[] {
-  return findPaths(text).filter((m) => isInside(resolveInCwd(m.path, cwd), cwd));
+  return findPaths(text).filter((m) =>
+    isInside(resolveInCwd(m.path, cwd), cwd),
+  );
 }
 
 /** Matches whose absolute path exists. `exists` is never called for outside-cwd paths. */

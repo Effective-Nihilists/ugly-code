@@ -1,15 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { usageBadgeText, usageDetailRows } from '../../../client/harness/ui/usageModel';
+import {
+  usageBadgeText,
+  usageDetailRows,
+} from '../../../client/harness/ui/usageModel';
 
 describe('usageModel', () => {
   it('formats one compact badge with disk like Home sizes', () => {
-    expect(usageBadgeText({ weekPct: 78.2, contextPct: 42 }, 212 * 1024 * 1024)).toBe('78% of week · 42% context · 212 MB');
+    expect(
+      usageBadgeText({ weekPct: 78.2, contextPct: 42 }, 212 * 1024 * 1024),
+    ).toBe('78% of week · 42% context · 212 MB');
     expect(usageBadgeText({})).toBeNull();
     expect(usageBadgeText({}, 2200 * 1024 * 1024)).toBe('2.1 GB');
   });
   it('lists details, with the reset time only when known', () => {
-    const rows = usageDetailRows({ contextPct: 10, fiveHourPct: 20, weekPct: 30, weekResetsAt: Date.UTC(2026, 0, 1) / 1000 }, 1024 * 1024);
-    expect(rows.map((r) => r.label)).toEqual(['Context', '5-hour', 'Week', 'Session disk']);
+    const rows = usageDetailRows(
+      {
+        contextPct: 10,
+        fiveHourPct: 20,
+        weekPct: 30,
+        weekResetsAt: Date.UTC(2026, 0, 1) / 1000,
+      },
+      1024 * 1024,
+    );
+    expect(rows.map((r) => r.label)).toEqual([
+      'Context',
+      '5-hour',
+      'Week',
+      'Session disk',
+    ]);
     expect(rows[1].value).toBe('20%');
     expect(rows[2].value).toMatch(/^30% \(resets .*2026|^30% \(resets .*2025/);
     expect(usageDetailRows({ weekPct: 30 })[0].value).toBe('30%');

@@ -19,7 +19,12 @@ import type {
 
 const input = z.record(z.string(), z.unknown());
 
-export const SubagentStatusSchema = z.enum(['running', 'done', 'failed', 'stopped']);
+export const SubagentStatusSchema = z.enum([
+  'running',
+  'done',
+  'failed',
+  'stopped',
+]);
 
 export const SubagentItemSchema = z.object({
   kind: z.literal('subagent'),
@@ -42,8 +47,18 @@ export const SubagentItemSchema = z.object({
 });
 
 export const ChatItemSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('user'), id: z.string(), turn: z.number(), text: z.string() }),
-  z.object({ kind: z.literal('assistant'), id: z.string(), turn: z.number(), text: z.string() }),
+  z.object({
+    kind: z.literal('user'),
+    id: z.string(),
+    turn: z.number(),
+    text: z.string(),
+  }),
+  z.object({
+    kind: z.literal('assistant'),
+    id: z.string(),
+    turn: z.number(),
+    text: z.string(),
+  }),
   z.object({
     kind: z.literal('tool'),
     id: z.string(),
@@ -91,7 +106,13 @@ export const UsageInfoSchema = z.object({
   weekResetsAt: z.number().optional(),
 });
 
-export const ProxyStateSchema = z.enum(['starting', 'idle', 'running', 'needs_you', 'error']);
+export const ProxyStateSchema = z.enum([
+  'starting',
+  'idle',
+  'running',
+  'needs_you',
+  'error',
+]);
 
 export const ProxySnapshotSchema = z.object({
   sessionId: z.string(),
@@ -114,7 +135,10 @@ export const ProxySnapshotSchema = z.object({
 export const ProxyEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('items'), items: z.array(ChatItemSchema) }),
   z.object({ type: z.literal('streaming'), text: z.string() }),
-  z.object({ type: z.literal('pending'), pending: z.array(PendingApprovalSchema) }),
+  z.object({
+    type: z.literal('pending'),
+    pending: z.array(PendingApprovalSchema),
+  }),
   z.object({
     type: z.literal('state'),
     state: ProxyStateSchema,
@@ -123,8 +147,16 @@ export const ProxyEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('queued'), queued: z.array(z.string()) }),
   z.object({ type: z.literal('warning'), text: z.string() }),
   z.object({ type: z.literal('usage'), usage: UsageInfoSchema }),
-  z.object({ type: z.literal('meta'), slashCommands: z.array(z.string()), model: z.string() }),
-  z.object({ type: z.literal('subItems'), toolUseId: z.string(), items: z.array(ChatItemSchema) }),
+  z.object({
+    type: z.literal('meta'),
+    slashCommands: z.array(z.string()),
+    model: z.string(),
+  }),
+  z.object({
+    type: z.literal('subItems'),
+    toolUseId: z.string(),
+    items: z.array(ChatItemSchema),
+  }),
 ]);
 
 /** Start params handed to the harness-proxy task. */
@@ -161,7 +193,12 @@ export const SessionRowSchema = z.object({
 
 const SkippedPathSchema = z.object({
   path: z.string(),
-  reason: z.enum(['nested-repo', 'directory-in-the-way', 'file-in-the-way', 'symlink-in-path']),
+  reason: z.enum([
+    'nested-repo',
+    'directory-in-the-way',
+    'file-in-the-way',
+    'symlink-in-path',
+  ]),
 });
 
 export const UndoPreviewSchema = z.object({
@@ -205,15 +242,27 @@ export const IndexDeletePayloadSchema = z.object({
 
 // ---- Favorites (harness-index task, ~/.ugly-code/favorites.json) ----
 export const FavoriteIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/);
-export const FavoritesFileSchema = z.object({ v: z.literal(1), ids: z.array(FavoriteIdSchema) });
-export const SetFavoritePayloadSchema = z.object({ sessionId: FavoriteIdSchema, favorite: z.boolean() });
+export const FavoritesFileSchema = z.object({
+  v: z.literal(1),
+  ids: z.array(FavoriteIdSchema),
+});
+export const SetFavoritePayloadSchema = z.object({
+  sessionId: FavoriteIdSchema,
+  favorite: z.boolean(),
+});
 export const FavoritesReplySchema = z.object({ ids: z.array(z.string()) });
 
 // ---- Seen (harness-index task, ~/.ugly-code/seen.json) ----
 /** `since`: when seen-tracking started; anything that finished before it counts as seen. */
-export const SeenStateSchema = z.object({ since: z.number(), seen: z.record(FavoriteIdSchema, z.number()) });
+export const SeenStateSchema = z.object({
+  since: z.number(),
+  seen: z.record(FavoriteIdSchema, z.number()),
+});
 export const SeenFileSchema = SeenStateSchema.extend({ v: z.literal(1) });
-export const MarkSeenPayloadSchema = z.object({ sessionId: FavoriteIdSchema, at: z.number() });
+export const MarkSeenPayloadSchema = z.object({
+  sessionId: FavoriteIdSchema,
+  at: z.number(),
+});
 
 export const IndexTotalsSchema = z.object({
   claudeBytes: z.number(),
@@ -240,7 +289,12 @@ export const SubagentMetaSchema = z.object({
   path: z.string(),
 });
 export const SubagentHistoryReplySchema = z.union([
-  z.object({ meta: SubagentMetaSchema.nullable(), items: z.array(ChatItemSchema), omitted: z.number(), bytes: z.number() }),
+  z.object({
+    meta: SubagentMetaSchema.nullable(),
+    items: z.array(ChatItemSchema),
+    omitted: z.number(),
+    bytes: z.number(),
+  }),
   z.object({ error: z.string() }),
 ]);
 
@@ -268,22 +322,34 @@ export const DiffScopeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('turn'), turn: z.number().int().nonnegative() }),
   z.object({ kind: z.literal('session') }),
   z.object({ kind: z.literal('uncommitted') }),
-  z.object({ kind: z.literal('commit'), sha: z.string().regex(/^[0-9a-f]{4,64}$/i) }),
+  z.object({
+    kind: z.literal('commit'),
+    sha: z.string().regex(/^[0-9a-f]{4,64}$/i),
+  }),
 ]);
 
 /** Forms a ref name (refs/ugly-code/<id>/...), so keep it to safe characters. */
 const RefSafeId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
-export const ChangesTurnsPayloadSchema = z.object({ cwd: z.string().min(1), sessionId: RefSafeId });
+export const ChangesTurnsPayloadSchema = z.object({
+  cwd: z.string().min(1),
+  sessionId: RefSafeId,
+});
 export const ChangesDiffPayloadSchema = z.object({
   cwd: z.string().min(1),
   sessionId: RefSafeId,
   scope: DiffScopeSchema,
 });
 export const ChangesCommitsPayloadSchema = z.object({ cwd: z.string().min(1) });
-export const ChangedSincePayloadSchema = z.object({ cwd: z.string().min(1), sessionId: RefSafeId });
+export const ChangedSincePayloadSchema = z.object({
+  cwd: z.string().min(1),
+  sessionId: RefSafeId,
+});
 
 const ErrorReply = z.object({ error: z.string() });
-export const ChangesTurnsReplySchema = z.union([z.array(z.number()), ErrorReply]);
+export const ChangesTurnsReplySchema = z.union([
+  z.array(z.number()),
+  ErrorReply,
+]);
 export const ChangesDiffReplySchema = z.union([
   z.object({ diff: z.string().nullable(), truncated: z.boolean().optional() }),
   ErrorReply,
@@ -294,7 +360,10 @@ export const CommitInfoSchema = z.object({
   author: z.string(),
   date: z.string(),
 });
-export const ChangesCommitsReplySchema = z.union([z.array(CommitInfoSchema), ErrorReply]);
+export const ChangesCommitsReplySchema = z.union([
+  z.array(CommitInfoSchema),
+  ErrorReply,
+]);
 
 /** Reply of `changedSince`: files new/edited since the first snapshot; null when the session has none. */
 export const ChangedSinceReplySchema = z.union([
@@ -302,7 +371,9 @@ export const ChangedSinceReplySchema = z.union([
     changes: z
       .object({
         root: z.string(),
-        entries: z.array(z.object({ path: z.string(), change: z.enum(['new', 'edited']) })),
+        entries: z.array(
+          z.object({ path: z.string(), change: z.enum(['new', 'edited']) }),
+        ),
       })
       .nullable(),
   }),
@@ -318,7 +389,9 @@ export const SessionReposReplySchema = z.union([
   z.object({ kind: z.literal('single'), root: z.string() }),
   z.object({
     kind: z.literal('multi'),
-    repos: z.array(z.object({ root: z.string(), touched: z.number(), dirty: z.number() })),
+    repos: z.array(
+      z.object({ root: z.string(), touched: z.number(), dirty: z.number() }),
+    ),
     partial: z.boolean(),
   }),
   ErrorReply,

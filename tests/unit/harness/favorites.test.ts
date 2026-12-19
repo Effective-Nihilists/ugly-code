@@ -1,4 +1,12 @@
-import { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,7 +44,10 @@ describe('favorites store', () => {
     expect(await setFavorite(fs, home, 'a-1', true)).toEqual(['a-1']);
     expect(await setFavorite(fs, home, 'b-2', true)).toEqual(['b-2', 'a-1']);
     expect(await setFavorite(fs, home, 'b-2', true)).toEqual(['b-2', 'a-1']);
-    expect(JSON.parse(await readFile(favoritesPath(home), 'utf8'))).toEqual({ v: 1, ids: ['b-2', 'a-1'] });
+    expect(JSON.parse(await readFile(favoritesPath(home), 'utf8'))).toEqual({
+      v: 1,
+      ids: ['b-2', 'a-1'],
+    });
     expect(await setFavorite(fs, home, 'b-2', false)).toEqual(['a-1']);
     expect(await readFavorites(fs, home)).toEqual(['a-1']);
     expect(await readdir(join(home, '.ugly-code'))).toEqual(['favorites.json']);
@@ -47,11 +58,15 @@ describe('favorites store', () => {
     await mkdir(join(home, '.ugly-code'), { recursive: true });
     await writeFile(favoritesPath(home), '{not json');
     expect(await readFavorites(fs, home)).toEqual([]);
-    expect(await readFile(`${favoritesPath(home)}.bak`, 'utf8')).toBe('{not json');
+    expect(await readFile(`${favoritesPath(home)}.bak`, 'utf8')).toBe(
+      '{not json',
+    );
     expect(err).toHaveBeenCalled();
     expect(await setFavorite(fs, home, 'c-3', true)).toEqual(['c-3']);
     // The backup is kept, not overwritten.
-    expect(await readFile(`${favoritesPath(home)}.bak`, 'utf8')).toBe('{not json');
+    expect(await readFile(`${favoritesPath(home)}.bak`, 'utf8')).toBe(
+      '{not json',
+    );
     err.mockRestore();
   });
 

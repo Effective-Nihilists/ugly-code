@@ -28,7 +28,9 @@ export function trimItem(it: ChatItem): ChatItem {
       return { ...it, input: trimInput(it.input) };
     case 'assistant':
     case 'user':
-      return it.text.length > TEXT_CAP ? { ...it, text: cap(it.text, TEXT_CAP) } : it;
+      return it.text.length > TEXT_CAP
+        ? { ...it, text: cap(it.text, TEXT_CAP) }
+        : it;
     default:
       return it;
   }

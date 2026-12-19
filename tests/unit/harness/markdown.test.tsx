@@ -8,7 +8,9 @@ const html = (text: string, linkify = false): string =>
 
 describe('assistant markdown', () => {
   it('renders emphasis, headings and lists instead of raw markers', () => {
-    const out = html('## Plan\n\n- **Five builders:** Fold and *Dye*\n- second\n\n1. one\n2. two');
+    const out = html(
+      '## Plan\n\n- **Five builders:** Fold and *Dye*\n- second\n\n1. one\n2. two',
+    );
     expect(out).toContain('<h2>Plan</h2>');
     expect(out).toContain('<strong>Five builders:</strong>');
     expect(out).toContain('<em>Dye</em>');
@@ -18,7 +20,9 @@ describe('assistant markdown', () => {
   });
 
   it('renders inline code, highlighted fences, tables and safe links', () => {
-    const out = html('Run `pnpm test`.\n\n```ts\nconst a = 1;\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n[docs](https://example.com) [bad](javascript:alert(1))');
+    const out = html(
+      'Run `pnpm test`.\n\n```ts\nconst a = 1;\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n[docs](https://example.com) [bad](javascript:alert(1))',
+    );
     expect(out).toContain('<code class="h-md-inline">pnpm test</code>');
     expect(out).toContain('class="hljs-keyword">const</span>');
     expect(out).toContain('<th>A</th>');
@@ -34,7 +38,14 @@ describe('assistant markdown', () => {
   });
 
   it('repairs an unclosed fence while streaming', () => {
-    const out = renderToStaticMarkup(<Markdown text={'Here:\n```js\nlet x'} cwd="/repo" linkify={false} streaming />);
+    const out = renderToStaticMarkup(
+      <Markdown
+        text={'Here:\n```js\nlet x'}
+        cwd="/repo"
+        linkify={false}
+        streaming
+      />,
+    );
     expect(out).toContain('<pre');
     expect(out).not.toContain('```');
   });

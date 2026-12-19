@@ -2,16 +2,27 @@
 // session page uses the same controller and chat as the desktop through it. Only
 // chat actions exist: undo, restore, model switch and stop stay on the desktop.
 import { z } from 'zod';
-import { RemoteListResultSchema, RemoteSnapshotSchema, type RemoteListResult } from '../../../shared/harness/remote';
+import {
+  RemoteListResultSchema,
+  RemoteSnapshotSchema,
+  type RemoteListResult,
+} from '../../../shared/harness/remote';
 import type { ProxyEvent, ProxySnapshot } from '../../../shared/harness/types';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import type { PageRelay } from './remoteClient';
 
-export const PHONE_ONLY = 'Not available from the phone. Use the desktop for this.';
+export const PHONE_ONLY =
+  'Not available from the phone. Use the desktop for this.';
 
-const SendReplySchema = z.object({ ok: z.boolean(), queued: z.boolean().optional() });
+const SendReplySchema = z.object({
+  ok: z.boolean(),
+  queued: z.boolean().optional(),
+});
 const OkSchema = z.object({ ok: z.boolean() });
-const InterruptSchema = z.object({ ok: z.boolean(), queued: z.array(z.string()).optional() });
+const InterruptSchema = z.object({
+  ok: z.boolean(),
+  queued: z.array(z.string()).optional(),
+});
 
 export function openRemoteProxy(o: {
   relay: PageRelay;
@@ -21,8 +32,17 @@ export function openRemoteProxy(o: {
   onGap: () => void;
 }): ProxyHandle {
   const { relay, computerId, sessionId } = o;
-  const call = <S extends z.ZodType>(method: string, schema: S, payload?: unknown) =>
-    relay.call(computerId, method, { sessionId, ...(payload !== undefined ? { payload } : {}) }, schema);
+  const call = <S extends z.ZodType>(
+    method: string,
+    schema: S,
+    payload?: unknown,
+  ) =>
+    relay.call(
+      computerId,
+      method,
+      { sessionId, ...(payload !== undefined ? { payload } : {}) },
+      schema,
+    );
 
   let lastSeq: number | null = null; // null until the first snapshot
   let run: string | null = null; // the link run the snapshot's seq belongs to
@@ -58,7 +78,8 @@ export function openRemoteProxy(o: {
 
   const off = relay.onEvent(computerId, sessionId, deliver);
 
-  const unsupported = (): Promise<never> => Promise.reject(new Error(PHONE_ONLY));
+  const unsupported = (): Promise<never> =>
+    Promise.reject(new Error(PHONE_ONLY));
 
   return {
     id: `remote:${computerId}:${sessionId}`,
@@ -72,7 +93,10 @@ export function openRemoteProxy(o: {
       // After the caller has installed the snapshot: events newer than it, in order.
       setTimeout(() => {
         // Early events of an older run are already inside the snapshot.
-        for (const h of early.filter((x) => x.run === run).sort((a, b) => a.seq - b.seq)) deliver(h.seq, h.e, h.run);
+        for (const h of early
+          .filter((x) => x.run === run)
+          .sort((a, b) => a.seq - b.seq))
+          deliver(h.seq, h.e, h.run);
       }, 0);
       return r.snap;
     },
@@ -108,11 +132,24 @@ export function openRemoteProxy(o: {
 }
 
 /** The sessions on one computer (fails when it is offline or not the caller's). */
-export function listRemoteSessions(relay: PageRelay, computerId: string, timeoutMs = 6000): Promise<RemoteListResult> {
+export function listRemoteSessions(
+  relay: PageRelay,
+  computerId: string,
+  timeoutMs = 6000,
+): Promise<RemoteListResult> {
   return relay.call(computerId, 'list', { timeoutMs }, RemoteListResultSchema);
 }
 
 /** Resume a session that has no proxy on its computer. */
-export async function startRemoteSession(relay: PageRelay, computerId: string, sessionId: string): Promise<void> {
-  await relay.call(computerId, 'start', { payload: { sessionId }, timeoutMs: 30_000 }, OkSchema);
+export async function startRemoteSession(
+  relay: PageRelay,
+  computerId: string,
+  sessionId: string,
+): Promise<void> {
+  await relay.call(
+    computerId,
+    'start',
+    { payload: { sessionId }, timeoutMs: 30_000 },
+    OkSchema,
+  );
 }

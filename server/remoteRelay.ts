@@ -50,13 +50,18 @@ export interface RelayDeps {
   now(): number;
 }
 
-export const FORBIDDEN_COMPUTER = 'Forbidden: this computer is not linked to your account';
+export const FORBIDDEN_COMPUTER =
+  'Forbidden: this computer is not linked to your account';
 /** Register refused: the computer link makes itself a new id when it sees this. */
-export const FORBIDDEN_TAKEN = 'Forbidden: this computer id belongs to another account';
+export const FORBIDDEN_TAKEN =
+  'Forbidden: this computer id belongs to another account';
 
 export function makeRemoteRelayHandlers(d: RelayDeps) {
   /** The caller's own computer, or the forbidden error (also for an unknown id). */
-  const owned = async (userId: string, computerId: string): Promise<ComputerRow> => {
+  const owned = async (
+    userId: string,
+    computerId: string,
+  ): Promise<ComputerRow> => {
     const row = await d.getComputer(computerId);
     if (row?.userId !== userId) throw d.forbidden(FORBIDDEN_COMPUTER);
     return row;
@@ -64,7 +69,9 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
 
   /** The caller's computers; expired ones are deleted on the way. */
   const live = async (userId: string): Promise<ComputerRow[]> => {
-    const rows = (await d.listComputers(userId)).filter((r) => r.userId === userId);
+    const rows = (await d.listComputers(userId)).filter(
+      (r) => r.userId === userId,
+    );
     const cutoff = d.now() - COMPUTER_TTL_MS;
     const keep: ComputerRow[] = [];
     for (const r of rows) {
@@ -75,19 +82,35 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
   };
 
   const sizeCheck = (v: unknown, max: number, what: string): void => {
-    if (jsonBytes(v) > max) throw new Error(`The ${what} is too large to relay`);
+    if (jsonBytes(v) > max)
+      throw new Error(`The ${what} is too large to relay`);
   };
 
   return {
-    async remoteRegisterComputer(userId: string, input: { computerId: string; name: string }): Promise<{ ok: boolean }> {
+    async remoteRegisterComputer(
+      userId: string,
+      input: { computerId: string; name: string },
+    ): Promise<{ ok: boolean }> {
       const row = await d.getComputer(input.computerId);
-      if (row !== null && row.userId !== userId) throw d.forbidden(FORBIDDEN_TAKEN);
+      if (row !== null && row.userId !== userId)
+        throw d.forbidden(FORBIDDEN_TAKEN);
       if (row === null) {
         // A new computer: make room under the cap, least recently seen first.
-        const mine = (await live(userId)).sort((a, b) => a.lastSeen - b.lastSeen);
-        for (const old of mine.slice(0, Math.max(0, mine.length - (MAX_COMPUTERS - 1)))) await d.deleteComputer(old._id);
+        const mine = (await live(userId)).sort(
+          (a, b) => a.lastSeen - b.lastSeen,
+        );
+        for (const old of mine.slice(
+          0,
+          Math.max(0, mine.length - (MAX_COMPUTERS - 1)),
+        ))
+          await d.deleteComputer(old._id);
       }
-      await d.putComputer({ _id: input.computerId, userId, name: input.name, lastSeen: d.now() });
+      await d.putComputer({
+        _id: input.computerId,
+        userId,
+        name: input.name,
+        lastSeen: d.now(),
+      });
       return { ok: true };
     },
 
@@ -96,36 +119,58 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
       return Promise.resolve({ userId });
     },
 
-    async remoteForgetComputer(userId: string, input: { computerId: string }): Promise<{ ok: boolean }> {
+    async remoteForgetComputer(
+      userId: string,
+      input: { computerId: string },
+    ): Promise<{ ok: boolean }> {
       await owned(userId, input.computerId);
       await d.deleteComputer(input.computerId);
       return { ok: true };
     },
 
-    async remoteComputers(userId: string): Promise<{ computers: RemoteComputer[] }> {
+    async remoteComputers(
+      userId: string,
+    ): Promise<{ computers: RemoteComputer[] }> {
       const rows = await live(userId);
       return {
         computers: rows
-          .map((r) => ({ computerId: r._id, name: r.name, lastSeen: r.lastSeen }))
+          .map((r) => ({
+            computerId: r._id,
+            name: r.name,
+            lastSeen: r.lastSeen,
+          }))
           .sort((a, b) => b.lastSeen - a.lastSeen),
       };
     },
 
-    async remoteCall(userId: string, input: RemoteCallInput): Promise<{ delivered: number | null }> {
+    async remoteCall(
+      userId: string,
+      input: RemoteCallInput,
+    ): Promise<{ delivered: number | null }> {
       sizeCheck(input, MAX_CALL_BYTES, 'request');
       await owned(userId, input.computerId);
-      const delivered = await d.deliver(userId, { r: RELAY_TAG, kind: 'call', ...input });
+      const delivered = await d.deliver(userId, {
+        r: RELAY_TAG,
+        kind: 'call',
+        ...input,
+      });
       return { delivered };
     },
 
-    async remoteReply(userId: string, input: RemoteReplyInput): Promise<{ ok: boolean }> {
+    async remoteReply(
+      userId: string,
+      input: RemoteReplyInput,
+    ): Promise<{ ok: boolean }> {
       sizeCheck(input, MAX_FRAME_BYTES, 'reply');
       await owned(userId, input.computerId);
       await d.deliver(userId, { r: RELAY_TAG, kind: 'reply', ...input });
       return { ok: true };
     },
 
-    async remoteEvent(userId: string, input: RemoteEventInput): Promise<{ ok: boolean }> {
+    async remoteEvent(
+      userId: string,
+      input: RemoteEventInput,
+    ): Promise<{ ok: boolean }> {
       sizeCheck(input, MAX_FRAME_BYTES, 'event');
       await owned(userId, input.computerId);
       await d.deliver(userId, { r: RELAY_TAG, kind: 'event', ...input });
@@ -134,7 +179,11 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
 
     async remoteNotify(
       userId: string,
-      input: { computerId: string; sessionId?: string; kind?: 'needs_you' | 'pair' },
+      input: {
+        computerId: string;
+        sessionId?: string;
+        kind?: 'needs_you' | 'pair';
+      },
     ): Promise<{ sent: boolean }> {
       const row = await owned(userId, input.computerId);
       // No session content: the push provider and the short link keep what they are given.
@@ -146,7 +195,8 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
         });
         return { sent };
       }
-      if (input.sessionId === undefined) throw new Error('remoteNotify needs a session');
+      if (input.sessionId === undefined)
+        throw new Error('remoteNotify needs a session');
       const sent = await d.push(userId, {
         title: 'Claude is waiting for you',
         body: `A session on ${row.name} needs your answer.`,

@@ -7,7 +7,11 @@ import { isInside } from '../assets/sessionAssets';
 export type Realpath = (path: string) => Promise<string>;
 
 /** The real path of `path` when it resolves inside the real cwd, else null (also null when it cannot be resolved). */
-export async function resolveInside(path: string, cwd: string, realpath: Realpath = (p) => native.fs.realpath(p)): Promise<string | null> {
+export async function resolveInside(
+  path: string,
+  cwd: string,
+  realpath: Realpath = (p) => native.fs.realpath(p),
+): Promise<string | null> {
   if (!isInside(path, cwd)) return null;
   let root = cwd;
   try {

@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { createNotifyPolicy, type LivePresence } from '../../../client/harness/remote/notifyPolicy';
+import {
+  createNotifyPolicy,
+  type LivePresence,
+} from '../../../client/harness/remote/notifyPolicy';
 
-const waiting = (over: Partial<LivePresence> = {}): LivePresence => ({ sessionId: 's1', pending: 1, needsYouSince: 0, ...over });
+const waiting = (over: Partial<LivePresence> = {}): LivePresence => ({
+  sessionId: 's1',
+  pending: 1,
+  needsYouSince: 0,
+  ...over,
+});
 
 describe('notify policy', () => {
   it('pushes once, 15 s after a question when nobody looked', () => {
@@ -13,21 +21,29 @@ describe('notify policy', () => {
 
   it('never pushes while someone is looking', () => {
     const p = createNotifyPolicy();
-    expect(p.decide(100_000, [waiting({ lookingNow: true, lastLookedAt: 100_000 })])).toEqual([]);
+    expect(
+      p.decide(100_000, [waiting({ lookingNow: true, lastLookedAt: 100_000 })]),
+    ).toEqual([]);
   });
 
   it('a look restarts the wait', () => {
     const p = createNotifyPolicy();
     expect(p.decide(20_000, [waiting({ lastLookedAt: 10_000 })])).toEqual([]);
-    expect(p.decide(25_000, [waiting({ lastLookedAt: 10_000 })])).toEqual(['s1']);
+    expect(p.decide(25_000, [waiting({ lastLookedAt: 10_000 })])).toEqual([
+      's1',
+    ]);
   });
 
   it('a new episode within the cooldown waits for it', () => {
     const p = createNotifyPolicy();
     expect(p.decide(15_000, [waiting()])).toEqual(['s1']);
-    expect(p.decide(20_000, [waiting({ pending: 0, needsYouSince: undefined })])).toEqual([]);
+    expect(
+      p.decide(20_000, [waiting({ pending: 0, needsYouSince: undefined })]),
+    ).toEqual([]);
     expect(p.decide(40_000, [waiting({ needsYouSince: 21_000 })])).toEqual([]);
-    expect(p.decide(75_000, [waiting({ needsYouSince: 21_000 })])).toEqual(['s1']);
+    expect(p.decide(75_000, [waiting({ needsYouSince: 21_000 })])).toEqual([
+      's1',
+    ]);
   });
 
   it('ignores idle and running sessions, and handles several at once', () => {

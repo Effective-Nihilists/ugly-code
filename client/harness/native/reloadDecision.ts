@@ -3,7 +3,12 @@
 // file, while the stat or read was in flight.
 export type ReloadDecision = 'apply' | 'flag' | 'skip';
 
-export function shouldApplyReload(o: { dirtyNow: boolean; selectedNow: string | null; requestedPath: string; diskChanged: boolean }): ReloadDecision {
+export function shouldApplyReload(o: {
+  dirtyNow: boolean;
+  selectedNow: string | null;
+  requestedPath: string;
+  diskChanged: boolean;
+}): ReloadDecision {
   if (o.selectedNow !== o.requestedPath) return 'skip';
   if (!o.diskChanged) return 'skip';
   return o.dirtyNow ? 'flag' : 'apply';

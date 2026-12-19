@@ -1,5 +1,7 @@
 // Run async jobs with at most `n` in flight; the rest wait in FIFO order.
-export function createLimiter(n: number): <T>(job: () => Promise<T>) => Promise<T> {
+export function createLimiter(
+  n: number,
+): <T>(job: () => Promise<T>) => Promise<T> {
   let active = 0;
   const waiting: (() => void)[] = [];
   const next = (): void => {
@@ -10,10 +12,12 @@ export function createLimiter(n: number): <T>(job: () => Promise<T>) => Promise<
     new Promise<T>((resolve, reject) => {
       const start = (): void => {
         active++;
-        job().then(resolve, reject).finally(() => {
-          active--;
-          next();
-        });
+        job()
+          .then(resolve, reject)
+          .finally(() => {
+            active--;
+            next();
+          });
       };
       if (active < n) start();
       else waiting.push(start);

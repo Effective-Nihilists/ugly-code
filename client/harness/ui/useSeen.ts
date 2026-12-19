@@ -17,7 +17,8 @@ function set(next: SeenState): void {
 function merge(reply: SeenState): SeenState {
   if (state === null) return reply;
   const seen: Record<string, number> = { ...reply.seen };
-  for (const [id, at] of Object.entries(state.seen)) seen[id] = Math.max(seen[id] ?? -Infinity, at);
+  for (const [id, at] of Object.entries(state.seen))
+    seen[id] = Math.max(seen[id] ?? -Infinity, at);
   return { since: reply.since, seen };
 }
 
@@ -33,8 +34,18 @@ export function reloadSeen(): void {
   );
 }
 
-export function markSessionSeen(sessionId: string, at: number = Date.now()): void {
-  if (state !== null) set({ since: state.since, seen: { ...state.seen, [sessionId]: Math.max(state.seen[sessionId] ?? -Infinity, at) } });
+export function markSessionSeen(
+  sessionId: string,
+  at: number = Date.now(),
+): void {
+  if (state !== null)
+    set({
+      since: state.since,
+      seen: {
+        ...state.seen,
+        [sessionId]: Math.max(state.seen[sessionId] ?? -Infinity, at),
+      },
+    });
   markSeenViaTask(sessionId, at).then(
     (s) => {
       set(merge(s));

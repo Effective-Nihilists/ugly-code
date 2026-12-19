@@ -5,11 +5,17 @@ import { inlineHtmlAssets } from '../../../client/harness/ui/htmlInline';
 describe('fileViews', () => {
   it('HTML opens rendered, with source as the other view', () => {
     for (const p of ['/a/x.html', '/a/x.htm', '/a/X.HTML']) {
-      expect(fileViews(p, '<p>hi</p>')).toEqual({ views: ['preview', 'source'], initial: 'preview' });
+      expect(fileViews(p, '<p>hi</p>')).toEqual({
+        views: ['preview', 'source'],
+        initial: 'preview',
+      });
     }
   });
   it('valid JSON opens as a tree', () => {
-    expect(fileViews('/a/x.json', '{"a":1}')).toEqual({ views: ['tree', 'source'], initial: 'tree' });
+    expect(fileViews('/a/x.json', '{"a":1}')).toEqual({
+      views: ['tree', 'source'],
+      initial: 'tree',
+    });
     expect(fileViews('/a/x.JSON', '[1,2]').initial).toBe('tree');
   });
   it('invalid JSON falls back to source with a note', () => {
@@ -19,14 +25,23 @@ describe('fileViews', () => {
     expect(r.note).toMatch(/^This JSON does not parse/);
   });
   it('anything else is source only', () => {
-    expect(fileViews('/a/x.ts', 'const a = 1')).toEqual({ views: ['source'], initial: 'source' });
-    expect(fileViews('/a/jsonish', '{}')).toEqual({ views: ['source'], initial: 'source' });
+    expect(fileViews('/a/x.ts', 'const a = 1')).toEqual({
+      views: ['source'],
+      initial: 'source',
+    });
+    expect(fileViews('/a/jsonish', '{}')).toEqual({
+      views: ['source'],
+      initial: 'source',
+    });
   });
 });
 
 describe('parseJson', () => {
   it('returns the value or the error message', () => {
-    expect(parseJson('{"a":[1,true,null]}')).toEqual({ ok: true, value: { a: [1, true, null] } });
+    expect(parseJson('{"a":[1,true,null]}')).toEqual({
+      ok: true,
+      value: { a: [1, true, null] },
+    });
     const bad = parseJson('nope');
     expect(bad.ok).toBe(false);
   });
@@ -39,18 +54,25 @@ describe('inlineHtmlAssets', () => {
     '/p/img/a.png': 'PNG',
     '/secret.txt': 'secret',
   };
-  const read = (abs: string): Promise<Uint8Array | null> => Promise.resolve(abs in files ? new TextEncoder().encode(files[abs]) : null);
+  const read = (abs: string): Promise<Uint8Array | null> =>
+    Promise.resolve(abs in files ? new TextEncoder().encode(files[abs]) : null);
 
   it('inlines relative scripts, stylesheets and images next to the file as data URLs', async () => {
-    const html = '<script src="./support.js"></script><link rel="stylesheet" href="css/site.css"><img src=\'img/a.png\'>';
+    const html =
+      '<script src="./support.js"></script><link rel="stylesheet" href="css/site.css"><img src=\'img/a.png\'>';
     const out = await inlineHtmlAssets(html, '/p/index.html', read);
-    expect(out).toContain(`src="data:text/javascript;base64,${btoa('window.x = 1;')}"`);
-    expect(out).toContain(`href="data:text/css;base64,${btoa('body{color:red}')}"`);
+    expect(out).toContain(
+      `src="data:text/javascript;base64,${btoa('window.x = 1;')}"`,
+    );
+    expect(out).toContain(
+      `href="data:text/css;base64,${btoa('body{color:red}')}"`,
+    );
     expect(out).toContain(`src='data:image/png;base64,${btoa('PNG')}'`);
   });
 
   it('leaves remote, absolute, missing and escaping references alone', async () => {
-    const html = '<script src="https://cdn.x/a.js"></script><script src="/abs.js"></script><img src="missing.png"><script src="../secret.txt"></script><a href="other.html">x</a>';
+    const html =
+      '<script src="https://cdn.x/a.js"></script><script src="/abs.js"></script><img src="missing.png"><script src="../secret.txt"></script><a href="other.html">x</a>';
     expect(await inlineHtmlAssets(html, '/p/index.html', read)).toBe(html);
   });
 });

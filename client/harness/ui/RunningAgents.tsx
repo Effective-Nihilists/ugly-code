@@ -49,9 +49,27 @@ export function RunningAgents({
   const mode = useHarnessMode();
   const agents = React.useSyncExternalStore(source.subscribe, source.get);
   return (
-    <Modal title={runningAgentsLabel(agents.length)} onClose={onClose} width={420} data-id="running-agents">
-      <div style={{ ...themeVars(mode), fontFamily: SANS, color: v('text'), display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {agents.length === 0 && <div style={{ color: v('muted'), fontSize: 14 }}>No sub-agents are running.</div>}
+    <Modal
+      title={runningAgentsLabel(agents.length)}
+      onClose={onClose}
+      width={420}
+      data-id="running-agents"
+    >
+      <div
+        style={{
+          ...themeVars(mode),
+          fontFamily: SANS,
+          color: v('text'),
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 6,
+        }}
+      >
+        {agents.length === 0 && (
+          <div style={{ color: v('muted'), fontSize: 14 }}>
+            No sub-agents are running.
+          </div>
+        )}
         {agents.map((a) => (
           <Pressable
             key={a.id}
@@ -61,19 +79,51 @@ export function RunningAgents({
               onClose();
               onOpen(a.id);
             }}
-            style={{ display: 'block', padding: '10px 12px', borderRadius: 12, background: v('raised'), textAlign: 'left', color: v('text') }}
+            style={{
+              display: 'block',
+              padding: '10px 12px',
+              borderRadius: 12,
+              background: v('raised'),
+              textAlign: 'left',
+              color: v('text'),
+            }}
           >
             <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-              <span style={{ fontWeight: 600, fontSize: 14, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.description}</span>
+              <span
+                style={{
+                  fontWeight: 600,
+                  fontSize: 14,
+                  flex: 1,
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {a.description}
+              </span>
               <span style={{ fontSize: 12.5, color: v('muted') }}>
                 <SubagentElapsed card={a} />
               </span>
             </div>
             <div style={{ fontSize: 12.5, color: v('muted'), marginTop: 3 }}>
-              {subagentKindLine(a)} · {a.toolUses} tool {a.toolUses === 1 ? 'call' : 'calls'}
+              {subagentKindLine(a)} · {a.toolUses} tool{' '}
+              {a.toolUses === 1 ? 'call' : 'calls'}
             </div>
             {a.activity !== undefined && (
-              <div style={{ fontSize: 12, color: v('muted'), marginTop: 3, fontFamily: MONO, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{a.activity}</div>
+              <div
+                style={{
+                  fontSize: 12,
+                  color: v('muted'),
+                  marginTop: 3,
+                  fontFamily: MONO,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {a.activity}
+              </div>
             )}
           </Pressable>
         ))}

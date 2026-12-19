@@ -3,12 +3,19 @@
 // events arrive on the page's own app socket as `pushNotification` frames (the
 // framework re-dispatches them as the window event `push-notification-received`).
 import { z } from 'zod';
-import { RELAY_TAG, RelayFrameSchema, type Device, type RelayFrame } from '../../../shared/harness/remote';
+import {
+  RELAY_TAG,
+  RelayFrameSchema,
+  type Device,
+  type RelayFrame,
+} from '../../../shared/harness/remote';
 import type { ProxyEvent } from '../../../shared/harness/types';
 
 export const CALL_TIMEOUT_MS = 12_000;
-export const NOT_CONNECTED = 'Your computer is not connected. Open ugly-code in Ugly Studio on it.';
-export const NO_ANSWER = 'Your computer did not answer. Check that it is awake and Ugly Studio is running.';
+export const NOT_CONNECTED =
+  'Your computer is not connected. Open ugly-code in Ugly Studio on it.';
+export const NO_ANSWER =
+  'Your computer did not answer. Check that it is awake and Ugly Studio is running.';
 
 export interface RelayIo {
   post(name: string, input: unknown): Promise<unknown>;
@@ -27,18 +34,33 @@ export interface PageRelay {
     o: { sessionId?: string; payload?: unknown; timeoutMs?: number },
     schema: S,
   ): Promise<z.infer<S>>;
-  onEvent(computerId: string, sessionId: string, cb: (seq: number, e: ProxyEvent, run: string) => void): () => void;
+  onEvent(
+    computerId: string,
+    sessionId: string,
+    cb: (seq: number, e: ProxyEvent, run: string) => void,
+  ): () => void;
 }
 
 const DeliveredSchema = z.object({ delivered: z.number().nullable() });
 
 export function createPageRelay(io: RelayIo): PageRelay {
   const viewerId = io.newId();
-  const pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
-  const eventCbs = new Set<(f: Extract<RelayFrame, { kind: 'event' }>) => void>();
+  const pending = new Map<
+    string,
+    { resolve: (v: unknown) => void; reject: (e: Error) => void }
+  >();
+  const eventCbs = new Set<
+    (f: Extract<RelayFrame, { kind: 'event' }>) => void
+  >();
 
   io.subscribe((data) => {
-    if (typeof data !== 'object' || data === null || !('r' in data) || data.r !== RELAY_TAG) return;
+    if (
+      typeof data !== 'object' ||
+      data === null ||
+      !('r' in data) ||
+      data.r !== RELAY_TAG
+    )
+      return;
     const r = RelayFrameSchema.safeParse(data);
     if (!r.success) {
       console.error('remote: dropped a malformed relay frame', r.error.message);
@@ -90,9 +112,12 @@ export function createPageRelay(io: RelayIo): PageRelay {
           }),
         );
         // Workers says how many sockets got it (null on Node): none means nobody is listening.
-        if (sent.success && sent.data.delivered === 0) throw new Error(NOT_CONNECTED);
+        if (sent.success && sent.data.delivered === 0)
+          throw new Error(NOT_CONNECTED);
       } catch (e) {
-        pending.get(callId)?.reject(e instanceof Error ? e : new Error(String(e)));
+        pending
+          .get(callId)
+          ?.reject(e instanceof Error ? e : new Error(String(e)));
         pending.delete(callId);
       }
       const raw = await answer;
@@ -105,7 +130,8 @@ export function createPageRelay(io: RelayIo): PageRelay {
     },
     onEvent(computerId, sessionId, cb) {
       const fn = (f: Extract<RelayFrame, { kind: 'event' }>): void => {
-        if (f.computerId === computerId && f.sessionId === sessionId) cb(f.seq, f.event, f.run);
+        if (f.computerId === computerId && f.sessionId === sessionId)
+          cb(f.seq, f.event, f.run);
       };
       eventCbs.add(fn);
       return () => eventCbs.delete(fn);
@@ -113,7 +139,10 @@ export function createPageRelay(io: RelayIo): PageRelay {
   };
 }
 
-const ApiReplySchema = z.object({ result: z.unknown().optional(), error: z.string().optional() });
+const ApiReplySchema = z.object({
+  result: z.unknown().optional(),
+  error: z.string().optional(),
+});
 
 /** The browser's relay: same-origin POSTs with the session cookie, frames from the app socket. */
 export function browserRelayIo(): RelayIo {
@@ -125,9 +154,14 @@ export function browserRelayIo(): RelayIo {
         credentials: 'include',
         body: JSON.stringify({ input }),
       });
-      const parsed = ApiReplySchema.safeParse(await res.json().catch(() => ({})));
+      const parsed = ApiReplySchema.safeParse(
+        await res.json().catch(() => ({})),
+      );
       const body = parsed.success ? parsed.data : {};
-      if (!res.ok || body.error !== undefined) throw new Error(friendlyError(body.error ?? `Request failed (${res.status})`));
+      if (!res.ok || body.error !== undefined)
+        throw new Error(
+          friendlyError(body.error ?? `Request failed (${res.status})`),
+        );
       return body.result;
     },
     subscribe(cb) {
@@ -149,7 +183,8 @@ const DeviceIdSchema = z.string().regex(/^[A-Za-z0-9-]{8,64}$/);
 
 /** A short "<browser> on <device>" for the computer's "Allow this phone?" card. */
 export function deviceLabel(ua: string): string {
-  const has = (...words: string[]): boolean => words.some((w) => ua.includes(w));
+  const has = (...words: string[]): boolean =>
+    words.some((w) => ua.includes(w));
   const os = has('iPhone')
     ? 'iPhone'
     : has('iPad')
@@ -199,7 +234,8 @@ export const SIGN_IN_AGAIN = 'You are signed out. Sign in again.';
 export function friendlyError(raw: string): string {
   if (/requires authentication|unauthorized/i.test(raw)) return SIGN_IN_AGAIN;
   if (/forbidden|not linked to your account/i.test(raw)) return NOT_YOURS;
-  if (/rate limit/i.test(raw)) return 'Too many requests. Wait a moment and try again.';
+  if (/rate limit/i.test(raw))
+    return 'Too many requests. Wait a moment and try again.';
   return raw;
 }
 

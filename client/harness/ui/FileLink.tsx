@@ -38,7 +38,9 @@ export function useOpenFilePopup(cwd: string): (abs: string) => void {
   );
 }
 
-export function useOpenFile(cwd: string): (abs: string, modified: boolean) => void {
+export function useOpenFile(
+  cwd: string,
+): (abs: string, modified: boolean) => void {
   const popup = useOpenFilePopup(cwd);
   return React.useCallback(
     (abs: string, modified: boolean) => {
@@ -59,20 +61,50 @@ const CARD_H = 260;
 
 /** Hover card in a fixed layer on document.body (so no ancestor overflow clips it),
  *  placed under the link and flipped/clamped to stay inside the viewport. */
-function HoverCard({ anchor, abs }: { anchor: DOMRect; abs: string }): React.ReactElement {
+function HoverCard({
+  anchor,
+  abs,
+}: {
+  anchor: DOMRect;
+  abs: string;
+}): React.ReactElement {
   const mode = useHarnessMode();
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const width = Math.min(CARD_W, vw - 16);
   const left = Math.max(8, Math.min(anchor.left, vw - width - 8));
   const below = anchor.bottom + 6;
-  const top = below + CARD_H > vh - 8 ? Math.max(8, anchor.top - 6 - CARD_H) : below;
+  const top =
+    below + CARD_H > vh - 8 ? Math.max(8, anchor.top - 6 - CARD_H) : below;
   return createPortal(
     <div
       data-id="file-hover-preview"
-      style={{ ...themeVars(mode), position: 'fixed', left, top, width, maxHeight: CARD_H, overflow: 'hidden', zIndex: 1000, padding: 10, boxSizing: 'border-box', borderRadius: 12, background: v('surface'), color: v('text'), fontFamily: SANS, boxShadow: 'var(--h-shadow)', border: `1px solid ${v('line')}`, pointerEvents: 'none' }}
+      style={{
+        ...themeVars(mode),
+        position: 'fixed',
+        left,
+        top,
+        width,
+        maxHeight: CARD_H,
+        overflow: 'hidden',
+        zIndex: 1000,
+        padding: 10,
+        boxSizing: 'border-box',
+        borderRadius: 12,
+        background: v('surface'),
+        color: v('text'),
+        fontFamily: SANS,
+        boxShadow: 'var(--h-shadow)',
+        border: `1px solid ${v('line')}`,
+        pointerEvents: 'none',
+      }}
     >
-      <FilePreview path={abs} kind={assetKind(abs)} lines={12} maxImageHeight={200} />
+      <FilePreview
+        path={abs}
+        kind={assetKind(abs)}
+        lines={12}
+        maxImageHeight={200}
+      />
     </div>,
     document.body,
   );
@@ -117,7 +149,16 @@ export function FileLink({
       ref={anchorRef}
       tabIndex={0}
       title={row ? abs : undefined}
-      style={row ? { display: 'block', minWidth: 0, overflow: 'hidden', outlineOffset: 2 } : { display: 'inline', outlineOffset: 2 }}
+      style={
+        row
+          ? {
+              display: 'block',
+              minWidth: 0,
+              overflow: 'hidden',
+              outlineOffset: 2,
+            }
+          : { display: 'inline', outlineOffset: 2 }
+      }
       onMouseEnter={() => {
         if (timer.current !== null) clearTimeout(timer.current);
         timer.current = setTimeout(() => {
@@ -159,13 +200,23 @@ export function FileLink({
           textDecoration: 'underline',
           textDecorationColor: v('line'),
           textUnderlineOffset: 3,
-          ...(row ? { display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } : { overflowWrap: 'anywhere' }),
+          ...(row
+            ? {
+                display: 'block',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }
+            : { overflowWrap: 'anywhere' }),
         }}
       >
         {label ?? path}
       </Pressable>
       {outside && !row && (
-        <span data-id="file-link-outside" style={{ marginLeft: 6, fontSize: 11, color: v('muted') }}>
+        <span
+          data-id="file-link-outside"
+          style={{ marginLeft: 6, fontSize: 11, color: v('muted') }}
+        >
           outside repo
         </span>
       )}

@@ -23,19 +23,29 @@ const OFF: RemoteSettingsData = { v: 1, enabled: false, phones: [] };
 
 export interface RemoteSettings {
   get(): RemoteSettingsData;
-  update(fn: (s: RemoteSettingsData) => RemoteSettingsData): Promise<RemoteSettingsData>;
+  update(
+    fn: (s: RemoteSettingsData) => RemoteSettingsData,
+  ): Promise<RemoteSettingsData>;
 }
 
 export function remoteSettingsFile(home: string): string {
   return `${home}/.ugly-code/remote.json`;
 }
 
-export async function createRemoteSettings(fs: ComputerFs, home: string): Promise<RemoteSettings> {
+export async function createRemoteSettings(
+  fs: ComputerFs,
+  home: string,
+): Promise<RemoteSettings> {
   let current = OFF;
   try {
-    const r = SettingsSchema.safeParse(JSON.parse(await fs.readFile(remoteSettingsFile(home))));
+    const r = SettingsSchema.safeParse(
+      JSON.parse(await fs.readFile(remoteSettingsFile(home))),
+    );
     if (r.success) current = r.data;
-    else console.error('remote: ~/.ugly-code/remote.json is not valid; phone access stays off');
+    else
+      console.error(
+        'remote: ~/.ugly-code/remote.json is not valid; phone access stays off',
+      );
   } catch {
     /* no file yet (or unreadable JSON): off */
   }
@@ -79,24 +89,34 @@ export interface Pairing extends PairingGate {
   clear(): Promise<void>;
 }
 
-export function createPairing(settings: RemoteSettings, now: () => number): Pairing {
+export function createPairing(
+  settings: RemoteSettings,
+  now: () => number,
+): Pairing {
   const waiting = new Map<string, PairRequest>();
   const denied = new Map<string, number>();
 
   const prune = (t: number): void => {
-    for (const [id, r] of waiting) if (t - r.at > PAIR_REQUEST_MS) waiting.delete(id);
+    for (const [id, r] of waiting)
+      if (t - r.at > PAIR_REQUEST_MS) waiting.delete(id);
     for (const [id, until] of denied) if (until <= t) denied.delete(id);
   };
 
   return {
     check(device, t) {
       prune(t);
-      if (settings.get().phones.some((p) => p.id === device.id)) return 'allowed';
+      if (settings.get().phones.some((p) => p.id === device.id))
+        return 'allowed';
       if (denied.has(device.id)) return 'denied';
       if (waiting.has(device.id)) return 'waiting';
       waiting.set(device.id, { id: device.id, label: device.label, at: t });
       // Keep the newest few: a flood of made-up phones cannot grow this without bound.
-      const keep = new Set([...waiting.values()].sort((a, b) => b.at - a.at).slice(0, MAX_REQUESTS).map((r) => r.id));
+      const keep = new Set(
+        [...waiting.values()]
+          .sort((a, b) => b.at - a.at)
+          .slice(0, MAX_REQUESTS)
+          .map((r) => r.id),
+      );
       for (const id of waiting.keys()) if (!keep.has(id)) waiting.delete(id);
       return 'new';
     },
@@ -106,7 +126,8 @@ export function createPairing(settings: RemoteSettings, now: () => number): Pair
     },
     async decide(deviceId, allow) {
       const r = waiting.get(deviceId);
-      if (r === undefined) throw new Error('No request from that phone is waiting.');
+      if (r === undefined)
+        throw new Error('No request from that phone is waiting.');
       waiting.delete(deviceId);
       if (!allow) {
         denied.set(deviceId, now() + DENY_MS);
@@ -114,11 +135,17 @@ export function createPairing(settings: RemoteSettings, now: () => number): Pair
       }
       await settings.update((s) => ({
         ...s,
-        phones: [...s.phones.filter((p) => p.id !== deviceId), { id: r.id, label: r.label, addedAt: now() }].slice(-50),
+        phones: [
+          ...s.phones.filter((p) => p.id !== deviceId),
+          { id: r.id, label: r.label, addedAt: now() },
+        ].slice(-50),
       }));
     },
     async remove(deviceId) {
-      await settings.update((s) => ({ ...s, phones: s.phones.filter((p) => p.id !== deviceId) }));
+      await settings.update((s) => ({
+        ...s,
+        phones: s.phones.filter((p) => p.id !== deviceId),
+      }));
     },
     phones: () => settings.get().phones,
     async clear() {
@@ -131,7 +158,8 @@ export function createPairing(settings: RemoteSettings, now: () => number): Pair
 
 export const OTHER_ACCOUNT =
   'Phone access on this computer is linked to another ugly.bot account. Switch it off and on to link it to this one.';
-export const SIGNED_OUT = 'The sign-in phone access used has ended. Open ugly-code to sign in again.';
+export const SIGNED_OUT =
+  'The sign-in phone access used has ended. Open ugly-code to sign in again.';
 
 export type AccountCheck =
   | { ok: true; userId: string }
@@ -156,12 +184,14 @@ export async function checkAccount(o: {
     userId = await o.whoami();
   } catch (e) {
     const m = e instanceof Error ? e.message : String(e);
-    if (/unauthorized|requires authentication|signed out/i.test(m)) return { ok: false, signedOut: true, reason: SIGNED_OUT };
+    if (/unauthorized|requires authentication|signed out/i.test(m))
+      return { ok: false, signedOut: true, reason: SIGNED_OUT };
     return { ok: 'retry' };
   }
   const owner = o.settings.get().owner;
   if (owner === userId) return { ok: true, userId };
-  if (owner !== undefined && !o.claim) return { ok: false, signedOut: false, reason: OTHER_ACCOUNT };
+  if (owner !== undefined && !o.claim)
+    return { ok: false, signedOut: false, reason: OTHER_ACCOUNT };
   if (owner !== undefined) {
     await o.renew();
     await o.clearPhones();

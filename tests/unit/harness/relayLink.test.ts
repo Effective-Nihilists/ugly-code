@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRelayLink, wsUrlFor, type WsLike } from '../../../client/harness/remote/relayLink';
+import {
+  createRelayLink,
+  wsUrlFor,
+  type WsLike,
+} from '../../../client/harness/remote/relayLink';
 import type { RelayFrame } from '../../../shared/harness/remote';
 
 class FakeWs implements WsLike {
@@ -29,7 +33,10 @@ const TOKEN = 'secret-token-123';
 
 function setup() {
   const sockets: FakeWs[] = [];
-  const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify({ result: { ok: true } }), { status: 200 }));
+  const fetch = vi.fn(
+    async (_url: string, _init: RequestInit) =>
+      new Response(JSON.stringify({ result: { ok: true } }), { status: 200 }),
+  );
   const link = createRelayLink({
     origin: 'https://code.ugly.bot',
     token: TOKEN,
@@ -51,7 +58,15 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const frame: RelayFrame = { r: 'ugly-code/1', kind: 'call', computerId: 'mbp-abcd1234', callId: 'call-1234-abcd', viewerId: 'view-1234-abcd', device: { id: 'dev-1234-abcd', label: 'Safari on iPhone' }, method: 'list' };
+const frame: RelayFrame = {
+  r: 'ugly-code/1',
+  kind: 'call',
+  computerId: 'mbp-abcd1234',
+  callId: 'call-1234-abcd',
+  viewerId: 'view-1234-abcd',
+  device: { id: 'dev-1234-abcd', label: 'Safari on iPhone' },
+  method: 'list',
+};
 
 describe('relay link', () => {
   it('sends the token only as a Cookie header and in the auth frame, never in the URL', async () => {
@@ -60,12 +75,19 @@ describe('relay link', () => {
     expect(sockets[0].url).not.toContain(TOKEN);
     expect(sockets[0].headers).toEqual({ Cookie: `auth_token=${TOKEN}` });
     sockets[0].fire('open');
-    expect(JSON.parse(sockets[0].sent[0])).toEqual({ id: 'auth', type: 'auth', payload: { token: TOKEN } });
+    expect(JSON.parse(sockets[0].sent[0])).toEqual({
+      id: 'auth',
+      type: 'auth',
+      payload: { token: TOKEN },
+    });
     await link.post('remoteComputers', {});
     const [url, init] = fetch.mock.calls[0];
     expect(url).toBe('https://code.ugly.bot/api/remoteComputers');
     expect(url).not.toContain(TOKEN);
-    expect(init.headers).toEqual({ 'Content-Type': 'application/json', Cookie: `auth_token=${TOKEN}` });
+    expect(init.headers).toEqual({
+      'Content-Type': 'application/json',
+      'Cookie': `auth_token=${TOKEN}`,
+    });
     link.close();
   });
 
@@ -74,9 +96,24 @@ describe('relay link', () => {
     const got: RelayFrame[] = [];
     link.onFrame((f) => got.push(f));
     sockets[0].fire('open');
-    sockets[0].fire('message', JSON.stringify({ type: 'pushNotification', data: frame }));
-    sockets[0].fire('message', JSON.stringify({ type: 'pushNotification', data: { title: 'other', body: 'x' } }));
-    sockets[0].fire('message', JSON.stringify({ type: 'pushNotification', data: { ...frame, method: 'undoTurn' } }));
+    sockets[0].fire(
+      'message',
+      JSON.stringify({ type: 'pushNotification', data: frame }),
+    );
+    sockets[0].fire(
+      'message',
+      JSON.stringify({
+        type: 'pushNotification',
+        data: { title: 'other', body: 'x' },
+      }),
+    );
+    sockets[0].fire(
+      'message',
+      JSON.stringify({
+        type: 'pushNotification',
+        data: { ...frame, method: 'undoTurn' },
+      }),
+    );
     sockets[0].fire('message', 'not json');
     expect(got).toEqual([frame]);
     link.close();
@@ -103,8 +140,14 @@ describe('relay link', () => {
 
   it('a server error becomes a thrown error', async () => {
     const { link, fetch } = setup();
-    fetch.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Forbidden: nope' }), { status: 400 }));
-    await expect(link.post('remoteCall', {})).rejects.toThrow('Forbidden: nope');
+    fetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: 'Forbidden: nope' }), {
+        status: 400,
+      }),
+    );
+    await expect(link.post('remoteCall', {})).rejects.toThrow(
+      'Forbidden: nope',
+    );
     link.close();
   });
 

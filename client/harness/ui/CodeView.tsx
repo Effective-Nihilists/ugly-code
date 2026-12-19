@@ -4,7 +4,11 @@
 import React from 'react';
 import { Button, Input, Pressable } from 'ugly-app/client';
 import { native } from 'ugly-app/native';
-import { CodeMirrorFileEditor, type CmEditorHandle, type CmSelection } from '../../studio/components/CodeMirrorFileEditor';
+import {
+  CodeMirrorFileEditor,
+  type CmEditorHandle,
+  type CmSelection,
+} from '../../studio/components/CodeMirrorFileEditor';
 import { isInside, type Asset } from '../assets/sessionAssets';
 import { resolveInside } from '../native/containment';
 import { openInStudioTab } from '../native/openInStudio';
@@ -29,14 +33,21 @@ type Loaded =
 async function loadCodeFile(path: string, cwd: string): Promise<Loaded> {
   try {
     // A link that resolves outside the project is never read.
-    if ((await resolveInside(path, cwd)) === null) return { kind: 'blocked', reason: 'outside' };
+    if ((await resolveInside(path, cwd)) === null)
+      return { kind: 'blocked', reason: 'outside' };
     const st = await native.fs.stat(path);
     if (!st.isFile) return { kind: 'blocked', reason: 'unreadable' };
-    if (st.size > MAX_CODE_FILE_BYTES) return { kind: 'blocked', reason: 'large' };
+    if (st.size > MAX_CODE_FILE_BYTES)
+      return { kind: 'blocked', reason: 'large' };
     const bytes = await native.fs.readFileBytes(path);
     if (bytes.includes(0)) return { kind: 'blocked', reason: 'binary' };
     const d = decodeFile(bytes);
-    return { kind: 'text', text: d.text, mtime: st.mtimeMs, editable: d.editable };
+    return {
+      kind: 'text',
+      text: d.text,
+      mtime: st.mtimeMs,
+      editable: d.editable,
+    };
   } catch {
     return { kind: 'blocked', reason: 'unreadable' };
   }
@@ -94,8 +105,12 @@ export function CodeView({
   const activeRef = React.useRef(active);
   activeRef.current = active;
 
-  const changed = React.useMemo(() => assets.filter((a) => isInside(a.path, cwd)), [assets, cwd]);
-  const hasDirty = dirty !== null && loaded.kind === 'text' && dirty !== loaded.text;
+  const changed = React.useMemo(
+    () => assets.filter((a) => isInside(a.path, cwd)),
+    [assets, cwd],
+  );
+  const hasDirty =
+    dirty !== null && loaded.kind === 'text' && dirty !== loaded.text;
 
   // Latest values for async callbacks: a disk check resolves after the user may have typed.
   const hasDirtyRef = React.useRef(hasDirty);
@@ -107,29 +122,42 @@ export function CodeView({
   const [diskChanged, setDiskChanged] = React.useState(false);
 
   /** Stat the open file; reload it into a clean buffer, or flag a notice when the buffer has edits. */
-  const checkDisk = React.useCallback(async (path: string): Promise<void> => {
-    try {
-      const known = mtimeRef.current;
-      const st = await native.fs.stat(path);
-      const changedOnDisk = known !== null && st.mtimeMs !== known;
-      const first = shouldApplyReload({ dirtyNow: hasDirtyRef.current, selectedNow: selectedRef.current, requestedPath: path, diskChanged: changedOnDisk });
-      if (first === 'flag') {
-        setDiskChanged(true);
-        return;
+  const checkDisk = React.useCallback(
+    async (path: string): Promise<void> => {
+      try {
+        const known = mtimeRef.current;
+        const st = await native.fs.stat(path);
+        const changedOnDisk = known !== null && st.mtimeMs !== known;
+        const first = shouldApplyReload({
+          dirtyNow: hasDirtyRef.current,
+          selectedNow: selectedRef.current,
+          requestedPath: path,
+          diskChanged: changedOnDisk,
+        });
+        if (first === 'flag') {
+          setDiskChanged(true);
+          return;
+        }
+        if (first !== 'apply') return;
+        const r = await loadCodeFile(path, cwd);
+        // The read took time too: decide again with the state of now.
+        const second = shouldApplyReload({
+          dirtyNow: hasDirtyRef.current,
+          selectedNow: selectedRef.current,
+          requestedPath: path,
+          diskChanged: true,
+        });
+        if (second === 'apply') {
+          setLoaded(r);
+          setDirty(null);
+          setDiskChanged(false);
+        } else if (second === 'flag') setDiskChanged(true);
+      } catch {
+        /* file gone or unreadable: leave the buffer alone */
       }
-      if (first !== 'apply') return;
-      const r = await loadCodeFile(path, cwd);
-      // The read took time too: decide again with the state of now.
-      const second = shouldApplyReload({ dirtyNow: hasDirtyRef.current, selectedNow: selectedRef.current, requestedPath: path, diskChanged: true });
-      if (second === 'apply') {
-        setLoaded(r);
-        setDirty(null);
-        setDiskChanged(false);
-      } else if (second === 'flag') setDiskChanged(true);
-    } catch {
-      /* file gone or unreadable: leave the buffer alone */
-    }
-  }, [cwd]);
+    },
+    [cwd],
+  );
 
   React.useEffect(() => {
     if (selected === null) return;
@@ -149,7 +177,8 @@ export function CodeView({
 
   // Resync once when the tab comes back: Claude may have edited the file meanwhile.
   React.useEffect(() => {
-    if (active && selectedRef.current !== null) void checkDisk(selectedRef.current);
+    if (active && selectedRef.current !== null)
+      void checkDisk(selectedRef.current);
   }, [active, checkDisk]);
 
   // Claude edits files while this is open: a clean buffer follows the disk, a dirty one gets a notice.
@@ -196,7 +225,10 @@ export function CodeView({
 
   const write = async (path: string, text: string): Promise<void> => {
     try {
-      if ((await resolveInside(path, cwd)) === null) throw new Error('This file is a link that leads outside the project, so it was not written.');
+      if ((await resolveInside(path, cwd)) === null)
+        throw new Error(
+          'This file is a link that leads outside the project, so it was not written.',
+        );
       await native.fs.writeFile(path, text);
       const st = await native.fs.stat(path);
       setLoaded({ kind: 'text', text, mtime: st.mtimeMs, editable: true });
@@ -209,7 +241,13 @@ export function CodeView({
   };
 
   const save = async (): Promise<void> => {
-    if (selected === null || loaded.kind !== 'text' || dirty === null || !hasDirty) return;
+    if (
+      selected === null ||
+      loaded.kind !== 'text' ||
+      dirty === null ||
+      !hasDirty
+    )
+      return;
     const path = selected;
     const text = dirty;
     let diskMtime: number | null = null;
@@ -241,13 +279,19 @@ export function CodeView({
 
   const ask = (q: string): void => {
     if (sel === null || selected === null) return;
-    onAsk(selectionPrompt(selected, sel.startLine, sel.endLine, sel.text, q, cwd));
+    onAsk(
+      selectionPrompt(selected, sel.startLine, sel.endLine, sel.text, q, cwd),
+    );
     setQuestion('');
     setDismissed(selKey);
   };
 
-  const selKey = sel === null ? '' : `${selected ?? ''}:${sel.startLine}-${sel.endLine}:${sel.text.length}`;
-  const barVisible = active && sel !== null && dismissed !== selKey && loaded.kind === 'text';
+  const selKey =
+    sel === null
+      ? ''
+      : `${selected ?? ''}:${sel.startLine}-${sel.endLine}:${sel.text.length}`;
+  const barVisible =
+    active && sel !== null && dismissed !== selKey && loaded.kind === 'text';
 
   // Selecting again after a clear brings the bar back, even for the same lines.
   React.useEffect(() => {
@@ -271,10 +315,18 @@ export function CodeView({
     const pane = paneRef.current?.getBoundingClientRect();
     if (sel === null || !pane) return { display: 'none' };
     const width = Math.min(460, pane.width - 16);
-    const left = Math.max(8, Math.min(sel.left - pane.left, pane.width - width - 8));
+    const left = Math.max(
+      8,
+      Math.min(sel.left - pane.left, pane.width - width - 8),
+    );
     const below = sel.bottom - pane.top + BAR_GAP;
     const above = sel.top - pane.top - BAR_H - BAR_GAP;
-    const top = below + BAR_H <= pane.height ? below : above >= 0 ? above : Math.max(0, pane.height - BAR_H - 8);
+    const top =
+      below + BAR_H <= pane.height
+        ? below
+        : above >= 0
+          ? above
+          : Math.max(0, pane.height - BAR_H - 8);
     return { position: 'absolute', top, left, width };
   })();
 
@@ -295,7 +347,14 @@ export function CodeView({
         background: v('surface'),
       }}
     >
-      <div style={{ display: 'flex', gap: 6, padding: 10, borderBottom: `1px solid ${v('line')}` }}>
+      <div
+        style={{
+          display: 'flex',
+          gap: 6,
+          padding: 10,
+          borderBottom: `1px solid ${v('line')}`,
+        }}
+      >
         <Pressable
           data-id="code-scope-changed"
           onPress={() => {
@@ -318,7 +377,15 @@ export function CodeView({
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
         {scope === 'changed' ? (
           changed.length === 0 ? (
-            <div data-id="code-files-empty" style={{ padding: 14, color: v('muted'), fontSize: 13.5, lineHeight: 1.45 }}>
+            <div
+              data-id="code-files-empty"
+              style={{
+                padding: 14,
+                color: v('muted'),
+                fontSize: 13.5,
+                lineHeight: 1.45,
+              }}
+            >
               Nothing has changed yet. Switch to All files to read the project.
             </div>
           ) : (
@@ -338,12 +405,30 @@ export function CodeView({
                   padding: '0 12px',
                   fontFamily: MONO,
                   fontSize: 12.5,
-                  background: selected === a.path ? v('accentSoft') : 'transparent',
+                  background:
+                    selected === a.path ? v('accentSoft') : 'transparent',
                   color: selected === a.path ? v('accent') : v('text'),
                 }}
               >
-                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{relTo(a.path, cwd)}</span>
-                <span style={{ fontSize: 11, color: a.change === 'new' ? v('ok') : v('muted') }}>{a.change === 'new' ? 'new' : 'edited'}</span>
+                <span
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {relTo(a.path, cwd)}
+                </span>
+                <span
+                  style={{
+                    fontSize: 11,
+                    color: a.change === 'new' ? v('ok') : v('muted'),
+                  }}
+                >
+                  {a.change === 'new' ? 'new' : 'edited'}
+                </span>
               </Pressable>
             ))
           )
@@ -354,12 +439,38 @@ export function CodeView({
     </div>
   );
 
-  const blockedText = (reason: 'binary' | 'large' | 'unreadable' | 'outside'): string =>
-    reason === 'outside' ? 'It is a link that leads outside this project.' : reason === 'binary' ? 'It is not a text file.' : reason === 'large' ? 'It is over 2 MB.' : 'It could not be read.';
+  const blockedText = (
+    reason: 'binary' | 'large' | 'unreadable' | 'outside',
+  ): string =>
+    reason === 'outside'
+      ? 'It is a link that leads outside this project.'
+      : reason === 'binary'
+        ? 'It is not a text file.'
+        : reason === 'large'
+          ? 'It is over 2 MB.'
+          : 'It could not be read.';
 
   const editorPane = (
-    <div data-id="code-editor-pane" style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', borderBottom: `1px solid ${v('line')}`, minHeight: 28 }}>
+    <div
+      data-id="code-editor-pane"
+      style={{
+        flex: 1,
+        minWidth: 0,
+        display: 'flex',
+        flexDirection: 'column',
+        minHeight: 0,
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          padding: '8px 12px',
+          borderBottom: `1px solid ${v('line')}`,
+          minHeight: 28,
+        }}
+      >
         {compact && (
           <Button
             data-id="code-files-toggle"
@@ -371,10 +482,25 @@ export function CodeView({
             Files
           </Button>
         )}
-        <span data-id="code-path" style={{ flex: 1, minWidth: 0, fontFamily: MONO, fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <span
+          data-id="code-path"
+          style={{
+            flex: 1,
+            minWidth: 0,
+            fontFamily: MONO,
+            fontSize: 12.5,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
           {current ?? ''}
           {hasDirty && (
-            <span data-id="code-dirty" title="Unsaved changes" style={{ color: v('accent'), marginLeft: 6 }}>
+            <span
+              data-id="code-dirty"
+              title="Unsaved changes"
+              style={{ color: v('accent'), marginLeft: 6 }}
+            >
               ●
             </span>
           )}
@@ -415,34 +541,68 @@ export function CodeView({
         )}
       </div>
       {saveError !== null && (
-        <div data-id="code-save-error" style={{ padding: '6px 12px', color: v('del'), fontSize: 13 }}>
+        <div
+          data-id="code-save-error"
+          style={{ padding: '6px 12px', color: v('del'), fontSize: 13 }}
+        >
           {saveError}
         </div>
       )}
       {diskChanged && hasDirty && (
-        <div data-id="code-disk-changed" style={{ padding: '6px 12px', color: v('text'), background: v('accentSoft'), fontSize: 13 }}>
-          This file changed on disk. Your edits are kept; saving asks before it replaces the new version.
+        <div
+          data-id="code-disk-changed"
+          style={{
+            padding: '6px 12px',
+            color: v('text'),
+            background: v('accentSoft'),
+            fontSize: 13,
+          }}
+        >
+          This file changed on disk. Your edits are kept; saving asks before it
+          replaces the new version.
         </div>
       )}
       {selected !== null && loaded.kind === 'text' && !loaded.editable && (
-        <div data-id="code-locked-note" style={{ padding: '6px 12px', color: v('muted'), fontSize: 13 }}>
+        <div
+          data-id="code-locked-note"
+          style={{ padding: '6px 12px', color: v('muted'), fontSize: 13 }}
+        >
           {LOCKED_NOTE}
         </div>
       )}
       {selected === null && (
-        <div data-id="code-empty" style={{ padding: 24, color: v('muted'), fontSize: 14 }}>
+        <div
+          data-id="code-empty"
+          style={{ padding: 24, color: v('muted'), fontSize: 14 }}
+        >
           Pick a file to read it. Select some lines to ask Claude about them.
         </div>
       )}
       {selected !== null && loaded.kind === 'loading' && (
-        <div data-id="code-loading" style={{ padding: 24, color: v('muted'), fontSize: 14 }}>
+        <div
+          data-id="code-loading"
+          style={{ padding: 24, color: v('muted'), fontSize: 14 }}
+        >
           Loading...
         </div>
       )}
       {selected !== null && loaded.kind === 'blocked' && (
-        <div data-id="code-cant-show" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'flex-start' }}>
-          <div style={{ fontSize: 15, fontWeight: 600 }}>Can't show this file here</div>
-          <div style={{ color: v('muted'), fontSize: 13.5 }}>{blockedText(loaded.reason)}</div>
+        <div
+          data-id="code-cant-show"
+          style={{
+            padding: 24,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+            alignItems: 'flex-start',
+          }}
+        >
+          <div style={{ fontSize: 15, fontWeight: 600 }}>
+            Can't show this file here
+          </div>
+          <div style={{ color: v('muted'), fontSize: 13.5 }}>
+            {blockedText(loaded.reason)}
+          </div>
           <Button
             data-id="code-open-in-studio"
             variant="secondary"
@@ -460,7 +620,14 @@ export function CodeView({
         <div
           ref={paneRef}
           data-id="code-editor-host"
-          style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', fontSize: 13 }}
+          style={{
+            position: 'relative',
+            flex: 1,
+            minHeight: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            fontSize: 13,
+          }}
         >
           <CodeMirrorFileEditor
             key={`${selected}:${edit ? 'edit' : 'read'}`}
@@ -501,11 +668,17 @@ export function CodeView({
                 zIndex: 5,
               }}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && question.trim() !== '') ask(question.trim());
+                if (e.key === 'Enter' && question.trim() !== '')
+                  ask(question.trim());
               }}
             >
               <div style={{ flex: 1, minWidth: 0 }}>
-                <Input data-id="selection-input" placeholder="Ask about these lines" value={question} onChange={setQuestion} />
+                <Input
+                  data-id="selection-input"
+                  placeholder="Ask about these lines"
+                  value={question}
+                  onChange={setQuestion}
+                />
               </div>
               <Button
                 data-id="selection-explain"
@@ -533,7 +706,17 @@ export function CodeView({
   );
 
   return (
-    <div data-id="code-view" style={{ ...themeVars(mode), flex: 1, minHeight: 0, display: 'flex', color: v('text'), fontFamily: SANS }}>
+    <div
+      data-id="code-view"
+      style={{
+        ...themeVars(mode),
+        flex: 1,
+        minHeight: 0,
+        display: 'flex',
+        color: v('text'),
+        fontFamily: SANS,
+      }}
+    >
       {showList && list}
       {showEditor && editorPane}
     </div>

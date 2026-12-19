@@ -12,7 +12,14 @@ const SHOTS = process.env['HARNESS_SHOTS'] ?? '';
 
 const LONG = `${CWD}/lib/src/a-very-long-file-name-that-would-wrap-across-lines-in-the-rail.ts`;
 const OUTSIDE = '/private/tmp/scratch/canvas/project/AiMoments.dc.html';
-const PATHS = [`${CWD}/app/server/a.ts`, `${CWD}/app/page.html`, `${CWD}/app/data.json`, `${CWD}/app/bad.json`, LONG, OUTSIDE];
+const PATHS = [
+  `${CWD}/app/server/a.ts`,
+  `${CWD}/app/page.html`,
+  `${CWD}/app/data.json`,
+  `${CWD}/app/bad.json`,
+  LONG,
+  OUTSIDE,
+];
 
 const SNAPSHOT = {
   sessionId: SID,
@@ -20,10 +27,29 @@ const SNAPSHOT = {
   harness: 'claude',
   state: 'idle',
   items: [
-    { kind: 'user', id: 'u1', turn: 1, text: 'Make the page and the data file.' },
-    ...PATHS.map((p, i) => ({ kind: 'tool', id: `t${i}`, turn: 1, name: 'Write', input: { file_path: p }, status: 'done', paths: [p] })),
+    {
+      kind: 'user',
+      id: 'u1',
+      turn: 1,
+      text: 'Make the page and the data file.',
+    },
+    ...PATHS.map((p, i) => ({
+      kind: 'tool',
+      id: `t${i}`,
+      turn: 1,
+      name: 'Write',
+      input: { file_path: p },
+      status: 'done',
+      paths: [p],
+    })),
     { kind: 'assistant', id: 'a1', turn: 1, text: 'Done.' },
-    { kind: 'turnEnd', id: 'e1', turn: 1, summary: 'wrote files.', paths: PATHS },
+    {
+      kind: 'turnEnd',
+      id: 'e1',
+      turn: 1,
+      summary: 'wrote files.',
+      paths: PATHS,
+    },
   ],
   pending: [],
   streamingText: '',
@@ -36,27 +62,63 @@ const SNAPSHOT = {
 
 const FILES: Record<string, string> = {
   [`${CWD}/app/server/a.ts`]: 'export const a = 1;\n',
-  [`${CWD}/app/page.html`]: '<!doctype html><html><head><script src="./support.js"></script></head><body><h1 id="t">Static title</h1><script>document.getElementById("t").textContent = window.fromSupport;</script></body></html>\n',
-  [`${CWD}/app/support.js`]: 'window.fromSupport = "Rendered with support.js";\n',
-  [`${CWD}/app/data.json`]: JSON.stringify({ name: 'ugly', version: 3, private: true, tags: ['a', 'b'], nested: { deep: { deeper: null } } }, null, 2),
+  [`${CWD}/app/page.html`]:
+    '<!doctype html><html><head><script src="./support.js"></script></head><body><h1 id="t">Static title</h1><script>document.getElementById("t").textContent = window.fromSupport;</script></body></html>\n',
+  [`${CWD}/app/support.js`]:
+    'window.fromSupport = "Rendered with support.js";\n',
+  [`${CWD}/app/data.json`]: JSON.stringify(
+    {
+      name: 'ugly',
+      version: 3,
+      private: true,
+      tags: ['a', 'b'],
+      nested: { deep: { deeper: null } },
+    },
+    null,
+    2,
+  ),
   [`${CWD}/app/bad.json`]: '{ "a": 1,',
   [LONG]: 'export {};\n',
   [OUTSIDE]: '<!doctype html><p>outside</p>\n',
 };
 
 const DIFFS: Record<string, string> = {
-  [`${CWD}/app`]: ['diff --git a/page.html b/page.html', 'new file mode 100644', 'index 0000000..1111111', '--- /dev/null', '+++ b/page.html', '@@ -0,0 +1 @@', '+<h1>hi</h1>', ''].join('\n'),
-  [`${CWD}/lib`]: ['diff --git a/src/x.ts b/src/x.ts', 'index 1..2 100644', '--- a/src/x.ts', '+++ b/src/x.ts', '@@ -1 +1 @@', '-old', '+new', ''].join('\n'),
+  [`${CWD}/app`]: [
+    'diff --git a/page.html b/page.html',
+    'new file mode 100644',
+    'index 0000000..1111111',
+    '--- /dev/null',
+    '+++ b/page.html',
+    '@@ -0,0 +1 @@',
+    '+<h1>hi</h1>',
+    '',
+  ].join('\n'),
+  [`${CWD}/lib`]: [
+    'diff --git a/src/x.ts b/src/x.ts',
+    'index 1..2 100644',
+    '--- a/src/x.ts',
+    '+++ b/src/x.ts',
+    '@@ -1 +1 @@',
+    '-old',
+    '+new',
+    '',
+  ].join('\n'),
 };
 
 async function install(page: Page): Promise<void> {
   await page.addInitScript(
     ([snapshot, taskId, files, diffs]) => {
       const w = window as unknown as Record<string, unknown>;
-      w['__AUTH_TOKEN__'] = 'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
+      w['__AUTH_TOKEN__'] =
+        'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
       const calls: { channel: string; payload: unknown }[] = [];
       w['__nativeCalls'] = calls;
-      const started = (): { id: string; status: string; entry: string; kind: string }[] => {
+      const started = (): {
+        id: string;
+        status: string;
+        entry: string;
+        kind: string;
+      }[] => {
         const raw = sessionStorage.getItem('tasks');
         return raw === null ? [] : JSON.parse(raw);
       };
@@ -64,41 +126,89 @@ async function install(page: Page): Promise<void> {
       w['UglyNative'] = {
         platform: 'desktop',
         subscribe: () => () => undefined,
-        invoke: (channel: string, payload: { id?: string; method?: string; path?: string; payload?: { cwd?: string } }) => {
+        invoke: (
+          channel: string,
+          payload: {
+            id?: string;
+            method?: string;
+            path?: string;
+            payload?: { cwd?: string };
+          },
+        ) => {
           calls.push({ channel, payload });
-          if (channel === 'permissions.query') return Promise.resolve({ granted: { fs: 'granted', process: 'granted', terminal: 'granted' } });
+          if (channel === 'permissions.query')
+            return Promise.resolve({
+              granted: {
+                fs: 'granted',
+                process: 'granted',
+                terminal: 'granted',
+              },
+            });
           if (channel === 'fs.readFileBytes') {
             const p = payload.path ?? '';
-            return p in fileMap ? Promise.resolve({ data: fileMap[p] }) : Promise.reject(new Error('ENOENT'));
+            return p in fileMap
+              ? Promise.resolve({ data: fileMap[p] })
+              : Promise.reject(new Error('ENOENT'));
           }
-          if (channel === 'fs.realpath') return Promise.resolve({ path: payload.path });
+          if (channel === 'fs.realpath')
+            return Promise.resolve({ path: payload.path });
           if (channel === 'fs.stat') {
             const p = payload.path ?? '';
             // Unknown paths (the claude binary lookup) exist as small files.
-            return Promise.resolve({ size: p in fileMap ? fileMap[p].length : 1, isDirectory: false, isFile: true, mtimeMs: Number(sessionStorage.getItem('mtime') ?? '1') });
+            return Promise.resolve({
+              size: p in fileMap ? fileMap[p].length : 1,
+              isDirectory: false,
+              isFile: true,
+              mtimeMs: Number(sessionStorage.getItem('mtime') ?? '1'),
+            });
           }
           if (channel === 'fs.readdir') return Promise.resolve({ entries: [] });
-          if (channel === 'task.enum') return Promise.resolve({ tasks: started() });
+          if (channel === 'task.enum')
+            return Promise.resolve({ tasks: started() });
           if (channel === 'task.start') {
-            const p = payload as unknown as { id: string; entry: string; kind: string };
+            const p = payload as unknown as {
+              id: string;
+              entry: string;
+              kind: string;
+            };
             const all = started().filter((t) => t.id !== p.id);
-            all.push({ id: p.id, status: 'running', entry: p.entry, kind: p.kind });
+            all.push({
+              id: p.id,
+              status: 'running',
+              entry: p.entry,
+              kind: p.kind,
+            });
             sessionStorage.setItem('tasks', JSON.stringify(all));
             return Promise.resolve({ id: p.id });
           }
           if (channel === 'task.call' && payload.id === taskId) {
-            if (payload.method === 'status') return Promise.resolve({ state: 'idle', pending: 0 });
+            if (payload.method === 'status')
+              return Promise.resolve({ state: 'idle', pending: 0 });
             if (payload.method === 'attach') return Promise.resolve(snapshot);
             if (payload.method === 'recoveries') return Promise.resolve([]);
           }
           if (channel === 'task.call' && payload.id === 'harness-index') {
             if (payload.method === 'list') return Promise.resolve([]);
-            if (payload.method === 'changedSince') return Promise.resolve({ changes: null });
+            if (payload.method === 'changedSince')
+              return Promise.resolve({ changes: null });
             if (payload.method === 'repos') {
-              return Promise.resolve({ kind: 'multi', partial: false, repos: [{ root: '/w/app', touched: 4, dirty: 3 }, { root: '/w/lib', touched: 1, dirty: 1 }] });
+              return Promise.resolve({
+                kind: 'multi',
+                partial: false,
+                repos: [
+                  { root: '/w/app', touched: 4, dirty: 3 },
+                  { root: '/w/lib', touched: 1, dirty: 1 },
+                ],
+              });
             }
             if (payload.method === 'commits') return Promise.resolve([]);
-            if (payload.method === 'diff') return Promise.resolve({ diff: (diffs as Record<string, string>)[payload.payload?.cwd ?? ''] ?? '' });
+            if (payload.method === 'diff')
+              return Promise.resolve({
+                diff:
+                  (diffs as Record<string, string>)[
+                    payload.payload?.cwd ?? ''
+                  ] ?? '',
+              });
             if (payload.method === 'turns') return Promise.resolve([]);
             return Promise.resolve([]);
           }
@@ -110,8 +220,17 @@ async function install(page: Page): Promise<void> {
   );
 }
 
-function callsOf(page: Page): Promise<{ channel: string; payload: { path?: string; method?: string; payload?: { cwd?: string } } }[]> {
-  return page.evaluate(() => (window as unknown as { __nativeCalls: never[] }).__nativeCalls);
+function callsOf(
+  page: Page,
+): Promise<
+  {
+    channel: string;
+    payload: { path?: string; method?: string; payload?: { cwd?: string } };
+  }[]
+> {
+  return page.evaluate(
+    () => (window as unknown as { __nativeCalls: never[] }).__nativeCalls,
+  );
 }
 
 async function shot(page: Page, name: string): Promise<void> {
@@ -119,7 +238,9 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 async function openFromRail(page: Page, path: string): Promise<void> {
-  await page.locator(`[data-id="assets-rail"] [data-id="file-link-open-${path}"]`).click();
+  await page
+    .locator(`[data-id="assets-rail"] [data-id="file-link-open-${path}"]`)
+    .click();
   await expect(page.locator('[data-id="file-preview-popup"]')).toBeVisible();
 }
 
@@ -130,7 +251,9 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('[data-id="assets-rail"]')).toBeVisible();
 });
 
-test('the files rail keeps each file on one line, tags outside files once', async ({ page }) => {
+test('the files rail keeps each file on one line, tags outside files once', async ({
+  page,
+}) => {
   const rail = page.locator('[data-id="assets-rail"]');
   const row = rail.locator(`[data-id="asset-${LONG}"]`);
   await expect(row).toBeVisible();
@@ -141,26 +264,36 @@ test('the files rail keeps each file on one line, tags outside files once', asyn
   expect((await out.boundingBox())!.height).toBeLessThan(34);
   // Files inside one of the session's repos are not "outside repo".
   await expect(row.getByText('outside repo')).toHaveCount(0);
-  await expect(rail.locator(`[data-id="file-link-${LONG}"]`)).toHaveAttribute('title', LONG);
+  await expect(rail.locator(`[data-id="file-link-${LONG}"]`)).toHaveAttribute(
+    'title',
+    LONG,
+  );
   await expectClean(page);
   await shot(page, 'files-rail');
 });
 
-test('a source file opens in an editor that saves, and asks before overwriting a disk change', async ({ page }) => {
+test('a source file opens in an editor that saves, and asks before overwriting a disk change', async ({
+  page,
+}) => {
   const path = `${CWD}/app/server/a.ts`;
   await openFromRail(page, path);
-  const editor = page.locator('[data-id="file-preview-popup"] [data-id="code-editor"] .cm-content');
+  const editor = page.locator(
+    '[data-id="file-preview-popup"] [data-id="code-editor"] .cm-content',
+  );
   await expect(editor).toContainText('export const a');
   await expect(page.locator('[data-id="file-editor-save"]')).toBeDisabled();
   await editor.click();
   await page.keyboard.type('// mine\n');
   await expect(page.locator('[data-id="file-editor-dirty"]')).toBeVisible();
   await shot(page, 'editor-popup');
-  const writes = async (): Promise<number> => (await callsOf(page)).filter((c) => c.channel === 'fs.writeFile').length;
+  const writes = async (): Promise<number> =>
+    (await callsOf(page)).filter((c) => c.channel === 'fs.writeFile').length;
 
   await page.evaluate(() => sessionStorage.setItem('mtime', '2'));
   await page.locator('[data-id="file-editor-save"]').click();
-  await expect(page.locator('[data-id="code-confirm-modal"]')).toContainText('changed on disk');
+  await expect(page.locator('[data-id="code-confirm-modal"]')).toContainText(
+    'changed on disk',
+  );
   await page.locator('[data-id="code-confirm-cancel"]').click();
   await expect(page.locator('[data-id="code-confirm-modal"]')).toHaveCount(0);
   expect(await writes()).toBe(0);
@@ -173,33 +306,56 @@ test('a source file opens in an editor that saves, and asks before overwriting a
 
 test('closing with unsaved edits asks first', async ({ page }) => {
   await openFromRail(page, `${CWD}/app/server/a.ts`);
-  await page.locator('[data-id="file-preview-popup"] [data-id="code-editor"] .cm-content').click();
+  await page
+    .locator(
+      '[data-id="file-preview-popup"] [data-id="code-editor"] .cm-content',
+    )
+    .click();
   await page.keyboard.type('x');
-  await page.locator('[data-id="file-preview-popup"] [data-id="modal-close"]').click();
-  await expect(page.locator('[data-id="code-confirm-modal"]')).toContainText('Discard');
+  await page
+    .locator('[data-id="file-preview-popup"] [data-id="modal-close"]')
+    .click();
+  await expect(page.locator('[data-id="code-confirm-modal"]')).toContainText(
+    'Discard',
+  );
   await page.locator('[data-id="code-confirm-yes"]').click();
   await expect(page.locator('[data-id="file-preview-popup"]')).toHaveCount(0);
 });
 
-test('HTML renders by default with its relative script, Source shows the editor', async ({ page }) => {
+test('HTML renders by default with its relative script, Source shows the editor', async ({
+  page,
+}) => {
   await openFromRail(page, `${CWD}/app/page.html`);
-  await expect(page.locator('[data-id="file-view-preview"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-id="file-view-preview"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   const frame = page.frameLocator('[data-id="html-preview"]');
   await expect(frame.locator('#t')).toHaveText('Rendered with support.js');
   await shot(page, 'html-preview');
   await page.locator('[data-id="file-view-source"]').click();
-  await expect(page.locator('[data-id="file-preview-popup"] [data-id="code-editor"] .cm-content')).toContainText('Static title');
+  await expect(
+    page.locator(
+      '[data-id="file-preview-popup"] [data-id="code-editor"] .cm-content',
+    ),
+  ).toContainText('Static title');
 });
 
-test('a file outside the session folder opens read-only with a reason', async ({ page }) => {
+test('a file outside the session folder opens read-only with a reason', async ({
+  page,
+}) => {
   await openFromRail(page, OUTSIDE);
   await page.locator('[data-id="file-view-source"]').click();
-  await expect(page.locator('[data-id="file-editor-locked"]')).toContainText('outside');
+  await expect(page.locator('[data-id="file-editor-locked"]')).toContainText(
+    'outside',
+  );
   await expect(page.locator('[data-id="file-editor-save"]')).toHaveCount(0);
   await expect(page.locator('[data-id="file-outside-repo"]')).toHaveCount(1);
 });
 
-test('JSON opens as a colour-coded tree that folds, with Source beside it; bad JSON falls back', async ({ page }) => {
+test('JSON opens as a colour-coded tree that folds, with Source beside it; bad JSON falls back', async ({
+  page,
+}) => {
   await openFromRail(page, `${CWD}/app/data.json`);
   const tree = page.locator('[data-id="json-tree"]');
   await expect(tree).toContainText('"name"');
@@ -211,23 +367,43 @@ test('JSON opens as a colour-coded tree that folds, with Source beside it; bad J
   await page.locator('[data-id="json-toggle-root.tags"]').click();
   await expect(tree).toContainText('2 items');
   await page.locator('[data-id="file-view-source"]').click();
-  await expect(page.locator('[data-id="file-preview-popup"] [data-id="code-editor"] .cm-content')).toContainText('"version": 3');
+  await expect(
+    page.locator(
+      '[data-id="file-preview-popup"] [data-id="code-editor"] .cm-content',
+    ),
+  ).toContainText('"version": 3');
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-id="file-preview-popup"]')).toHaveCount(0);
 
   await openFromRail(page, `${CWD}/app/bad.json`);
-  await expect(page.locator('[data-id="file-editor-json-note"]')).toContainText('does not parse');
+  await expect(page.locator('[data-id="file-editor-json-note"]')).toContainText(
+    'does not parse',
+  );
   await expect(page.locator('[data-id="file-views"]')).toHaveCount(0);
-  await expect(page.locator('[data-id="file-preview-popup"] [data-id="code-editor"] .cm-content')).toContainText('"a": 1');
+  await expect(
+    page.locator(
+      '[data-id="file-preview-popup"] [data-id="code-editor"] .cm-content',
+    ),
+  ).toContainText('"a": 1');
 });
 
-test('Changes in a folder of repos: a repo picker, no turn scopes, diffs per repo', async ({ page }) => {
+test('Changes in a folder of repos: a repo picker, no turn scopes, diffs per repo', async ({
+  page,
+}) => {
   await page.getByRole('tab', { name: /^Changes/ }).click();
   await expect(page.locator('[data-id="changes-repos"]')).toBeVisible();
-  await expect(page.locator('[data-id="changes-repo-app"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('[data-id="changes-no-turns"]')).toContainText('folder of repos');
+  await expect(page.locator('[data-id="changes-repo-app"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.locator('[data-id="changes-no-turns"]')).toContainText(
+    'folder of repos',
+  );
   await expect(page.locator('[data-id="scope-turn"]')).toHaveCount(0);
-  await expect(page.locator('[data-id="scope-uncommitted"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-id="scope-uncommitted"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await expect(page.locator('[data-id="diff-file-page.html"]')).toBeVisible();
   await expect(page.locator('[data-id="changes-not-git"]')).toHaveCount(0);
   // Let the header's tab transition settle (it briefly draws both tab states).
@@ -236,7 +412,9 @@ test('Changes in a folder of repos: a repo picker, no turn scopes, diffs per rep
   await shot(page, 'changes-multi-repo');
   await page.locator('[data-id="changes-repo-lib"]').click();
   await expect(page.locator('[data-id="diff-file-src/x.ts"]')).toBeVisible();
-  const diffCwds = (await callsOf(page)).filter((c) => c.channel === 'task.call' && c.payload.method === 'diff').map((c) => c.payload.payload?.cwd);
+  const diffCwds = (await callsOf(page))
+    .filter((c) => c.channel === 'task.call' && c.payload.method === 'diff')
+    .map((c) => c.payload.payload?.cwd);
   expect(diffCwds).toContain('/w/app');
   expect(diffCwds).toContain('/w/lib');
 });

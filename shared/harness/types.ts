@@ -86,7 +86,8 @@ export interface UsageInfo {
   weekResetsAt?: number;
 }
 
-export type ProxyState = 'starting' | 'idle' | 'running' | 'needs_you' | 'error';
+export type ProxyState =
+  'starting' | 'idle' | 'running' | 'needs_you' | 'error';
 
 export interface ProxySnapshot {
   sessionId: string;
@@ -142,7 +143,11 @@ export interface UndoPreviewFile {
 }
 
 /** Why undo leaves a path alone. */
-export type SkipReason = 'nested-repo' | 'directory-in-the-way' | 'file-in-the-way' | 'symlink-in-path';
+export type SkipReason =
+  | 'nested-repo'
+  | 'directory-in-the-way'
+  | 'file-in-the-way'
+  | 'symlink-in-path';
 
 export interface SkippedPath {
   path: string;

@@ -19,14 +19,36 @@ export function ConfirmPopup({
 }): React.ReactElement {
   const mode = useHarnessMode();
   return (
-    <Modal title={title} onClose={onCancel} width={420} data-id="code-confirm-modal">
-      <div style={{ ...themeVars(mode), fontFamily: SANS, color: v('text'), display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <Modal
+      title={title}
+      onClose={onCancel}
+      width={420}
+      data-id="code-confirm-modal"
+    >
+      <div
+        style={{
+          ...themeVars(mode),
+          fontFamily: SANS,
+          color: v('text'),
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 14,
+        }}
+      >
         <div style={{ lineHeight: 1.45 }}>{body}</div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-          <Button data-id="code-confirm-cancel" variant="ghost" onClick={onCancel}>
+          <Button
+            data-id="code-confirm-cancel"
+            variant="ghost"
+            onClick={onCancel}
+          >
             Cancel
           </Button>
-          <Button data-id="code-confirm-yes" variant="error" onClick={onConfirm}>
+          <Button
+            data-id="code-confirm-yes"
+            variant="error"
+            onClick={onConfirm}
+          >
             {confirmLabel}
           </Button>
         </div>

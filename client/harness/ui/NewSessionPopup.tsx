@@ -4,10 +4,25 @@
 // harness-index task; the last folder used is kept in ~/.ugly-code/new-session.json.
 import React from 'react';
 import { Button, Input, Modal, Pressable, ScrollView } from 'ugly-app/client';
-import type { FindReposReply, FoundRepo } from '../../../shared/harness/folderSchemas';
+import type {
+  FindReposReply,
+  FoundRepo,
+} from '../../../shared/harness/folderSchemas';
 import { detectClaudeCli } from '../../studio/agent/claudeCliDetect';
-import { findRepos, listDir, pickerStart, setLastFolder, type FolderListing } from '../index/folderClient';
-import { crumbs, expandTyped, filterRepos, parentPath, tildify } from './folderPickerModel';
+import {
+  findRepos,
+  listDir,
+  pickerStart,
+  setLastFolder,
+  type FolderListing,
+} from '../index/folderClient';
+import {
+  crumbs,
+  expandTyped,
+  filterRepos,
+  parentPath,
+  tildify,
+} from './folderPickerModel';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
 export interface NewSessionPopupProps {
@@ -32,7 +47,13 @@ const FIELD_CSS = `
 
 function FolderIcon({ repo }: { repo: boolean }): React.ReactElement {
   return (
-    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" style={{ flex: 'none' }}>
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      style={{ flex: 'none' }}
+    >
       <path
         d="M1.5 4.5a1.5 1.5 0 0 1 1.5-1.5h3l1.5 1.5H13a1.5 1.5 0 0 1 1.5 1.5v5.5A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5z"
         fill={repo ? v('accentSoft') : 'none'}
@@ -66,11 +87,19 @@ function RepoBadge({ branch }: { branch?: string }): React.ReactElement {
   );
 }
 
-function SectionTitle({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }): React.ReactElement {
+function SectionTitle({
+  children,
+  aside,
+}: {
+  children: React.ReactNode;
+  aside?: React.ReactNode;
+}): React.ReactElement {
   return (
     <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
       <h3 style={{ margin: 0, fontSize: 13, fontWeight: 600 }}>{children}</h3>
-      {aside !== undefined && <span style={{ fontSize: 12, color: v('muted') }}>{aside}</span>}
+      {aside !== undefined && (
+        <span style={{ fontSize: 12, color: v('muted') }}>{aside}</span>
+      )}
     </div>
   );
 }
@@ -106,9 +135,15 @@ const iconBtn: React.CSSProperties = {
   fontSize: 15,
 };
 
-export function NewSessionPopup({ root, onStart, onClose }: NewSessionPopupProps): React.ReactElement {
+export function NewSessionPopup({
+  root,
+  onStart,
+  onClose,
+}: NewSessionPopupProps): React.ReactElement {
   const mode = useHarnessMode();
-  const [claude, setClaude] = React.useState<string | null | undefined>(undefined);
+  const [claude, setClaude] = React.useState<string | null | undefined>(
+    undefined,
+  );
   const [home, setHome] = React.useState('');
   const [dir, setDir] = React.useState<FolderListing | null>(null);
   const [dirError, setDirError] = React.useState<string | null>(null);
@@ -135,19 +170,23 @@ export function NewSessionPopup({ root, onStart, onClose }: NewSessionPopupProps
       });
   }, [root]);
 
-  const go = React.useCallback(async (path: string, homeDir: string): Promise<boolean> => {
-    try {
-      const listing = await listDir(path);
-      if (!alive.current) return true;
-      setDir(listing);
-      setDirError(null);
-      setTyped(tildify(listing.path, homeDir));
-      return true;
-    } catch (e) {
-      if (alive.current) setDirError(e instanceof Error ? e.message : String(e));
-      return false;
-    }
-  }, []);
+  const go = React.useCallback(
+    async (path: string, homeDir: string): Promise<boolean> => {
+      try {
+        const listing = await listDir(path);
+        if (!alive.current) return true;
+        setDir(listing);
+        setDirError(null);
+        setTyped(tildify(listing.path, homeDir));
+        return true;
+      } catch (e) {
+        if (alive.current)
+          setDirError(e instanceof Error ? e.message : String(e));
+        return false;
+      }
+    },
+    [],
+  );
 
   // Open at the last folder used, falling back to home.
   React.useEffect(() => {
@@ -156,9 +195,11 @@ export function NewSessionPopup({ root, onStart, onClose }: NewSessionPopupProps
         const s = await pickerStart();
         if (!alive.current) return;
         setHome(s.home);
-        if (!(await go(s.start, s.home)) && s.start !== s.home) await go(s.home, s.home);
+        if (!(await go(s.start, s.home)) && s.start !== s.home)
+          await go(s.home, s.home);
       } catch (e) {
-        if (alive.current) setDirError(e instanceof Error ? e.message : String(e));
+        if (alive.current)
+          setDirError(e instanceof Error ? e.message : String(e));
       }
     })();
   }, [go]);
@@ -179,7 +220,8 @@ export function NewSessionPopup({ root, onStart, onClose }: NewSessionPopupProps
           }, REFRESH_POLL_MS);
         }
       } catch (e) {
-        if (alive.current) setReposError(e instanceof Error ? e.message : String(e));
+        if (alive.current)
+          setReposError(e instanceof Error ? e.message : String(e));
       }
     };
     void load();
@@ -188,7 +230,10 @@ export function NewSessionPopup({ root, onStart, onClose }: NewSessionPopupProps
     };
   }, []);
 
-  const shown = React.useMemo(() => filterRepos(repos?.repos ?? [], query, home), [repos, query, home]);
+  const shown = React.useMemo(
+    () => filterRepos(repos?.repos ?? [], query, home),
+    [repos, query, home],
+  );
   const chosen = dir?.path ?? null;
 
   const start = (): void => {
@@ -209,18 +254,44 @@ export function NewSessionPopup({ root, onStart, onClose }: NewSessionPopupProps
   };
 
   return (
-    <Modal title="New session" onClose={onClose} width={640} data-id="new-session-popup">
+    <Modal
+      title="New session"
+      onClose={onClose}
+      width={640}
+      data-id="new-session-popup"
+    >
       <style>{FIELD_CSS}</style>
-      <div style={{ ...themeVars(mode), fontFamily: SANS, color: v('text'), display: 'flex', flexDirection: 'column', gap: 16 }}>
-        {claude === undefined && <span style={{ color: v('muted'), fontSize: 13 }}>Looking for Claude Code...</span>}
+      <div
+        style={{
+          ...themeVars(mode),
+          fontFamily: SANS,
+          color: v('text'),
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 16,
+        }}
+      >
+        {claude === undefined && (
+          <span style={{ color: v('muted'), fontSize: 13 }}>
+            Looking for Claude Code...
+          </span>
+        )}
         {claude === null && (
-          <div data-id="new-session-no-claude" style={{ color: v('del'), lineHeight: 1.45 }}>
-            Claude Code was not found on this computer. Install it from claude.com/claude-code, then reopen this window.
+          <div
+            data-id="new-session-no-claude"
+            style={{ color: v('del'), lineHeight: 1.45 }}
+          >
+            Claude Code was not found on this computer. Install it from
+            claude.com/claude-code, then reopen this window.
           </div>
         )}
         {claude != null && (
           <>
-            <section aria-label="Repos on this computer" data-id="new-session-repos" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <section
+              aria-label="Repos on this computer"
+              data-id="new-session-repos"
+              style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+            >
               <SectionTitle
                 aside={
                   repos === null
@@ -233,16 +304,32 @@ export function NewSessionPopup({ root, onStart, onClose }: NewSessionPopupProps
                 Repos on this computer
               </SectionTitle>
               <div className="nsp-field">
-                <Input data-id="new-session-repo-search" placeholder="Search repos" value={query} onChange={setQuery} />
+                <Input
+                  data-id="new-session-repo-search"
+                  placeholder="Search repos"
+                  value={query}
+                  onChange={setQuery}
+                />
               </div>
               <div style={{ ...listBox, height: 168 }}>
                 <ScrollView data-id="new-session-repo-list">
-                  {reposError !== null && <div style={{ padding: 12, fontSize: 13, color: v('del') }}>Could not look for repos: {reposError}</div>}
-                  {repos !== null && shown.length === 0 && reposError === null && (
-                    <div data-id="new-session-repos-empty" style={{ padding: 12, fontSize: 13, color: v('muted') }}>
-                      {query.trim() !== '' ? 'No repos match.' : 'No repos found. Browse to a folder below.'}
+                  {reposError !== null && (
+                    <div style={{ padding: 12, fontSize: 13, color: v('del') }}>
+                      Could not look for repos: {reposError}
                     </div>
                   )}
+                  {repos !== null &&
+                    shown.length === 0 &&
+                    reposError === null && (
+                      <div
+                        data-id="new-session-repos-empty"
+                        style={{ padding: 12, fontSize: 13, color: v('muted') }}
+                      >
+                        {query.trim() !== ''
+                          ? 'No repos match.'
+                          : 'No repos found. Browse to a folder below.'}
+                      </div>
+                    )}
                   {shown.map((r) => (
                     <Pressable
                       key={r.path}
@@ -255,19 +342,47 @@ export function NewSessionPopup({ root, onStart, onClose }: NewSessionPopupProps
                       style={rowStyle(chosen === r.path)}
                     >
                       <FolderIcon repo />
-                      <span style={{ flex: 'none', fontWeight: 500 }}>{r.name}</span>
-                      <span style={{ flex: 1, minWidth: 0, color: v('muted'), fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span style={{ flex: 'none', fontWeight: 500 }}>
+                        {r.name}
+                      </span>
+                      <span
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          color: v('muted'),
+                          fontSize: 12,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
                         {tildify(parentPath(r.path), home)}
                       </span>
-                      {r.lastUsed !== undefined && <span style={{ flex: 'none', fontSize: 11.5, color: v('muted') }}>has sessions</span>}
-                      {r.branch !== undefined && <RepoBadge branch={r.branch} />}
+                      {r.lastUsed !== undefined && (
+                        <span
+                          style={{
+                            flex: 'none',
+                            fontSize: 11.5,
+                            color: v('muted'),
+                          }}
+                        >
+                          has sessions
+                        </span>
+                      )}
+                      {r.branch !== undefined && (
+                        <RepoBadge branch={r.branch} />
+                      )}
                     </Pressable>
                   ))}
                 </ScrollView>
               </div>
             </section>
 
-            <section aria-label="Browse folders" data-id="new-session-browser" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <section
+              aria-label="Browse folders"
+              data-id="new-session-browser"
+              style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+            >
               <SectionTitle>Browse</SectionTitle>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <Pressable
@@ -292,11 +407,30 @@ export function NewSessionPopup({ root, onStart, onClose }: NewSessionPopupProps
                 >
                   ⌂
                 </Pressable>
-                <nav aria-label="Current folder" data-id="new-session-crumbs" style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 2, fontSize: 13.5 }}>
+                <nav
+                  aria-label="Current folder"
+                  data-id="new-session-crumbs"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 2,
+                    fontSize: 13.5,
+                  }}
+                >
                   {dir !== null &&
                     crumbs(dir.path, home).map((c, i, all) => (
                       <React.Fragment key={c.path}>
-                        {i > 0 && <span aria-hidden="true" style={{ color: v('muted'), padding: '0 2px' }}>/</span>}
+                        {i > 0 && (
+                          <span
+                            aria-hidden="true"
+                            style={{ color: v('muted'), padding: '0 2px' }}
+                          >
+                            /
+                          </span>
+                        )}
                         <Pressable
                           data-id={`new-session-crumb-${i}`}
                           aria-label={`Go to ${c.path}`}
@@ -307,7 +441,8 @@ export function NewSessionPopup({ root, onStart, onClose }: NewSessionPopupProps
                             padding: '3px 6px',
                             borderRadius: 7,
                             fontWeight: i === all.length - 1 ? 600 : 400,
-                            color: i === all.length - 1 ? v('text') : v('muted'),
+                            color:
+                              i === all.length - 1 ? v('text') : v('muted'),
                           }}
                         >
                           {c.label}
@@ -323,23 +458,49 @@ export function NewSessionPopup({ root, onStart, onClose }: NewSessionPopupProps
                   submitTyped();
                 }}
               >
-                <div className="nsp-field" style={{ flex: 1, fontFamily: MONO }}>
-                  <Input data-id="new-session-path" placeholder="Type or paste a folder path" value={typed} onChange={setTyped} />
+                <div
+                  className="nsp-field"
+                  style={{ flex: 1, fontFamily: MONO }}
+                >
+                  <Input
+                    data-id="new-session-path"
+                    placeholder="Type or paste a folder path"
+                    value={typed}
+                    onChange={setTyped}
+                  />
                 </div>
-                <Button data-id="new-session-go" variant="secondary" type="submit" aria-label="Open this path" style={{ height: 36, borderRadius: 10 }}>
+                <Button
+                  data-id="new-session-go"
+                  variant="secondary"
+                  type="submit"
+                  aria-label="Open this path"
+                  style={{ height: 36, borderRadius: 10 }}
+                >
                   Go
                 </Button>
               </form>
               {dirError !== null && (
-                <div data-id="new-session-dir-error" style={{ fontSize: 12.5, color: v('del') }}>
+                <div
+                  data-id="new-session-dir-error"
+                  style={{ fontSize: 12.5, color: v('del') }}
+                >
                   {dirError}
                 </div>
               )}
               <div style={{ ...listBox, height: 180 }}>
                 <ScrollView data-id="new-session-folders">
-                  {dir === null && dirError === null && <div style={{ padding: 12, fontSize: 13, color: v('muted') }}>Opening...</div>}
+                  {dir === null && dirError === null && (
+                    <div
+                      style={{ padding: 12, fontSize: 13, color: v('muted') }}
+                    >
+                      Opening...
+                    </div>
+                  )}
                   {dir !== null && dir.entries.length === 0 && (
-                    <div data-id="new-session-folders-empty" style={{ padding: 12, fontSize: 13, color: v('muted') }}>
+                    <div
+                      data-id="new-session-folders-empty"
+                      style={{ padding: 12, fontSize: 13, color: v('muted') }}
+                    >
                       No folders in here.
                     </div>
                   )}
@@ -349,14 +510,35 @@ export function NewSessionPopup({ root, onStart, onClose }: NewSessionPopupProps
                       data-id={`new-session-folder-${e.name}`}
                       aria-label={`Open folder ${e.name}`}
                       onPress={() => {
-                        void go(`${dir.path === '/' ? '' : dir.path}/${e.name}`, home);
+                        void go(
+                          `${dir.path === '/' ? '' : dir.path}/${e.name}`,
+                          home,
+                        );
                       }}
                       style={rowStyle(false)}
                     >
                       <FolderIcon repo={e.isRepo} />
-                      <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.name}</span>
-                      {e.isRepo && <RepoBadge {...(e.branch !== undefined ? { branch: e.branch } : {})} />}
-                      <span aria-hidden="true" style={{ color: v('muted') }}>›</span>
+                      <span
+                        style={{
+                          flex: 1,
+                          minWidth: 0,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {e.name}
+                      </span>
+                      {e.isRepo && (
+                        <RepoBadge
+                          {...(e.branch !== undefined
+                            ? { branch: e.branch }
+                            : {})}
+                        />
+                      )}
+                      <span aria-hidden="true" style={{ color: v('muted') }}>
+                        ›
+                      </span>
                     </Pressable>
                   ))}
                 </ScrollView>
@@ -365,23 +547,61 @@ export function NewSessionPopup({ root, onStart, onClose }: NewSessionPopupProps
 
             <div
               data-id="new-session-chosen"
-              style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '10px 12px', borderRadius: 12, background: v('raised') }}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 4,
+                padding: '10px 12px',
+                borderRadius: 12,
+                background: v('raised'),
+              }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                <span style={{ flex: 1, minWidth: 0, fontFamily: MONO, fontSize: 12.5, wordBreak: 'break-all' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  minWidth: 0,
+                }}
+              >
+                <span
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    fontFamily: MONO,
+                    fontSize: 12.5,
+                    wordBreak: 'break-all',
+                  }}
+                >
                   {chosen !== null ? tildify(chosen, home) : 'No folder yet'}
                 </span>
-                {dir?.isRepo === true && <RepoBadge {...(dir.branch !== undefined ? { branch: dir.branch } : {})} />}
+                {dir?.isRepo === true && (
+                  <RepoBadge
+                    {...(dir.branch !== undefined
+                      ? { branch: dir.branch }
+                      : {})}
+                  />
+                )}
               </div>
               {dir !== null && !dir.isRepo && (
-                <span data-id="new-session-not-repo" style={{ fontSize: 12.5, color: v('muted') }}>
-                  Not a git repo. Claude can still work here, but changes won't be tracked.
+                <span
+                  data-id="new-session-not-repo"
+                  style={{ fontSize: 12.5, color: v('muted') }}
+                >
+                  Not a git repo. Claude can still work here, but changes won't
+                  be tracked.
                 </span>
               )}
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <Button data-id="new-session-cancel" variant="ghost" onClick={onClose}>
+            <div
+              style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}
+            >
+              <Button
+                data-id="new-session-cancel"
+                variant="ghost"
+                onClick={onClose}
+              >
                 Cancel
               </Button>
               <Button

@@ -6,7 +6,15 @@ import { z } from 'zod';
 import { startComputerLink } from '../remote/computerLink';
 import { RelayIdSchema } from '../../../shared/harness/remote';
 import { deleteSession, listSessions } from '@anthropic-ai/claude-agent-sdk';
-import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -17,15 +25,39 @@ import {
   SetFavoritePayloadSchema,
   SubagentHistoryPayloadSchema,
 } from '../../../shared/harness/schemas';
-import { findSubagent, findSubagentDir, readSubagentItems } from './subagentHistory';
-import { FindReposPayloadSchema, PathPayloadSchema } from '../../../shared/harness/folderSchemas';
+import {
+  findSubagent,
+  findSubagentDir,
+  readSubagentItems,
+} from './subagentHistory';
+import {
+  FindReposPayloadSchema,
+  PathPayloadSchema,
+} from '../../../shared/harness/folderSchemas';
 import { createFolderService } from './folderService';
-import { handleCommits, handleDiff, handleRepos, handleTurns } from '../git/changesQueries';
-import { changedSinceFirstSnapshot, pruneSessionRefs } from '../git/turnSnapshots';
+import {
+  handleCommits,
+  handleDiff,
+  handleRepos,
+  handleTurns,
+} from '../git/changesQueries';
+import {
+  changedSinceFirstSnapshot,
+  pruneSessionRefs,
+} from '../git/turnSnapshots';
 import type { IndexDeps } from './sessionIndex';
-import { forgetFavorite, readFavorites, setFavorite, type FavoritesFs } from './favorites';
+import {
+  forgetFavorite,
+  readFavorites,
+  setFavorite,
+  type FavoritesFs,
+} from './favorites';
 import { markSeen, readSeen } from './seen';
-import { deleteSessionGuarded, listSessionRows, totalsOf } from './sessionIndex';
+import {
+  deleteSessionGuarded,
+  listSessionRows,
+  totalsOf,
+} from './sessionIndex';
 
 const g = globalThis as typeof globalThis & { UglyNative?: unknown };
 g.UglyNative = createNodeUglyNative();
@@ -60,7 +92,11 @@ const favFs: FavoritesFs = {
 const folders = createFolderService({
   home: homedir(),
   stateDir: join(homedir(), '.ugly-code'),
-  sessions: async () => (await listSessions()).map((s) => ({ cwd: s.cwd ?? '', lastActive: s.lastModified })),
+  sessions: async () =>
+    (await listSessions()).map((s) => ({
+      cwd: s.cwd ?? '',
+      lastActive: s.lastModified,
+    })),
 });
 
 // Phone access: the computer link. Studio hands a task started with an `origin`
@@ -68,13 +104,22 @@ const folders = createFolderService({
 const IndexParamsSchema = z.object({ origin: z.url().optional() }).nullish();
 const indexParams = IndexParamsSchema.safeParse(taskContext().params);
 const link = startComputerLink({
-  origin: indexParams.success ? (indexParams.data?.origin ?? undefined) : undefined,
-  token: (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.UGLY_AUTH_TOKEN,
+  origin: indexParams.success
+    ? (indexParams.data?.origin ?? undefined)
+    : undefined,
+  token: (
+    globalThis as { process?: { env?: Record<string, string | undefined> } }
+  ).process?.env?.UGLY_AUTH_TOKEN,
   listSessionRows: (live) => listSessionRows(deps, live),
 });
-const RenamePayloadSchema = z.object({ name: z.string().trim().min(1).max(60) });
+const RenamePayloadSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+});
 const PhoneAccessPayloadSchema = z.object({ enabled: z.boolean() });
-const DecidePhonePayloadSchema = z.object({ deviceId: RelayIdSchema, allow: z.boolean() });
+const DecidePhonePayloadSchema = z.object({
+  deviceId: RelayIdSchema,
+  allow: z.boolean(),
+});
 const RemovePhonePayloadSchema = z.object({ deviceId: RelayIdSchema });
 
 function liveOf(p: unknown): string[] {
@@ -89,7 +134,8 @@ function liveOf(p: unknown): string[] {
 defineTask({
   onCall: {
     list: async (p: unknown) => listSessionRows(deps, liveOf(p)),
-    totals: async (p: unknown) => totalsOf(await listSessionRows(deps, liveOf(p))),
+    totals: async (p: unknown) =>
+      totalsOf(await listSessionRows(deps, liveOf(p))),
     turns: (p: unknown) => handleTurns(p),
     diff: (p: unknown) => handleDiff(p),
     commits: (p: unknown) => handleCommits(p),
@@ -98,7 +144,12 @@ defineTask({
       const r = ChangedSincePayloadSchema.safeParse(p);
       if (!r.success) return { error: 'Invalid changedSince request' };
       try {
-        return { changes: await changedSinceFirstSnapshot(r.data.cwd, r.data.sessionId) };
+        return {
+          changes: await changedSinceFirstSnapshot(
+            r.data.cwd,
+            r.data.sessionId,
+          ),
+        };
       } catch (e) {
         return { error: e instanceof Error ? e.message : String(e) };
       }
@@ -125,7 +176,10 @@ defineTask({
     deleteSession: async (p: unknown) => {
       const r = IndexDeletePayloadSchema.safeParse(p);
       if (!r.success) {
-        console.error('harness-index: bad deleteSession payload', r.error.message);
+        console.error(
+          'harness-index: bad deleteSession payload',
+          r.error.message,
+        );
         return { ok: false };
       }
       const { sessionId, cwd, live } = r.data;
@@ -145,10 +199,15 @@ defineTask({
       const { cwd, sessionId, toolUseId, agentId } = r.data;
       try {
         const custom = process.env.CLAUDE_CONFIG_DIR?.trim();
-        const configRoot = custom !== undefined && custom !== '' ? custom : join(deps.home, '.claude');
+        const configRoot =
+          custom !== undefined && custom !== ''
+            ? custom
+            : join(deps.home, '.claude');
         const dir = await findSubagentDir(configRoot, cwd, sessionId);
-        const meta = dir === null ? null : await findSubagent(dir, toolUseId, agentId);
-        if (meta === null) return { meta: null, items: [], omitted: 0, bytes: 0 };
+        const meta =
+          dir === null ? null : await findSubagent(dir, toolUseId, agentId);
+        if (meta === null)
+          return { meta: null, items: [], omitted: 0, bytes: 0 };
         const h = await readSubagentItems(meta.path);
         return { meta, items: h.items, omitted: h.omitted, bytes: h.bytes };
       } catch (e) {
@@ -159,13 +218,15 @@ defineTask({
     computer: () => link.computer(),
     renameComputer: async (p: unknown) => {
       const r = RenamePayloadSchema.safeParse(p);
-      if (!r.success) throw new Error('harness-index: bad renameComputer payload');
+      if (!r.success)
+        throw new Error('harness-index: bad renameComputer payload');
       return link.rename(r.data.name);
     },
     remoteStatus: () => link.status(),
     setPhoneAccess: async (p: unknown) => {
       const r = PhoneAccessPayloadSchema.safeParse(p);
-      if (!r.success) throw new Error('harness-index: bad setPhoneAccess payload');
+      if (!r.success)
+        throw new Error('harness-index: bad setPhoneAccess payload');
       return link.setEnabled(r.data.enabled);
     },
     decidePhone: async (p: unknown) => {
@@ -181,10 +242,20 @@ defineTask({
     setFavorite: async (p: unknown) => {
       const r = SetFavoritePayloadSchema.safeParse(p);
       if (!r.success) {
-        console.error('harness-index: bad setFavorite payload', r.error.message);
+        console.error(
+          'harness-index: bad setFavorite payload',
+          r.error.message,
+        );
         throw new Error(`harness-index: bad payload: ${r.error.message}`);
       }
-      return { ids: await setFavorite(favFs, deps.home, r.data.sessionId, r.data.favorite) };
+      return {
+        ids: await setFavorite(
+          favFs,
+          deps.home,
+          r.data.sessionId,
+          r.data.favorite,
+        ),
+      };
     },
     listSeen: async () => readSeen(favFs, deps.home, Date.now()),
     markSeen: async (p: unknown) => {
@@ -193,7 +264,13 @@ defineTask({
         console.error('harness-index: bad markSeen payload', r.error.message);
         throw new Error(`harness-index: bad payload: ${r.error.message}`);
       }
-      return markSeen(favFs, deps.home, r.data.sessionId, r.data.at, Date.now());
+      return markSeen(
+        favFs,
+        deps.home,
+        r.data.sessionId,
+        r.data.at,
+        Date.now(),
+      );
     },
   },
 });

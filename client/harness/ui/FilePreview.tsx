@@ -8,7 +8,11 @@ import { MONO, v } from './theme';
 
 export { loadPreview };
 
-export function usePreview(path: string, kind: AssetKind, maxBytes: number): Preview | null {
+export function usePreview(
+  path: string,
+  kind: AssetKind,
+  maxBytes: number,
+): Preview | null {
   const [pv, setPv] = React.useState<Preview | null>(null);
   React.useEffect(() => {
     let alive = true;
@@ -42,26 +46,67 @@ export function FilePreview({
   maxImageHeight?: number;
 }): React.ReactElement {
   const pv = usePreview(path, kind, lines !== undefined ? 4096 : maxBytes);
-  if (pv === null) return <div data-id="file-preview-loading" style={{ color: v('muted'), fontSize: 13 }}>Loading...</div>;
+  if (pv === null)
+    return (
+      <div
+        data-id="file-preview-loading"
+        style={{ color: v('muted'), fontSize: 13 }}
+      >
+        Loading...
+      </div>
+    );
   if (pv.type === 'none') {
     return (
-      <div data-id="file-preview-none" style={{ color: v('muted'), fontSize: 13 }}>
+      <div
+        data-id="file-preview-none"
+        style={{ color: v('muted'), fontSize: 13 }}
+      >
         No preview ({pv.reason})
       </div>
     );
   }
   if (pv.type === 'image') {
-    return <img data-id="file-preview-image" alt="" src={pv.url} style={{ display: 'block', maxWidth: '100%', maxHeight: maxImageHeight, borderRadius: 8, objectFit: 'contain' }} />;
+    return (
+      <img
+        data-id="file-preview-image"
+        alt=""
+        src={pv.url}
+        style={{
+          display: 'block',
+          maxWidth: '100%',
+          maxHeight: maxImageHeight,
+          borderRadius: 8,
+          objectFit: 'contain',
+        }}
+      />
+    );
   }
-  const shown = lines !== undefined ? pv.text.split('\n').slice(0, lines).join('\n') : pv.text;
-  const cut = pv.truncated || (lines !== undefined && pv.text.split('\n').length > lines);
+  const shown =
+    lines !== undefined
+      ? pv.text.split('\n').slice(0, lines).join('\n')
+      : pv.text;
+  const cut =
+    pv.truncated || (lines !== undefined && pv.text.split('\n').length > lines);
   return (
     <div>
-      <pre data-id="file-preview-text" style={{ margin: 0, fontFamily: MONO, fontSize: 12, lineHeight: 1.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+      <pre
+        data-id="file-preview-text"
+        style={{
+          margin: 0,
+          fontFamily: MONO,
+          fontSize: 12,
+          lineHeight: 1.5,
+          whiteSpace: 'pre-wrap',
+          overflowWrap: 'anywhere',
+        }}
+      >
         {shown}
       </pre>
       {cut && (
-        <div data-id="file-preview-truncated" style={{ color: v('muted'), fontSize: 12, marginTop: 6 }}>
+        <div
+          data-id="file-preview-truncated"
+          style={{ color: v('muted'), fontSize: 12, marginTop: 6 }}
+        >
           {pv.truncated ? 'Truncated' : '...'}
         </div>
       )}

@@ -17,11 +17,22 @@ const realDeps: SessionDeps = {
   claudePath: (cwd) => detectClaudeCli(cwd),
 };
 
-export function useProxySession(sessionId: string, cwd: string, resume = true): SessionView {
-  const [view, setView] = React.useState<SessionView>({ snap: null, handle: null });
+export function useProxySession(
+  sessionId: string,
+  cwd: string,
+  resume = true,
+): SessionView {
+  const [view, setView] = React.useState<SessionView>({
+    snap: null,
+    handle: null,
+  });
   React.useEffect(() => {
     setView({ snap: null, handle: null });
-    const c = createSessionController({ sessionId, cwd, resume }, realDeps, setView);
+    const c = createSessionController(
+      { sessionId, cwd, resume },
+      realDeps,
+      setView,
+    );
     c.start();
     return () => {
       c.dispose();

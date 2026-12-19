@@ -6,17 +6,60 @@ import { expectClean } from 'ugly-app/playwright';
 // ~/.ugly-code/seen.json and favorites.json.
 const NOW = Date.now();
 const SINCE = NOW - 3_600_000;
-const row = (sessionId: string, title: string, repo: string, lastActive: number, status: string) => ({
-  sessionId, harness: 'claude', title, cwd: `/w/${repo}`, branch: 'main', lastActive, diskBytes: 1_000_000, status,
+const row = (
+  sessionId: string,
+  title: string,
+  repo: string,
+  lastActive: number,
+  status: string,
+) => ({
+  sessionId,
+  harness: 'claude',
+  title,
+  cwd: `/w/${repo}`,
+  branch: 'main',
+  lastActive,
+  diskBytes: 1_000_000,
+  status,
 });
 const ROWS = [
-  row('cur-1', 'Lead form: dedupe Meta leads', 'overhaul', NOW - 30_000, 'idle'),
-  row('ask-2', 'Approve the migration for invoices', 'ugly-bot', NOW - 90_000, 'idle'),
-  row('work-3', 'Voxel water shader pass', 'all-mine-sky', NOW - 120_000, 'idle'),
+  row(
+    'cur-1',
+    'Lead form: dedupe Meta leads',
+    'overhaul',
+    NOW - 30_000,
+    'idle',
+  ),
+  row(
+    'ask-2',
+    'Approve the migration for invoices',
+    'ugly-bot',
+    NOW - 90_000,
+    'idle',
+  ),
+  row(
+    'work-3',
+    'Voxel water shader pass',
+    'all-mine-sky',
+    NOW - 120_000,
+    'idle',
+  ),
   // Finished after seen-tracking began and never opened: New.
-  row('done-4', 'Studio sync conflicts', 'ugly-studio', NOW - 60_000, 'not_running'),
+  row(
+    'done-4',
+    'Studio sync conflicts',
+    'ugly-studio',
+    NOW - 60_000,
+    'not_running',
+  ),
   // Finished before seen-tracking began: counts as seen.
-  row('old-5', 'Pinned: release checklist', 'ugly-app', NOW - 2 * 86_400_000, 'not_running'),
+  row(
+    'old-5',
+    'Pinned: release checklist',
+    'ugly-app',
+    NOW - 2 * 86_400_000,
+    'not_running',
+  ),
 ];
 const LIVE: Record<string, { state: string; pending: number }> = {
   'cur-1': { state: 'idle', pending: 0 },
@@ -28,33 +71,92 @@ async function installScriptedNative(page: Page): Promise<void> {
   await page.addInitScript(
     ([rows, live, since]) => {
       const w = window as unknown as Record<string, unknown>;
-      w['__AUTH_TOKEN__'] = 'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
-      const liveMap = live as Record<string, { state: string; pending: number }>;
+      w['__AUTH_TOKEN__'] =
+        'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
+      const liveMap = live as Record<
+        string,
+        { state: string; pending: number }
+      >;
       const allRows = rows as { sessionId: string; cwd: string }[];
-      const started = (): { id: string; status: string; entry: string; kind: string }[] => {
+      const started = (): {
+        id: string;
+        status: string;
+        entry: string;
+        kind: string;
+      }[] => {
         const raw = sessionStorage.getItem('tasks');
-        const extra = raw === null ? [] : (JSON.parse(raw) as { id: string; status: string; entry: string; kind: string }[]);
-        const base = Object.keys(liveMap).map((id) => ({ id: `harness:claude:${id}`, status: 'running', entry: 'x', kind: 'harness-proxy' }));
-        return [...base, ...extra.filter((t) => !base.some((b) => b.id === t.id))];
+        const extra =
+          raw === null
+            ? []
+            : (JSON.parse(raw) as {
+                id: string;
+                status: string;
+                entry: string;
+                kind: string;
+              }[]);
+        const base = Object.keys(liveMap).map((id) => ({
+          id: `harness:claude:${id}`,
+          status: 'running',
+          entry: 'x',
+          kind: 'harness-proxy',
+        }));
+        return [
+          ...base,
+          ...extra.filter((t) => !base.some((b) => b.id === t.id)),
+        ];
       };
       const seen = (): { since: number; seen: Record<string, number> } =>
-        JSON.parse(localStorage.getItem('seen') ?? JSON.stringify({ since, seen: {} })) as { since: number; seen: Record<string, number> };
+        JSON.parse(
+          localStorage.getItem('seen') ?? JSON.stringify({ since, seen: {} }),
+        ) as { since: number; seen: Record<string, number> };
       w['UglyNative'] = {
         platform: 'desktop',
         subscribe: () => () => undefined,
-        invoke: (channel: string, payload: { id?: string; method?: string; payload?: Record<string, unknown> }) => {
-          if (channel === 'permissions.query') return Promise.resolve({ granted: { fs: 'granted', process: 'granted', terminal: 'granted' } });
+        invoke: (
+          channel: string,
+          payload: {
+            id?: string;
+            method?: string;
+            payload?: Record<string, unknown>;
+          },
+        ) => {
+          if (channel === 'permissions.query')
+            return Promise.resolve({
+              granted: {
+                fs: 'granted',
+                process: 'granted',
+                terminal: 'granted',
+              },
+            });
           // Claude Code's binary (and any file) exists.
-          if (channel === 'fs.stat') return Promise.resolve({ size: 1, isDirectory: false, isFile: true, mtimeMs: 1 });
-          if (channel === 'task.enum') return Promise.resolve({ tasks: started() });
+          if (channel === 'fs.stat')
+            return Promise.resolve({
+              size: 1,
+              isDirectory: false,
+              isFile: true,
+              mtimeMs: 1,
+            });
+          if (channel === 'task.enum')
+            return Promise.resolve({ tasks: started() });
           if (channel === 'task.start') {
-            const p = payload as unknown as { id: string; entry: string; kind: string };
+            const p = payload as unknown as {
+              id: string;
+              entry: string;
+              kind: string;
+            };
             const raw = sessionStorage.getItem('tasks');
-            const all = (raw === null ? [] : (JSON.parse(raw) as unknown[])).concat([{ id: p.id, status: 'running', entry: p.entry, kind: p.kind }]);
+            const all = (
+              raw === null ? [] : (JSON.parse(raw) as unknown[])
+            ).concat([
+              { id: p.id, status: 'running', entry: p.entry, kind: p.kind },
+            ]);
             sessionStorage.setItem('tasks', JSON.stringify(all));
             return Promise.resolve({ id: p.id });
           }
-          if (channel === 'task.call' && payload.id?.startsWith('harness:claude:') === true) {
+          if (
+            channel === 'task.call' &&
+            payload.id?.startsWith('harness:claude:') === true
+          ) {
             const sid = payload.id.slice('harness:claude:'.length);
             const st = liveMap[sid] ?? { state: 'idle', pending: 0 };
             if (payload.method === 'status') return Promise.resolve(st);
@@ -62,19 +164,45 @@ async function installScriptedNative(page: Page): Promise<void> {
             if (payload.method === 'attach') {
               const r = allRows.find((x) => x.sessionId === sid);
               return Promise.resolve({
-                sessionId: sid, cwd: r?.cwd ?? '/w', harness: 'claude', state: st.state === 'needs_you' ? 'running' : st.state,
+                sessionId: sid,
+                cwd: r?.cwd ?? '/w',
+                harness: 'claude',
+                state: st.state === 'needs_you' ? 'running' : st.state,
                 items: [
-                  { kind: 'user', id: `u-${sid}`, turn: 1, text: `Question for ${sid}.` },
-                  { kind: 'assistant', id: `a-${sid}`, turn: 1, text: `Answer from ${sid}.` },
-                  { kind: 'turnEnd', id: `e-${sid}`, turn: 1, summary: 'done.', paths: [] },
+                  {
+                    kind: 'user',
+                    id: `u-${sid}`,
+                    turn: 1,
+                    text: `Question for ${sid}.`,
+                  },
+                  {
+                    kind: 'assistant',
+                    id: `a-${sid}`,
+                    turn: 1,
+                    text: `Answer from ${sid}.`,
+                  },
+                  {
+                    kind: 'turnEnd',
+                    id: `e-${sid}`,
+                    turn: 1,
+                    summary: 'done.',
+                    paths: [],
+                  },
                 ],
-                pending: [], streamingText: '', usage: {}, slashCommands: [], model: 'opus', turn: 1, queued: [],
+                pending: [],
+                streamingText: '',
+                usage: {},
+                slashCommands: [],
+                model: 'opus',
+                turn: 1,
+                queued: [],
               });
             }
           }
           if (channel === 'task.call' && payload.id === 'harness-index') {
             if (payload.method === 'list') return Promise.resolve(rows);
-            if (payload.method === 'listFavorites') return Promise.resolve({ ids: ['old-5'] });
+            if (payload.method === 'listFavorites')
+              return Promise.resolve({ ids: ['old-5'] });
             if (payload.method === 'listSeen') return Promise.resolve(seen());
             if (payload.method === 'markSeen') {
               const p = payload.payload as { sessionId: string; at: number };
@@ -84,10 +212,12 @@ async function installScriptedNative(page: Page): Promise<void> {
               return Promise.resolve(s);
             }
             if (payload.method === 'turns') return Promise.resolve([1]);
-            if (payload.method === 'changedSince') return Promise.resolve({ changes: null });
+            if (payload.method === 'changedSince')
+              return Promise.resolve({ changes: null });
             if (payload.method === 'commits') return Promise.resolve([]);
             if (payload.method === 'diff') return Promise.resolve({ diff: '' });
-            if (payload.method === 'repos') return Promise.resolve({ kind: 'single', root: '/w/overhaul' });
+            if (payload.method === 'repos')
+              return Promise.resolve({ kind: 'single', root: '/w/overhaul' });
             return Promise.resolve([]);
           }
           return Promise.resolve(undefined);
@@ -98,20 +228,30 @@ async function installScriptedNative(page: Page): Promise<void> {
   );
 }
 
-const open = (page: Page, sid: string, cwd: string) => page.goto(`/s/${sid}?cwd=${encodeURIComponent(cwd)}`);
+const open = (page: Page, sid: string, cwd: string) =>
+  page.goto(`/s/${sid}?cwd=${encodeURIComponent(cwd)}`);
 // A switch mounts the new page and fades the old one out (~300 ms): wait for one.
 // Wait for the new page to mount (its panel marks the row current), then for the old one to go.
 const switchedTo = async (page: Page, sid: string) => {
-  await expect(page.locator(`[data-id="panel-row-${sid}"][aria-current="page"]`)).not.toHaveCount(0);
+  await expect(
+    page.locator(`[data-id="panel-row-${sid}"][aria-current="page"]`),
+  ).not.toHaveCount(0);
   await expect(page.locator('[data-id="session-frame"]')).toHaveCount(1);
 };
-const panelRows = (page: Page) => page.locator('[data-id="session-panel"] [data-id^="panel-row-"]');
+const panelRows = (page: Page) =>
+  page.locator('[data-id="session-panel"] [data-id^="panel-row-"]');
 
-test('the panel lists sessions with one mark each on desktop, and hides on a phone', async ({ page }) => {
+test('the panel lists sessions with one mark each on desktop, and hides on a phone', async ({
+  page,
+}) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
-    if (m.type() === 'error' && !/\[socket\]|fetching the script/.test(m.text())) errors.push(m.text());
+    if (
+      m.type() === 'error' &&
+      !/\[socket\]|fetching the script/.test(m.text())
+    )
+      errors.push(m.text());
   });
   await page.setViewportSize({ width: 1280, height: 800 });
   await installScriptedNative(page);
@@ -122,14 +262,35 @@ test('the panel lists sessions with one mark each on desktop, and hides on a pho
   await expect(page.locator('[data-id="assistant-a-cur-1"]')).toBeVisible();
   // Favorite first, then most recent activity.
   await expect(panelRows(page)).toHaveCount(5);
-  const ids = await panelRows(page).evaluateAll((els) => els.map((e) => e.getAttribute('data-id')));
-  expect(ids).toEqual(['panel-row-old-5', 'panel-row-cur-1', 'panel-row-done-4', 'panel-row-ask-2', 'panel-row-work-3']);
+  const ids = await panelRows(page).evaluateAll((els) =>
+    els.map((e) => e.getAttribute('data-id')),
+  );
+  expect(ids).toEqual([
+    'panel-row-old-5',
+    'panel-row-cur-1',
+    'panel-row-done-4',
+    'panel-row-ask-2',
+    'panel-row-work-3',
+  ]);
 
-  await expect(page.locator('[data-id="panel-row-cur-1"]')).toHaveAttribute('aria-current', 'page');
-  await expect(panel.locator('[data-id="mark-needs_you-ask-2"]')).toHaveAttribute('aria-label', 'Needs you');
-  await expect(panel.locator('[data-id="mark-working-work-3"]')).toHaveAttribute('aria-label', 'Working');
-  await expect(panel.locator('[data-id="new-done-4"]')).toHaveAttribute('aria-label', 'New');
-  await expect(page.locator('[data-id="panel-row-done-4"]')).toHaveAttribute('aria-label', 'Studio sync conflicts, New');
+  await expect(page.locator('[data-id="panel-row-cur-1"]')).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await expect(
+    panel.locator('[data-id="mark-needs_you-ask-2"]'),
+  ).toHaveAttribute('aria-label', 'Needs you');
+  await expect(
+    panel.locator('[data-id="mark-working-work-3"]'),
+  ).toHaveAttribute('aria-label', 'Working');
+  await expect(panel.locator('[data-id="new-done-4"]')).toHaveAttribute(
+    'aria-label',
+    'New',
+  );
+  await expect(page.locator('[data-id="panel-row-done-4"]')).toHaveAttribute(
+    'aria-label',
+    'Studio sync conflicts, New',
+  );
   // Older than seen-tracking, and the one in view: no mark.
   await expect(panel.locator('[data-id="new-old-5"]')).toHaveCount(0);
   await expect(panel.locator('[data-id="new-cur-1"]')).toHaveCount(0);
@@ -147,7 +308,10 @@ test('the panel lists sessions with one mark each on desktop, and hides on a pho
   await page.reload();
   await expect(page.locator('[data-id="assistant-a-cur-1"]')).toBeVisible();
   await expect(panel).toHaveCount(0);
-  await expect(page.locator('[data-id="panel-toggle"]')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('[data-id="panel-toggle"]')).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
   await page.locator('[data-id="panel-toggle"]').click();
   await expect(panel).toBeVisible();
 
@@ -159,7 +323,9 @@ test('the panel lists sessions with one mark each on desktop, and hides on a pho
   expect(errors).toEqual([]);
 });
 
-test('switching sessions from the panel keeps the tab, and the keyboard moves through the list', async ({ page }) => {
+test('switching sessions from the panel keeps the tab, and the keyboard moves through the list', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await installScriptedNative(page);
   await open(page, 'cur-1', '/w/overhaul');
@@ -170,9 +336,15 @@ test('switching sessions from the panel keeps the tab, and the keyboard moves th
   await page.locator('[data-id="panel-row-work-3"]').click();
   await switchedTo(page, 'work-3');
   await expect(page).toHaveURL(/\/s\/work-3\?.*cwd=%2Fw%2Fall-mine-sky/);
-  await expect(page.locator('[data-id="tab-changes"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('[data-id="tab-changes"]')).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await expect(page.locator('[data-id="changes-view"]')).toBeVisible();
-  await expect(page.locator('[data-id="panel-row-work-3"]')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('[data-id="panel-row-work-3"]')).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   await expect(page.locator('[data-id="session-panel"]')).toBeVisible();
 
   // Up from the current row, then Enter opens it.
@@ -183,15 +355,22 @@ test('switching sessions from the panel keeps the tab, and the keyboard moves th
   await switchedTo(page, 'ask-2');
   await expect(page).toHaveURL(/\/s\/ask-2\?/);
   await expect(page.locator('[data-id="assistant-a-ask-2"]')).toHaveCount(0); // still on Changes
-  await expect(page.locator('[data-id="tab-changes"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('[data-id="tab-changes"]')).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
 });
 
-test('a finished session you have not opened shows New until you open it', async ({ page }) => {
+test('a finished session you have not opened shows New until you open it', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await installScriptedNative(page);
   await page.goto('/');
   // Home carries the same dot.
-  await expect(page.locator('[data-id="session-row-done-4"] [data-id="new-done-4"]')).toBeVisible();
+  await expect(
+    page.locator('[data-id="session-row-done-4"] [data-id="new-done-4"]'),
+  ).toBeVisible();
   await expect(page.locator('[data-id="new-old-5"]')).toHaveCount(0);
   await expect(page.locator('[data-id="new-ask-2"]')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/harness-home-new.png' });
@@ -204,7 +383,10 @@ test('a finished session you have not opened shows New until you open it', async
   await switchedTo(page, 'done-4');
   await expect(page.locator('[data-id="assistant-a-done-4"]')).toBeVisible();
   await expect(panel.locator('[data-id="new-done-4"]')).toHaveCount(0);
-  await expect(page.locator('[data-id="panel-row-done-4"]')).toHaveAttribute('aria-label', 'Studio sync conflicts');
+  await expect(page.locator('[data-id="panel-row-done-4"]')).toHaveAttribute(
+    'aria-label',
+    'Studio sync conflicts',
+  );
 
   // Stays seen: on Home and after a reload.
   await page.locator('[data-id="session-back"]').click();
@@ -220,9 +402,15 @@ test('Home column headers sit over their cells', async ({ page }) => {
   await installScriptedNative(page);
   await page.goto('/');
   await expect(page.locator('[data-id="session-row-done-4"]')).toBeVisible();
-  const headers = page.locator('[data-id="session-table"] [role="columnheader"]');
+  const headers = page.locator(
+    '[data-id="session-table"] [role="columnheader"]',
+  );
   const cells = page.locator('[data-id="session-row-done-4"] [role="cell"]');
-  for (const [i, align] of [[1, 'left'], [2, 'left'], [3, 'right']] as const) {
+  for (const [i, align] of [
+    [1, 'left'],
+    [2, 'left'],
+    [3, 'right'],
+  ] as const) {
     const h = await headers.nth(i).boundingBox();
     const c = await cells.nth(i).boundingBox();
     if (h === null || c === null) throw new Error('missing box');

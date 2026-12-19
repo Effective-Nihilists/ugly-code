@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { buildHomeModel, homeGroups } from '../../../client/harness/ui/homeModel';
+import {
+  buildHomeModel,
+  homeGroups,
+} from '../../../client/harness/ui/homeModel';
 import type { SessionRow } from '../../../shared/harness/types';
 
 function row(id: string, over: Partial<SessionRow> = {}): SessionRow {
@@ -26,7 +29,10 @@ describe('buildHomeModel', () => {
   });
 
   it('running proxy makes working', () => {
-    const m = buildHomeModel([row('a')], [{ sessionId: 'a', state: 'running', pending: 0 }]);
+    const m = buildHomeModel(
+      [row('a')],
+      [{ sessionId: 'a', state: 'running', pending: 0 }],
+    );
     expect(m.rows[0].status).toBe('working');
     expect(m.inbox).toEqual([]);
   });
@@ -38,14 +44,21 @@ describe('buildHomeModel', () => {
   });
 
   it('a resting proxy of ours is idle', () => {
-    const m = buildHomeModel([row('a')], [{ sessionId: 'a', state: 'idle', pending: 0 }]);
+    const m = buildHomeModel(
+      [row('a')],
+      [{ sessionId: 'a', state: 'idle', pending: 0 }],
+    );
     expect(m.rows[0].status).toBe('idle');
   });
 
   it('totals and over50MB', () => {
     const MB = 1024 * 1024;
     const m = buildHomeModel(
-      [row('a', { diskBytes: 60 * MB, lastActive: 1 }), row('b', { diskBytes: 40 * MB, lastActive: 3 }), row('c', { diskBytes: 51 * MB, lastActive: 2 })],
+      [
+        row('a', { diskBytes: 60 * MB, lastActive: 1 }),
+        row('b', { diskBytes: 40 * MB, lastActive: 3 }),
+        row('c', { diskBytes: 51 * MB, lastActive: 2 }),
+      ],
       [],
     );
     expect(m.totalBytes).toBe(151 * MB);
@@ -80,14 +93,28 @@ describe('homeGroups', () => {
   });
 
   it('the Favorites filter keeps only favorites, and search still applies', () => {
-    expect(homeGroups(rows, { query: '', filter: 'favorites', favorites })).toEqual({ favorites: [rows[2]], rest: [] });
-    expect(homeGroups(rows, { query: 'alp', filter: 'favorites', favorites })).toEqual({ favorites: [], rest: [] });
-    expect(homeGroups(rows, { query: 'gam', filter: 'all', favorites }).favorites).toHaveLength(1);
+    expect(
+      homeGroups(rows, { query: '', filter: 'favorites', favorites }),
+    ).toEqual({ favorites: [rows[2]], rest: [] });
+    expect(
+      homeGroups(rows, { query: 'alp', filter: 'favorites', favorites }),
+    ).toEqual({ favorites: [], rest: [] });
+    expect(
+      homeGroups(rows, { query: 'gam', filter: 'all', favorites }).favorites,
+    ).toHaveLength(1);
   });
 
   it('running and largest apply inside each group', () => {
-    expect(homeGroups(rows, { query: '', filter: 'running', favorites }).rest.map((r) => r.sessionId)).toEqual(['a']);
-    const big = homeGroups(rows, { query: '', filter: 'largest', favorites: new Set(['a', 'b']) });
+    expect(
+      homeGroups(rows, { query: '', filter: 'running', favorites }).rest.map(
+        (r) => r.sessionId,
+      ),
+    ).toEqual(['a']);
+    const big = homeGroups(rows, {
+      query: '',
+      filter: 'largest',
+      favorites: new Set(['a', 'b']),
+    });
     expect(big.favorites.map((r) => r.sessionId)).toEqual(['b', 'a']);
   });
 });

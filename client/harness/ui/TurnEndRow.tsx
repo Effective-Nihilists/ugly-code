@@ -25,10 +25,21 @@ export function TurnEndRow({
   return (
     <div
       data-id={`turn-end-${item.turn}`}
-      style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px 14px', padding: '14px 18px', borderRadius: 16, background: v('raised'), fontSize: 14, lineHeight: 1.5 }}
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: '10px 14px',
+        padding: '14px 18px',
+        borderRadius: 16,
+        background: v('raised'),
+        fontSize: 14,
+        lineHeight: 1.5,
+      }}
     >
       <span style={{ flex: '999 1 240px', minWidth: 0 }}>
-        <b style={{ fontWeight: 600 }}>This turn in plain words:</b> {item.summary}
+        <b style={{ fontWeight: 600 }}>This turn in plain words:</b>{' '}
+        {item.summary}
       </span>
       {n > 0 && onReview && (
         <Button
@@ -43,21 +54,36 @@ export function TurnEndRow({
         </Button>
       )}
       {onUndo && (
-      <Button
-        data-id={`undo-turn-${item.turn}`}
-        variant="ghost"
-        disabled={!canUndo || !undoable}
-        aria-label={undoable ? 'Undo this turn' : 'This turn has no snapshot, so it cannot be undone'}
-        style={{ height: 34, padding: '0 14px', borderRadius: 17, border: `1px solid ${v('line')}`, background: v('surface'), color: v('text'), fontSize: 13 }}
-        onClick={() => {
-          onUndo(item.turn);
-        }}
-      >
-        Undo this turn
-      </Button>
+        <Button
+          data-id={`undo-turn-${item.turn}`}
+          variant="ghost"
+          disabled={!canUndo || !undoable}
+          aria-label={
+            undoable
+              ? 'Undo this turn'
+              : 'This turn has no snapshot, so it cannot be undone'
+          }
+          style={{
+            height: 34,
+            padding: '0 14px',
+            borderRadius: 17,
+            border: `1px solid ${v('line')}`,
+            background: v('surface'),
+            color: v('text'),
+            fontSize: 13,
+          }}
+          onClick={() => {
+            onUndo(item.turn);
+          }}
+        >
+          Undo this turn
+        </Button>
       )}
       {onUndo && !undoable && (
-        <span data-id={`turn-no-snapshot-${item.turn}`} style={{ fontSize: 12.5, color: v('muted') }}>
+        <span
+          data-id={`turn-no-snapshot-${item.turn}`}
+          style={{ fontSize: 12.5, color: v('muted') }}
+        >
           No snapshot for this turn
         </span>
       )}

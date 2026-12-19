@@ -43,7 +43,10 @@ export function titleFromText(text: string): string | null {
 }
 
 /** Title for a session from its user messages, in order: the first one a person wrote. */
-export function titleFromUserTexts(texts: Iterable<string>, fallback = 'New session'): string {
+export function titleFromUserTexts(
+  texts: Iterable<string>,
+  fallback = 'New session',
+): string {
   for (const text of texts) {
     const t = titleFromText(text);
     if (t !== null) return t;
@@ -52,7 +55,12 @@ export function titleFromUserTexts(texts: Iterable<string>, fallback = 'New sess
 }
 
 /** Home row title from listSessions fields: a custom title, then the summary, then the first prompt. */
-export function rowTitle(s: { customTitle?: string; summary: string; firstPrompt?: string }, fallback = 'Untitled session'): string {
-  const candidates = [s.customTitle, s.summary, s.firstPrompt].filter((x): x is string => typeof x === 'string');
+export function rowTitle(
+  s: { customTitle?: string; summary: string; firstPrompt?: string },
+  fallback = 'Untitled session',
+): string {
+  const candidates = [s.customTitle, s.summary, s.firstPrompt].filter(
+    (x): x is string => typeof x === 'string',
+  );
   return titleFromUserTexts(candidates, fallback);
 }

@@ -38,7 +38,12 @@ describe('scanRepos', () => {
     // Below the depth limit: root/a/b/c/d is depth 4.
     await repo(join(root, 'a', 'b', 'c', 'd'));
 
-    const r = await scanRepos({ roots: [root], maxDepth: 3, cap: 200, timeBudgetMs: 5000 });
+    const r = await scanRepos({
+      roots: [root],
+      maxDepth: 3,
+      cap: 200,
+      timeBudgetMs: 5000,
+    });
     const names = r.repos.map((x) => x.name).sort();
     expect(names).toEqual(['alpha', 'beta', 'gamma']);
     expect(r.repos.find((x) => x.name === 'beta')?.branch).toBe('dev');
@@ -49,27 +54,48 @@ describe('scanRepos', () => {
   it('does not descend into a repo and dedupes overlapping roots', async () => {
     await repo(join(root, 'GitHub', 'alpha'));
     await repo(join(root, 'GitHub', 'alpha', 'packages', 'inner'));
-    const r = await scanRepos({ roots: [root, join(root, 'GitHub')], maxDepth: 3, cap: 200, timeBudgetMs: 5000 });
+    const r = await scanRepos({
+      roots: [root, join(root, 'GitHub')],
+      maxDepth: 3,
+      cap: 200,
+      timeBudgetMs: 5000,
+    });
     expect(r.repos.map((x) => x.path)).toEqual([join(root, 'GitHub', 'alpha')]);
   });
 
   it('stops at the cap', async () => {
-    for (let i = 0; i < 12; i++) await repo(join(root, `r${String(i).padStart(2, '0')}`));
-    const r = await scanRepos({ roots: [root], maxDepth: 2, cap: 5, timeBudgetMs: 5000 });
+    for (let i = 0; i < 12; i++)
+      await repo(join(root, `r${String(i).padStart(2, '0')}`));
+    const r = await scanRepos({
+      roots: [root],
+      maxDepth: 2,
+      cap: 5,
+      timeBudgetMs: 5000,
+    });
     expect(r.repos).toHaveLength(5);
     expect(r.capped).toBe(true);
   });
 
   it('stops when the time budget runs out', async () => {
     for (let i = 0; i < 5; i++) await repo(join(root, 'deep', `r${i}`));
-    const r = await scanRepos({ roots: [root], maxDepth: 3, cap: 200, timeBudgetMs: 0 });
+    const r = await scanRepos({
+      roots: [root],
+      maxDepth: 3,
+      cap: 200,
+      timeBudgetMs: 0,
+    });
     expect(r.timedOut).toBe(true);
     expect(r.repos.length).toBeLessThan(5);
   });
 
   it('ignores missing roots', async () => {
     await repo(join(root, 'x'));
-    const r = await scanRepos({ roots: [join(root, 'nope'), root], maxDepth: 2, cap: 200, timeBudgetMs: 5000 });
+    const r = await scanRepos({
+      roots: [join(root, 'nope'), root],
+      maxDepth: 2,
+      cap: 200,
+      timeBudgetMs: 5000,
+    });
     expect(r.repos.map((x) => x.name)).toEqual(['x']);
   });
 });
@@ -133,7 +159,9 @@ describe('listFolder', () => {
 describe('resolveStartFolder', () => {
   it('uses the last folder when it still exists', async () => {
     await mkdir(join(root, 'last'));
-    expect(await resolveStartFolder(join(root, 'last'), root)).toBe(join(root, 'last'));
+    expect(await resolveStartFolder(join(root, 'last'), root)).toBe(
+      join(root, 'last'),
+    );
   });
   it('falls back to home when unset, missing, or a file', async () => {
     await writeFile(join(root, 'f'), 'x');
@@ -160,7 +188,12 @@ describe('rankRepos', () => {
         { cwd: '', lastActive: 300 },
       ],
     );
-    expect(out.map((r) => r.path)).toEqual(['/w/other', '/w/used', '/w/new', '/w/old']);
+    expect(out.map((r) => r.path)).toEqual([
+      '/w/other',
+      '/w/used',
+      '/w/new',
+      '/w/old',
+    ]);
     expect(out[1]).toMatchObject({ lastUsed: 100 });
     expect(out[2]).toMatchObject({ branch: 'main' });
   });
@@ -171,7 +204,12 @@ describe('scan mtime', () => {
     await repo(join(root, 'r'));
     const when = new Date('2026-01-02T00:00:00Z');
     await utimes(join(root, 'r', '.git', 'HEAD'), when, when);
-    const r = await scanRepos({ roots: [root], maxDepth: 1, cap: 10, timeBudgetMs: 5000 });
+    const r = await scanRepos({
+      roots: [root],
+      maxDepth: 1,
+      cap: 10,
+      timeBudgetMs: 5000,
+    });
     expect(r.repos[0].mtime).toBeGreaterThan(0);
   });
 });

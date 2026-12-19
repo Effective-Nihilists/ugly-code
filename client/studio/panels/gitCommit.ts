@@ -50,8 +50,10 @@ export async function identityArgs(cwd: string): Promise<string[]> {
     git(['config', 'user.email'], cwd),
   ]);
   const args: string[] = [];
-  if (!name.ok || name.out.trim() === '') args.push('-c', `user.name=${STUDIO_NAME}`);
-  if (!email.ok || email.out.trim() === '') args.push('-c', `user.email=${STUDIO_EMAIL}`);
+  if (!name.ok || name.out.trim() === '')
+    args.push('-c', `user.name=${STUDIO_NAME}`);
+  if (!email.ok || email.out.trim() === '')
+    args.push('-c', `user.email=${STUDIO_EMAIL}`);
   return args;
 }
 
@@ -72,15 +74,29 @@ export async function commitFiles(
   if (opts.exact !== true) {
     const add = await git(['add', '-f', '--', ...paths], cwd);
     if (!add.ok) return add;
-    return git([...(await identityArgs(cwd)), 'commit', '-m', message.trim()], cwd);
+    return git(
+      [...(await identityArgs(cwd)), 'commit', '-m', message.trim()],
+      cwd,
+    );
   }
   const top = await git(['rev-parse', '--show-toplevel'], cwd);
   if (!top.ok) return top;
   const root = top.out.trim();
-  const add = await git(['--literal-pathspecs', 'add', '-f', '--', ...paths], root);
+  const add = await git(
+    ['--literal-pathspecs', 'add', '-f', '--', ...paths],
+    root,
+  );
   if (!add.ok) return add;
   return git(
-    ['--literal-pathspecs', ...(await identityArgs(root)), 'commit', '-m', message.trim(), '--', ...paths],
+    [
+      '--literal-pathspecs',
+      ...(await identityArgs(root)),
+      'commit',
+      '-m',
+      message.trim(),
+      '--',
+      ...paths,
+    ],
     root,
   );
 }

@@ -12,7 +12,12 @@ export interface SessionView {
 }
 
 export interface SessionDeps {
-  openProxy: (o: { sessionId: string; cwd: string; resume: boolean; claudePath: string }) => Promise<ProxyHandle>;
+  openProxy: (o: {
+    sessionId: string;
+    cwd: string;
+    resume: boolean;
+    claudePath: string;
+  }) => Promise<ProxyHandle>;
   claudePath: (cwd: string) => Promise<string | null>;
   /** Is this view visible and focused right now, and tell me when that changes.
    *  Defaults to the document (visibilityState + hasFocus). */
@@ -26,7 +31,10 @@ export interface LookingSource {
 
 /** The page is visible and its window focused (a hidden Studio tab can still say "visible"). */
 export const documentLooking: LookingSource = {
-  now: () => typeof document !== 'undefined' && document.visibilityState === 'visible' && document.hasFocus(),
+  now: () =>
+    typeof document !== 'undefined' &&
+    document.visibilityState === 'visible' &&
+    document.hasFocus(),
   subscribe(cb) {
     if (typeof window === 'undefined') return () => undefined;
     document.addEventListener('visibilitychange', cb);
@@ -79,10 +87,19 @@ export function createSessionController(
     const claude = await deps.claudePath(a.cwd);
     if (dead()) return;
     if (claude === null) {
-      publish({ ...view, error: 'Claude Code was not found on this computer. Install it from claude.com/claude-code, then reopen this session.' });
+      publish({
+        ...view,
+        error:
+          'Claude Code was not found on this computer. Install it from claude.com/claude-code, then reopen this session.',
+      });
       return;
     }
-    const handle = await deps.openProxy({ sessionId: a.sessionId, cwd: a.cwd, resume: a.resume, claudePath: claude });
+    const handle = await deps.openProxy({
+      sessionId: a.sessionId,
+      cwd: a.cwd,
+      resume: a.resume,
+      claudePath: claude,
+    });
     if (dead()) return;
 
     // Events can arrive while attach() is in flight, and we cannot tell whether
@@ -92,11 +109,15 @@ export function createSessionController(
     // new as every event seen. After the snapshot is installed, events are folded
     // in live. Only if events keep racing past MAX_ATTACH_TRIES do we fall back to
     // folding the buffered ones over the last snapshot (upserts are idempotent).
-    const st: { current: ProxySnapshot | null; buffer: ProxyEvent[] } = { current: null, buffer: [] };
+    const st: { current: ProxySnapshot | null; buffer: ProxyEvent[] } = {
+      current: null,
+      buffer: [],
+    };
     unsubscribe = handle.onEvent((e) => {
       if (dead()) return;
       // A sub-agent's own messages are for its view; only cards of agents it started matter here.
-      if (e.type === 'subItems' && !e.items.some((i) => i.kind === 'subagent')) return;
+      if (e.type === 'subItems' && !e.items.some((i) => i.kind === 'subagent'))
+        return;
       if (st.current === null) {
         st.buffer.push(e);
         return;
@@ -122,7 +143,8 @@ export function createSessionController(
         // 'state' and 'pending' are full replacements, not idempotent: an old one
         // could regress the newest snapshot, so only fold the mergeable kinds.
         for (const e of st.buffer) {
-          if (e.type !== 'state' && e.type !== 'pending') snap = applyProxyEvent(snap, e);
+          if (e.type !== 'state' && e.type !== 'pending')
+            snap = applyProxyEvent(snap, e);
         }
         st.buffer = [];
         break;
@@ -156,7 +178,10 @@ export function createSessionController(
 // ---- composer prefill bus (module level; keyed by session id) ----
 const prefillListeners = new Map<string, Set<(text: string) => void>>();
 
-export function subscribePrefill(sessionId: string, cb: (text: string) => void): () => void {
+export function subscribePrefill(
+  sessionId: string,
+  cb: (text: string) => void,
+): () => void {
   let set = prefillListeners.get(sessionId);
   if (!set) {
     set = new Set();

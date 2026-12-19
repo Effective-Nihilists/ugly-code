@@ -1,7 +1,12 @@
 // Session index logic with injected IO, so the task file stays a thin shell.
 import type { SessionRow } from '../../../shared/harness/types';
 import { rowTitle } from '../../../shared/harness/title';
-import { claudeSessionPaths, sessionDiskBytes, type ReaddirFn, type StatFn } from './sessionDisk';
+import {
+  claudeSessionPaths,
+  sessionDiskBytes,
+  type ReaddirFn,
+  type StatFn,
+} from './sessionDisk';
 
 export interface SdkSessionLite {
   sessionId: string;
@@ -28,11 +33,16 @@ export interface IndexDeps {
 export const SESSION_ID_RE = /^[0-9a-f-]{8,64}$/i;
 const OVER = 50 * 1024 * 1024;
 
-export async function listSessionRows(d: IndexDeps, live: string[]): Promise<SessionRow[]> {
+export async function listSessionRows(
+  d: IndexDeps,
+  live: string[],
+): Promise<SessionRow[]> {
   const sessions = await d.listSessions();
   const bytes = await Promise.all(
     sessions.map(async (s) =>
-      s.cwd ? sessionDiskBytes(d.home, s.cwd, s.sessionId, d.stat, d.readdir) : (s.fileSize ?? 0),
+      s.cwd
+        ? sessionDiskBytes(d.home, s.cwd, s.sessionId, d.stat, d.readdir)
+        : (s.fileSize ?? 0),
     ),
   );
   const liveIds = new Set(live);
@@ -45,11 +55,16 @@ export async function listSessionRows(d: IndexDeps, live: string[]): Promise<Ses
     lastActive: s.lastModified,
     diskBytes: bytes[i],
     // Only our own proxies count as running; homeModel refines idle to working / needs_you.
-    status: liveIds.has(s.sessionId) ? ('idle' as const) : ('not_running' as const),
+    status: liveIds.has(s.sessionId)
+      ? ('idle' as const)
+      : ('not_running' as const),
   }));
 }
 
-export function totalsOf(rows: SessionRow[]): { claudeBytes: number; sessionsOver50MB: number } {
+export function totalsOf(rows: SessionRow[]): {
+  claudeBytes: number;
+  sessionsOver50MB: number;
+} {
   return {
     claudeBytes: rows.reduce((a, r) => a + r.diskBytes, 0),
     sessionsOver50MB: rows.filter((r) => r.diskBytes > OVER).length,
@@ -71,7 +86,8 @@ export async function deleteSessionGuarded(
   const paths = claudeSessionPaths(d.home, cwd, sessionId);
   await d.deleteSdkSession(sessionId, cwd);
   // paths[0] (the jsonl) is removed by the SDK; the folders are ours to clear.
-  for (const p of paths.slice(1)) await d.rm(p, { recursive: true, force: true });
+  for (const p of paths.slice(1))
+    await d.rm(p, { recursive: true, force: true });
   try {
     await d.pruneRefs(cwd, sessionId);
   } catch (e) {

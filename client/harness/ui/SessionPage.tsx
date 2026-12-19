@@ -17,14 +17,24 @@ import { CodeView } from './CodeView';
 import { Composer } from './Composer';
 import { openInTerminal } from './openInTerminal';
 import { SessionHeader, type SessionTab } from './SessionHeader';
-import { resolveSession, shouldResume, type ResolvedSession } from './sessionMode';
+import {
+  resolveSession,
+  shouldResume,
+  type ResolvedSession,
+} from './sessionMode';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 import { UndoConfirm } from './UndoConfirm';
 import { useFavorites } from './useFavorites';
 import { SessionPanel } from './SessionPanel';
 import { sessionRunningAgents, shownSubagent } from './subagentModel';
 import { SubagentView } from './SubagentView';
-import { readPanelOpen, SessionFrameContext, useMediaQuery, writePanelOpen, type SessionFrame } from './sessionFrame';
+import {
+  readPanelOpen,
+  SessionFrameContext,
+  useMediaQuery,
+  writePanelOpen,
+  type SessionFrame,
+} from './sessionFrame';
 import { useMarkSeenWhileLooking } from './useSeen';
 import { useSessionAssets } from './useSessionAssets';
 import { useSessionRepos } from './useSessionRepos';
@@ -33,11 +43,18 @@ import { prefillComposer, useProxySession } from './useProxySession';
 
 const ParamsSchema = z.object({
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
-  cwd: z.string().min(1).refine((s) => !s.includes('\0')),
+  cwd: z
+    .string()
+    .min(1)
+    .refine((s) => !s.includes('\0')),
   new: z.string().optional(),
   tab: z.enum(['chat', 'code', 'changes']).optional(),
   /** A sub-agent's read-only history (its Agent tool_use id). */
-  agent: z.string().regex(/^[A-Za-z0-9_-]{1,200}$/).optional().catch(undefined),
+  agent: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,200}$/)
+    .optional()
+    .catch(undefined),
 });
 
 /** Wide enough for the session list beside the page. */
@@ -64,9 +81,22 @@ function takeAgentPushed(id: string): boolean {
 }
 
 /** The page beside the side panel. Theme and safe area come from the Frame around it. */
-function Shell({ children }: { children: React.ReactNode }): React.ReactElement {
+function Shell({
+  children,
+}: {
+  children: React.ReactNode;
+}): React.ReactElement {
   return (
-    <div data-id="session-page" style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+    <div
+      data-id="session-page"
+      style={{
+        flex: 1,
+        minWidth: 0,
+        minHeight: 0,
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+    >
       {children}
     </div>
   );
@@ -77,7 +107,13 @@ function Shell({ children }: { children: React.ReactNode }): React.ReactElement 
  * outside the per-session state, so switching sessions keeps the list (and its
  * search and scroll) in place.
  */
-function Frame({ sessionId, children }: { sessionId: string | null; children: React.ReactNode }): React.ReactElement {
+function Frame({
+  sessionId,
+  children,
+}: {
+  sessionId: string | null;
+  children: React.ReactNode;
+}): React.ReactElement {
   const mode = useHarnessMode();
   const router = useRouter();
   const desktop = useMediaQuery(DESKTOP_QUERY);
@@ -120,7 +156,11 @@ function Frame({ sessionId, children }: { sessionId: string | null; children: Re
             onCollapse={togglePanel}
             onOpen={(r) => {
               if (r.sessionId === sessionId) return;
-              router.replace('s/:sessionId', { sessionId: r.sessionId, cwd: r.cwd, tab: tabRef.current });
+              router.replace('s/:sessionId', {
+                sessionId: r.sessionId,
+                cwd: r.cwd,
+                tab: tabRef.current,
+              });
             }}
           />
         )}
@@ -136,10 +176,27 @@ function useFrame(): SessionFrame {
   return f;
 }
 
-function Notice({ id, text, children }: { id: string; text: string; children?: React.ReactNode }): React.ReactElement {
+function Notice({
+  id,
+  text,
+  children,
+}: {
+  id: string;
+  text: string;
+  children?: React.ReactNode;
+}): React.ReactElement {
   return (
     <Shell>
-      <div style={{ padding: 32, display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'flex-start', maxWidth: 560 }}>
+      <div
+        style={{
+          padding: 32,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 16,
+          alignItems: 'flex-start',
+          maxWidth: 560,
+        }}
+      >
         <div data-id={id} style={{ fontSize: 15, lineHeight: 1.5 }}>
           {text}
         </div>
@@ -197,28 +254,50 @@ function Loaded({
   const [tab, setTab] = React.useState<SessionTab>(initialTab);
   tabRef.current = tab;
   const [codeOpened, setCodeOpened] = React.useState(false);
-  const [scopeTurn, setScopeTurn] = React.useState<number | undefined>(undefined);
+  const [scopeTurn, setScopeTurn] = React.useState<number | undefined>(
+    undefined,
+  );
   // Text for the composer, set when "Ask Claude to commit" or a code selection switches to
   // Chat; the Composer mounts first, then it is filled.
-  const [pendingPrefill, setPendingPrefill] = React.useState<string | null>(null);
+  const [pendingPrefill, setPendingPrefill] = React.useState<string | null>(
+    null,
+  );
   // Set once our proxy task is stopped (terminal opened, or it failed after the stop).
-  const [handedOff, setHandedOff] = React.useState<{ command?: string; reason?: string } | null>(null);
+  const [handedOff, setHandedOff] = React.useState<{
+    command?: string;
+    reason?: string;
+  } | null>(null);
   const [stopped, setStopped] = React.useState(false);
   const { snap, handle } = view;
   const rawAssets = useSessionAssets(snap?.items, cwd, sessionId);
   // Looked up again after each turn and whenever Changes opens (Claude may have committed or edited).
-  const turnEnds = (snap?.items ?? []).reduce((n, i) => (i.kind === 'turnEnd' ? n + 1 : n), 0);
+  const turnEnds = (snap?.items ?? []).reduce(
+    (n, i) => (i.kind === 'turnEnd' ? n + 1 : n),
+    0,
+  );
   const [reposTick, setReposTick] = React.useState(0);
-  const touchedPaths = React.useMemo(() => rawAssets.map((a) => a.path), [rawAssets]);
+  const touchedPaths = React.useMemo(
+    () => rawAssets.map((a) => a.path),
+    [rawAssets],
+  );
   const repos = useSessionRepos(cwd, touchedPaths, turnEnds * 1000 + reposTick);
   const assets = React.useMemo(
-    () => (repos?.kind === 'multi' ? markRepoAssets(rawAssets, repos.repos.map((r) => r.root)) : rawAssets),
+    () =>
+      repos?.kind === 'multi'
+        ? markRepoAssets(
+            rawAssets,
+            repos.repos.map((r) => r.root),
+          )
+        : rawAssets,
     [rawAssets, repos],
   );
   const compact = useIsPhone();
   // Looked at: on open, on focus, and whenever a turn ends while this page is in view.
   useMarkSeenWhileLooking(sessionId, `${turnEnds}:${snap?.state ?? ''}`);
-  const agents = React.useMemo(() => (snap === null ? [] : sessionRunningAgents(snap)), [snap]);
+  const agents = React.useMemo(
+    () => (snap === null ? [] : sessionRunningAgents(snap)),
+    [snap],
+  );
   const openAgent = React.useCallback(
     (id: string) => {
       setTab('chat');
@@ -229,10 +308,16 @@ function Loaded({
   );
   const agentCard = React.useMemo(() => {
     if (agent === undefined || snap === null) return undefined;
-    const it = snap.items.find((i) => i.id === agent) ?? snap.nestedAgents?.find((i) => i.id === agent);
+    const it =
+      snap.items.find((i) => i.id === agent) ??
+      snap.nestedAgents?.find((i) => i.id === agent);
     return it?.kind === 'subagent' ? shownSubagent(it, snap.state) : undefined;
   }, [agent, snap]);
-  const running = snap !== null && (snap.state === 'running' || snap.state === 'needs_you' || snap.queued.length > 0);
+  const running =
+    snap !== null &&
+    (snap.state === 'running' ||
+      snap.state === 'needs_you' ||
+      snap.queued.length > 0);
 
   // Once the first message exists the session is on disk: drop ?new=1, so a reopen resumes it.
   const hasUser = snap?.items.some((i) => i.kind === 'user') === true;
@@ -253,12 +338,16 @@ function Loaded({
 
   const changed = React.useMemo(() => {
     const s = new Set<string>();
-    for (const it of snap?.items ?? []) if (it.kind === 'turnEnd') for (const p of it.paths) s.add(p);
+    for (const it of snap?.items ?? [])
+      if (it.kind === 'turnEnd') for (const p of it.paths) s.add(p);
     return s.size;
   }, [snap?.items]);
 
   const title = React.useMemo(
-    () => titleFromUserTexts((snap?.items ?? []).flatMap((i) => (i.kind === 'user' ? [i.text] : []))),
+    () =>
+      titleFromUserTexts(
+        (snap?.items ?? []).flatMap((i) => (i.kind === 'user' ? [i.text] : [])),
+      ),
     [snap?.items],
   );
 
@@ -299,7 +388,10 @@ function Loaded({
 
   if (stopped) {
     return (
-      <Notice id="session-stopped" text="Session stopped. Claude is no longer running for it. Opening it again resumes the conversation.">
+      <Notice
+        id="session-stopped"
+        text="Session stopped. Claude is no longer running for it. Opening it again resumes the conversation."
+      >
         <div style={{ display: 'flex', gap: 8 }}>
           <Button data-id="session-reopen" variant="primary" onClick={onReopen}>
             Open again
@@ -314,15 +406,33 @@ function Loaded({
     return (
       <Notice
         id="handed-off"
-        text={handedOff.reason ?? 'Opened in a terminal. This session now runs there.'}
+        text={
+          handedOff.reason ??
+          'Opened in a terminal. This session now runs there.'
+        }
       >
         {handedOff.command !== undefined && (
-          <div data-id="handed-off-command" style={{ fontFamily: MONO, fontSize: 12.5, background: v('raised'), borderRadius: 10, padding: '10px 12px', userSelect: 'all', wordBreak: 'break-all' }}>
+          <div
+            data-id="handed-off-command"
+            style={{
+              fontFamily: MONO,
+              fontSize: 12.5,
+              background: v('raised'),
+              borderRadius: 10,
+              padding: '10px 12px',
+              userSelect: 'all',
+              wordBreak: 'break-all',
+            }}
+          >
             {handedOff.command}
           </div>
         )}
         <div style={{ display: 'flex', gap: 8 }}>
-          <Button data-id="handed-off-reopen" variant="primary" onClick={onReopen}>
+          <Button
+            data-id="handed-off-reopen"
+            variant="primary"
+            onClick={onReopen}
+          >
             Open here again
           </Button>
           <BackButton />
@@ -358,25 +468,57 @@ function Loaded({
           setStopped(true);
         }}
         onRestored={(paths) => {
-          prefillComposer(sessionId, `I restored files an undo had replaced: ${paths.join(', ')}.`);
+          prefillComposer(
+            sessionId,
+            `I restored files an undo had replaced: ${paths.join(', ')}.`,
+          );
         }}
         runningAgents={agents}
         onOpenAgent={openAgent}
       />
-      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          flexDirection: 'column',
+        }}
+      >
         {view.error !== undefined && snap === null && (
-          <div data-id="session-load-error" style={{ padding: '16px 32px', color: v('del'), fontSize: 14, fontFamily: MONO }}>
+          <div
+            data-id="session-load-error"
+            style={{
+              padding: '16px 32px',
+              color: v('del'),
+              fontSize: 14,
+              fontFamily: MONO,
+            }}
+          >
             {view.error}
           </div>
         )}
         {snap === null && view.error === undefined && (
-          <div data-id="session-loading" style={{ padding: '16px 32px', color: v('muted') }}>
+          <div
+            data-id="session-loading"
+            style={{ padding: '16px 32px', color: v('muted') }}
+          >
             Opening session...
           </div>
         )}
         {snap !== null && tab === 'chat' && agent !== undefined && (
           <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
-            <div style={{ flex: 1, minWidth: 0, maxWidth: compact ? undefined : 760, margin: '0 auto', padding: compact ? '0 16px' : '0 32px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
+            <div
+              style={{
+                flex: 1,
+                minWidth: 0,
+                maxWidth: compact ? undefined : 760,
+                margin: '0 auto',
+                padding: compact ? '0 16px' : '0 32px',
+                boxSizing: 'border-box',
+                display: 'flex',
+                flexDirection: 'column',
+              }}
+            >
               <SubagentView
                 key={agent}
                 sessionId={sessionId}
@@ -399,7 +541,16 @@ function Loaded({
           <>
             {compact && <AssetsRail assets={assets} cwd={cwd} compact />}
             <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
-              <div style={{ flex: 1, minWidth: 0, maxWidth: compact ? undefined : 760, margin: '0 auto', padding: '0 32px', boxSizing: 'border-box' }}>
+              <div
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  maxWidth: compact ? undefined : 760,
+                  margin: '0 auto',
+                  padding: '0 32px',
+                  boxSizing: 'border-box',
+                }}
+              >
                 <ChatList
                   snap={snap}
                   onAnswer={async (id, d) => {
@@ -414,25 +565,37 @@ function Loaded({
                   onOpenSubagent={openAgent}
                 />
               </div>
-              {!compact && <AssetsRail assets={assets} cwd={cwd} compact={false} />}
+              {!compact && (
+                <AssetsRail assets={assets} cwd={cwd} compact={false} />
+              )}
             </div>
-            {handle !== null && <Composer sessionId={sessionId} snap={snap} handle={handle} />}
+            {handle !== null && (
+              <Composer sessionId={sessionId} snap={snap} handle={handle} />
+            )}
           </>
         )}
         {/* Mounted from the first visit and hidden after, so a file, an unsaved buffer and the
             scroll survive switching tabs (Explain and Ask switch to Chat). */}
         {(codeOpened || tab === 'code') && (
-          <div data-id="code-tab" style={{ display: tab === 'code' ? 'flex' : 'none', flex: 1, minHeight: 0, flexDirection: 'column' }}>
-          <CodeView
-            cwd={cwd}
-            assets={assets}
-            compact={compact}
-            active={tab === 'code'}
-            onAsk={(prompt) => {
-              setPendingPrefill(prompt);
-              setTab('chat');
+          <div
+            data-id="code-tab"
+            style={{
+              display: tab === 'code' ? 'flex' : 'none',
+              flex: 1,
+              minHeight: 0,
+              flexDirection: 'column',
             }}
-          />
+          >
+            <CodeView
+              cwd={cwd}
+              assets={assets}
+              compact={compact}
+              active={tab === 'code'}
+              onAsk={(prompt) => {
+                setPendingPrefill(prompt);
+                setTab('chat');
+              }}
+            />
           </div>
         )}
         {tab === 'changes' && (
@@ -454,8 +617,22 @@ function Loaded({
   );
 }
 
-function Resolving({ sessionId, cwd, isNew, tab, agent }: { sessionId: string; cwd: string; isNew: boolean; tab: SessionTab; agent?: string }): React.ReactElement {
-  const [resolved, setResolved] = React.useState<(ResolvedSession & { resume: boolean }) | null>(null);
+function Resolving({
+  sessionId,
+  cwd,
+  isNew,
+  tab,
+  agent,
+}: {
+  sessionId: string;
+  cwd: string;
+  isNew: boolean;
+  tab: SessionTab;
+  agent?: string;
+}): React.ReactElement {
+  const [resolved, setResolved] = React.useState<
+    (ResolvedSession & { resume: boolean }) | null
+  >(null);
   // Read at resolve time only: dropping ?new=1 after the first send must not restart the view.
   const isNewRef = React.useRef(isNew);
   isNewRef.current = isNew;
@@ -470,11 +647,13 @@ function Resolving({ sessionId, cwd, isNew, tab, agent }: { sessionId: string; c
     // to its running proxy rather than start a second one, and a session that
     // already exists on disk must be resumed.
     resolveSession(sessionId, {
-      liveSessionIds: async () => (await liveProxyStatuses()).map((s) => s.sessionId),
+      liveSessionIds: async () =>
+        (await liveProxyStatuses()).map((s) => s.sessionId),
       listRows: listSessionRowsFromTask,
     })
       .then((r) => {
-        if (alive) setResolved({ ...r, resume: shouldResume(isNewRef.current, r) });
+        if (alive)
+          setResolved({ ...r, resume: shouldResume(isNewRef.current, r) });
       })
       .catch((e: unknown) => {
         if (alive) setError(e instanceof Error ? e.message : String(e));
@@ -486,7 +665,10 @@ function Resolving({ sessionId, cwd, isNew, tab, agent }: { sessionId: string; c
 
   if (error !== null) {
     return (
-      <Notice id="session-resolve-error" text={`Could not open this session: ${error}`}>
+      <Notice
+        id="session-resolve-error"
+        text={`Could not open this session: ${error}`}
+      >
         <BackButton />
       </Notice>
     );
@@ -494,7 +676,10 @@ function Resolving({ sessionId, cwd, isNew, tab, agent }: { sessionId: string; c
   if (resolved === null) {
     return (
       <Shell>
-        <div data-id="session-loading" style={{ padding: 32, color: v('muted') }}>
+        <div
+          data-id="session-loading"
+          style={{ padding: 32, color: v('muted') }}
+        >
           Opening session...
         </div>
       </Shell>
@@ -509,7 +694,9 @@ function Resolving({ sessionId, cwd, isNew, tab, agent }: { sessionId: string; c
       isNew={isNew}
       initialTab={tab}
       {...(agent !== undefined ? { agent } : {})}
-      {...(resolved.diskBytes !== undefined ? { diskBytes: resolved.diskBytes } : {})}
+      {...(resolved.diskBytes !== undefined
+        ? { diskBytes: resolved.diskBytes }
+        : {})}
       onReopen={() => {
         setAttempt((n) => n + 1);
       }}
@@ -522,24 +709,32 @@ function Resolving({ sessionId, cwd, isNew, tab, agent }: { sessionId: string; c
  * switch from the side panel mounts a new page, and the old one, fading out,
  * must keep showing (and owning) its own session.
  */
-export default function SessionPage(props: Record<string, unknown>): React.ReactElement {
+export default function SessionPage(
+  props: Record<string, unknown>,
+): React.ReactElement {
   const parsed = ParamsSchema.safeParse(props);
   if (!parsed.success) {
     return (
       <Frame sessionId={null}>
-      <Notice
-        id="session-bad-params"
-        text="This session link is missing its project folder, so it cannot be opened. Go back and open it from the list."
-      >
-        <BackButton />
-      </Notice>
+        <Notice
+          id="session-bad-params"
+          text="This session link is missing its project folder, so it cannot be opened. Go back and open it from the list."
+        >
+          <BackButton />
+        </Notice>
       </Frame>
     );
   }
   const { sessionId, cwd, new: isNew, tab, agent } = parsed.data;
   return (
     <Frame sessionId={sessionId}>
-      <Resolving sessionId={sessionId} cwd={cwd} isNew={isNew === '1'} tab={tab ?? 'chat'} {...(agent !== undefined ? { agent } : {})} />
+      <Resolving
+        sessionId={sessionId}
+        cwd={cwd}
+        isNew={isNew === '1'}
+        tab={tab ?? 'chat'}
+        {...(agent !== undefined ? { agent } : {})}
+      />
     </Frame>
   );
 }

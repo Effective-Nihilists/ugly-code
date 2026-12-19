@@ -74,7 +74,15 @@ export function usePhoneAccess(): {
   return { status, computer, failed, setStatus, setComputer };
 }
 
-function RenamePopup({ name, onCancel, onSave }: { name: string; onCancel: () => void; onSave: (name: string) => Promise<string | null> }): React.ReactElement {
+function RenamePopup({
+  name,
+  onCancel,
+  onSave,
+}: {
+  name: string;
+  onCancel: () => void;
+  onSave: (name: string) => Promise<string | null>;
+}): React.ReactElement {
   const mode = useHarnessMode();
   const [text, setText] = React.useState(name);
   const [error, setError] = React.useState<string | null>(null);
@@ -92,16 +100,48 @@ function RenamePopup({ name, onCancel, onSave }: { name: string; onCancel: () =>
     });
   };
   return (
-    <Modal title="Name this computer" onClose={onCancel} width={420} data-id="rename-computer-modal">
-      <div style={{ ...themeVars(mode), fontFamily: SANS, color: v('text'), display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div style={{ lineHeight: 1.45, color: v('muted') }}>Your phone lists your sessions under this name.</div>
-        <Input data-id="rename-computer-input" aria-label="Computer name" value={text} onChange={setText} />
-        {error !== null && <div style={{ color: v('del'), fontSize: 13.5 }}>{error}</div>}
+    <Modal
+      title="Name this computer"
+      onClose={onCancel}
+      width={420}
+      data-id="rename-computer-modal"
+    >
+      <div
+        style={{
+          ...themeVars(mode),
+          fontFamily: SANS,
+          color: v('text'),
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 14,
+        }}
+      >
+        <div style={{ lineHeight: 1.45, color: v('muted') }}>
+          Your phone lists your sessions under this name.
+        </div>
+        <Input
+          data-id="rename-computer-input"
+          aria-label="Computer name"
+          value={text}
+          onChange={setText}
+        />
+        {error !== null && (
+          <div style={{ color: v('del'), fontSize: 13.5 }}>{error}</div>
+        )}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-          <Button data-id="rename-computer-cancel" variant="ghost" onClick={onCancel}>
+          <Button
+            data-id="rename-computer-cancel"
+            variant="ghost"
+            onClick={onCancel}
+          >
             Cancel
           </Button>
-          <Button data-id="rename-computer-save" variant="primary" disabled={busy} onClick={save}>
+          <Button
+            data-id="rename-computer-save"
+            variant="primary"
+            disabled={busy}
+            onClick={save}
+          >
             Save
           </Button>
         </div>
@@ -113,10 +153,12 @@ function RenamePopup({ name, onCancel, onSave }: { name: string; onCancel: () =>
 function statusText(s: RemoteLinkStatus | null): string {
   if (s === null) return 'Checking phone access...';
   if (!s.enabled) {
-    if (s.reason === undefined || s.reason === 'Phone access is off.') return 'Phone access is off. Turn it on to answer and chat from your phone.';
+    if (s.reason === undefined || s.reason === 'Phone access is off.')
+      return 'Phone access is off. Turn it on to answer and chat from your phone.';
     return `Phone access is off: ${s.reason}`;
   }
-  if (s.connected && s.registered) return 'Phone access is on. Open code.ugly.bot on your phone, signed in, to answer and chat.';
+  if (s.connected && s.registered)
+    return 'Phone access is on. Open code.ugly.bot on your phone, signed in, to answer and chat.';
   return `Phone access: connecting${s.error !== undefined ? ` (${s.error})` : '...'}`;
 }
 
@@ -137,7 +179,11 @@ export function PhoneAccessSwitch({
     <>
       <Button
         data-id={id}
-        aria-label={on ? 'Phone access is on. Turn it off' : 'Phone access is off. Turn it on'}
+        aria-label={
+          on
+            ? 'Phone access is on. Turn it off'
+            : 'Phone access is off. Turn it on'
+        }
         variant="ghost"
         disabled={busy || status === null}
         style={{ height: 32 }}
@@ -156,7 +202,9 @@ export function PhoneAccessSwitch({
       >
         {on ? 'Phone access: On' : 'Phone access: Off'}
       </Button>
-      {error !== null && <span style={{ color: v('del'), fontSize: 13 }}>{error}</span>}
+      {error !== null && (
+        <span style={{ color: v('del'), fontSize: 13 }}>{error}</span>
+      )}
     </>
   );
 }
@@ -164,7 +212,13 @@ export function PhoneAccessSwitch({
 /** For the session menu: loads its own state. */
 export function PhoneAccessMenuItem(): React.ReactElement {
   const { status, setStatus } = usePhoneAccess();
-  return <PhoneAccessSwitch status={status} onChange={setStatus} id="menu-phone-access" />;
+  return (
+    <PhoneAccessSwitch
+      status={status}
+      onChange={setStatus}
+      id="menu-phone-access"
+    />
+  );
 }
 
 /** Phones asking to use this computer: needs-you cards, shown at the top of Home. */
@@ -180,20 +234,48 @@ export function PhoneRequests(): React.ReactElement | null {
     });
   };
   return (
-    <section aria-label="Phones asking to connect" data-id="phone-requests" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+    <section
+      aria-label="Phones asking to connect"
+      data-id="phone-requests"
+      style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+    >
       {requests.map((r) => (
         <div
           key={r.id}
           data-id={`phone-request-${r.id}`}
           role="group"
           aria-label={`Allow ${r.label} to use this computer?`}
-          style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '14px 16px 14px 20px', borderRadius: 18, background: v('warnSoft') }}
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 12,
+            padding: '14px 16px 14px 20px',
+            borderRadius: 18,
+            background: v('warnSoft'),
+          }}
         >
-          <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 5, background: v('warn') }} />
-          <span style={{ flex: '999 1 260px', minWidth: 0, fontSize: 14.5, lineHeight: 1.45 }}>
+          <span
+            aria-hidden="true"
+            style={{
+              width: 9,
+              height: 9,
+              borderRadius: 5,
+              background: v('warn'),
+            }}
+          />
+          <span
+            style={{
+              flex: '999 1 260px',
+              minWidth: 0,
+              fontSize: 14.5,
+              lineHeight: 1.45,
+            }}
+          >
             <b style={{ fontWeight: 600 }}>Allow this phone?</b>{' '}
             <span style={{ color: v('muted') }}>
-              {r.label} · asked {ago(r.at)}. It could read and answer your sessions here.
+              {r.label} · asked {ago(r.at)}. It could read and answer your
+              sessions here.
             </span>
           </span>
           <Button
@@ -219,7 +301,10 @@ export function PhoneRequests(): React.ReactElement | null {
         </div>
       ))}
       {error !== null && (
-        <div data-id="phone-request-error" style={{ color: v('del'), fontSize: 13.5 }}>
+        <div
+          data-id="phone-request-error"
+          style={{ color: v('del'), fontSize: 13.5 }}
+        >
           {error}
         </div>
       )}
@@ -266,13 +351,38 @@ export function PhoneAccessRow(): React.ReactElement | null {
   const ok = status?.enabled === true && status.connected && status.registered;
   const phones = status?.phones ?? [];
   return (
-    <div data-id="phone-access" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, fontSize: 13.5, color: v('muted') }}>
-        <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: ok ? v('ok') : v('line') }} />
-        <span data-id="phone-access-status" style={{ flex: '1 1 260px', minWidth: 0 }}>
+    <div
+      data-id="phone-access"
+      style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: 10,
+          fontSize: 13.5,
+          color: v('muted'),
+        }}
+      >
+        <span
+          aria-hidden="true"
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: 4,
+            background: ok ? v('ok') : v('line'),
+          }}
+        />
+        <span
+          data-id="phone-access-status"
+          style={{ flex: '1 1 260px', minWidth: 0 }}
+        >
           {computer !== null && (
             <>
-              <b style={{ color: v('text'), fontWeight: 600 }}>{computer.name}</b>
+              <b style={{ color: v('text'), fontWeight: 600 }}>
+                {computer.name}
+              </b>
               {' · '}
             </>
           )}
@@ -280,18 +390,39 @@ export function PhoneAccessRow(): React.ReactElement | null {
         </span>
         <PhoneAccessSwitch status={status} onChange={setStatus} />
         {computer !== null && (
-          <Button data-id="rename-computer" variant="ghost" onClick={rename} style={{ height: 32 }}>
+          <Button
+            data-id="rename-computer"
+            variant="ghost"
+            onClick={rename}
+            style={{ height: 32 }}
+          >
             Rename
           </Button>
         )}
       </div>
       {phones.length > 0 && (
-        <div data-id="phone-list" style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13.5, color: v('muted') }}>
+        <div
+          data-id="phone-list"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+            fontSize: 13.5,
+            color: v('muted'),
+          }}
+        >
           <span>Phones</span>
           {phones.map((p) => (
-            <div key={p.id} data-id={`phone-${p.id}`} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div
+              key={p.id}
+              data-id={`phone-${p.id}`}
+              style={{ display: 'flex', alignItems: 'center', gap: 10 }}
+            >
               <span style={{ flex: 1, minWidth: 0, color: v('text') }}>
-                {p.label} <span style={{ color: v('muted') }}>· allowed {ago(p.addedAt)}</span>
+                {p.label}{' '}
+                <span style={{ color: v('muted') }}>
+                  · allowed {ago(p.addedAt)}
+                </span>
               </span>
               <Button
                 data-id="phone-remove"
@@ -309,7 +440,10 @@ export function PhoneAccessRow(): React.ReactElement | null {
         </div>
       )}
       {error !== null && (
-        <div data-id="phone-access-error" style={{ color: v('del'), fontSize: 13.5 }}>
+        <div
+          data-id="phone-access-error"
+          style={{ color: v('del'), fontSize: 13.5 }}
+        >
           {error}
         </div>
       )}

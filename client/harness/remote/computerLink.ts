@@ -10,16 +10,40 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
 import { native } from 'ugly-app/native';
 import { repoName } from '../../../shared/harness/paths';
-import { relayOriginAllowed, type RemoteSessionRow } from '../../../shared/harness/remote';
-import { ProxyEventSchema, StatusSchema } from '../../../shared/harness/schemas';
+import {
+  relayOriginAllowed,
+  type RemoteSessionRow,
+} from '../../../shared/harness/remote';
+import {
+  ProxyEventSchema,
+  StatusSchema,
+} from '../../../shared/harness/schemas';
 import type { ProxyState, SessionRow } from '../../../shared/harness/types';
 import { detectClaudeCli } from '../../studio/agent/claudeCliDetect';
 import { openProxy, proxyTaskId } from '../proxy/proxyClient';
 import { z } from 'zod';
-import { loadOrCreateComputer, renameComputer, renewComputerId, type Computer, type ComputerFs } from './computerIdentity';
+import {
+  loadOrCreateComputer,
+  renameComputer,
+  renewComputerId,
+  type Computer,
+  type ComputerFs,
+} from './computerIdentity';
 import { createRelayLink, nodeWsFactory, type RelayLink } from './relayLink';
-import { createRemoteHost, type HostTasks, type RemoteHost } from './remoteHost';
-import { checkAccount, createPairing, createRemoteSettings, type Pairing, type PairRequest, type Phone, type RemoteSettings } from './remoteSettings';
+import {
+  createRemoteHost,
+  type HostTasks,
+  type RemoteHost,
+} from './remoteHost';
+import {
+  checkAccount,
+  createPairing,
+  createRemoteSettings,
+  type Pairing,
+  type PairRequest,
+  type Phone,
+  type RemoteSettings,
+} from './remoteSettings';
 
 const TICK_MS = 3000;
 /** Re-check the token's account this often (and on every reconnect). */
@@ -59,7 +83,11 @@ export interface LiveStatus {
 }
 
 /** Home rows for a phone: newest first, status from our own live proxies. */
-export function remoteRows(rows: SessionRow[], live: LiveStatus[], max = MAX_ROWS): RemoteSessionRow[] {
+export function remoteRows(
+  rows: SessionRow[],
+  live: LiveStatus[],
+  max = MAX_ROWS,
+): RemoteSessionRow[] {
   const byId = new Map(live.map((s) => [s.sessionId, s]));
   return [...rows]
     .filter((r) => /^[A-Za-z0-9_-]{1,80}$/.test(r.sessionId))
@@ -68,8 +96,21 @@ export function remoteRows(rows: SessionRow[], live: LiveStatus[], max = MAX_ROW
     .map((r) => {
       const s = byId.get(r.sessionId);
       const status: RemoteSessionRow['status'] =
-        s === undefined ? 'not_running' : s.pending > 0 ? 'needs_you' : s.state === 'running' ? 'working' : 'idle';
-      return { sessionId: r.sessionId, title: r.title, repo: repoName(r.cwd), lastActive: r.lastActive, status, pending: s?.pending ?? 0 };
+        s === undefined
+          ? 'not_running'
+          : s.pending > 0
+            ? 'needs_you'
+            : s.state === 'running'
+              ? 'working'
+              : 'idle';
+      return {
+        sessionId: r.sessionId,
+        title: r.title,
+        repo: repoName(r.cwd),
+        lastActive: r.lastActive,
+        status,
+        pending: s?.pending ?? 0,
+      };
     });
 }
 
@@ -105,10 +146,12 @@ export function startComputerLink(o: {
 }): ComputerLinkHandle {
   const home = homedir();
   let current: Computer | null = null;
-  const computerP = loadOrCreateComputer(fs, home, hostname(), random8).then((c) => {
-    current = c;
-    return c;
-  });
+  const computerP = loadOrCreateComputer(fs, home, hostname(), random8).then(
+    (c) => {
+      current = c;
+      return c;
+    },
+  );
   const settingsP: Promise<RemoteSettings> = createRemoteSettings(fs, home);
   let pairing: Pairing | null = null;
   const pairingP = settingsP.then((s) => {
@@ -127,19 +170,25 @@ export function startComputerLink(o: {
   let verifying = false;
 
   const missing = (): string | undefined => {
-    if (o.origin === undefined || o.origin === '') return 'This copy of the index task was started without the app origin.';
-    if (!relayOriginAllowed(o.origin)) return 'Phone access only connects to code.ugly.bot or a local dev server.';
-    if (o.token === undefined || o.token === '') return 'Ugly Studio did not give the task a sign-in token.';
+    if (o.origin === undefined || o.origin === '')
+      return 'This copy of the index task was started without the app origin.';
+    if (!relayOriginAllowed(o.origin))
+      return 'Phone access only connects to code.ugly.bot or a local dev server.';
+    if (o.token === undefined || o.token === '')
+      return 'Ugly Studio did not give the task a sign-in token.';
     return undefined;
   };
 
   const prefix = 'harness:claude:';
   const liveSessions = async (): Promise<string[]> =>
-    (await native.task.enum()).filter((t) => t.status === 'running' && t.id.startsWith(prefix)).map((t) => t.id.slice(prefix.length));
+    (await native.task.enum())
+      .filter((t) => t.status === 'running' && t.id.startsWith(prefix))
+      .map((t) => t.id.slice(prefix.length));
 
   const tasks: HostTasks = {
     liveSessions,
-    call: (sessionId, method, payload) => native.task.call(proxyTaskId('claude', sessionId), method, payload),
+    call: (sessionId, method, payload) =>
+      native.task.call(proxyTaskId('claude', sessionId), method, payload),
     listen: (sessionId, cb) =>
       native.task.listen(proxyTaskId('claude', sessionId), (event, data) => {
         if (event !== 'proxy') return;
@@ -147,10 +196,14 @@ export function startComputerLink(o: {
         if (r.success) cb(r.data);
       }),
     async start(sessionId) {
-      const row = (await o.listSessionRows([])).find((r) => r.sessionId === sessionId);
-      if (!row || row.cwd === '') throw new Error('That session is not on this computer.');
+      const row = (await o.listSessionRows([])).find(
+        (r) => r.sessionId === sessionId,
+      );
+      if (!row || row.cwd === '')
+        throw new Error('That session is not on this computer.');
       const claudePath = await detectClaudeCli(row.cwd);
-      if (claudePath === null) throw new Error('Claude Code was not found on this computer.');
+      if (claudePath === null)
+        throw new Error('Claude Code was not found on this computer.');
       await openProxy({ sessionId, cwd: row.cwd, resume: true, claudePath });
     },
   };
@@ -160,8 +213,12 @@ export function startComputerLink(o: {
     const all = await Promise.all(
       ids.map(async (sessionId) => {
         try {
-          const r = StatusSchema.safeParse(await native.task.call(proxyTaskId('claude', sessionId), 'status'));
-          return r.success ? { sessionId, state: r.data.state, pending: r.data.pending } : null;
+          const r = StatusSchema.safeParse(
+            await native.task.call(proxyTaskId('claude', sessionId), 'status'),
+          );
+          return r.success
+            ? { sessionId, state: r.data.state, pending: r.data.pending }
+            : null;
         } catch {
           return null;
         }
@@ -218,7 +275,10 @@ export function startComputerLink(o: {
           pairing: p,
           async listRows() {
             const live = await liveStatuses();
-            return remoteRows(await o.listSessionRows(live.map((s) => s.sessionId)), live);
+            return remoteRows(
+              await o.listSessionRows(live.map((s) => s.sessionId)),
+              live,
+            );
           },
           now: () => Date.now(),
         });
@@ -231,7 +291,8 @@ export function startComputerLink(o: {
 
   const tick = async (l: RelayLink): Promise<void> => {
     if (link !== l) return;
-    if (l.state() === 'open' && Date.now() - lastVerify > VERIFY_EVERY_MS) await verify(l);
+    if (l.state() === 'open' && Date.now() - lastVerify > VERIFY_EVERY_MS)
+      await verify(l);
     const h = host;
     if (h === null) return;
     // Our id belongs to another account (a reinstall elsewhere, a copied file): take a new one.
@@ -252,7 +313,12 @@ export function startComputerLink(o: {
     stopReason = undefined;
     signedOut = false;
     lastVerify = 0;
-    const l = createRelayLink({ origin: o.origin, token: o.token, ws: nodeWsFactory(), fetch: globalThis.fetch.bind(globalThis) });
+    const l = createRelayLink({
+      origin: o.origin,
+      token: o.token,
+      ws: nodeWsFactory(),
+      fetch: globalThis.fetch.bind(globalThis),
+    });
     link = l;
     // On every (re)connect: check the token's account before serving anything.
     l.onOpen(() => {
@@ -273,7 +339,11 @@ export function startComputerLink(o: {
   });
 
   const status = (): LinkStatus => {
-    const s = host?.status() ?? { connected: link?.state() === 'open', registered: false, watching: 0 };
+    const s = host?.status() ?? {
+      connected: link?.state() === 'open',
+      registered: false,
+      watching: 0,
+    };
     const p = pairing;
     return {
       enabled: link !== null,

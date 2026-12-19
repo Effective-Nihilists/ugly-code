@@ -29,7 +29,9 @@ const USAGE_BLOCK = /<usage>([\s\S]*?)<\/usage>/;
 
 function num(block: string, key: string): number | undefined {
   // Two spellings: `<tool_uses>26</tool_uses>` and `tool_uses: 26`.
-  const m = new RegExp(`<${key}>(\\d+)</${key}>|(?:^|\\n)\\s*${key}:\\s*(\\d+)`).exec(block);
+  const m = new RegExp(
+    `<${key}>(\\d+)</${key}>|(?:^|\\n)\\s*${key}:\\s*(\\d+)`,
+  ).exec(block);
   const v = m?.[1] ?? m?.[2];
   return v === undefined ? undefined : Number(v);
 }
@@ -39,7 +41,10 @@ function usageOf(text: string): { toolUses?: number; durationMs?: number } {
   if (block === undefined) return {};
   const toolUses = num(block, 'tool_uses');
   const durationMs = num(block, 'duration_ms');
-  return { ...(toolUses !== undefined ? { toolUses } : {}), ...(durationMs !== undefined ? { durationMs } : {}) };
+  return {
+    ...(toolUses !== undefined ? { toolUses } : {}),
+    ...(durationMs !== undefined ? { durationMs } : {}),
+  };
 }
 
 export function capReport(text: string): string {
@@ -50,14 +55,21 @@ export function capReport(text: string): string {
 export function parseAgentToolResult(text: string): AgentToolResult {
   const agentId = AGENT_ID.exec(text)?.[1];
   const base = agentId !== undefined ? { agentId } : {};
-  if (text.trimStart().startsWith('Async agent launched')) return { launched: true, ...base };
+  if (text.trimStart().startsWith('Async agent launched'))
+    return { launched: true, ...base };
   let body = text;
   // "[Subagent hand-back] ..." is one framing line before the report.
-  if (body.trimStart().startsWith('[Subagent hand-back]')) body = body.trimStart().replace(/^[^\n]*\n?/, '');
+  if (body.trimStart().startsWith('[Subagent hand-back]'))
+    body = body.trimStart().replace(/^[^\n]*\n?/, '');
   const cut = body.search(/(?:^|\n)agentId: |<usage>/);
   if (cut >= 0) body = body.slice(0, cut);
   const report = capReport(body);
-  return { launched: false, ...base, ...(report !== '' ? { report } : {}), ...usageOf(text) };
+  return {
+    launched: false,
+    ...base,
+    ...(report !== '' ? { report } : {}),
+    ...usageOf(text),
+  };
 }
 
 function tag(text: string, name: string): string | undefined {
@@ -82,15 +94,24 @@ export function parseTaskNotification(text: string): TaskNotification | null {
   const toolUseId = tag(t, 'tool-use-id')?.trim();
   const rawStatus = tag(t, 'status')?.trim();
   const summary = tag(t, 'summary') ?? '';
-  const status = rawStatus !== undefined ? notificationStatus(rawStatus) : /\bis working again\b/.test(summary) ? 'running' : null;
-  const taskIds = [...t.matchAll(/<task-id>([\s\S]*?)<\/task-id>/g)].map((m) => m[1].trim()).filter((x) => x !== '');
+  const status =
+    rawStatus !== undefined
+      ? notificationStatus(rawStatus)
+      : /\bis working again\b/.test(summary)
+        ? 'running'
+        : null;
+  const taskIds = [...t.matchAll(/<task-id>([\s\S]*?)<\/task-id>/g)]
+    .map((m) => m[1].trim())
+    .filter((x) => x !== '');
   if (status === null || (taskIds.length === 0 && !toolUseId)) return null;
   const result = tag(t, 'result');
   return {
     taskIds,
     ...(toolUseId ? { toolUseId } : {}),
     status,
-    ...(result !== undefined && result.trim() !== '' ? { result: capReport(result) } : {}),
+    ...(result !== undefined && result.trim() !== ''
+      ? { result: capReport(result) }
+      : {}),
     ...usageOf(t),
   };
 }

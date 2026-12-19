@@ -5,21 +5,38 @@ import { createLimiter } from '../../../client/harness/native/limiter';
 describe('confirmedMatches (what LinkedText stats)', () => {
   it('never stats /etc/passwd, ../x.ts or ~/.ssh/id_rsa', async () => {
     const exists = vi.fn().mockResolvedValue(true);
-    const r = await confirmedMatches('read /etc/passwd, ../x.ts and ~/.ssh/id_rsa', '/w/repo', exists);
+    const r = await confirmedMatches(
+      'read /etc/passwd, ../x.ts and ~/.ssh/id_rsa',
+      '/w/repo',
+      exists,
+    );
     expect(r).toEqual([]);
     expect(exists).not.toHaveBeenCalled();
   });
 
   it('stats and returns paths inside cwd only', async () => {
-    const exists = vi.fn().mockImplementation((p: string) => Promise.resolve(p !== '/w/repo/gone.ts'));
-    const r = await confirmedMatches('see src/a.ts, gone.ts and /etc/hosts.txt', '/w/repo', exists);
+    const exists = vi
+      .fn()
+      .mockImplementation((p: string) =>
+        Promise.resolve(p !== '/w/repo/gone.ts'),
+      );
+    const r = await confirmedMatches(
+      'see src/a.ts, gone.ts and /etc/hosts.txt',
+      '/w/repo',
+      exists,
+    );
     expect(r.map((m) => m.abs)).toEqual(['/w/repo/src/a.ts']);
-    expect(exists.mock.calls.map((c) => c[0])).toEqual(['/w/repo/src/a.ts', '/w/repo/gone.ts']);
+    expect(exists.mock.calls.map((c) => c[0])).toEqual([
+      '/w/repo/src/a.ts',
+      '/w/repo/gone.ts',
+    ]);
   });
 
   it('does not escape cwd through a traversal inside the path', async () => {
     const exists = vi.fn().mockResolvedValue(true);
-    expect(await confirmedMatches('src/../../x.ts', '/w/repo', exists)).toEqual([]);
+    expect(await confirmedMatches('src/../../x.ts', '/w/repo', exists)).toEqual(
+      [],
+    );
     expect(exists).not.toHaveBeenCalled();
   });
 });
@@ -27,10 +44,17 @@ describe('confirmedMatches (what LinkedText stats)', () => {
 describe('fileExists negative cache', () => {
   it('caches hits, and forgets misses after expireMissing', async () => {
     vi.resetModules();
-    const stat = vi.fn().mockImplementation((p: string) =>
-      p === '/a' ? Promise.resolve({ isFile: true }) : Promise.reject(new Error('ENOENT')),
-    );
-    vi.doMock('ugly-app/native', () => ({ native: { fs: { stat } }, isNativeAvailable: () => true }));
+    const stat = vi
+      .fn()
+      .mockImplementation((p: string) =>
+        p === '/a'
+          ? Promise.resolve({ isFile: true })
+          : Promise.reject(new Error('ENOENT')),
+      );
+    vi.doMock('ugly-app/native', () => ({
+      native: { fs: { stat } },
+      isNativeAvailable: () => true,
+    }));
     const m = await import('../../../client/harness/native/fileExists');
     expect(await m.fileExists('/a')).toBe(true);
     expect(await m.fileExists('/a')).toBe(true);
@@ -47,7 +71,10 @@ describe('fileExists negative cache', () => {
   it('says no without asking when there is no native bridge (the phone)', async () => {
     vi.resetModules();
     const stat = vi.fn();
-    vi.doMock('ugly-app/native', () => ({ native: { fs: { stat } }, isNativeAvailable: () => false }));
+    vi.doMock('ugly-app/native', () => ({
+      native: { fs: { stat } },
+      isNativeAvailable: () => false,
+    }));
     const m = await import('../../../client/harness/native/fileExists');
     expect(await m.fileExists('/a')).toBe(false);
     expect(stat).not.toHaveBeenCalled();

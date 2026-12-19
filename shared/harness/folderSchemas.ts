@@ -2,8 +2,12 @@
 // (homeDir, pickerStart, setLastFolder, listDir, findRepos). Both sides safeParse.
 import { z } from 'zod';
 
-export const PathPayloadSchema = z.object({ path: z.string().min(1).max(4096) });
-export const FindReposPayloadSchema = z.object({ refresh: z.boolean().optional() }).optional();
+export const PathPayloadSchema = z.object({
+  path: z.string().min(1).max(4096),
+});
+export const FindReposPayloadSchema = z
+  .object({ refresh: z.boolean().optional() })
+  .optional();
 
 export const HomeDirReplySchema = z.object({ home: z.string() });
 
@@ -53,7 +57,12 @@ export const NewSessionStateSchema = z.object({
     .object({
       at: z.number(),
       repos: z.array(
-        z.object({ path: z.string(), name: z.string(), branch: z.string().optional(), mtime: z.number() }),
+        z.object({
+          path: z.string(),
+          name: z.string(),
+          branch: z.string().optional(),
+          mtime: z.number(),
+        }),
       ),
     })
     .optional(),

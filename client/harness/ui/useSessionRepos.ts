@@ -5,9 +5,16 @@
 import React from 'react';
 import { findSessionRepos, type SessionReposInfo } from '../index/indexClient';
 
-export function useSessionRepos(cwd: string, paths: string[], refresh: number): SessionReposInfo | null {
+export function useSessionRepos(
+  cwd: string,
+  paths: string[],
+  refresh: number,
+): SessionReposInfo | null {
   const [repos, setRepos] = React.useState<SessionReposInfo | null>(null);
-  const key = React.useMemo(() => [...new Set(paths)].sort().join('\n'), [paths]);
+  const key = React.useMemo(
+    () => [...new Set(paths)].sort().join('\n'),
+    [paths],
+  );
   React.useEffect(() => {
     let alive = true;
     findSessionRepos(cwd, key === '' ? [] : key.split('\n'))

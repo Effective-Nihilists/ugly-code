@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { shouldApplyReload } from '../../../client/harness/native/reloadDecision';
 
-const base = { dirtyNow: false, selectedNow: '/w/a.ts', requestedPath: '/w/a.ts', diskChanged: true };
+const base = {
+  dirtyNow: false,
+  selectedNow: '/w/a.ts',
+  requestedPath: '/w/a.ts',
+  diskChanged: true,
+};
 
 describe('shouldApplyReload', () => {
   it('applies a changed file to a clean buffer', () => {
@@ -13,10 +18,14 @@ describe('shouldApplyReload', () => {
   it('skips a result that arrives after another file was opened', () => {
     expect(shouldApplyReload({ ...base, selectedNow: '/w/b.ts' })).toBe('skip');
     expect(shouldApplyReload({ ...base, selectedNow: null })).toBe('skip');
-    expect(shouldApplyReload({ ...base, selectedNow: '/w/b.ts', dirtyNow: true })).toBe('skip');
+    expect(
+      shouldApplyReload({ ...base, selectedNow: '/w/b.ts', dirtyNow: true }),
+    ).toBe('skip');
   });
   it('does nothing when the disk did not change', () => {
     expect(shouldApplyReload({ ...base, diskChanged: false })).toBe('skip');
-    expect(shouldApplyReload({ ...base, diskChanged: false, dirtyNow: true })).toBe('skip');
+    expect(
+      shouldApplyReload({ ...base, diskChanged: false, dirtyNow: true }),
+    ).toBe('skip');
   });
 });

@@ -4,7 +4,11 @@
 // out as `POST /api/<name>`. Both carry the user's session token only as the
 // `auth_token` cookie header and in the socket's `auth` frame: never in a URL.
 import { z } from 'zod';
-import { RELAY_TAG, RelayFrameSchema, type RelayFrame } from '../../../shared/harness/remote';
+import {
+  RELAY_TAG,
+  RelayFrameSchema,
+  type RelayFrame,
+} from '../../../shared/harness/remote';
 
 export interface WsLike {
   readonly readyState: number;
@@ -15,7 +19,10 @@ export interface WsLike {
 }
 
 /** Opens a WebSocket with request headers (Node 22's global WebSocket accepts `{ headers }`). */
-export type WsFactory = (url: string, headers: Record<string, string>) => WsLike;
+export type WsFactory = (
+  url: string,
+  headers: Record<string, string>,
+) => WsLike;
 
 export type LinkState = 'connecting' | 'open' | 'closed';
 
@@ -34,8 +41,14 @@ const OPEN = 1;
 const PING_MS = 25_000;
 const MAX_BACKOFF_MS = 30_000;
 
-const ServerFrameSchema = z.object({ type: z.string(), data: z.unknown().optional() });
-const ApiReplySchema = z.object({ result: z.unknown().optional(), error: z.string().optional() });
+const ServerFrameSchema = z.object({
+  type: z.string(),
+  data: z.unknown().optional(),
+});
+const ApiReplySchema = z.object({
+  result: z.unknown().optional(),
+  error: z.string().optional(),
+});
 
 export function wsUrlFor(origin: string): string {
   const u = new URL(origin);
@@ -52,9 +65,11 @@ export function createRelayLink(o: {
   fetch: typeof fetch;
   log?: (message: string) => void;
 }): RelayLink {
-  const log = o.log ?? ((m: string): void => {
-    console.warn(m);
-  });
+  const log =
+    o.log ??
+    ((m: string): void => {
+      console.warn(m);
+    });
   const frameCbs = new Set<(f: RelayFrame) => void>();
   const openCbs = new Set<() => void>();
   const cookie = `auth_token=${o.token}`;
@@ -79,7 +94,8 @@ export function createRelayLink(o: {
     if (msg.data.type !== 'pushNotification') return;
     const d = msg.data.data;
     // Other pushes for this user are not ours; only tagged frames are parsed.
-    if (typeof d !== 'object' || d === null || !('r' in d) || d.r !== RELAY_TAG) return;
+    if (typeof d !== 'object' || d === null || !('r' in d) || d.r !== RELAY_TAG)
+      return;
     const f = RelayFrameSchema.safeParse(d);
     if (!f.success) {
       log(`remote link: dropped a malformed relay frame: ${f.error.message}`);
@@ -95,7 +111,9 @@ export function createRelayLink(o: {
     try {
       sock = o.ws(wsUrlFor(o.origin), { Cookie: cookie });
     } catch (e) {
-      log(`remote link: could not open the socket: ${e instanceof Error ? e.message : String(e)}`);
+      log(
+        `remote link: could not open the socket: ${e instanceof Error ? e.message : String(e)}`,
+      );
       scheduleRetry();
       return;
     }
@@ -103,9 +121,16 @@ export function createRelayLink(o: {
     sock.addEventListener('open', () => {
       if (ws !== sock) return;
       state = 'open';
-      sock.send(JSON.stringify({ id: 'auth', type: 'auth', payload: { token: o.token } }));
+      sock.send(
+        JSON.stringify({
+          id: 'auth',
+          type: 'auth',
+          payload: { token: o.token },
+        }),
+      );
       ping = setInterval(() => {
-        if (sock.readyState === OPEN) sock.send(JSON.stringify({ type: 'ping', data: {} }));
+        if (sock.readyState === OPEN)
+          sock.send(JSON.stringify({ type: 'ping', data: {} }));
       }, PING_MS);
       for (const cb of openCbs) cb();
     });
@@ -140,12 +165,15 @@ export function createRelayLink(o: {
     async post(name, input) {
       const res = await o.fetch(`${o.origin.replace(/\/$/, '')}/api/${name}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Cookie: cookie },
+        headers: { 'Content-Type': 'application/json', 'Cookie': cookie },
         body: JSON.stringify({ input }),
       });
-      const parsed = ApiReplySchema.safeParse(await res.json().catch(() => ({})));
+      const parsed = ApiReplySchema.safeParse(
+        await res.json().catch(() => ({})),
+      );
       const body = parsed.success ? parsed.data : {};
-      if (!res.ok || body.error !== undefined) throw new Error(body.error ?? `${name} failed (${res.status})`);
+      if (!res.ok || body.error !== undefined)
+        throw new Error(body.error ?? `${name} failed (${res.status})`);
       return body.result;
     },
     onFrame(cb) {
@@ -171,6 +199,9 @@ export function createRelayLink(o: {
 /** The real factory for a Node task: Node 22's global WebSocket takes `{ headers }`. */
 export function nodeWsFactory(): WsFactory {
   // The DOM typing of WebSocket has no init object; Node's (undici) constructor does.
-  const Ctor = globalThis.WebSocket as unknown as new (url: string, init: { headers: Record<string, string> }) => WsLike;
+  const Ctor = globalThis.WebSocket as unknown as new (
+    url: string,
+    init: { headers: Record<string, string> },
+  ) => WsLike;
   return (url, headers) => new Ctor(url, { headers });
 }

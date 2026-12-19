@@ -38,8 +38,12 @@ export function SessionMenu({
   const [fallback, setFallback] = React.useState<string | null>(null);
   const [confirming, setConfirming] = React.useState(false);
   const [confirmStop, setConfirmStop] = React.useState(false);
-  const [recoveries, setRecoveries] = React.useState<RecoveryPoint[] | null>(null);
-  const [confirmRestore, setConfirmRestore] = React.useState<string | null>(null);
+  const [recoveries, setRecoveries] = React.useState<RecoveryPoint[] | null>(
+    null,
+  );
+  const [confirmRestore, setConfirmRestore] = React.useState<string | null>(
+    null,
+  );
 
   React.useEffect(() => {
     let alive = true;
@@ -99,7 +103,16 @@ export function SessionMenu({
   };
   return (
     <Modal title="Session" onClose={onClose} width={340} data-id="session-menu">
-      <div style={{ ...themeVars(mode), fontFamily: SANS, color: v('text'), display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div
+        style={{
+          ...themeVars(mode),
+          fontFamily: SANS,
+          color: v('text'),
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 8,
+        }}
+      >
         <span style={{ fontSize: 12.5, color: v('muted') }}>Model</span>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {MODELS.map((m) => (
@@ -126,9 +139,13 @@ export function SessionMenu({
           Interrupt
         </Button>
         {confirming ? (
-          <div data-id="terminal-confirm" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div
+            data-id="terminal-confirm"
+            style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+          >
             <div style={{ fontSize: 13.5, lineHeight: 1.45 }}>
-              Claude is still working. Stop this turn and continue in a terminal?
+              Claude is still working. Stop this turn and continue in a
+              terminal?
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <Button
@@ -164,8 +181,13 @@ export function SessionMenu({
           </Button>
         )}
         {confirmStop ? (
-          <div data-id="stop-confirm" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <div style={{ fontSize: 13.5, lineHeight: 1.45 }}>Claude is still working. Stop this turn and end the session here?</div>
+          <div
+            data-id="stop-confirm"
+            style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+          >
+            <div style={{ fontSize: 13.5, lineHeight: 1.45 }}>
+              Claude is still working. Stop this turn and end the session here?
+            </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <Button data-id="stop-confirm-yes" variant="error" onClick={stop}>
                 Stop session
@@ -195,10 +217,23 @@ export function SessionMenu({
         )}
         <PhoneAccessMenuItem />
         {recoveries !== null && recoveries.length > 0 && (
-          <div data-id="menu-recoveries" style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 6 }}>
-            <span style={{ fontSize: 12.5, color: v('muted') }}>Restore what Undo replaced</span>
+          <div
+            data-id="menu-recoveries"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+              paddingTop: 6,
+            }}
+          >
+            <span style={{ fontSize: 12.5, color: v('muted') }}>
+              Restore what Undo replaced
+            </span>
             {recoveries.slice(0, 5).map((r) => (
-              <div key={r.ref} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div
+                key={r.ref}
+                style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+              >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span style={{ flex: 1, minWidth: 0, fontSize: 13 }}>
                     {`${r.kind === 'undo' ? `Before undo of turn ${r.turn ?? '?'}` : 'Before a restore'}, ${new Date(r.at).toLocaleTimeString()}, ${r.paths.length} ${r.paths.length === 1 ? 'file' : 'files'}`}
@@ -215,7 +250,10 @@ export function SessionMenu({
                   </Button>
                 </div>
                 {confirmRestore === r.ref && (
-                  <div data-id="restore-confirm" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div
+                    data-id="restore-confirm"
+                    style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+                  >
                     <div style={{ fontSize: 13, lineHeight: 1.45 }}>
                       {`Put these files back as they were then? Their current version is saved first. ${r.paths.join(', ')}`}
                     </div>
@@ -246,12 +284,26 @@ export function SessionMenu({
           </div>
         )}
         {note !== null && (
-          <div data-id="menu-note" style={{ fontSize: 13, color: v('muted'), lineHeight: 1.4 }}>
+          <div
+            data-id="menu-note"
+            style={{ fontSize: 13, color: v('muted'), lineHeight: 1.4 }}
+          >
             {note}
           </div>
         )}
         {fallback !== null && (
-          <div data-id="menu-command" style={{ fontFamily: MONO, fontSize: 12.5, background: v('raised'), borderRadius: 10, padding: '10px 12px', userSelect: 'all', wordBreak: 'break-all' }}>
+          <div
+            data-id="menu-command"
+            style={{
+              fontFamily: MONO,
+              fontSize: 12.5,
+              background: v('raised'),
+              borderRadius: 10,
+              padding: '10px 12px',
+              userSelect: 'all',
+              wordBreak: 'break-all',
+            }}
+          >
             {fallback}
           </div>
         )}

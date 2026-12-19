@@ -4,7 +4,13 @@ import React from 'react';
 import { MONO, SANS, themeVars, useHarnessMode, v } from '../ui/theme';
 import type { RemoteSessionRow } from '../../../shared/harness/remote';
 
-export function PhoneShell({ id, children }: { id: string; children: React.ReactNode }): React.ReactElement {
+export function PhoneShell({
+  id,
+  children,
+}: {
+  id: string;
+  children: React.ReactNode;
+}): React.ReactElement {
   const mode = useHarnessMode();
   return (
     <div
@@ -37,7 +43,13 @@ const LABEL: Record<RemoteSessionRow['status'], string> = {
   not_running: 'Not running',
 };
 
-export function StatusPill({ status, id }: { status: RemoteSessionRow['status']; id?: string }): React.ReactElement {
+export function StatusPill({
+  status,
+  id,
+}: {
+  status: RemoteSessionRow['status'];
+  id?: string;
+}): React.ReactElement {
   const amber = status === 'needs_you';
   return (
     <span
@@ -48,8 +60,16 @@ export function StatusPill({ status, id }: { status: RemoteSessionRow['status'];
         fontWeight: 600,
         padding: '3px 10px',
         borderRadius: 999,
-        background: amber ? v('warnSoft') : status === 'working' ? v('accentSoft') : v('raised'),
-        color: amber ? v('warn') : status === 'working' ? v('accent') : v('muted'),
+        background: amber
+          ? v('warnSoft')
+          : status === 'working'
+            ? v('accentSoft')
+            : v('raised'),
+        color: amber
+          ? v('warn')
+          : status === 'working'
+            ? v('accent')
+            : v('muted'),
         whiteSpace: 'nowrap',
       }}
     >
@@ -58,7 +78,15 @@ export function StatusPill({ status, id }: { status: RemoteSessionRow['status'];
   );
 }
 
-export function Note({ id, children, tone = 'muted' }: { id: string; children: React.ReactNode; tone?: 'muted' | 'del' }): React.ReactElement {
+export function Note({
+  id,
+  children,
+  tone = 'muted',
+}: {
+  id: string;
+  children: React.ReactNode;
+  tone?: 'muted' | 'del';
+}): React.ReactElement {
   return (
     <div data-id={id} style={{ fontSize: 15, lineHeight: 1.5, color: v(tone) }}>
       {children}

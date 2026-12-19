@@ -258,7 +258,10 @@ const app = createApp(
           // The subject the framework's sendPush uses: every socket of this user, on any server.
           natsPublish(`push.${userId}`, frame);
         } catch (e) {
-          console.error('[remote] relay frame not delivered (is NATS_URL set?)', e instanceof Error ? e.message : String(e));
+          console.error(
+            '[remote] relay frame not delivered (is NATS_URL set?)',
+            e instanceof Error ? e.message : String(e),
+          );
         }
         return null;
       },
@@ -271,12 +274,18 @@ const app = createApp(
             // A pairing prompt opens Home; a waiting session opens that session.
             ...(t.sessionId === undefined
               ? { page: '' as const, query: {} }
-              : { page: ':computerId/:sessionId' as const, query: { computerId: t.computerId, sessionId: t.sessionId } }),
+              : {
+                  page: ':computerId/:sessionId' as const,
+                  query: { computerId: t.computerId, sessionId: t.sessionId },
+                }),
             requireAuth: true,
           });
           return r.sent;
         } catch (e) {
-          console.error('[remote] push failed', e instanceof Error ? e.message : String(e));
+          console.error(
+            '[remote] push failed',
+            e instanceof Error ? e.message : String(e),
+          );
           return false;
         }
       },

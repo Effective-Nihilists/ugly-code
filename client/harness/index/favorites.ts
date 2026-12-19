@@ -18,10 +18,15 @@ export function favoritesPath(home: string): string {
 }
 
 function isMissing(e: unknown): boolean {
-  return typeof e === 'object' && e !== null && 'code' in e && e.code === 'ENOENT';
+  return (
+    typeof e === 'object' && e !== null && 'code' in e && e.code === 'ENOENT'
+  );
 }
 
-export async function readFavorites(fs: FavoritesFs, home: string): Promise<string[]> {
+export async function readFavorites(
+  fs: FavoritesFs,
+  home: string,
+): Promise<string[]> {
   const path = favoritesPath(home);
   let raw: string;
   try {
@@ -38,12 +43,18 @@ export async function readFavorites(fs: FavoritesFs, home: string): Promise<stri
   }
   const r = FavoritesFileSchema.safeParse(parsed);
   if (r.success) return [...new Set(r.data.ids)];
-  console.error(`harness-index: ${path} is not a favorites file; moved it to favorites.json.bak`);
+  console.error(
+    `harness-index: ${path} is not a favorites file; moved it to favorites.json.bak`,
+  );
   await fs.rename(path, `${path}.bak`);
   return [];
 }
 
-async function writeFavorites(fs: FavoritesFs, home: string, ids: string[]): Promise<void> {
+async function writeFavorites(
+  fs: FavoritesFs,
+  home: string,
+  ids: string[],
+): Promise<void> {
   const path = favoritesPath(home);
   await fs.mkdir(join(home, '.ugly-code'));
   const tmp = `${path}.${String(process.pid)}.${Math.random().toString(36).slice(2)}.tmp`;
@@ -52,16 +63,27 @@ async function writeFavorites(fs: FavoritesFs, home: string, ids: string[]): Pro
 }
 
 /** Adds or removes one session; returns the new list (newest favorite first). */
-export async function setFavorite(fs: FavoritesFs, home: string, sessionId: string, favorite: boolean): Promise<string[]> {
+export async function setFavorite(
+  fs: FavoritesFs,
+  home: string,
+  sessionId: string,
+  favorite: boolean,
+): Promise<string[]> {
   const ids = await readFavorites(fs, home);
   const has = ids.includes(sessionId);
   if (has === favorite) return ids;
-  const next = favorite ? [sessionId, ...ids] : ids.filter((x) => x !== sessionId);
+  const next = favorite
+    ? [sessionId, ...ids]
+    : ids.filter((x) => x !== sessionId);
   await writeFavorites(fs, home, next);
   return next;
 }
 
 /** Drops a deleted session from favorites; a no-op when it was not one. */
-export async function forgetFavorite(fs: FavoritesFs, home: string, sessionId: string): Promise<void> {
+export async function forgetFavorite(
+  fs: FavoritesFs,
+  home: string,
+  sessionId: string,
+): Promise<void> {
   await setFavorite(fs, home, sessionId, false);
 }

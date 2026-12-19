@@ -13,7 +13,9 @@ function inHome(path: string, home: string): boolean {
 /** Breadcrumb segments: from ~ when inside home, else from /. */
 export function crumbs(path: string, home: string): Crumb[] {
   const p = normalize(path) || '/';
-  const base: Crumb = inHome(p, home) ? { label: '~', path: home } : { label: '/', path: '/' };
+  const base: Crumb = inHome(p, home)
+    ? { label: '~', path: home }
+    : { label: '/', path: '/' };
   const rest = p.slice(base.path.length).split('/').filter(Boolean);
   const out = [base];
   let acc = base.path === '/' ? '' : base.path;
@@ -30,7 +32,11 @@ export function tildify(path: string, home: string): string {
 }
 
 /** A typed or pasted path as an absolute folder: ~ expands, relative is taken from `current`. */
-export function expandTyped(text: string, home: string, current: string): string | null {
+export function expandTyped(
+  text: string,
+  home: string,
+  current: string,
+): string | null {
   const t = text.trim();
   if (t === '') return null;
   if (t === '~') return home;
@@ -39,7 +45,11 @@ export function expandTyped(text: string, home: string, current: string): string
   return normalize(`${current}/${t}`) || '/';
 }
 
-export function filterRepos<R extends { path: string; name: string }>(repos: R[], query: string, home: string): R[] {
+export function filterRepos<R extends { path: string; name: string }>(
+  repos: R[],
+  query: string,
+  home: string,
+): R[] {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return repos;
   return repos.filter((r) => {

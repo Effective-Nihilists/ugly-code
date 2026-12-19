@@ -23,19 +23,32 @@ export function seenPath(home: string): string {
 }
 
 function isMissing(e: unknown): boolean {
-  return typeof e === 'object' && e !== null && 'code' in e && e.code === 'ENOENT';
+  return (
+    typeof e === 'object' && e !== null && 'code' in e && e.code === 'ENOENT'
+  );
 }
 
-async function writeSeen(fs: SeenFs, home: string, s: SeenState): Promise<void> {
+async function writeSeen(
+  fs: SeenFs,
+  home: string,
+  s: SeenState,
+): Promise<void> {
   const path = seenPath(home);
   await fs.mkdir(join(home, '.ugly-code'));
   const tmp = `${path}.${String(process.pid)}.${Math.random().toString(36).slice(2)}.tmp`;
-  await fs.writeFile(tmp, `${JSON.stringify({ v: 1, since: s.since, seen: s.seen })}\n`);
+  await fs.writeFile(
+    tmp,
+    `${JSON.stringify({ v: 1, since: s.since, seen: s.seen })}\n`,
+  );
   await fs.rename(tmp, path);
 }
 
 /** The stored state; a missing (or corrupt) file starts tracking at `now`. */
-export async function readSeen(fs: SeenFs, home: string, now: number): Promise<SeenState> {
+export async function readSeen(
+  fs: SeenFs,
+  home: string,
+  now: number,
+): Promise<SeenState> {
   const path = seenPath(home);
   let raw: string | null = null;
   try {
@@ -52,7 +65,9 @@ export async function readSeen(fs: SeenFs, home: string, now: number): Promise<S
     }
     const r = SeenFileSchema.safeParse(parsed);
     if (r.success) return { since: r.data.since, seen: r.data.seen };
-    console.error(`harness-index: ${path} is not a seen file; moved it to seen.json.bak`);
+    console.error(
+      `harness-index: ${path} is not a seen file; moved it to seen.json.bak`,
+    );
     await fs.rename(path, `${path}.bak`);
   }
   const fresh: SeenState = { since: now, seen: {} };
@@ -61,10 +76,19 @@ export async function readSeen(fs: SeenFs, home: string, now: number): Promise<S
 }
 
 /** Records that a session was looked at `at`; a time older than the stored one is ignored. */
-export async function markSeen(fs: SeenFs, home: string, sessionId: string, at: number, now: number): Promise<SeenState> {
+export async function markSeen(
+  fs: SeenFs,
+  home: string,
+  sessionId: string,
+  at: number,
+  now: number,
+): Promise<SeenState> {
   const s = await readSeen(fs, home, now);
   if ((s.seen[sessionId] ?? -Infinity) >= at) return s;
-  const next: SeenState = { since: s.since, seen: { ...s.seen, [sessionId]: at } };
+  const next: SeenState = {
+    since: s.since,
+    seen: { ...s.seen, [sessionId]: at },
+  };
   await writeSeen(fs, home, next);
   return next;
 }

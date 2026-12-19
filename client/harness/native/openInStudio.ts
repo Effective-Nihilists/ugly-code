@@ -4,10 +4,15 @@
 // 'unsupported' and the caller falls back to the popup.
 import { installUglyNative } from 'ugly-app/native';
 
-export async function openInStudioTab(path: string): Promise<'tab' | 'unsupported'> {
+export async function openInStudioTab(
+  path: string,
+): Promise<'tab' | 'unsupported'> {
   try {
     const native = installUglyNative();
-    await (native.invoke as (c: string, p?: unknown) => Promise<unknown>)('studio.openPath', { path });
+    await (native.invoke as (c: string, p?: unknown) => Promise<unknown>)(
+      'studio.openPath',
+      { path },
+    );
     return 'tab';
   } catch {
     return 'unsupported';

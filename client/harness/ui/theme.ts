@@ -55,7 +55,8 @@ export const harnessColors: {
   },
 };
 
-export const SANS = "Geist, Inter, system-ui, -apple-system, 'Segoe UI', sans-serif";
+export const SANS =
+  "Geist, Inter, system-ui, -apple-system, 'Segoe UI', sans-serif";
 export const MONO = "'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace";
 
 export const SHADOW = {
@@ -71,8 +72,11 @@ function readMode(): HarnessMode {
     if (t === 'dark' || t === 'vim') return 'dark';
     if (t === 'light' || t === 'cosmic-latte') return 'light';
   }
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- non-browser runtimes can lack matchMedia
-  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
+  if (
+    typeof window !== 'undefined' &&
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- non-browser runtimes can lack matchMedia
+    window.matchMedia?.('(prefers-color-scheme: dark)').matches
+  ) {
     return 'dark';
   }
   return 'light';
@@ -85,7 +89,10 @@ export function useHarnessMode(): HarnessMode {
     const obs = new MutationObserver(() => {
       setMode(readMode());
     });
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    obs.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
     return () => {
       obs.disconnect();
     };
@@ -96,7 +103,11 @@ export function useHarnessMode(): HarnessMode {
 /** CSS custom properties for a mode, to spread on a root element's style. */
 export function themeVars(mode: HarnessMode): React.CSSProperties {
   const c = harnessColors[mode];
-  const vars: Record<string, string> = { '--h-shadow': SHADOW[mode], '--app-primary': c.accent, '--app-foreground': c.text };
+  const vars: Record<string, string> = {
+    '--h-shadow': SHADOW[mode],
+    '--app-primary': c.accent,
+    '--app-foreground': c.text,
+  };
   for (const [k, v] of Object.entries(c)) vars[`--h-${k}`] = v;
   return vars;
 }

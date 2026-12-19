@@ -23,7 +23,8 @@ const GLASS = {
   light: {
     band: 'rgba(236,236,231,.62)',
     edge: 'rgba(20,20,30,.07)',
-    inner: 'inset 0 1px 0 rgba(255,255,255,.9), 0 1px 2px rgba(20,20,30,.04), 0 6px 18px rgba(20,20,30,.05)',
+    inner:
+      'inset 0 1px 0 rgba(255,255,255,.9), 0 1px 2px rgba(20,20,30,.04), 0 6px 18px rgba(20,20,30,.05)',
     pill: '#FFFFFF',
     pillShadow: '0 1px 2px rgba(20,20,30,.10), 0 4px 14px rgba(20,20,30,.08)',
   },
@@ -52,18 +53,21 @@ export function GlassTabs<K extends string>({
   height = 40,
   'data-id': dataId,
 }: {
-  tabs: readonly GlassTab<K>[];
-  selected: K;
-  onSelect: (k: K) => void;
+  'tabs': readonly GlassTab<K>[];
+  'selected': K;
+  'onSelect': (k: K) => void;
   /** data-id of a segment is `${idPrefix}${key}`. */
-  idPrefix: string;
-  ariaLabel: string;
-  height?: number;
+  'idPrefix': string;
+  'ariaLabel': string;
+  'height'?: number;
   'data-id'?: string;
 }): React.ReactElement {
   const mode = useHarnessMode();
   const g = GLASS[mode];
-  const at = Math.max(0, tabs.findIndex((t) => t.key === selected));
+  const at = Math.max(
+    0,
+    tabs.findIndex((t) => t.key === selected),
+  );
   const refs = React.useRef<(HTMLDivElement | null)[]>([]);
 
   // The drop-like stretch plays on a change of tab, not on the first paint.
@@ -124,7 +128,16 @@ export function GlassTabs<K extends string>({
           pointerEvents: 'none',
         }}
       >
-        <span style={{ display: 'block', width: '100%', height: '100%', borderRadius: (height - 8) / 2, background: g.pill, boxShadow: g.pillShadow }} />
+        <span
+          style={{
+            display: 'block',
+            width: '100%',
+            height: '100%',
+            borderRadius: (height - 8) / 2,
+            background: g.pill,
+            boxShadow: g.pillShadow,
+          }}
+        />
       </div>
       {tabs.map((t, i) => {
         const on = i === at;
@@ -137,7 +150,9 @@ export function GlassTabs<K extends string>({
             role="tab"
             className="gt-tab"
             aria-selected={on}
-            {...(t.ariaLabel !== undefined ? { 'aria-label': t.ariaLabel } : {})}
+            {...(t.ariaLabel !== undefined
+              ? { 'aria-label': t.ariaLabel }
+              : {})}
             tabIndex={on ? 0 : -1}
             data-id={`${idPrefix}${t.key}`}
             onClick={() => {
@@ -168,7 +183,10 @@ export function GlassTabs<K extends string>({
               whiteSpace: 'nowrap',
             }}
           >
-            <span className="gt-label" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <span
+              className="gt-label"
+              style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}
+            >
               {t.label}
             </span>
           </div>

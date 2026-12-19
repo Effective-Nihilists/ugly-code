@@ -70,7 +70,8 @@ function useMarkdownStyles(): void {
 /** Plain text of a subtree (link labels, image alts). */
 function plainText(n: MdastNode): string {
   if ('value' in n && typeof n.value === 'string') return n.value;
-  if ('children' in n) return n.children.map((c: MdastNode) => plainText(c)).join('');
+  if ('children' in n)
+    return n.children.map((c: MdastNode) => plainText(c)).join('');
   return '';
 }
 
@@ -86,21 +87,39 @@ function highlighted(code: string, lang: string | undefined): string | null {
   }
 }
 
-function CodeBlock({ value, lang }: { value: string; lang?: string }): React.ReactElement {
+function CodeBlock({
+  value,
+  lang,
+}: {
+  value: string;
+  lang?: string;
+}): React.ReactElement {
   const html = React.useMemo(() => highlighted(value, lang), [value, lang]);
   return (
     <pre data-id="md-code-block">
-      {html !== null ? <code className="hljs" dangerouslySetInnerHTML={{ __html: html }} /> : <code>{value}</code>}
+      {html !== null ? (
+        <code className="hljs" dangerouslySetInnerHTML={{ __html: html }} />
+      ) : (
+        <code>{value}</code>
+      )}
     </pre>
   );
 }
 
 function kids(n: MdastNode, ctx: Ctx): React.ReactNode {
   if (!('children' in n)) return null;
-  return n.children.map((c: MdastNode, i: number) => <Node key={i} node={c} ctx={ctx} />);
+  return n.children.map((c: MdastNode, i: number) => (
+    <Node key={i} node={c} ctx={ctx} />
+  ));
 }
 
-function Node({ node, ctx }: { node: MdastNode; ctx: Ctx }): React.ReactElement | null {
+function Node({
+  node,
+  ctx,
+}: {
+  node: MdastNode;
+  ctx: Ctx;
+}): React.ReactElement | null {
   const n = node;
   switch (n.type) {
     case 'root':
@@ -112,7 +131,11 @@ function Node({ node, ctx }: { node: MdastNode; ctx: Ctx }): React.ReactElement 
       return <H>{kids(n, ctx)}</H>;
     }
     case 'text':
-      return ctx.linkify ? <LinkedText text={n.value} cwd={ctx.cwd} epoch={ctx.epoch} /> : <>{n.value}</>;
+      return ctx.linkify ? (
+        <LinkedText text={n.value} cwd={ctx.cwd} epoch={ctx.epoch} />
+      ) : (
+        <>{n.value}</>
+      );
     case 'strong':
       return <strong>{kids(n, ctx)}</strong>;
     case 'emphasis':
@@ -122,23 +145,39 @@ function Node({ node, ctx }: { node: MdastNode; ctx: Ctx }): React.ReactElement 
     case 'inlineCode':
       return (
         <code className="h-md-inline">
-          {ctx.linkify ? <LinkedText text={n.value} cwd={ctx.cwd} epoch={ctx.epoch} /> : n.value}
+          {ctx.linkify ? (
+            <LinkedText text={n.value} cwd={ctx.cwd} epoch={ctx.epoch} />
+          ) : (
+            n.value
+          )}
         </code>
       );
     case 'break':
       return <br />;
     case 'code':
-      return <CodeBlock value={n.value} {...(n.lang ? { lang: n.lang } : {})} />;
+      return (
+        <CodeBlock value={n.value} {...(n.lang ? { lang: n.lang } : {})} />
+      );
     case 'mermaid':
       return <CodeBlock value={n.value} />;
     case 'latex':
-      return n.displayMode ? <CodeBlock value={n.value} /> : <code className="h-md-inline">{n.value}</code>;
+      return n.displayMode ? (
+        <CodeBlock value={n.value} />
+      ) : (
+        <code className="h-md-inline">{n.value}</code>
+      );
     case 'blockquote':
     case 'callout':
       return <blockquote>{kids(n, ctx)}</blockquote>;
     case 'list':
       return n.ordered === true ? (
-        <ol {...(n.start !== undefined && n.start !== 1 ? { start: n.start } : {})}>{kids(n, ctx)}</ol>
+        <ol
+          {...(n.start !== undefined && n.start !== 1
+            ? { start: n.start }
+            : {})}
+        >
+          {kids(n, ctx)}
+        </ol>
       ) : (
         <ul>{kids(n, ctx)}</ul>
       );
@@ -150,7 +189,13 @@ function Node({ node, ctx }: { node: MdastNode; ctx: Ctx }): React.ReactElement 
         <li>
           {box}
           {tight
-            ? n.children.map((c, i) => (c.type === 'paragraph' ? <React.Fragment key={i}>{kids(c, ctx)}</React.Fragment> : <Node key={i} node={c} ctx={ctx} />))
+            ? n.children.map((c, i) =>
+                c.type === 'paragraph' ? (
+                  <React.Fragment key={i}>{kids(c, ctx)}</React.Fragment>
+                ) : (
+                  <Node key={i} node={c} ctx={ctx} />
+                ),
+              )
             : kids(n, ctx)}
         </li>
       );
@@ -186,7 +231,13 @@ function Node({ node, ctx }: { node: MdastNode; ctx: Ctx }): React.ReactElement 
     case 'link': {
       if (WEB_URL.test(n.url)) {
         return (
-          <a className="h-md-link" data-id="md-link" href={n.url} target="_blank" rel="noopener noreferrer">
+          <a
+            className="h-md-link"
+            data-id="md-link"
+            href={n.url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
             {kids(n, ctx)}
           </a>
         );
@@ -221,20 +272,31 @@ export function Markdown({
   streaming = false,
   'data-id': dataId,
 }: {
-  text: string;
-  cwd: string;
-  epoch?: number;
-  linkify?: boolean;
+  'text': string;
+  'cwd': string;
+  'epoch'?: number;
+  'linkify'?: boolean;
   /** Repair an unclosed fence or emphasis on the last line while text streams in. */
-  streaming?: boolean;
+  'streaming'?: boolean;
   'data-id'?: string;
 }): React.ReactElement {
   useMarkdownStyles();
   const mode = useHarnessMode();
-  const ast = React.useMemo(() => parseMarkdown(text, { streaming }), [text, streaming]);
-  const ctx = React.useMemo<Ctx>(() => ({ cwd, epoch, linkify }), [cwd, epoch, linkify]);
+  const ast = React.useMemo(
+    () => parseMarkdown(text, { streaming }),
+    [text, streaming],
+  );
+  const ctx = React.useMemo<Ctx>(
+    () => ({ cwd, epoch, linkify }),
+    [cwd, epoch, linkify],
+  );
   return (
-    <div className="h-md" data-mode={mode} {...(dataId !== undefined ? { 'data-id': dataId } : {})} style={{ color: v('text') }}>
+    <div
+      className="h-md"
+      data-mode={mode}
+      {...(dataId !== undefined ? { 'data-id': dataId } : {})}
+      style={{ color: v('text') }}
+    >
       <Node node={ast} ctx={ctx} />
     </div>
   );

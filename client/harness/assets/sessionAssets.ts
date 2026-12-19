@@ -6,7 +6,8 @@ import type { ChatItem } from '../../../shared/harness/types';
 
 export { isInside, normalize };
 
-export type AssetKind = 'image' | 'markdown' | 'html' | 'csv' | 'pdf' | 'video' | 'code' | 'other';
+export type AssetKind =
+  'image' | 'markdown' | 'html' | 'csv' | 'pdf' | 'video' | 'code' | 'other';
 
 export interface Asset {
   path: string;
@@ -62,7 +63,17 @@ function unquote(raw: string): string {
   const s = raw.slice(1, -1);
   const bytes: number[] = [];
   const enc = new TextEncoder();
-  const named: Partial<Record<string, number>> = { n: 10, t: 9, r: 13, a: 7, b: 8, f: 12, v: 11, '"': 34, '\\': 92 };
+  const named: Partial<Record<string, number>> = {
+    'n': 10,
+    't': 9,
+    'r': 13,
+    'a': 7,
+    'b': 8,
+    'f': 12,
+    'v': 11,
+    '"': 34,
+    '\\': 92,
+  };
   for (let i = 0; i < s.length; i++) {
     const ch = s.charAt(i);
     if (ch !== '\\') {
@@ -115,7 +126,11 @@ export interface ChangedFile {
 }
 
 /** Assets from `git status --porcelain` text (paths relative to `cwd`, the repo root). */
-export function collectAssets(items: ChatItem[], porcelainSinceStart: string, cwd: string): Asset[] {
+export function collectAssets(
+  items: ChatItem[],
+  porcelainSinceStart: string,
+  cwd: string,
+): Asset[] {
   const root = normalize(cwd);
   const changes = parsePorcelain(porcelainSinceStart).map((e) => ({
     path: e.rel.startsWith('/') ? e.rel : `${root}/${e.rel}`,
@@ -125,13 +140,18 @@ export function collectAssets(items: ChatItem[], porcelainSinceStart: string, cw
 }
 
 /** Tool-call paths plus files changed since the first snapshot. */
-export function collectAssetsFrom(items: ChatItem[], changes: ChangedFile[], cwd: string): Asset[] {
+export function collectAssetsFrom(
+  items: ChatItem[],
+  changes: ChangedFile[],
+  cwd: string,
+): Asset[] {
   let maxTurn = 0;
   const seen: { path: string; turn: number }[] = [];
   for (const it of items) {
     if (it.turn > maxTurn) maxTurn = it.turn;
     if (it.kind === 'tool' || it.kind === 'turnEnd') {
-      for (const p of it.paths) seen.push({ path: normalize(p), turn: it.turn });
+      for (const p of it.paths)
+        seen.push({ path: normalize(p), turn: it.turn });
     }
   }
   const root = normalize(cwd);
@@ -152,7 +172,8 @@ export function collectAssetsFrom(items: ChatItem[], changes: ChangedFile[], cwd
     .map(([path, { turn }]) => ({
       path,
       kind: assetKind(path),
-      change: porcelain.get(path) === 'new' ? ('new' as const) : ('edited' as const),
+      change:
+        porcelain.get(path) === 'new' ? ('new' as const) : ('edited' as const),
       insideRepo: isInside(path, root),
       turn,
     }));

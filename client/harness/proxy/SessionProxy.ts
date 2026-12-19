@@ -48,7 +48,10 @@ export interface ProxyParams {
 }
 
 export interface ProxyDeps {
-  startQuery(prompt: AsyncIterable<SDKUserMessage>, options: Options): QueryLike;
+  startQuery(
+    prompt: AsyncIterable<SDKUserMessage>,
+    options: Options,
+  ): QueryLike;
   loadHistory(sessionId: string, cwd: string): Promise<SessionMessage[]>;
   /** Highest turn-<n> snapshot that already exists; new turns are numbered above it. */
   maxSnapshotTurn(): Promise<number>;
@@ -157,7 +160,10 @@ export class SessionProxy {
   /** Epoch ms the last turn ended; unset until one does. */
   private turnEndedAt: number | undefined;
   /** Views (desktop pages, phones) and what each last said about itself. */
-  private viewers = new Map<string, { visible: boolean; at: number; remote: boolean }>();
+  private viewers = new Map<
+    string,
+    { visible: boolean; at: number; remote: boolean }
+  >();
   /** When the current run of pending questions began; unset while none is pending. */
   private needsYouSince: number | undefined;
   /** Last time any view said it was visible and focused. */
@@ -176,7 +182,10 @@ export class SessionProxy {
     let historyTurn = 0;
     if (this.p.resume) {
       try {
-        const h = itemsFromHistory(await this.d.loadHistory(this.p.sessionId, this.p.cwd), this.p.cwd);
+        const h = itemsFromHistory(
+          await this.d.loadHistory(this.p.sessionId, this.p.cwd),
+          this.p.cwd,
+        );
         const next = initialAdapterState(h.turn);
         for (const it of h.items) next.items.set(it.id, it);
         next.cwd = this.p.cwd;
@@ -192,7 +201,11 @@ export class SessionProxy {
       console.warn('SessionProxy: listing snapshots failed', e);
       return 0;
     });
-    this.adapter = { ...this.adapter, turn: Math.max(historyTurn, maxSnap), cwd: this.p.cwd };
+    this.adapter = {
+      ...this.adapter,
+      turn: Math.max(historyTurn, maxSnap),
+      cwd: this.p.cwd,
+    };
     const { sessionId, resume } = this.p;
     this.query = this.d.startQuery(this.prompt, {
       cwd: this.p.cwd,
@@ -212,14 +225,18 @@ export class SessionProxy {
   attach(): ProxySnapshot {
     this.touch();
     const nested: SubagentItem[] = [];
-    for (const sub of this.adapter.sub?.values() ?? []) for (const it of sub.items.values()) if (it.kind === 'subagent') nested.push(it);
+    for (const sub of this.adapter.sub?.values() ?? [])
+      for (const it of sub.items.values())
+        if (it.kind === 'subagent') nested.push(it);
     return {
       sessionId: this.p.sessionId,
       cwd: this.p.cwd,
       harness: 'claude',
       state: this.state,
       items: structuredClone([...this.adapter.items.values()]),
-      pending: structuredClone([...this.pending.values()].map((e) => e.approval)),
+      pending: structuredClone(
+        [...this.pending.values()].map((e) => e.approval),
+      ),
       streamingText: this.streamingText,
       usage: { ...this.usage },
       slashCommands: [...this.slashCommands],
@@ -242,10 +259,15 @@ export class SessionProxy {
     this.touch();
     if (v === undefined) return;
     const now = this.d.now();
-    this.viewers.set(v.viewerId, { visible: v.visible, at: now, remote: v.remote === true });
+    this.viewers.set(v.viewerId, {
+      visible: v.visible,
+      at: now,
+      remote: v.remote === true,
+    });
     if (v.visible) this.lastLookedAt = now;
     // Forget views that stopped reporting long ago.
-    for (const [id, x] of this.viewers) if (now - x.at > VIEWER_FORGET_MS) this.viewers.delete(id);
+    for (const [id, x] of this.viewers)
+      if (now - x.at > VIEWER_FORGET_MS) this.viewers.delete(id);
   }
 
   /** Who is looking, and since when questions have waited (for push notifications). */
@@ -261,7 +283,9 @@ export class SessionProxy {
     return {
       lookingNow,
       remoteViewers,
-      ...(this.needsYouSince !== undefined ? { needsYouSince: this.needsYouSince } : {}),
+      ...(this.needsYouSince !== undefined
+        ? { needsYouSince: this.needsYouSince }
+        : {}),
       ...(lastLookedAt !== undefined ? { lastLookedAt } : {}),
     };
   }
@@ -273,7 +297,10 @@ export class SessionProxy {
   async send(text: string): Promise<{ queued: boolean }> {
     this.touch();
     if (!this.query) throw new Error('SessionProxy not started');
-    if (this.state === 'error') throw new Error(`Session is in an error state: ${this.errorText ?? 'unknown'}`);
+    if (this.state === 'error')
+      throw new Error(
+        `Session is in an error state: ${this.errorText ?? 'unknown'}`,
+      );
     if (this.busy() || this.queued.length > 0) {
       this.queued.push(text);
       this.publishQueued();
@@ -294,11 +321,16 @@ export class SessionProxy {
     if (!e) return { ok: false };
     this.removePending(approvalId);
     if (dec.behavior === 'allow') {
-      const answers = e.approval.toolName === 'AskUserQuestion' && dec.answers ? { answers: dec.answers } : {};
+      const answers =
+        e.approval.toolName === 'AskUserQuestion' && dec.answers
+          ? { answers: dec.answers }
+          : {};
       e.resolve({
         behavior: 'allow',
         updatedInput: { ...e.input, ...answers },
-        ...(dec.always && e.suggestions ? { updatedPermissions: e.suggestions } : {}),
+        ...(dec.always && e.suggestions
+          ? { updatedPermissions: e.suggestions }
+          : {}),
       });
     } else {
       e.resolve({ behavior: 'deny', message: dec.message });
@@ -336,12 +368,15 @@ export class SessionProxy {
     this.touch();
     const card = this.findCard(toolUseId);
     const id = card?.taskId ?? card?.agentId;
-    if (card?.status !== 'running' || id === undefined || !this.query?.stopTask) return { ok: false };
+    if (card?.status !== 'running' || id === undefined || !this.query?.stopTask)
+      return { ok: false };
     await this.query.stopTask(id);
     return { ok: true };
   }
 
-  private findCard(id: string): Extract<ChatItem, { kind: 'subagent' }> | undefined {
+  private findCard(
+    id: string,
+  ): Extract<ChatItem, { kind: 'subagent' }> | undefined {
     const main = this.adapter.items.get(id);
     if (main?.kind === 'subagent') return main;
     for (const sub of this.adapter.sub?.values() ?? []) {
@@ -358,7 +393,12 @@ export class SessionProxy {
   }
 
   private assertIdle(what: string): void {
-    if (this.busy() || this.queued.length > 0 || this.state === 'running' || this.state === 'needs_you') {
+    if (
+      this.busy() ||
+      this.queued.length > 0 ||
+      this.state === 'running' ||
+      this.state === 'needs_you'
+    ) {
       throw new Error(`Cannot ${what} while a turn is in progress`);
     }
   }
@@ -385,17 +425,30 @@ export class SessionProxy {
 
   /** Called periodically by the task: true when the task should exit. */
   shouldExit(now: number): boolean {
-    if (this.state === 'error') return this.errorAt !== undefined && now - this.errorAt >= ERROR_EXIT_MS;
-    if (this.state !== 'idle' || this.busy() || this.queued.length > 0 || this.pending.size > 0) return false;
+    if (this.state === 'error')
+      return this.errorAt !== undefined && now - this.errorAt >= ERROR_EXIT_MS;
+    if (
+      this.state !== 'idle' ||
+      this.busy() ||
+      this.queued.length > 0 ||
+      this.pending.size > 0
+    )
+      return false;
     // A background sub-agent can run long after the turn ended; stopping would kill it.
-    const limit = this.hasRunningSubagent() ? SUBAGENT_IDLE_CEILING_MS : IDLE_STOP_MS;
+    const limit = this.hasRunningSubagent()
+      ? SUBAGENT_IDLE_CEILING_MS
+      : IDLE_STOP_MS;
     return now - this.lastTouch >= limit;
   }
 
   private hasRunningSubagent(): boolean {
-    const running = (items: Map<string, ChatItem>): boolean => [...items.values()].some((i) => i.kind === 'subagent' && i.status === 'running');
+    const running = (items: Map<string, ChatItem>): boolean =>
+      [...items.values()].some(
+        (i) => i.kind === 'subagent' && i.status === 'running',
+      );
     if (running(this.adapter.items)) return true;
-    for (const sub of this.adapter.sub?.values() ?? []) if (running(sub.items)) return true;
+    for (const sub of this.adapter.sub?.values() ?? [])
+      if (running(sub.items)) return true;
     return false;
   }
 
@@ -404,7 +457,12 @@ export class SessionProxy {
   private canUseTool(
     toolName: string,
     input: Record<string, unknown>,
-    o: { signal: AbortSignal; suggestions?: PermissionSuggestions; toolUseID?: string; agentID?: string },
+    o: {
+      signal: AbortSignal;
+      suggestions?: PermissionSuggestions;
+      toolUseID?: string;
+      agentID?: string;
+    },
   ): Promise<PermissionResult> {
     const id = o.toolUseID ?? newId();
     // A main-thread request means a turn of ours is in flight (the CLI may have started
@@ -413,12 +471,16 @@ export class SessionProxy {
     if (main && this.ownTurnStarting()) this.beginOwnTurn();
     // The turn's files must be snapshotted before its first tool runs (bypass mode
     // never asks, so it cannot wait here).
-    const snap = main ? this.ownTurnSnapshots.get(this.adapter.turn) : undefined;
+    const snap = main
+      ? this.ownTurnSnapshots.get(this.adapter.turn)
+      : undefined;
     const asked = this.ask(id, toolName, input, o);
-    return snap === undefined ? asked : asked.then(async (r) => {
-      if (r.behavior === 'allow') await snap;
-      return r;
-    });
+    return snap === undefined
+      ? asked
+      : asked.then(async (r) => {
+          if (r.behavior === 'allow') await snap;
+          return r;
+        });
   }
 
   private ask(
@@ -472,7 +534,9 @@ export class SessionProxy {
   }
 
   private queuedView(): string[] {
-    return this.dispatchingText !== null ? [this.dispatchingText, ...this.queued] : [...this.queued];
+    return this.dispatchingText !== null
+      ? [this.dispatchingText, ...this.queued]
+      : [...this.queued];
   }
 
   private publishQueued(): void {
@@ -501,7 +565,8 @@ export class SessionProxy {
       this.publishQueued();
       this.reduce(msg);
       this.prompt.push(msg);
-      if (this.stopAfterDispatch) void this.query?.interrupt().catch(() => undefined);
+      if (this.stopAfterDispatch)
+        void this.query?.interrupt().catch(() => undefined);
     } finally {
       this.dispatching = false;
       this.stopAfterDispatch = false;
@@ -539,7 +604,9 @@ export class SessionProxy {
         this.ownTurnSnapshots.delete(turn);
         await own;
       }
-      const paths = this.noSnapshot.has(turn) ? null : await this.d.snapshotEnd(turn);
+      const paths = this.noSnapshot.has(turn)
+        ? null
+        : await this.d.snapshotEnd(turn);
       const id = `turnEnd-${turn}`;
       const prev = this.adapter.items.get(id);
       if (prev?.kind === 'turnEnd') {
@@ -574,7 +641,10 @@ export class SessionProxy {
   }
 
   private publishPending(): void {
-    this.d.emit({ type: 'pending', pending: [...this.pending.values()].map((e) => e.approval) });
+    this.d.emit({
+      type: 'pending',
+      pending: [...this.pending.values()].map((e) => e.approval),
+    });
   }
 
   private computeState(): ProxyState {
@@ -611,7 +681,8 @@ export class SessionProxy {
 
   private reduce(msg: SDKMessage): void {
     // An echo of a user message we already reduced must not bump the turn again.
-    if (msg.type === 'user' && msg.uuid && this.adapter.items.has(msg.uuid)) return;
+    if (msg.type === 'user' && msg.uuid && this.adapter.items.has(msg.uuid))
+      return;
     const r = reduceSdkMessage(this.adapter, msg, this.d.now());
     this.adapter = pruneSubAdapters(r.state);
     for (const e of r.events) this.apply(e);
@@ -663,15 +734,20 @@ export class SessionProxy {
     this.ending = null;
     this.ownTurnSnapshots.set(
       turn,
-      after.then(() => this.d.snapshot(turn)).then(
-        (ok) => {
-          if (!ok) this.noSnapshot.add(turn);
-        },
-        (e: unknown) => {
-          console.warn('SessionProxy: snapshot for a turn Claude started failed', e);
-          this.noSnapshot.add(turn);
-        },
-      ),
+      after
+        .then(() => this.d.snapshot(turn))
+        .then(
+          (ok) => {
+            if (!ok) this.noSnapshot.add(turn);
+          },
+          (e: unknown) => {
+            console.warn(
+              'SessionProxy: snapshot for a turn Claude started failed',
+              e,
+            );
+            this.noSnapshot.add(turn);
+          },
+        ),
     );
     this.publishState();
   }
@@ -701,7 +777,8 @@ export class SessionProxy {
     try {
       const r = await q.getContextUsage();
       const contextPct = Math.round(r.percentage);
-      if (Number.isFinite(contextPct)) this.apply({ type: 'usage', usage: { contextPct } });
+      if (Number.isFinite(contextPct))
+        this.apply({ type: 'usage', usage: { contextPct } });
     } catch (e) {
       console.warn('SessionProxy: getContextUsage failed', e);
     }

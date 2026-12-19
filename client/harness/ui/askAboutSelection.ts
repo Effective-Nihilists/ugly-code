@@ -52,7 +52,8 @@ export function languageForExt(path: string): string {
 }
 
 function displayPath(path: string, cwd: string | undefined): string {
-  if (cwd === undefined || !path.startsWith('/') || !isInside(path, cwd)) return path;
+  if (cwd === undefined || !path.startsWith('/') || !isInside(path, cwd))
+    return path;
   const rel = normalize(path).slice(normalize(cwd).length).replace(/^\/+/, '');
   return rel === '' ? path : rel;
 }
@@ -60,11 +61,16 @@ function displayPath(path: string, cwd: string | undefined): string {
 /** One more backtick than the longest run in the code, never fewer than three. */
 function fenceFor(code: string): string {
   let longest = 0;
-  for (const m of code.matchAll(/`+/g)) longest = Math.max(longest, m[0].length);
+  for (const m of code.matchAll(/`+/g))
+    longest = Math.max(longest, m[0].length);
   return '`'.repeat(Math.max(3, longest + 1));
 }
 
-function capCode(code: string): { text: string; cut: number; dropped: boolean } {
+function capCode(code: string): {
+  text: string;
+  cut: number;
+  dropped: boolean;
+} {
   const lines = code.split('\n');
   const kept: string[] = [];
   let chars = 0;
@@ -79,7 +85,11 @@ function capCode(code: string): { text: string; cut: number; dropped: boolean } 
     chars += line.length + (kept.length > 1 ? 1 : 0);
   }
   const text = kept.join('\n');
-  return { text, cut: lines.length - kept.length, dropped: text.length < code.length };
+  return {
+    text,
+    cut: lines.length - kept.length,
+    dropped: text.length < code.length,
+  };
 }
 
 export function selectionPrompt(
@@ -91,7 +101,10 @@ export function selectionPrompt(
   cwd?: string,
 ): string {
   const shown = displayPath(path, cwd);
-  const head = startLine === endLine ? `About ${shown} line ${startLine}:` : `About ${shown} lines ${startLine}-${endLine}:`;
+  const head =
+    startLine === endLine
+      ? `About ${shown} line ${startLine}:`
+      : `About ${shown} lines ${startLine}-${endLine}:`;
   const { text, cut, dropped } = capCode(code);
   const fence = fenceFor(text);
   const out = [head, `${fence}${languageForExt(path)}`, text, fence];

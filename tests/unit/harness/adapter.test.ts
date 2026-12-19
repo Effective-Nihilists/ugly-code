@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { SDKMessage, SessionMessage } from '@anthropic-ai/claude-agent-sdk';
+import type {
+  SDKMessage,
+  SessionMessage,
+} from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it } from 'vitest';
 import {
   initialAdapterState,
@@ -17,12 +20,21 @@ function fixture(name: string): SessionMessage[] {
     .split('\n')
     .filter((l) => l.trim())
     .map((l) => JSON.parse(l) as SessionMessage)
-    .map((r) => ({ ...r, session_id: 's', parent_tool_use_id: null, parent_agent_id: null }));
+    .map((r) => ({
+      ...r,
+      session_id: 's',
+      parent_tool_use_id: null,
+      parent_agent_id: null,
+    }));
 }
 
 // Test helper: builds SDK messages from loose literals.
 function sdk(m: Record<string, unknown>): SDKMessage {
-  return { session_id: 's', uuid: 'u-' + Math.random().toString(36).slice(2), ...m } as unknown as SDKMessage;
+  return {
+    session_id: 's',
+    uuid: 'u-' + Math.random().toString(36).slice(2),
+    ...m,
+  } as unknown as SDKMessage;
 }
 
 function run(msgs: SDKMessage[], s: AdapterState = initialAdapterState()) {
@@ -41,23 +53,48 @@ const itemsOf = (events: ProxyEvent[]): ChatItem[] =>
 describe('reduceSdkMessage', () => {
   it('system/init yields meta with slash commands and model', () => {
     const { events } = run([
-      sdk({ type: 'system', subtype: 'init', model: 'claude-x', slash_commands: ['compact', 'review'], cwd: '/p' }),
+      sdk({
+        type: 'system',
+        subtype: 'init',
+        model: 'claude-x',
+        slash_commands: ['compact', 'review'],
+        cwd: '/p',
+      }),
     ]);
-    expect(events).toContainEqual({ type: 'meta', slashCommands: ['compact', 'review'], model: 'claude-x' });
+    expect(events).toContainEqual({
+      type: 'meta',
+      slashCommands: ['compact', 'review'],
+      model: 'claude-x',
+    });
   });
 
   it('user message increments turn', () => {
     const { state, events } = run([
-      sdk({ type: 'user', message: { role: 'user', content: 'hi' }, parent_tool_use_id: null }),
-      sdk({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'again' }] }, parent_tool_use_id: null }),
+      sdk({
+        type: 'user',
+        message: { role: 'user', content: 'hi' },
+        parent_tool_use_id: null,
+      }),
+      sdk({
+        type: 'user',
+        message: { role: 'user', content: [{ type: 'text', text: 'again' }] },
+        parent_tool_use_id: null,
+      }),
     ]);
     expect(state.turn).toBe(2);
-    expect(itemsOf(events).map((i) => [i.kind, i.turn])).toEqual([['user', 1], ['user', 2]]);
+    expect(itemsOf(events).map((i) => [i.kind, i.turn])).toEqual([
+      ['user', 1],
+      ['user', 2],
+    ]);
   });
 
   it('assistant text and tool_use become items with the current turn', () => {
     const { events } = run([
-      sdk({ type: 'user', message: { role: 'user', content: 'go' }, parent_tool_use_id: null }),
+      sdk({
+        type: 'user',
+        message: { role: 'user', content: 'go' },
+        parent_tool_use_id: null,
+      }),
       sdk({
         type: 'assistant',
         uuid: 'a1',
@@ -67,15 +104,31 @@ describe('reduceSdkMessage', () => {
           content: [
             { type: 'thinking', thinking: 'hmm' },
             { type: 'text', text: 'Looking.' },
-            { type: 'tool_use', id: 'tu1', name: 'Read', input: { file_path: '/p/a.ts' } },
+            {
+              type: 'tool_use',
+              id: 'tu1',
+              name: 'Read',
+              input: { file_path: '/p/a.ts' },
+            },
           ],
         },
       }),
     ]);
     const items = itemsOf(events);
-    expect(items).toContainEqual({ kind: 'assistant', id: 'a1', turn: 1, text: 'Looking.' });
     expect(items).toContainEqual({
-      kind: 'tool', id: 'tu1', turn: 1, name: 'Read', input: { file_path: '/p/a.ts' }, status: 'running', paths: [],
+      kind: 'assistant',
+      id: 'a1',
+      turn: 1,
+      text: 'Looking.',
+    });
+    expect(items).toContainEqual({
+      kind: 'tool',
+      id: 'tu1',
+      turn: 1,
+      name: 'Read',
+      input: { file_path: '/p/a.ts' },
+      status: 'running',
+      paths: [],
     });
   });
 
@@ -83,12 +136,33 @@ describe('reduceSdkMessage', () => {
     const big = 'x'.repeat(5000);
     const { state, events } = run([
       sdk({
-        type: 'assistant', parent_tool_use_id: null,
-        message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'ls' } }] },
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool_use',
+              id: 'tu1',
+              name: 'Bash',
+              input: { command: 'ls' },
+            },
+          ],
+        },
       }),
       sdk({
-        type: 'user', parent_tool_use_id: null,
-        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu1', content: [{ type: 'text', text: big }] }] },
+        type: 'user',
+        parent_tool_use_id: null,
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'tu1',
+              content: [{ type: 'text', text: big }],
+            },
+          ],
+        },
       }),
     ]);
     const tool = state.items.get('tu1');
@@ -101,19 +175,59 @@ describe('reduceSdkMessage', () => {
 
   it('tool_result with is_error marks the item error', () => {
     const { state } = run([
-      sdk({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', content: [{ type: 'tool_use', id: 't', name: 'Bash', input: {} }] } }),
-      sdk({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't', is_error: true, content: 'boom' }] } }),
+      sdk({
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 't', name: 'Bash', input: {} }],
+        },
+      }),
+      sdk({
+        type: 'user',
+        parent_tool_use_id: null,
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 't',
+              is_error: true,
+              content: 'boom',
+            },
+          ],
+        },
+      }),
     ]);
-    expect(state.items.get('t')).toMatchObject({ status: 'error', resultText: 'boom' });
+    expect(state.items.get('t')).toMatchObject({
+      status: 'error',
+      resultText: 'boom',
+    });
   });
 
   it('stream_event text deltas accumulate into one streaming event, cleared on the assistant message', () => {
     const delta = (text: string) =>
-      sdk({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } });
+      sdk({
+        type: 'stream_event',
+        parent_tool_use_id: null,
+        event: {
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'text_delta', text },
+        },
+      });
     const { events, state } = run([
       delta('Hel'),
       delta('lo'),
-      sdk({ type: 'assistant', uuid: 'a', parent_tool_use_id: null, message: { role: 'assistant', content: [{ type: 'text', text: 'Hello' }] } }),
+      sdk({
+        type: 'assistant',
+        uuid: 'a',
+        parent_tool_use_id: null,
+        message: {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'Hello' }],
+        },
+      }),
     ]);
     const streams = events.filter((e) => e.type === 'streaming');
     expect(streams).toEqual([
@@ -127,37 +241,87 @@ describe('reduceSdkMessage', () => {
   it('result message emits turnEnd with costUsd and the union of tool paths for that turn', () => {
     const { events } = run(
       [
-        sdk({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: 'edit' } }),
         sdk({
-          type: 'assistant', parent_tool_use_id: null,
+          type: 'user',
+          parent_tool_use_id: null,
+          message: { role: 'user', content: 'edit' },
+        }),
+        sdk({
+          type: 'assistant',
+          parent_tool_use_id: null,
           message: {
             role: 'assistant',
             content: [
-              { type: 'tool_use', id: 'w', name: 'Write', input: { file_path: 'src/a.ts' } },
-              { type: 'tool_use', id: 'e', name: 'Edit', input: { file_path: '/abs/b.ts' } },
-              { type: 'tool_use', id: 'w2', name: 'Write', input: { file_path: 'src/a.ts' } },
+              {
+                type: 'tool_use',
+                id: 'w',
+                name: 'Write',
+                input: { file_path: 'src/a.ts' },
+              },
+              {
+                type: 'tool_use',
+                id: 'e',
+                name: 'Edit',
+                input: { file_path: '/abs/b.ts' },
+              },
+              {
+                type: 'tool_use',
+                id: 'w2',
+                name: 'Write',
+                input: { file_path: 'src/a.ts' },
+              },
             ],
           },
         }),
         sdk({
-          type: 'assistant', uuid: 'last', parent_tool_use_id: null,
-          message: { role: 'assistant', content: [{ type: 'text', text: 'Fixed it. Tests pass. More detail follows here.' }] },
+          type: 'assistant',
+          uuid: 'last',
+          parent_tool_use_id: null,
+          message: {
+            role: 'assistant',
+            content: [
+              {
+                type: 'text',
+                text: 'Fixed it. Tests pass. More detail follows here.',
+              },
+            ],
+          },
         }),
-        sdk({ type: 'result', subtype: 'success', total_cost_usd: 0.42, is_error: false }),
+        sdk({
+          type: 'result',
+          subtype: 'success',
+          total_cost_usd: 0.42,
+          is_error: false,
+        }),
       ],
       { ...initialAdapterState(), cwd: '/proj' },
     );
     const end = itemsOf(events).at(-1);
     expect(end).toEqual({
-      kind: 'turnEnd', id: 'turnEnd-1', turn: 1, summary: 'Fixed it. Tests pass.', costUsd: 0.42,
+      kind: 'turnEnd',
+      id: 'turnEnd-1',
+      turn: 1,
+      summary: 'Fixed it. Tests pass.',
+      costUsd: 0.42,
       paths: ['/proj/src/a.ts', '/abs/b.ts'],
     });
   });
 
   it('turnEnd summary is capped at 240 chars', () => {
     const { events } = run([
-      sdk({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: 'x' } }),
-      sdk({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', content: [{ type: 'text', text: 'a'.repeat(500) }] } }),
+      sdk({
+        type: 'user',
+        parent_tool_use_id: null,
+        message: { role: 'user', content: 'x' },
+      }),
+      sdk({
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'a'.repeat(500) }],
+        },
+      }),
       sdk({ type: 'result', subtype: 'success', total_cost_usd: 0 }),
     ]);
     const end = itemsOf(events).at(-1);
@@ -165,14 +329,30 @@ describe('reduceSdkMessage', () => {
   });
 
   it('rate_limit_event five_hour maps to fiveHourPct; seven_day to weekPct', () => {
-    const rl = (rateLimitType: string, utilization: number, resetsAt?: number) =>
-      sdk({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType, utilization, resetsAt } });
+    const rl = (
+      rateLimitType: string,
+      utilization: number,
+      resetsAt?: number,
+    ) =>
+      sdk({
+        type: 'rate_limit_event',
+        rate_limit_info: {
+          status: 'allowed',
+          rateLimitType,
+          utilization,
+          resetsAt,
+        },
+      });
     const a = run([rl('five_hour', 0.37, 1000)]).events;
-    expect(a).toEqual([{ type: 'usage', usage: { fiveHourPct: 37, fiveHourResetsAt: 1000 } }]);
+    expect(a).toEqual([
+      { type: 'usage', usage: { fiveHourPct: 37, fiveHourResetsAt: 1000 } },
+    ]);
     const b = run([rl('seven_day', 62)]).events;
     expect(b).toEqual([{ type: 'usage', usage: { weekPct: 62 } }]);
     // Each window keeps its own reset time.
-    expect(run([rl('seven_day', 0.5, 2000)]).events).toEqual([{ type: 'usage', usage: { weekPct: 50, weekResetsAt: 2000 } }]);
+    expect(run([rl('seven_day', 0.5, 2000)]).events).toEqual([
+      { type: 'usage', usage: { weekPct: 50, weekResetsAt: 2000 } },
+    ]);
     const c = run([rl('five_hour', 1)]).events;
     expect(c).toEqual([{ type: 'usage', usage: { fiveHourPct: 100 } }]);
   });
@@ -181,8 +361,16 @@ describe('reduceSdkMessage', () => {
     const msgs = [
       sdk({ type: 'totally_new_thing' }),
       sdk({ type: 'assistant', message: null }),
-      sdk({ type: 'assistant', message: { content: [{ type: 'tool_use' }, 5, { type: 'text', text: 7 }] } }),
-      sdk({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'nope' }] } }),
+      sdk({
+        type: 'assistant',
+        message: {
+          content: [{ type: 'tool_use' }, 5, { type: 'text', text: 7 }],
+        },
+      }),
+      sdk({
+        type: 'user',
+        message: { content: [{ type: 'tool_result', tool_use_id: 'nope' }] },
+      }),
       sdk({ type: 'rate_limit_event' }),
       sdk({ type: 'stream_event', event: null }),
       sdk({ type: 'result' }),
@@ -193,27 +381,61 @@ describe('reduceSdkMessage', () => {
 });
 
 describe('reduceSdkMessage injected and subagent records', () => {
-  const tool = sdk({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', content: [{ type: 'tool_use', id: 't', name: 'Bash', input: {} }] } });
+  const tool = sdk({
+    type: 'assistant',
+    parent_tool_use_id: null,
+    message: {
+      role: 'assistant',
+      content: [{ type: 'tool_use', id: 't', name: 'Bash', input: {} }],
+    },
+  });
   it('skips user item and turn bump for isSynthetic and non-human origin, still applies tool_result', () => {
     const user = (extra: Record<string, unknown>, content: unknown) =>
-      sdk({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content }, ...extra });
+      sdk({
+        type: 'user',
+        parent_tool_use_id: null,
+        message: { role: 'user', content },
+        ...extra,
+      });
     const { state, events } = run([
       tool,
       user({ isSynthetic: true }, 'injected'),
       user({ origin: { kind: 'channel', server: 'x' } }, 'from channel'),
-      user({ origin: { kind: 'peer', from: 'p' } }, [{ type: 'text', text: 'peer' }, { type: 'tool_result', tool_use_id: 't', content: 'ok' }]),
+      user({ origin: { kind: 'peer', from: 'p' } }, [
+        { type: 'text', text: 'peer' },
+        { type: 'tool_result', tool_use_id: 't', content: 'ok' },
+      ]),
     ]);
     expect(state.turn).toBe(0);
     expect(itemsOf(events).some((i) => i.kind === 'user')).toBe(false);
-    expect(state.items.get('t')).toMatchObject({ status: 'done', resultText: 'ok' });
-    const human = run([user({ origin: { kind: 'human' } }, 'real'), user({}, 'also real')]);
+    expect(state.items.get('t')).toMatchObject({
+      status: 'done',
+      resultText: 'ok',
+    });
+    const human = run([
+      user({ origin: { kind: 'human' } }, 'real'),
+      user({}, 'also real'),
+    ]);
     expect(human.state.turn).toBe(2);
   });
 
   it('skips records with a non-null parent_agent_id', () => {
     const { state } = run([
-      sdk({ type: 'user', parent_agent_id: 'ag', parent_tool_use_id: null, message: { role: 'user', content: 'sub' } }),
-      sdk({ type: 'assistant', parent_agent_id: 'ag', parent_tool_use_id: null, message: { role: 'assistant', content: [{ type: 'text', text: 'sub' }] } }),
+      sdk({
+        type: 'user',
+        parent_agent_id: 'ag',
+        parent_tool_use_id: null,
+        message: { role: 'user', content: 'sub' },
+      }),
+      sdk({
+        type: 'assistant',
+        parent_agent_id: 'ag',
+        parent_tool_use_id: null,
+        message: {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'sub' }],
+        },
+      }),
     ]);
     expect(state.items.size).toBe(0);
     expect(state.turn).toBe(0);
@@ -224,10 +446,48 @@ describe('expected items for a hand-written sequence', () => {
   it('produces the exact items', () => {
     const { state } = run(
       [
-        sdk({ type: 'user', uuid: 'u1', parent_tool_use_id: null, message: { role: 'user', content: 'fix it' } }),
-        sdk({ type: 'assistant', uuid: 'a1', parent_tool_use_id: null, message: { role: 'assistant', content: [{ type: 'text', text: 'On it. Editing now.' }] } }),
-        sdk({ type: 'assistant', uuid: 'a2', parent_tool_use_id: null, message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu', name: 'Edit', input: { file_path: 'x.ts' } }] } }),
-        sdk({ type: 'user', uuid: 'u2', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu', content: 'edited' }] } }),
+        sdk({
+          type: 'user',
+          uuid: 'u1',
+          parent_tool_use_id: null,
+          message: { role: 'user', content: 'fix it' },
+        }),
+        sdk({
+          type: 'assistant',
+          uuid: 'a1',
+          parent_tool_use_id: null,
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'On it. Editing now.' }],
+          },
+        }),
+        sdk({
+          type: 'assistant',
+          uuid: 'a2',
+          parent_tool_use_id: null,
+          message: {
+            role: 'assistant',
+            content: [
+              {
+                type: 'tool_use',
+                id: 'tu',
+                name: 'Edit',
+                input: { file_path: 'x.ts' },
+              },
+            ],
+          },
+        }),
+        sdk({
+          type: 'user',
+          uuid: 'u2',
+          parent_tool_use_id: null,
+          message: {
+            role: 'user',
+            content: [
+              { type: 'tool_result', tool_use_id: 'tu', content: 'edited' },
+            ],
+          },
+        }),
         sdk({ type: 'result', subtype: 'success', total_cost_usd: 0.1 }),
       ],
       { ...initialAdapterState(), cwd: '/r' },
@@ -235,55 +495,189 @@ describe('expected items for a hand-written sequence', () => {
     expect([...state.items.values()]).toEqual([
       { kind: 'user', id: 'u1', turn: 1, text: 'fix it' },
       { kind: 'assistant', id: 'a1', turn: 1, text: 'On it. Editing now.' },
-      { kind: 'tool', id: 'tu', turn: 1, name: 'Edit', input: { file_path: 'x.ts' }, status: 'done', resultText: 'edited', paths: ['/r/x.ts'] },
-      { kind: 'turnEnd', id: 'turnEnd-1', turn: 1, summary: 'On it. Editing now.', costUsd: 0.1, paths: ['/r/x.ts'] },
+      {
+        kind: 'tool',
+        id: 'tu',
+        turn: 1,
+        name: 'Edit',
+        input: { file_path: 'x.ts' },
+        status: 'done',
+        resultText: 'edited',
+        paths: ['/r/x.ts'],
+      },
+      {
+        kind: 'turnEnd',
+        id: 'turnEnd-1',
+        turn: 1,
+        summary: 'On it. Editing now.',
+        costUsd: 0.1,
+        paths: ['/r/x.ts'],
+      },
     ]);
   });
 });
 
 describe('pathsFromToolInput', () => {
   it('reads file_path / notebook_path and resolves relative paths against cwd', () => {
-    expect(pathsFromToolInput('Write', { file_path: '/a/b.ts' }, '/p')).toEqual(['/a/b.ts']);
-    expect(pathsFromToolInput('Edit', { file_path: 'src/x.ts' }, '/p')).toEqual(['/p/src/x.ts']);
-    expect(pathsFromToolInput('MultiEdit', { file_path: './y.ts' }, '/p')).toEqual(['/p/y.ts']);
-    expect(pathsFromToolInput('NotebookEdit', { notebook_path: '../n.ipynb' }, '/p/q')).toEqual(['/p/n.ipynb']);
+    expect(pathsFromToolInput('Write', { file_path: '/a/b.ts' }, '/p')).toEqual(
+      ['/a/b.ts'],
+    );
+    expect(pathsFromToolInput('Edit', { file_path: 'src/x.ts' }, '/p')).toEqual(
+      ['/p/src/x.ts'],
+    );
+    expect(
+      pathsFromToolInput('MultiEdit', { file_path: './y.ts' }, '/p'),
+    ).toEqual(['/p/y.ts']);
+    expect(
+      pathsFromToolInput(
+        'NotebookEdit',
+        { notebook_path: '../n.ipynb' },
+        '/p/q',
+      ),
+    ).toEqual(['/p/n.ipynb']);
   });
   it('returns [] for Bash, Read and missing paths', () => {
-    expect(pathsFromToolInput('Bash', { command: 'rm x', file_path: '/z' }, '/p')).toEqual([]);
+    expect(
+      pathsFromToolInput('Bash', { command: 'rm x', file_path: '/z' }, '/p'),
+    ).toEqual([]);
     expect(pathsFromToolInput('Read', { file_path: '/z' }, '/p')).toEqual([]);
     expect(pathsFromToolInput('Write', {}, '/p')).toEqual([]);
   });
 });
 
 describe('itemsFromHistory', () => {
-  it.each(['shop-click.jsonl', 'bash-status.jsonl'])('reproduces the same items as replaying live messages (%s)', (name) => {
-    const records = fixture(name);
-    const history = itemsFromHistory(records);
-    const live = run(
-      records.map((r) => sdk({ type: r.type, uuid: r.uuid, message: r.message, parent_tool_use_id: null })),
-    );
-    expect(history.items).toEqual([...live.state.items.values()]);
-    expect(history.turn).toBe(live.state.turn);
-    expect(history.items.some((i) => i.kind === 'tool' && i.status === 'done')).toBe(true);
-    expect(history.items.length).toBeGreaterThan(2);
-  });
+  it.each(['shop-click.jsonl', 'bash-status.jsonl'])(
+    'reproduces the same items as replaying live messages (%s)',
+    (name) => {
+      const records = fixture(name);
+      const history = itemsFromHistory(records);
+      const live = run(
+        records.map((r) =>
+          sdk({
+            type: r.type,
+            uuid: r.uuid,
+            message: r.message,
+            parent_tool_use_id: null,
+          }),
+        ),
+      );
+      expect(history.items).toEqual([...live.state.items.values()]);
+      expect(history.turn).toBe(live.state.turn);
+      expect(
+        history.items.some((i) => i.kind === 'tool' && i.status === 'done'),
+      ).toBe(true);
+      expect(history.items.length).toBeGreaterThan(2);
+    },
+  );
 
   it('numbers a turn Claude started after a notice while idle like the live proxy (n+1)', () => {
-    const base = { session_id: 's', parent_tool_use_id: null, parent_agent_id: null };
-    const note = (id: string) => `<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>\n<summary>Agent "D" finished</summary>\n</task-notification>`;
+    const base = {
+      session_id: 's',
+      parent_tool_use_id: null,
+      parent_agent_id: null,
+    };
+    const note = (id: string) =>
+      `<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>\n<summary>Agent "D" finished</summary>\n</task-notification>`;
     const msgs = [
-      { ...base, type: 'user', uuid: 'u1', message: { role: 'user', content: 'go' } },
-      { ...base, type: 'assistant', uuid: 'a1', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Agent', input: { description: 'D', prompt: 'P', run_in_background: true } }] } },
-      { ...base, type: 'user', uuid: 'r1', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: [{ type: 'text', text: 'Async agent launched successfully.\nagentId: a2d (internal)' }] }] } },
+      {
+        ...base,
+        type: 'user',
+        uuid: 'u1',
+        message: { role: 'user', content: 'go' },
+      },
+      {
+        ...base,
+        type: 'assistant',
+        uuid: 'a1',
+        message: {
+          content: [
+            {
+              type: 'tool_use',
+              id: 'toolu_1',
+              name: 'Agent',
+              input: { description: 'D', prompt: 'P', run_in_background: true },
+            },
+          ],
+        },
+      },
+      {
+        ...base,
+        type: 'user',
+        uuid: 'r1',
+        message: {
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu_1',
+              content: [
+                {
+                  type: 'text',
+                  text: 'Async agent launched successfully.\nagentId: a2d (internal)',
+                },
+              ],
+            },
+          ],
+        },
+      },
       // A notice mid-turn (a tool is still open) stays in the turn.
-      { ...base, type: 'assistant', uuid: 'a1b', message: { content: [{ type: 'tool_use', id: 'toolu_2', name: 'Bash', input: { command: 'ls' } }] } },
-      { ...base, type: 'user', uuid: 'n0', message: { role: 'user', content: note('other') } },
-      { ...base, type: 'user', uuid: 'r2', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_2', content: 'x' }] } },
-      { ...base, type: 'assistant', uuid: 'a1c', message: { content: [{ type: 'text', text: 'Waiting for the agent.' }] } },
+      {
+        ...base,
+        type: 'assistant',
+        uuid: 'a1b',
+        message: {
+          content: [
+            {
+              type: 'tool_use',
+              id: 'toolu_2',
+              name: 'Bash',
+              input: { command: 'ls' },
+            },
+          ],
+        },
+      },
+      {
+        ...base,
+        type: 'user',
+        uuid: 'n0',
+        message: { role: 'user', content: note('other') },
+      },
+      {
+        ...base,
+        type: 'user',
+        uuid: 'r2',
+        message: {
+          content: [
+            { type: 'tool_result', tool_use_id: 'toolu_2', content: 'x' },
+          ],
+        },
+      },
+      {
+        ...base,
+        type: 'assistant',
+        uuid: 'a1c',
+        message: {
+          content: [{ type: 'text', text: 'Waiting for the agent.' }],
+        },
+      },
       // Idle: the notice arrives and Claude answers on its own.
-      { ...base, type: 'user', uuid: 'n1', message: { role: 'user', content: note('a2d') } },
-      { ...base, type: 'assistant', uuid: 'a2', message: { content: [{ type: 'text', text: 'the agent finished' }] } },
-      { ...base, type: 'user', uuid: 'u2', message: { role: 'user', content: 'next' } },
+      {
+        ...base,
+        type: 'user',
+        uuid: 'n1',
+        message: { role: 'user', content: note('a2d') },
+      },
+      {
+        ...base,
+        type: 'assistant',
+        uuid: 'a2',
+        message: { content: [{ type: 'text', text: 'the agent finished' }] },
+      },
+      {
+        ...base,
+        type: 'user',
+        uuid: 'u2',
+        message: { role: 'user', content: 'next' },
+      },
     ] as unknown as SessionMessage[];
     const h = itemsFromHistory(msgs);
     const turnOf = (id: string) => h.items.find((i) => i.id === id)?.turn;
@@ -295,7 +689,25 @@ describe('itemsFromHistory', () => {
 
   it('resolves relative tool paths against the cwd argument', () => {
     const { items } = itemsFromHistory(
-      [{ type: 'assistant', uuid: 'a', session_id: 's', message: { content: [{ type: 'tool_use', id: 'w', name: 'Write', input: { file_path: 'src/n.ts' } }] }, parent_tool_use_id: null, parent_agent_id: null }],
+      [
+        {
+          type: 'assistant',
+          uuid: 'a',
+          session_id: 's',
+          message: {
+            content: [
+              {
+                type: 'tool_use',
+                id: 'w',
+                name: 'Write',
+                input: { file_path: 'src/n.ts' },
+              },
+            ],
+          },
+          parent_tool_use_id: null,
+          parent_agent_id: null,
+        },
+      ],
       '/proj',
     );
     expect(items[0]).toMatchObject({ paths: ['/proj/src/n.ts'] });
@@ -303,10 +715,38 @@ describe('itemsFromHistory', () => {
 
   it('skips system records and subagent records', () => {
     const { items } = itemsFromHistory([
-      { type: 'system', uuid: 'x', session_id: 's', message: { content: 'x' }, parent_tool_use_id: null, parent_agent_id: null },
-      { type: 'user', uuid: 'u', session_id: 's', message: { role: 'user', content: 'hey' }, parent_tool_use_id: null, parent_agent_id: null },
-      { type: 'assistant', uuid: 'sub', session_id: 's', message: { content: [{ type: 'text', text: 'sub' }] }, parent_tool_use_id: 'tx', parent_agent_id: null },
-      { type: 'assistant', uuid: 'ag', session_id: 's', message: { content: [{ type: 'text', text: 'agent' }] }, parent_tool_use_id: null, parent_agent_id: 'A1' },
+      {
+        type: 'system',
+        uuid: 'x',
+        session_id: 's',
+        message: { content: 'x' },
+        parent_tool_use_id: null,
+        parent_agent_id: null,
+      },
+      {
+        type: 'user',
+        uuid: 'u',
+        session_id: 's',
+        message: { role: 'user', content: 'hey' },
+        parent_tool_use_id: null,
+        parent_agent_id: null,
+      },
+      {
+        type: 'assistant',
+        uuid: 'sub',
+        session_id: 's',
+        message: { content: [{ type: 'text', text: 'sub' }] },
+        parent_tool_use_id: 'tx',
+        parent_agent_id: null,
+      },
+      {
+        type: 'assistant',
+        uuid: 'ag',
+        session_id: 's',
+        message: { content: [{ type: 'text', text: 'agent' }] },
+        parent_tool_use_id: null,
+        parent_agent_id: 'A1',
+      },
     ]);
     expect(items.map((i) => i.id)).toEqual(['u']);
   });
@@ -314,16 +754,31 @@ describe('itemsFromHistory', () => {
 
 describe('records that are not the user typing', () => {
   const rec = (extra: Record<string, unknown>, text: string) =>
-    ({ type: 'user', uuid: 'r-' + text, session_id: 's', parent_tool_use_id: null, parent_agent_id: null, message: { role: 'user', content: text }, ...extra }) as unknown as SessionMessage;
+    ({
+      type: 'user',
+      uuid: 'r-' + text,
+      session_id: 's',
+      parent_tool_use_id: null,
+      parent_agent_id: null,
+      message: { role: 'user', content: text },
+      ...extra,
+    }) as unknown as SessionMessage;
   it('isMeta, compaction summaries and transcript-only records make no bubble and no turn', () => {
     const h = itemsFromHistory([
       rec({}, 'real question'),
       rec({ isMeta: true }, '<local-command-caveat>x</local-command-caveat>'),
-      rec({ isCompactSummary: true }, 'This session is being continued from a previous conversation...'),
+      rec(
+        { isCompactSummary: true },
+        'This session is being continued from a previous conversation...',
+      ),
       rec({ isVisibleInTranscriptOnly: true }, 'summary text'),
       rec({}, 'second question'),
     ]);
-    expect(h.items.filter((i) => i.kind === 'user').map((i) => i.kind === 'user' && i.text)).toEqual(['real question', 'second question']);
+    expect(
+      h.items
+        .filter((i) => i.kind === 'user')
+        .map((i) => i.kind === 'user' && i.text),
+    ).toEqual(['real question', 'second question']);
     expect(h.turn).toBe(2);
   });
 });
@@ -331,12 +786,36 @@ describe('records that are not the user typing', () => {
 describe('injected user records', () => {
   it('skips a compaction summary even without its flags, and is_meta history records', () => {
     const msgs = [
-      { type: 'user', uuid: 'c1', message: { role: 'user', content: '<artifact-content-authored-by-others/>\nThe summarized conversation included Artifact content.' } },
-      { type: 'user', uuid: 'm1', is_meta: true, message: { role: 'user', content: 'Base text from a skill' } },
-      { type: 'user', uuid: 'u1', message: { role: 'user', content: 'check feedback' } },
-    ].map((r) => ({ ...r, session_id: 's', parent_tool_use_id: null, parent_agent_id: null })) as unknown as SessionMessage[];
+      {
+        type: 'user',
+        uuid: 'c1',
+        message: {
+          role: 'user',
+          content:
+            '<artifact-content-authored-by-others/>\nThe summarized conversation included Artifact content.',
+        },
+      },
+      {
+        type: 'user',
+        uuid: 'm1',
+        is_meta: true,
+        message: { role: 'user', content: 'Base text from a skill' },
+      },
+      {
+        type: 'user',
+        uuid: 'u1',
+        message: { role: 'user', content: 'check feedback' },
+      },
+    ].map((r) => ({
+      ...r,
+      session_id: 's',
+      parent_tool_use_id: null,
+      parent_agent_id: null,
+    })) as unknown as SessionMessage[];
     const { items, turn } = itemsFromHistory(msgs);
-    expect(items.map((i) => (i.kind === 'user' ? i.text : i.kind))).toEqual(['check feedback']);
+    expect(items.map((i) => (i.kind === 'user' ? i.text : i.kind))).toEqual([
+      'check feedback',
+    ]);
     expect(turn).toBe(1);
   });
 });

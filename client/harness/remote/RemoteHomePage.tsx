@@ -3,7 +3,12 @@
 import React from 'react';
 import { Button, Pressable, ScrollView } from 'ugly-app/client';
 import { z } from 'zod';
-import { PAIR_NEEDED, RemoteComputerSchema, type RemoteComputer, type RemoteSessionRow } from '../../../shared/harness/remote';
+import {
+  PAIR_NEEDED,
+  RemoteComputerSchema,
+  type RemoteComputer,
+  type RemoteSessionRow,
+} from '../../../shared/harness/remote';
 import { useRouter } from '../../router';
 import { initPush, requestPushPermission } from '../../push';
 import { formatActive } from '../ui/homeModel';
@@ -29,10 +34,15 @@ function within<T>(p: Promise<T>, ms: number): Promise<T> {
   ]);
 }
 
-type ComputerView = RemoteComputer & { sessions: RemoteSessionRow[] | null; error?: string };
+type ComputerView = RemoteComputer & {
+  sessions: RemoteSessionRow[] | null;
+  error?: string;
+};
 
 async function loadAll(): Promise<ComputerView[]> {
-  const r = ComputersSchema.safeParse(await browserRelayIo().post('remoteComputers', {}));
+  const r = ComputersSchema.safeParse(
+    await browserRelayIo().post('remoteComputers', {}),
+  );
   if (!r.success) throw new Error('The server sent a malformed computer list.');
   return Promise.all(
     r.data.computers.map(async (c): Promise<ComputerView> => {
@@ -40,14 +50,20 @@ async function loadAll(): Promise<ComputerView[]> {
         const list = await listRemoteSessions(pageRelay(), c.computerId);
         return { ...c, name: list.computer.name, sessions: list.sessions };
       } catch (e) {
-        return { ...c, sessions: null, error: e instanceof Error ? e.message : String(e) };
+        return {
+          ...c,
+          sessions: null,
+          error: e instanceof Error ? e.message : String(e),
+        };
       }
     }),
   );
 }
 
 function NotifyButton(): React.ReactElement | null {
-  const [state, setState] = React.useState<'unknown' | 'on' | 'off' | 'busy'>('unknown');
+  const [state, setState] = React.useState<'unknown' | 'on' | 'off' | 'busy'>(
+    'unknown',
+  );
   const [msg, setMsg] = React.useState<string | null>(null);
   React.useEffect(() => {
     let alive = true;
@@ -62,7 +78,12 @@ function NotifyButton(): React.ReactElement | null {
       alive = false;
     };
   }, []);
-  if (state === 'on') return <Note id="notify-on">This phone gets a notification when Claude needs you.</Note>;
+  if (state === 'on')
+    return (
+      <Note id="notify-on">
+        This phone gets a notification when Claude needs you.
+      </Note>
+    );
   if (state === 'unknown') return null;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -77,7 +98,10 @@ function NotifyButton(): React.ReactElement | null {
           requestPushPermission()
             .then((r) => {
               setState(r.success ? 'on' : 'off');
-              if (!r.success) setMsg('Notifications could not be turned on here. On an iPhone, add this page to the Home Screen first.');
+              if (!r.success)
+                setMsg(
+                  'Notifications could not be turned on here. On an iPhone, add this page to the Home Screen first.',
+                );
             })
             .catch(() => {
               setState('off');
@@ -92,20 +116,55 @@ function NotifyButton(): React.ReactElement | null {
   );
 }
 
-function SessionRowView({ c, s }: { c: RemoteComputer; s: RemoteSessionRow }): React.ReactElement {
+function SessionRowView({
+  c,
+  s,
+}: {
+  c: RemoteComputer;
+  s: RemoteSessionRow;
+}): React.ReactElement {
   const router = useRouter();
   return (
     <Pressable
       data-id={`remote-session-${s.sessionId}`}
       aria-label={`${s.title}, ${s.repo}`}
       onPress={() => {
-        router.push(':computerId/:sessionId', { computerId: c.computerId, sessionId: s.sessionId });
+        router.push(':computerId/:sessionId', {
+          computerId: c.computerId,
+          sessionId: s.sessionId,
+        });
       }}
-      style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 60, padding: '10px 16px', borderTop: `1px solid ${v('line')}` }}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 12,
+        minHeight: 60,
+        padding: '10px 16px',
+        borderTop: `1px solid ${v('line')}`,
+      }}
     >
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 16, fontWeight: 550, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.title}</div>
-        <div style={{ fontSize: 13.5, color: v('muted'), marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <div
+          style={{
+            fontSize: 16,
+            fontWeight: 550,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {s.title}
+        </div>
+        <div
+          style={{
+            fontSize: 13.5,
+            color: v('muted'),
+            marginTop: 2,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
           {s.repo} · {formatActive(s.lastActive)}
         </div>
       </div>
@@ -114,7 +173,13 @@ function SessionRowView({ c, s }: { c: RemoteComputer; s: RemoteSessionRow }): R
   );
 }
 
-function ComputerCard({ c, onForgotten }: { c: ComputerView; onForgotten: () => void }): React.ReactElement {
+function ComputerCard({
+  c,
+  onForgotten,
+}: {
+  c: ComputerView;
+  onForgotten: () => void;
+}): React.ReactElement {
   const router = useRouter();
   const [error, setError] = React.useState<string | null>(null);
   const forget = (): void => {
@@ -139,18 +204,63 @@ function ComputerCard({ c, onForgotten }: { c: ComputerView; onForgotten: () => 
       { mode: 'transient' },
     );
   };
-  const order: Record<RemoteSessionRow['status'], number> = { needs_you: 0, working: 1, idle: 2, not_running: 3 };
-  const sessions = c.sessions === null ? null : [...c.sessions].sort((a, b) => order[a.status] - order[b.status] || b.lastActive - a.lastActive);
+  const order: Record<RemoteSessionRow['status'], number> = {
+    needs_you: 0,
+    working: 1,
+    idle: 2,
+    not_running: 3,
+  };
+  const sessions =
+    c.sessions === null
+      ? null
+      : [...c.sessions].sort(
+          (a, b) =>
+            order[a.status] - order[b.status] || b.lastActive - a.lastActive,
+        );
   return (
-    <div data-id={`remote-computer-${c.computerId}`} style={{ background: v('surface'), borderRadius: 18, overflow: 'hidden', boxShadow: 'var(--h-shadow)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 8px 10px 16px' }}>
-        <div data-id="remote-computer-name" style={{ fontSize: 17, fontWeight: 650, flex: 1, minWidth: 0 }}>
+    <div
+      data-id={`remote-computer-${c.computerId}`}
+      style={{
+        background: v('surface'),
+        borderRadius: 18,
+        overflow: 'hidden',
+        boxShadow: 'var(--h-shadow)',
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 10,
+          padding: '10px 8px 10px 16px',
+        }}
+      >
+        <div
+          data-id="remote-computer-name"
+          style={{ fontSize: 17, fontWeight: 650, flex: 1, minWidth: 0 }}
+        >
           {c.name}
         </div>
-        <div data-id="remote-computer-state" style={{ fontSize: 13, color: c.sessions === null ? v('muted') : v('ok') }}>
-          {c.sessions !== null ? 'Online' : c.error === PAIR_NEEDED ? 'Waiting for approval' : 'Offline'}
+        <div
+          data-id="remote-computer-state"
+          style={{
+            fontSize: 13,
+            color: c.sessions === null ? v('muted') : v('ok'),
+          }}
+        >
+          {c.sessions !== null
+            ? 'Online'
+            : c.error === PAIR_NEEDED
+              ? 'Waiting for approval'
+              : 'Offline'}
         </div>
-        <Button data-id="remote-computer-forget" aria-label={`Forget ${c.name}`} variant="ghost" style={{ minHeight: 36 }} onClick={forget}>
+        <Button
+          data-id="remote-computer-forget"
+          aria-label={`Forget ${c.name}`}
+          variant="ghost"
+          style={{ minHeight: 36 }}
+          onClick={forget}
+        >
           Forget
         </Button>
       </div>
@@ -163,15 +273,21 @@ function ComputerCard({ c, onForgotten }: { c: ComputerView; onForgotten: () => 
       )}
       {sessions === null && (
         <div style={{ padding: '0 16px 14px' }}>
-          <Note id="remote-computer-offline">{c.error ?? 'Not connected.'}</Note>
+          <Note id="remote-computer-offline">
+            {c.error ?? 'Not connected.'}
+          </Note>
         </div>
       )}
       {sessions?.length === 0 && (
         <div style={{ padding: '0 16px 14px' }}>
-          <Note id="remote-computer-empty">No Claude sessions on this computer yet.</Note>
+          <Note id="remote-computer-empty">
+            No Claude sessions on this computer yet.
+          </Note>
         </div>
       )}
-      {sessions?.map((s) => <SessionRowView key={s.sessionId} c={c} s={s} />)}
+      {sessions?.map((s) => (
+        <SessionRowView key={s.sessionId} c={c} s={s} />
+      ))}
     </div>
   );
 }
@@ -208,27 +324,64 @@ export default function RemoteHomePage(): React.ReactElement {
 
   return (
     <PhoneShell id="remote-home">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px 6px' }}>
-        <div style={{ fontSize: 24, fontWeight: 700, flex: 1 }}>Your computers</div>
-        <Button data-id="remote-refresh" variant="ghost" disabled={busy} onClick={refresh} style={{ minHeight: 44, minWidth: 44 }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+          padding: '14px 16px 6px',
+        }}
+      >
+        <div style={{ fontSize: 24, fontWeight: 700, flex: 1 }}>
+          Your computers
+        </div>
+        <Button
+          data-id="remote-refresh"
+          variant="ghost"
+          disabled={busy}
+          onClick={refresh}
+          style={{ minHeight: 44, minWidth: 44 }}
+        >
           {busy ? 'Loading' : 'Refresh'}
         </Button>
       </div>
-      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          flexDirection: 'column',
+        }}
+      >
         <ScrollView data-id="remote-home-scroll">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, padding: '8px 16px 24px' }}>
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 16,
+              padding: '8px 16px 24px',
+            }}
+          >
             {error !== null && (
               <Note id="remote-home-error" tone="del">
                 {error}
               </Note>
             )}
-            {computers === null && error === null && <Note id="remote-home-loading">Looking for your computers...</Note>}
-            {computers?.length === 0 && (
-              <Note id="remote-home-empty">
-                No computers yet. Open ugly-code in Ugly Studio on your computer and it links itself to your account. Your sessions keep running there; this page lets you answer and chat from here.
+            {computers === null && error === null && (
+              <Note id="remote-home-loading">
+                Looking for your computers...
               </Note>
             )}
-            {computers?.map((c) => <ComputerCard key={c.computerId} c={c} onForgotten={refresh} />)}
+            {computers?.length === 0 && (
+              <Note id="remote-home-empty">
+                No computers yet. Open ugly-code in Ugly Studio on your computer
+                and it links itself to your account. Your sessions keep running
+                there; this page lets you answer and chat from here.
+              </Note>
+            )}
+            {computers?.map((c) => (
+              <ComputerCard key={c.computerId} c={c} onForgotten={refresh} />
+            ))}
             <NotifyButton />
           </div>
         </ScrollView>

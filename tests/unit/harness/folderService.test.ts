@@ -17,20 +17,32 @@ afterEach(async () => {
 });
 
 const result = (paths: string[]): ScanResult => ({
-  repos: paths.map((p, i) => ({ path: p, name: p.split('/').pop() ?? p, mtime: i })),
+  repos: paths.map((p, i) => ({
+    path: p,
+    name: p.split('/').pop() ?? p,
+    mtime: i,
+  })),
   timedOut: false,
   capped: false,
 });
 
 describe('folder service', () => {
   it('starts at home when no folder was used, then at the last folder, and falls back when it is gone', async () => {
-    const svc = createFolderService({ home, stateDir, sessions: () => Promise.resolve([]) });
+    const svc = createFolderService({
+      home,
+      stateDir,
+      sessions: () => Promise.resolve([]),
+    });
     expect(await svc.pickerStart()).toEqual({ home, start: home });
 
     await mkdir(join(home, 'proj'));
     expect(await svc.setLastFolder(join(home, 'proj'))).toEqual({ ok: true });
     // A fresh service reads it back from disk.
-    const again = createFolderService({ home, stateDir, sessions: () => Promise.resolve([]) });
+    const again = createFolderService({
+      home,
+      stateDir,
+      sessions: () => Promise.resolve([]),
+    });
     expect((await again.pickerStart()).start).toBe(join(home, 'proj'));
 
     await rm(join(home, 'proj'), { recursive: true });
@@ -42,7 +54,11 @@ describe('folder service', () => {
     await mkdir(stateDir, { recursive: true });
     await writeFile(join(stateDir, 'new-session.json'), '{"lastFolder": 42}');
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const svc = createFolderService({ home, stateDir, sessions: () => Promise.resolve([]) });
+    const svc = createFolderService({
+      home,
+      stateDir,
+      sessions: () => Promise.resolve([]),
+    });
     expect((await svc.pickerStart()).start).toBe(home);
     err.mockRestore();
   });
@@ -67,7 +83,9 @@ describe('folder service', () => {
 
     // Stale: answers from cache and rescans in the background.
     t += 61_000;
-    scan.mockImplementation(() => Promise.resolve(result(['/w/a', '/w/b', '/w/c'])));
+    scan.mockImplementation(() =>
+      Promise.resolve(result(['/w/a', '/w/b', '/w/c'])),
+    );
     const stale = await svc.findRepos();
     expect(stale.refreshing).toBe(true);
     expect(stale.repos).toHaveLength(2);
@@ -75,9 +93,17 @@ describe('folder service', () => {
     expect((await svc.findRepos()).repos).toHaveLength(3);
 
     // The scan survives a restart via the disk cache.
-    const cold = createFolderService({ home, stateDir, scan: vi.fn(), now: () => t, sessions: () => Promise.resolve([]) });
+    const cold = createFolderService({
+      home,
+      stateDir,
+      scan: vi.fn(),
+      now: () => t,
+      sessions: () => Promise.resolve([]),
+    });
     expect((await cold.findRepos()).repos).toHaveLength(3);
-    const saved = JSON.parse(await readFile(join(stateDir, 'new-session.json'), 'utf8')) as { scan: { repos: unknown[] } };
+    const saved = JSON.parse(
+      await readFile(join(stateDir, 'new-session.json'), 'utf8'),
+    ) as { scan: { repos: unknown[] } };
     expect(saved.scan.repos).toHaveLength(3);
   });
 });

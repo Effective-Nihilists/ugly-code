@@ -15,7 +15,13 @@ import { definePage, definePages } from 'ugly-app/shared';
 export const pages = definePages({
   '': definePage<{}>({ auth: false }),
   // Session page (Task 8). `cwd` locates the session; `new=1` starts a fresh one.
-  's/:sessionId': definePage<{ sessionId: string; cwd?: string; new?: string; tab?: string; agent?: string }>({ auth: false }),
+  's/:sessionId': definePage<{
+    sessionId: string;
+    cwd?: string;
+    new?: string;
+    tab?: string;
+    agent?: string;
+  }>({ auth: false }),
   // The previous studio shell, kept reachable.
   'classic': definePage<{}>({ auth: false }),
   'auth-demo': definePage<{}>({ auth: false }),
@@ -31,7 +37,10 @@ export const pages = definePages({
   'remote': definePage<{}>(),
   // A session on one of the user's computers, from any browser. MUST stay last:
   // routes match in order, and this pattern matches every two-segment path.
-  ':computerId/:sessionId': definePage<{ computerId: string; sessionId: string }>(),
+  ':computerId/:sessionId': definePage<{
+    computerId: string;
+    sessionId: string;
+  }>(),
 });
 
 export type AppPages = typeof pages;

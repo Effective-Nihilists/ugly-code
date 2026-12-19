@@ -7,7 +7,12 @@ import { open, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { ChatItem } from '../../../shared/harness/types';
-import { initialAdapterState, reduceTranscriptRecord, SUB_ITEMS_MAX, type AdapterState } from '../claude/adapter';
+import {
+  initialAdapterState,
+  reduceTranscriptRecord,
+  SUB_ITEMS_MAX,
+  type AdapterState,
+} from '../claude/adapter';
 import { trimItem } from '../claude/trimItems';
 import { projectSlug } from './sessionDisk';
 
@@ -16,7 +21,11 @@ const CACHE_FILES = 8;
 const CHUNK = 1 << 20;
 const AGENT_ID = /^[A-Za-z0-9_-]{1,80}$/;
 // Big records the CLI keeps for itself; never user/assistant, so never parsed.
-const SKIP_PREFIXES = ['{"type":"api-request', '{"type":"data-flow', '{"type":"queue-operation'];
+const SKIP_PREFIXES = [
+  '{"type":"api-request',
+  '{"type":"data-flow',
+  '{"type":"queue-operation',
+];
 
 export interface SubagentMeta {
   agentId: string;
@@ -45,7 +54,10 @@ const MetaFileSchema = z.object({
 const metaMemo = new Map<string, Map<string, string>>();
 let metaReads = 0;
 
-async function readMeta(dir: string, agentId: string): Promise<SubagentMeta | null> {
+async function readMeta(
+  dir: string,
+  agentId: string,
+): Promise<SubagentMeta | null> {
   metaReads++;
   let raw: string;
   try {
@@ -77,7 +89,11 @@ async function readMeta(dir: string, agentId: string): Promise<SubagentMeta | nu
 }
 
 /** The sub-agent started by tool use `toolUseId`, from the meta files in `dir` (transcripts are not read). */
-export async function findSubagent(dir: string, toolUseId: string, agentId?: string): Promise<SubagentMeta | null> {
+export async function findSubagent(
+  dir: string,
+  toolUseId: string,
+  agentId?: string,
+): Promise<SubagentMeta | null> {
   if (agentId !== undefined && !AGENT_ID.test(agentId)) return null;
   const memo = metaMemo.get(dir) ?? new Map<string, string>();
   metaMemo.set(dir, memo);
@@ -139,7 +155,11 @@ async function cwdVariants(cwd: string): Promise<string[]> {
  * of its other spellings, then any project folder holding the session (a CLI that
  * slugged the path differently). Found folders are remembered.
  */
-export async function findSubagentDir(configRoot: string, cwd: string, sessionId: string): Promise<string | null> {
+export async function findSubagentDir(
+  configRoot: string,
+  cwd: string,
+  sessionId: string,
+): Promise<string | null> {
   const key = `${configRoot}\0${sessionId}`;
   const known = dirMemo.get(key);
   if (known !== undefined && (await isDir(known))) return known;
@@ -159,7 +179,9 @@ export async function findSubagentDir(configRoot: string, cwd: string, sessionId
   }
   // Folders that start like our slug first (a long path cut at 200 chars), then the rest.
   const prefix = projectSlug(cwd).slice(0, 200);
-  names.sort((a, b) => Number(b.startsWith(prefix)) - Number(a.startsWith(prefix)));
+  names.sort(
+    (a, b) => Number(b.startsWith(prefix)) - Number(a.startsWith(prefix)),
+  );
   for (const n of names) {
     const d = join(projects, n, sessionId, 'subagents');
     if (await isDir(d)) {
@@ -188,7 +210,11 @@ export function clearSubagentCache(): void {
 }
 
 /** For tests: lines JSON-parsed and meta files read since the last clear. */
-export function subagentCacheStats(): { files: number; linesParsed: number; metaReads: number } {
+export function subagentCacheStats(): {
+  files: number;
+  linesParsed: number;
+  metaReads: number;
+} {
   return { files: cache.size, linesParsed, metaReads };
 }
 
@@ -204,7 +230,8 @@ function remember(path: string, c: Cached): void {
 
 function foldLine(s: AdapterState, line: Buffer): AdapterState {
   const head = line.subarray(0, 40).toString('utf8');
-  if (!head.startsWith('{') || SKIP_PREFIXES.some((p) => head.startsWith(p))) return s;
+  if (!head.startsWith('{') || SKIP_PREFIXES.some((p) => head.startsWith(p)))
+    return s;
   let rec: unknown;
   try {
     rec = JSON.parse(line.toString('utf8'));
@@ -232,7 +259,9 @@ function compact(st: AdapterState): AdapterState {
  * Chat items of one sub-agent transcript: the last MAX_ITEMS, long fields cut.
  * Reads only bytes appended since the previous call for the same file.
  */
-export async function readSubagentItems(path: string): Promise<{ items: ChatItem[]; omitted: number; bytes: number }> {
+export async function readSubagentItems(
+  path: string,
+): Promise<{ items: ChatItem[]; omitted: number; bytes: number }> {
   let fh;
   try {
     fh = await open(path, 'r');
@@ -242,7 +271,8 @@ export async function readSubagentItems(path: string): Promise<{ items: ChatItem
   try {
     const size = (await fh.stat()).size;
     let c = cache.get(path);
-    if (c === undefined || size < c.offset) c = { offset: 0, state: initialAdapterState() };
+    if (c === undefined || size < c.offset)
+      c = { offset: 0, state: initialAdapterState() };
     let state = c.state;
     let offset = c.offset;
     // Pieces of a line that spans chunks; joined once, when its newline arrives.
@@ -270,7 +300,11 @@ export async function readSubagentItems(path: string): Promise<{ items: ChatItem
     }
     state = compact(state);
     remember(path, { offset, state });
-    return { items: [...state.items.values()], omitted: state.dropped ?? 0, bytes: size };
+    return {
+      items: [...state.items.values()],
+      omitted: state.dropped ?? 0,
+      bytes: size,
+    };
   } finally {
     await fh.close();
   }

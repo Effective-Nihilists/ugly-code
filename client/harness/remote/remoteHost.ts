@@ -19,7 +19,10 @@ import {
   type RemoteSessionRow,
   type RemoteSnapshot,
 } from '../../../shared/harness/remote';
-import { ProxySnapshotSchema, StatusSchema } from '../../../shared/harness/schemas';
+import {
+  ProxySnapshotSchema,
+  StatusSchema,
+} from '../../../shared/harness/schemas';
 import type { ProxyEvent } from '../../../shared/harness/types';
 import { createNotifyPolicy, type LivePresence } from './notifyPolicy';
 import type { LinkTransport } from './relayLink';
@@ -43,7 +46,8 @@ export interface PairingGate {
 }
 
 export { PAIR_NEEDED };
-export const TOO_LARGE = 'This is too large to show on the phone. Open it on the computer.';
+export const TOO_LARGE =
+  'This is too large to show on the phone. Open it on the computer.';
 
 /** A phone that stops pinging for this long stops getting events. */
 export const LEASE_MS = 45_000;
@@ -65,7 +69,12 @@ export interface RemoteHost {
   /** Register (again) with the server, e.g. after a rename. */
   register(): Promise<void>;
   stop(): void;
-  status(): { connected: boolean; registered: boolean; error?: string; watching: number };
+  status(): {
+    connected: boolean;
+    registered: boolean;
+    error?: string;
+    watching: number;
+  };
 }
 
 function errText(e: unknown): string {
@@ -74,8 +83,10 @@ function errText(e: unknown): string {
 
 /** Events for the phone: long tool output and inputs cut, like a snapshot. */
 function trimEvent(e: ProxyEvent): ProxyEvent {
-  if (e.type === 'items') return { ...e, items: e.items.map((it) => trimItem(it).item) };
-  if (e.type === 'pending') return { ...e, pending: trimPending(e.pending).pending };
+  if (e.type === 'items')
+    return { ...e, items: e.items.map((it) => trimItem(it).item) };
+  if (e.type === 'pending')
+    return { ...e, pending: trimPending(e.pending).pending };
   return e;
 }
 
@@ -90,9 +101,11 @@ export function createRemoteHost(o: {
   now(): number;
   log?: (m: string) => void;
 }): RemoteHost {
-  const log = o.log ?? ((m: string): void => {
-    console.warn(m);
-  });
+  const log =
+    o.log ??
+    ((m: string): void => {
+      console.warn(m);
+    });
   const leases = new Map<string, Lease>();
   const seqs = new Map<string, number>();
   /** Events of one session leave in order. */
@@ -107,7 +120,10 @@ export function createRemoteHost(o: {
   const register = async (): Promise<void> => {
     const c = o.computer();
     try {
-      await o.link.post('remoteRegisterComputer', { computerId: c.id, name: c.name });
+      await o.link.post('remoteRegisterComputer', {
+        computerId: c.id,
+        name: c.name,
+      });
       registered = true;
       lastRegister = o.now();
       error = undefined;
@@ -118,9 +134,18 @@ export function createRemoteHost(o: {
     }
   };
 
-  const reply = async (f: Extract<RelayFrame, { kind: 'call' }>, r: { ok: true; result: unknown } | { ok: false; error: string }): Promise<void> => {
-    const base = { computerId: f.computerId, callId: f.callId, viewerId: f.viewerId };
-    let input: Record<string, unknown> = r.ok ? { ...base, ok: true, result: r.result } : { ...base, ok: false, error: r.error.slice(0, 2000) };
+  const reply = async (
+    f: Extract<RelayFrame, { kind: 'call' }>,
+    r: { ok: true; result: unknown } | { ok: false; error: string },
+  ): Promise<void> => {
+    const base = {
+      computerId: f.computerId,
+      callId: f.callId,
+      viewerId: f.viewerId,
+    };
+    let input: Record<string, unknown> = r.ok
+      ? { ...base, ok: true, result: r.result }
+      : { ...base, ok: false, error: r.error.slice(0, 2000) };
     if (jsonBytes(input) > MAX_FRAME_BYTES) {
       log(`remote: the ${f.method} reply was too large to relay`);
       input = { ...base, ok: false, error: TOO_LARGE };
@@ -135,7 +160,13 @@ export function createRemoteHost(o: {
   const sendEvent = (sessionId: string, event: ProxyEvent): void => {
     const seq = (seqs.get(sessionId) ?? 0) + 1;
     seqs.set(sessionId, seq);
-    const input = { computerId: o.computer().id, sessionId, run, seq, event: trimEvent(event) };
+    const input = {
+      computerId: o.computer().id,
+      sessionId,
+      run,
+      seq,
+      event: trimEvent(event),
+    };
     const prev = chains.get(sessionId) ?? Promise.resolve();
     const next = prev.then(async () => {
       if (jsonBytes(input) > MAX_FRAME_BYTES) {
@@ -182,7 +213,12 @@ export function createRemoteHost(o: {
   const holdLease = (sessionId: string, viewerId: string): void => {
     let l = leases.get(sessionId);
     if (!l) {
-      const lease: Lease = { viewers: new Map(), unlisten: () => undefined, streamText: null, streamTimer: null };
+      const lease: Lease = {
+        viewers: new Map(),
+        unlisten: () => undefined,
+        streamText: null,
+        streamTimer: null,
+      };
       leases.set(sessionId, lease);
       lease.unlisten = o.tasks.listen(sessionId, (e) => {
         onProxyEvent(sessionId, e);
@@ -198,23 +234,35 @@ export function createRemoteHost(o: {
     leases.delete(sessionId);
   };
 
-  const notRunning = (): string => `This session is not running on ${o.computer().name}.`;
+  const notRunning = (): string =>
+    `This session is not running on ${o.computer().name}.`;
 
-  const handleSession = async (f: Extract<RelayFrame, { kind: 'call' }>, sessionId: string): Promise<unknown> => {
+  const handleSession = async (
+    f: Extract<RelayFrame, { kind: 'call' }>,
+    sessionId: string,
+  ): Promise<unknown> => {
     const live = await o.tasks.liveSessions();
     if (!live.includes(sessionId)) throw new Error(notRunning());
     switch (f.method) {
       case 'attach': {
         holdLease(sessionId, f.viewerId);
-        const r = ProxySnapshotSchema.safeParse(await o.tasks.call(sessionId, 'attach'));
-        if (!r.success) throw new Error('The session sent a malformed snapshot.');
+        const r = ProxySnapshotSchema.safeParse(
+          await o.tasks.call(sessionId, 'attach'),
+        );
+        if (!r.success)
+          throw new Error('The session sent a malformed snapshot.');
         let max = 150;
         let t = trimSnapshot(r.data, max);
         while (jsonBytes(t.snap) > MAX_FRAME_BYTES - 2048 && max > 5) {
           max = Math.floor(max / 2);
           t = trimSnapshot(r.data, max, 500);
         }
-        const out: RemoteSnapshot = { snap: t.snap, seq: seqs.get(sessionId) ?? 0, run, trimmed: t.trimmed };
+        const out: RemoteSnapshot = {
+          snap: t.snap,
+          seq: seqs.get(sessionId) ?? 0,
+          run,
+          trimmed: t.trimmed,
+        };
         return out;
       }
       case 'send': {
@@ -233,7 +281,11 @@ export function createRemoteHost(o: {
         const p = PingPayloadSchema.safeParse(f.payload);
         if (!p.success) throw new Error('Bad ping request');
         holdLease(sessionId, f.viewerId);
-        await o.tasks.call(sessionId, 'ping', { viewerId: f.viewerId, visible: p.data.visible, remote: true });
+        await o.tasks.call(sessionId, 'ping', {
+          viewerId: f.viewerId,
+          visible: p.data.visible,
+          remote: true,
+        });
         return { ok: true };
       }
       default:
@@ -241,14 +293,18 @@ export function createRemoteHost(o: {
     }
   };
 
-  const handleCall = async (f: Extract<RelayFrame, { kind: 'call' }>): Promise<void> => {
+  const handleCall = async (
+    f: Extract<RelayFrame, { kind: 'call' }>,
+  ): Promise<void> => {
     const gate = o.pairing.check(f.device, o.now());
     if (gate !== 'allowed') {
       if (gate === 'new') {
         // Ask on the desktop (a needs-you card there, and a push like any needs-you).
-        void o.link.post('remoteNotify', { computerId: o.computer().id, kind: 'pair' }).catch((e: unknown) => {
-          log(`remote: pairing push failed: ${errText(e)}`);
-        });
+        void o.link
+          .post('remoteNotify', { computerId: o.computer().id, kind: 'pair' })
+          .catch((e: unknown) => {
+            log(`remote: pairing push failed: ${errText(e)}`);
+          });
       }
       await reply(f, { ok: false, error: PAIR_NEEDED });
       return;
@@ -257,14 +313,18 @@ export function createRemoteHost(o: {
       let result: unknown;
       if (f.method === 'list') {
         const c = o.computer();
-        result = { computer: { id: c.id, name: c.name }, sessions: await o.listRows() };
+        result = {
+          computer: { id: c.id, name: c.name },
+          sessions: await o.listRows(),
+        };
       } else if (f.method === 'start') {
         const p = StartPayloadSchema.safeParse(f.payload);
         if (!p.success) throw new Error('Bad start request');
         await o.tasks.start(p.data.sessionId);
         result = { ok: true };
       } else {
-        if (f.sessionId === undefined) throw new Error(`${f.method} needs a session`);
+        if (f.sessionId === undefined)
+          throw new Error(`${f.method} needs a session`);
         result = await handleSession(f, f.sessionId);
       }
       await reply(f, { ok: true, result });
@@ -276,7 +336,8 @@ export function createRemoteHost(o: {
   const offFrame = o.link.onFrame((f) => {
     // Only calls for this computer. The frame came through our own user's socket,
     // and the server already checked the computer is that user's.
-    if (stopped || f.kind !== 'call' || f.computerId !== o.computer().id) return;
+    if (stopped || f.kind !== 'call' || f.computerId !== o.computer().id)
+      return;
     void handleCall(f);
   });
   const offOpen = o.link.onOpen(() => {
@@ -288,10 +349,15 @@ export function createRemoteHost(o: {
       if (stopped) return;
       const now = o.now();
       for (const [sid, l] of leases) {
-        for (const [vid, until] of l.viewers) if (until <= now) l.viewers.delete(vid);
+        for (const [vid, until] of l.viewers)
+          if (until <= now) l.viewers.delete(vid);
         if (l.viewers.size === 0) dropLease(sid, l);
       }
-      if (o.link.state() === 'open' && (!registered || now - lastRegister > REGISTER_EVERY_MS)) await register();
+      if (
+        o.link.state() === 'open' &&
+        (!registered || now - lastRegister > REGISTER_EVERY_MS)
+      )
+        await register();
       // Push decisions from every live proxy's presence.
       let live: string[];
       try {
@@ -303,14 +369,20 @@ export function createRemoteHost(o: {
       const presence: LivePresence[] = [];
       for (const sessionId of live) {
         try {
-          const r = StatusSchema.safeParse(await o.tasks.call(sessionId, 'status'));
+          const r = StatusSchema.safeParse(
+            await o.tasks.call(sessionId, 'status'),
+          );
           if (!r.success) continue;
           const s = r.data;
           presence.push({
             sessionId,
             pending: s.pending,
-            ...(s.needsYouSince !== undefined ? { needsYouSince: s.needsYouSince } : {}),
-            ...(s.lastLookedAt !== undefined ? { lastLookedAt: s.lastLookedAt } : {}),
+            ...(s.needsYouSince !== undefined
+              ? { needsYouSince: s.needsYouSince }
+              : {}),
+            ...(s.lastLookedAt !== undefined
+              ? { lastLookedAt: s.lastLookedAt }
+              : {}),
             ...(s.lookingNow !== undefined ? { lookingNow: s.lookingNow } : {}),
           });
         } catch {
@@ -319,7 +391,10 @@ export function createRemoteHost(o: {
       }
       for (const sessionId of policy.decide(now, presence)) {
         try {
-          await o.link.post('remoteNotify', { computerId: o.computer().id, sessionId });
+          await o.link.post('remoteNotify', {
+            computerId: o.computer().id,
+            sessionId,
+          });
         } catch (e) {
           log(`remote: push for ${sessionId} failed: ${errText(e)}`);
         }
@@ -342,4 +417,3 @@ export function createRemoteHost(o: {
     },
   };
 }
-

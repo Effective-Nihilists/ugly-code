@@ -24,16 +24,26 @@ function slugHash(s: string): string {
 /** Folder name the CLI uses for a project: non [A-Za-z0-9] -> '-'; over 200 chars cut and hashed. */
 export function projectSlug(cwd: string): string {
   const slug = cwd.replace(/[^A-Za-z0-9]/g, '-');
-  return slug.length <= SLUG_MAX ? slug : `${slug.slice(0, SLUG_MAX)}-${slugHash(cwd)}`;
+  return slug.length <= SLUG_MAX
+    ? slug
+    : `${slug.slice(0, SLUG_MAX)}-${slugHash(cwd)}`;
 }
 
 /** <config dir (CLAUDE_CONFIG_DIR, else ~/.claude)>/projects/<slug> */
-export function claudeProjectDir(home: string, cwd: string, configDir?: string): string {
+export function claudeProjectDir(
+  home: string,
+  cwd: string,
+  configDir?: string,
+): string {
   return join(configDir ?? join(home, '.claude'), 'projects', projectSlug(cwd));
 }
 
 /** <id>.jsonl, <id>/ and the file-history folder of one session. */
-export function claudeSessionPaths(home: string, cwd: string, sessionId: string): string[] {
+export function claudeSessionPaths(
+  home: string,
+  cwd: string,
+  sessionId: string,
+): string[] {
   const proj = claudeProjectDir(home, cwd);
   return [
     join(proj, `${sessionId}.jsonl`),
@@ -47,7 +57,8 @@ export function claudeSessionPaths(home: string, cwd: string, sessionId: string)
 let active = 0;
 const waiters: (() => void)[] = [];
 async function limited<T>(fn: () => Promise<T>): Promise<T> {
-  if (active >= STAT_CONCURRENCY) await new Promise<void>((r) => waiters.push(r));
+  if (active >= STAT_CONCURRENCY)
+    await new Promise<void>((r) => waiters.push(r));
   active++;
   try {
     return await fn();
@@ -57,7 +68,10 @@ async function limited<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-async function safeStat(path: string, stat: StatFn): Promise<StatResult | null> {
+async function safeStat(
+  path: string,
+  stat: StatFn,
+): Promise<StatResult | null> {
   try {
     return await limited(() => stat(path));
   } catch {
@@ -66,7 +80,11 @@ async function safeStat(path: string, stat: StatFn): Promise<StatResult | null> 
 }
 
 /** Recursive size by stat; missing or unreadable paths count 0. */
-export async function pathBytes(path: string, stat: StatFn, readdir: ReaddirFn): Promise<number> {
+export async function pathBytes(
+  path: string,
+  stat: StatFn,
+  readdir: ReaddirFn,
+): Promise<number> {
   const st = await safeStat(path, stat);
   if (!st) return 0;
   if (!st.isDirectory) return st.size;
@@ -76,12 +94,18 @@ export async function pathBytes(path: string, stat: StatFn, readdir: ReaddirFn):
   } catch {
     return 0;
   }
-  const sizes = await Promise.all(names.map((n) => pathBytes(join(path, n), stat, readdir)));
+  const sizes = await Promise.all(
+    names.map((n) => pathBytes(join(path, n), stat, readdir)),
+  );
   return sizes.reduce((a, b) => a + b, 0);
 }
 
 /** Sum of distinct paths (join normalises trailing slashes), so nothing counts twice. */
-export async function sumUnique(paths: string[], stat: StatFn, readdir: ReaddirFn): Promise<number> {
+export async function sumUnique(
+  paths: string[],
+  stat: StatFn,
+  readdir: ReaddirFn,
+): Promise<number> {
   const uniq = [...new Set(paths.map((p) => join(p)))];
   const sizes = await Promise.all(uniq.map((p) => pathBytes(p, stat, readdir)));
   return sizes.reduce((a, b) => a + b, 0);

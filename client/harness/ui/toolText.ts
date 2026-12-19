@@ -1,6 +1,14 @@
 // Short human text for a tool call: what it runs or touches.
 export function toolTarget(input: Record<string, unknown>): string {
-  for (const k of ['command', 'file_path', 'path', 'notebook_path', 'pattern', 'url', 'query']) {
+  for (const k of [
+    'command',
+    'file_path',
+    'path',
+    'notebook_path',
+    'pattern',
+    'url',
+    'query',
+  ]) {
     const v = input[k];
     if (typeof v === 'string' && v !== '') return v;
   }

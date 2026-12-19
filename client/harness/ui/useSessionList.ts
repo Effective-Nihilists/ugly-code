@@ -22,7 +22,9 @@ export interface SessionList {
 let last: { rows: SessionRow[]; live: LiveStatus[] } | null = null;
 
 export function useSessionList(): SessionList {
-  const [rawRows, setRawRows] = React.useState<SessionRow[] | null>(() => last?.rows ?? null);
+  const [rawRows, setRawRows] = React.useState<SessionRow[] | null>(
+    () => last?.rows ?? null,
+  );
   const [live, setLive] = React.useState<LiveStatus[]>(() => last?.live ?? []);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -49,6 +51,9 @@ export function useSessionList(): SessionList {
     };
   }, [refresh]);
 
-  const model = React.useMemo(() => buildHomeModel(rawRows ?? [], live), [rawRows, live]);
+  const model = React.useMemo(
+    () => buildHomeModel(rawRows ?? [], live),
+    [rawRows, live],
+  );
   return { rawRows, live, model, error, refresh };
 }

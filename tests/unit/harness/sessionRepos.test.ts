@@ -1,9 +1,18 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { discoverSessionRepos, rankRepos } from '../../../client/harness/git/sessionRepos';
+import {
+  discoverSessionRepos,
+  rankRepos,
+} from '../../../client/harness/git/sessionRepos';
 import { markRepoAssets } from '../../../client/harness/assets/sessionAssets';
 import type { Asset } from '../../../client/harness/assets/sessionAssets';
 
@@ -53,7 +62,12 @@ describe('discoverSessionRepos', () => {
     // zulu: dirty but touched once; alpha: touched twice (one in a folder that no longer exists).
     writeFileSync(join(z, 'a.txt'), 'changed\n');
     writeFileSync(join(a, 'b.txt'), 'new\n');
-    const r = await discoverSessionRepos(b, [join(a, 'b.txt'), join(a, 'gone', 'deep', 'c.ts'), join(z, 'a.txt'), join(b, 'notes', 'n.md')]);
+    const r = await discoverSessionRepos(b, [
+      join(a, 'b.txt'),
+      join(a, 'gone', 'deep', 'c.ts'),
+      join(z, 'a.txt'),
+      join(b, 'notes', 'n.md'),
+    ]);
     expect(r.kind).toBe('multi');
     if (r.kind !== 'multi') return;
     expect(r.repos.map((x) => x.root)).toEqual([a, z]);
@@ -77,7 +91,8 @@ describe('discoverSessionRepos', () => {
 
   it('caps the number of repos', async () => {
     const b = base();
-    for (const n of ['r1', 'r2', 'r3']) writeFileSync(join(mkRepo(join(b, n)), 'x.txt'), 'x');
+    for (const n of ['r1', 'r2', 'r3'])
+      writeFileSync(join(mkRepo(join(b, n)), 'x.txt'), 'x');
     const r = await discoverSessionRepos(b, [], { maxRepos: 2 });
     if (r.kind !== 'multi') throw new Error('expected multi');
     expect(r.repos).toHaveLength(2);
@@ -111,12 +126,28 @@ describe('rankRepos', () => {
 });
 
 describe('markRepoAssets', () => {
-  const asset = (path: string, insideRepo: boolean): Asset => ({ path, kind: 'code', change: 'edited', insideRepo, turn: 1 });
+  const asset = (path: string, insideRepo: boolean): Asset => ({
+    path,
+    kind: 'code',
+    change: 'edited',
+    insideRepo,
+    turn: 1,
+  });
   it('in a folder of repos, a file is inside a repo only when one of the repos holds it', () => {
-    const out = markRepoAssets([asset('/w/app/x.ts', true), asset('/w/notes.md', true), asset('/tmp/s.md', false)], ['/w/app', '/w/lib']);
+    const out = markRepoAssets(
+      [
+        asset('/w/app/x.ts', true),
+        asset('/w/notes.md', true),
+        asset('/tmp/s.md', false),
+      ],
+      ['/w/app', '/w/lib'],
+    );
     expect(out.map((a) => a.insideRepo)).toEqual([true, false, false]);
   });
   it('a touched repo outside cwd counts as a repo', () => {
-    expect(markRepoAssets([asset('/elsewhere/r/x.ts', false)], ['/elsewhere/r'])[0].insideRepo).toBe(true);
+    expect(
+      markRepoAssets([asset('/elsewhere/r/x.ts', false)], ['/elsewhere/r'])[0]
+        .insideRepo,
+    ).toBe(true);
   });
 });

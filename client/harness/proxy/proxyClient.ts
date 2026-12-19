@@ -28,12 +28,22 @@ import type { ViewerPing } from '../../../shared/harness/remote';
 import { waitForTaskRunning } from '../../studio/hooks/taskReady';
 
 const ProxyOkSchema = z.object({ ok: z.boolean() });
-const SendReplySchema = z.object({ ok: z.boolean(), queued: z.boolean().optional() });
+const SendReplySchema = z.object({
+  ok: z.boolean(),
+  queued: z.boolean().optional(),
+});
 const SubagentReplySchema = z.object({ items: z.array(ChatItemSchema) });
-const InterruptReplySchema = z.object({ ok: z.boolean(), queued: z.array(z.string()).optional() });
+const InterruptReplySchema = z.object({
+  ok: z.boolean(),
+  queued: z.array(z.string()).optional(),
+});
 
 /** Parse a task reply; a malformed one is logged and thrown, never cast. */
-function parseReply<S extends z.ZodType>(schema: S, raw: unknown, what: string): z.infer<S> {
+function parseReply<S extends z.ZodType>(
+  schema: S,
+  raw: unknown,
+  what: string,
+): z.infer<S> {
   const r = schema.safeParse(raw);
   if (!r.success) {
     console.error(`harness proxy: malformed ${what} reply`, r.error.message);
@@ -115,45 +125,81 @@ export async function openProxy(o: {
   return {
     id,
     async attach() {
-      return parseReply(ProxySnapshotSchema, await native.task.call(id, 'attach'), 'attach');
+      return parseReply(
+        ProxySnapshotSchema,
+        await native.task.call(id, 'attach'),
+        'attach',
+      );
     },
     onEvent(cb) {
       return native.task.listen(id, (event, data) => {
         if (event !== 'proxy') return;
         const r = ProxyEventSchema.safeParse(data);
         if (!r.success) {
-          console.error('harness proxy: dropped malformed event', r.error.message);
+          console.error(
+            'harness proxy: dropped malformed event',
+            r.error.message,
+          );
           return;
         }
         cb(r.data);
       });
     },
     async send(text) {
-      const r = parseReply(SendReplySchema, await native.task.call(id, 'send', { text }), 'send');
+      const r = parseReply(
+        SendReplySchema,
+        await native.task.call(id, 'send', { text }),
+        'send',
+      );
       return { queued: r.queued === true };
     },
     async answer(approvalId, decision) {
-      const raw = await native.task.call(id, 'answer', { approvalId, decision });
+      const raw = await native.task.call(id, 'answer', {
+        approvalId,
+        decision,
+      });
       const r = ProxyOkSchema.safeParse(raw);
       return { ok: r.success && r.data.ok };
     },
     async interrupt() {
-      return parseReply(InterruptReplySchema, await native.task.call(id, 'interrupt'), 'interrupt').queued ?? [];
+      return (
+        parseReply(
+          InterruptReplySchema,
+          await native.task.call(id, 'interrupt'),
+          'interrupt',
+        ).queued ?? []
+      );
     },
     async setModel(model) {
       await native.task.call(id, 'setModel', { model });
     },
     async undoTurn(turn) {
-      return parseReply(UndoResultSchema, await native.task.call(id, 'undoTurn', { turn }), 'undo');
+      return parseReply(
+        UndoResultSchema,
+        await native.task.call(id, 'undoTurn', { turn }),
+        'undo',
+      );
     },
     async undoPreview(turn) {
-      return parseReply(UndoPreviewSchema, await native.task.call(id, 'undoPreview', { turn }), 'undo preview');
+      return parseReply(
+        UndoPreviewSchema,
+        await native.task.call(id, 'undoPreview', { turn }),
+        'undo preview',
+      );
     },
     async recoveries() {
-      return parseReply(z.array(RecoveryPointSchema), await native.task.call(id, 'recoveries'), 'recoveries');
+      return parseReply(
+        z.array(RecoveryPointSchema),
+        await native.task.call(id, 'recoveries'),
+        'recoveries',
+      );
     },
     async restoreRecovery(ref) {
-      return parseReply(UndoResultSchema, await native.task.call(id, 'restoreRecovery', { ref }), 'restore');
+      return parseReply(
+        UndoResultSchema,
+        await native.task.call(id, 'restoreRecovery', { ref }),
+        'restore',
+      );
     },
     async ping(v) {
       await native.task.call(id, 'ping', v);
@@ -162,10 +208,16 @@ export async function openProxy(o: {
       await native.task.stop(id);
     },
     async subagent(toolUseId) {
-      return parseReply(SubagentReplySchema, await native.task.call(id, 'subagent', { toolUseId }), 'subagent').items;
+      return parseReply(
+        SubagentReplySchema,
+        await native.task.call(id, 'subagent', { toolUseId }),
+        'subagent',
+      ).items;
     },
     async stopSubagent(toolUseId) {
-      const r = ProxyOkSchema.safeParse(await native.task.call(id, 'stopSubagent', { toolUseId }));
+      const r = ProxyOkSchema.safeParse(
+        await native.task.call(id, 'stopSubagent', { toolUseId }),
+      );
       return { ok: r.success && r.data.ok };
     },
   };
@@ -202,10 +254,17 @@ export async function liveProxyStatuses(): Promise<LiveProxyStatus[]> {
   const all = await Promise.all(
     running.map(async (t) => {
       try {
-        const raw = await withTimeout(native.task.call(t.id, 'status'), STATUS_TIMEOUT_MS);
+        const raw = await withTimeout(
+          native.task.call(t.id, 'status'),
+          STATUS_TIMEOUT_MS,
+        );
         const r = StatusSchema.safeParse(raw);
         if (!r.success) {
-          console.error('harness proxy: malformed status from', t.id, r.error.message);
+          console.error(
+            'harness proxy: malformed status from',
+            t.id,
+            r.error.message,
+          );
           return null;
         }
         const s = r.data;
@@ -220,7 +279,10 @@ export async function liveProxyStatuses(): Promise<LiveProxyStatus[]> {
 }
 
 /** Pure reducer: fold one task event into a snapshot. */
-export function applyProxyEvent(s: ProxySnapshot, e: ProxyEvent): ProxySnapshot {
+export function applyProxyEvent(
+  s: ProxySnapshot,
+  e: ProxyEvent,
+): ProxySnapshot {
   switch (e.type) {
     case 'items': {
       const items = [...s.items];
@@ -239,7 +301,11 @@ export function applyProxyEvent(s: ProxySnapshot, e: ProxyEvent): ProxySnapshot 
     case 'state': {
       const { error: _drop, ...rest } = s;
       void _drop;
-      return { ...rest, state: e.state, ...(e.error !== undefined ? { error: e.error } : {}) };
+      return {
+        ...rest,
+        state: e.state,
+        ...(e.error !== undefined ? { error: e.error } : {}),
+      };
     }
     case 'queued':
       return { ...s, queued: e.queued };
@@ -248,11 +314,17 @@ export function applyProxyEvent(s: ProxySnapshot, e: ProxyEvent): ProxySnapshot 
     case 'usage':
       return { ...s, usage: { ...s.usage, ...e.usage } };
     case 'meta':
-      return { ...s, slashCommands: e.slashCommands, model: e.model || s.model };
+      return {
+        ...s,
+        slashCommands: e.slashCommands,
+        model: e.model || s.model,
+      };
     case 'subItems': {
       // A sub-agent's own messages are for its history view; only the cards of agents it
       // started matter here (the header's running count).
-      const cards = e.items.filter((i): i is SubagentItem => i.kind === 'subagent');
+      const cards = e.items.filter(
+        (i): i is SubagentItem => i.kind === 'subagent',
+      );
       if (!cards.length) return s;
       const byId = new Map((s.nestedAgents ?? []).map((c) => [c.id, c]));
       for (const c of cards) byId.set(c.id, c);

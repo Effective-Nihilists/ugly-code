@@ -6,7 +6,10 @@ import type { ComputerRow, RelayDeps } from './remoteRelay';
 
 export function computerDbDeps(
   getDb: () => TypedDB,
-): Pick<RelayDeps, 'getComputer' | 'putComputer' | 'deleteComputer' | 'listComputers'> {
+): Pick<
+  RelayDeps,
+  'getComputer' | 'putComputer' | 'deleteComputer' | 'listComputers'
+> {
   const toRow = (d: HarnessComputer): ComputerRow => ({
     _id: d._id,
     userId: d.userId,
@@ -26,7 +29,10 @@ export function computerDbDeps(
       await getDb().deleteDoc(collections.harnessComputer, id);
     },
     async listComputers(userId) {
-      const docs: HarnessComputer[] = await getDb().getDocs(collections.harnessComputer, { userId });
+      const docs: HarnessComputer[] = await getDb().getDocs(
+        collections.harnessComputer,
+        { userId },
+      );
       return docs.map(toRow);
     },
   };

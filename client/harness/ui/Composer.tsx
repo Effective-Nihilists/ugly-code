@@ -65,7 +65,10 @@ export function Composer({
     handle
       .interrupt()
       .then((back) => {
-        if (back.length > 0) setText((cur) => [...back, cur].filter((x) => x.trim() !== '').join('\n\n'));
+        if (back.length > 0)
+          setText((cur) =>
+            [...back, cur].filter((x) => x.trim() !== '').join('\n\n'),
+          );
       })
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : String(err));
@@ -110,13 +113,36 @@ export function Composer({
   };
 
   return (
-    <div style={{ padding: '0 32px 28px', maxWidth: 760, width: '100%', margin: '0 auto', boxSizing: 'border-box', position: 'relative' }}>
+    <div
+      style={{
+        padding: '0 32px 28px',
+        maxWidth: 760,
+        width: '100%',
+        margin: '0 auto',
+        boxSizing: 'border-box',
+        position: 'relative',
+      }}
+    >
       {matches.length > 0 && (
         <div
           role="listbox"
           aria-label="Slash commands"
           data-id="slash-menu"
-          style={{ position: 'absolute', left: 32, right: 32, bottom: '100%', marginBottom: -20, background: v('surface'), borderRadius: 16, boxShadow: 'var(--h-shadow)', border: `1px solid ${v('line')}`, padding: 6, display: 'flex', flexDirection: 'column', zIndex: 5 }}
+          style={{
+            position: 'absolute',
+            left: 32,
+            right: 32,
+            bottom: '100%',
+            marginBottom: -20,
+            background: v('surface'),
+            borderRadius: 16,
+            boxShadow: 'var(--h-shadow)',
+            border: `1px solid ${v('line')}`,
+            padding: 6,
+            display: 'flex',
+            flexDirection: 'column',
+            zIndex: 5,
+          }}
         >
           {matches.map((c, i) => (
             <Pressable
@@ -126,7 +152,14 @@ export function Composer({
               onPress={() => {
                 pick(c);
               }}
-              style={{ padding: '8px 12px', borderRadius: 10, fontFamily: MONO, fontSize: 13, background: i === active ? v('accentSoft') : 'transparent', color: v('text') }}
+              style={{
+                padding: '8px 12px',
+                borderRadius: 10,
+                fontFamily: MONO,
+                fontSize: 13,
+                background: i === active ? v('accentSoft') : 'transparent',
+                color: v('text'),
+              }}
             >
               /{c}
             </Pressable>
@@ -134,15 +167,46 @@ export function Composer({
         </div>
       )}
       {snap.queued.length > 0 && (
-        <div data-id="composer-queued" style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingBottom: 10 }}>
+        <div
+          data-id="composer-queued"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+            paddingBottom: 10,
+          }}
+        >
           {snap.queued.map((q, i) => (
-            <div key={i} style={{ fontSize: 13, color: v('muted'), background: v('raised'), borderRadius: 12, padding: '8px 12px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <div
+              key={i}
+              style={{
+                fontSize: 13,
+                color: v('muted'),
+                background: v('raised'),
+                borderRadius: 12,
+                padding: '8px 12px',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
               {`Queued, sends when this turn ends: ${q}`}
             </div>
           ))}
         </div>
       )}
-      <div style={{ borderRadius: 24, background: v('surface'), boxShadow: 'var(--h-shadow)', border: `1px solid ${v('line')}`, padding: '14px 14px 10px 20px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div
+        style={{
+          borderRadius: 24,
+          background: v('surface'),
+          boxShadow: 'var(--h-shadow)',
+          border: `1px solid ${v('line')}`,
+          padding: '14px 14px 10px 20px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 8,
+        }}
+      >
         <textarea
           ref={ref}
           data-id="composer-input"
@@ -156,16 +220,50 @@ export function Composer({
             setMenuOpen(true);
           }}
           onKeyDown={onKeyDown}
-          style={{ width: '100%', background: 'transparent', border: 0, color: v('text'), fontSize: 15, resize: 'none', outline: 'none', fontFamily: 'inherit', boxSizing: 'border-box' }}
+          style={{
+            width: '100%',
+            background: 'transparent',
+            border: 0,
+            color: v('text'),
+            fontSize: 15,
+            resize: 'none',
+            outline: 'none',
+            fontFamily: 'inherit',
+            boxSizing: 'border-box',
+          }}
         />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: v('muted') }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            fontSize: 13,
+            color: v('muted'),
+          }}
+        >
           {snap.model !== '' && (
-            <span data-id="composer-model" style={{ padding: '6px 12px', borderRadius: 16, background: v('raised') }}>
+            <span
+              data-id="composer-model"
+              style={{
+                padding: '6px 12px',
+                borderRadius: 16,
+                background: v('raised'),
+              }}
+            >
               {snap.model}
             </span>
           )}
           {error !== null && (
-            <span data-id="composer-error" style={{ color: v('del'), minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <span
+              data-id="composer-error"
+              style={{
+                color: v('del'),
+                minWidth: 0,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
               {error}
             </span>
           )}
@@ -175,7 +273,12 @@ export function Composer({
               data-id="composer-stop"
               aria-label="Stop"
               variant="ghost"
-              style={{ width: 38, height: 38, borderRadius: 19, border: `1px solid ${v('line')}` }}
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 19,
+                border: `1px solid ${v('line')}`,
+              }}
               onClick={stop}
             >
               ■
@@ -186,7 +289,14 @@ export function Composer({
             aria-label="Send"
             variant="primary"
             disabled={text.trim() === ''}
-            style={{ width: 38, height: 38, borderRadius: 19, background: v('accent'), color: v('accentText'), padding: 0 }}
+            style={{
+              width: 38,
+              height: 38,
+              borderRadius: 19,
+              background: v('accent'),
+              color: v('accentText'),
+              padding: 0,
+            }}
             onClick={send}
           >
             ↑

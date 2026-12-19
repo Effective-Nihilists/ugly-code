@@ -2,9 +2,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('ugly-app/native', () => ({
   native: {
-    task: { ensure: vi.fn(), enum: vi.fn(), call: vi.fn(), listen: vi.fn(), stop: vi.fn() },
+    task: {
+      ensure: vi.fn(),
+      enum: vi.fn(),
+      call: vi.fn(),
+      listen: vi.fn(),
+      stop: vi.fn(),
+    },
   },
-  taskEntryUrl: (name: string, buildId: string) => `https://app/${buildId}/tasks/${name}.js`,
+  taskEntryUrl: (name: string, buildId: string) =>
+    `https://app/${buildId}/tasks/${name}.js`,
 }));
 vi.mock('../../../shared/Build', () => ({ buildId: 'b123' }));
 
@@ -17,7 +24,10 @@ import {
 } from '../../../client/harness/proxy/proxyClient';
 import type { ProxySnapshot } from '../../../shared/harness/types';
 
-const task = native.task as unknown as Record<'ensure' | 'enum' | 'call' | 'listen' | 'stop', ReturnType<typeof vi.fn>>;
+const task = native.task as unknown as Record<
+  'ensure' | 'enum' | 'call' | 'listen' | 'stop',
+  ReturnType<typeof vi.fn>
+>;
 
 function snap(over: Partial<ProxySnapshot> = {}): ProxySnapshot {
   return {
@@ -44,33 +54,77 @@ beforeEach(() => {
 describe('applyProxyEvent', () => {
   it('upserts items by id keeping order', () => {
     let s = snap();
-    s = applyProxyEvent(s, { type: 'items', items: [{ kind: 'user', id: 'a', turn: 1, text: 'x' }, { kind: 'assistant', id: 'b', turn: 1, text: 'y' }] });
-    s = applyProxyEvent(s, { type: 'items', items: [{ kind: 'assistant', id: 'b', turn: 1, text: 'yy' }, { kind: 'assistant', id: 'c', turn: 1, text: 'z' }] });
+    s = applyProxyEvent(s, {
+      type: 'items',
+      items: [
+        { kind: 'user', id: 'a', turn: 1, text: 'x' },
+        { kind: 'assistant', id: 'b', turn: 1, text: 'y' },
+      ],
+    });
+    s = applyProxyEvent(s, {
+      type: 'items',
+      items: [
+        { kind: 'assistant', id: 'b', turn: 1, text: 'yy' },
+        { kind: 'assistant', id: 'c', turn: 1, text: 'z' },
+      ],
+    });
     expect(s.items.map((i) => i.id)).toEqual(['a', 'b', 'c']);
     expect(s.items[1]).toMatchObject({ text: 'yy' });
     expect(s.turn).toBe(1);
   });
   it('ignores subItems without sub-agent cards (they belong to a sub-agent view)', () => {
     const s = snap();
-    expect(applyProxyEvent(s, { type: 'subItems', toolUseId: 'T1', items: [{ kind: 'user', id: 'q', turn: 1, text: 'x' }] })).toBe(s);
+    expect(
+      applyProxyEvent(s, {
+        type: 'subItems',
+        toolUseId: 'T1',
+        items: [{ kind: 'user', id: 'q', turn: 1, text: 'x' }],
+      }),
+    ).toBe(s);
   });
   it('subItems with sub-agent cards update nestedAgents (and nothing else)', () => {
-    const nested = { kind: 'subagent' as const, id: 'T2', turn: 0, description: 'Inner', prompt: 'p', background: false, status: 'running' as const, toolUses: 0 };
-    let s = applyProxyEvent(snap(), { type: 'subItems', toolUseId: 'T1', items: [nested, { kind: 'user', id: 'q', turn: 1, text: 'x' }] });
+    const nested = {
+      kind: 'subagent' as const,
+      id: 'T2',
+      turn: 0,
+      description: 'Inner',
+      prompt: 'p',
+      background: false,
+      status: 'running' as const,
+      toolUses: 0,
+    };
+    let s = applyProxyEvent(snap(), {
+      type: 'subItems',
+      toolUseId: 'T1',
+      items: [nested, { kind: 'user', id: 'q', turn: 1, text: 'x' }],
+    });
     expect(s.nestedAgents).toEqual([nested]);
     expect(s.items).toEqual([]);
-    s = applyProxyEvent(s, { type: 'subItems', toolUseId: 'T1', items: [{ ...nested, status: 'done' }] });
+    s = applyProxyEvent(s, {
+      type: 'subItems',
+      toolUseId: 'T1',
+      items: [{ ...nested, status: 'done' }],
+    });
     expect(s.nestedAgents).toEqual([{ ...nested, status: 'done' }]);
   });
   it('pending replaces', () => {
-    const p = { id: '1', toolName: 'Bash', input: {}, askedAt: 1, canAlwaysAllow: false };
+    const p = {
+      id: '1',
+      toolName: 'Bash',
+      input: {},
+      askedAt: 1,
+      canAlwaysAllow: false,
+    };
     let s = applyProxyEvent(snap(), { type: 'pending', pending: [p] });
     expect(s.pending).toHaveLength(1);
     s = applyProxyEvent(s, { type: 'pending', pending: [] });
     expect(s.pending).toEqual([]);
   });
   it('usage merges', () => {
-    let s = applyProxyEvent(snap(), { type: 'usage', usage: { contextPct: 10 } });
+    let s = applyProxyEvent(snap(), {
+      type: 'usage',
+      usage: { contextPct: 10 },
+    });
     s = applyProxyEvent(s, { type: 'usage', usage: { weekPct: 5 } });
     expect(s.usage).toEqual({ contextPct: 10, weekPct: 5 });
   });
@@ -103,46 +157,79 @@ describe('openProxy', () => {
       order.push('enum');
       return [{ id: 'harness:claude:s1', status: 'running' }];
     });
-    const h = await openProxy({ sessionId: 's1', cwd: '/r', resume: false, claudePath: '/bin/claude' });
+    const h = await openProxy({
+      sessionId: 's1',
+      cwd: '/r',
+      resume: false,
+      claudePath: '/bin/claude',
+    });
     expect(h.id).toBe(proxyTaskId('claude', 's1'));
     expect(task.ensure).toHaveBeenCalledWith({
       id: 'harness:claude:s1',
       entry: 'https://app/b123/tasks/harness-proxy.js',
       kind: 'harness-proxy',
-      params: { sessionId: 's1', cwd: '/r', resume: false, claudePath: '/bin/claude' },
+      params: {
+        sessionId: 's1',
+        cwd: '/r',
+        resume: false,
+        claudePath: '/bin/claude',
+      },
     });
     expect(order).toEqual(['ensure', 'enum']);
   });
 
   it('a proxy parked in error is stopped and started fresh, never reused', async () => {
     task.ensure.mockResolvedValue({ handle: {}, reused: true });
-    task.enum.mockResolvedValue([{ id: 'harness:claude:s1', status: 'running' }]);
+    task.enum.mockResolvedValue([
+      { id: 'harness:claude:s1', status: 'running' },
+    ]);
     task.call.mockResolvedValueOnce({ state: 'error', pending: 0 });
     task.stop.mockResolvedValue({ stopped: true });
-    await openProxy({ sessionId: 's1', cwd: '/r', resume: true, claudePath: '/c' });
+    await openProxy({
+      sessionId: 's1',
+      cwd: '/r',
+      resume: true,
+      claudePath: '/c',
+    });
     expect(task.stop).toHaveBeenCalledWith('harness:claude:s1');
     expect(task.ensure).toHaveBeenCalledTimes(2);
   });
 
   it('a live proxy is reused without a restart', async () => {
     task.ensure.mockResolvedValue({ handle: {}, reused: true });
-    task.enum.mockResolvedValue([{ id: 'harness:claude:s1', status: 'running' }]);
+    task.enum.mockResolvedValue([
+      { id: 'harness:claude:s1', status: 'running' },
+    ]);
     task.call.mockResolvedValueOnce({ state: 'idle', pending: 0 });
-    await openProxy({ sessionId: 's1', cwd: '/r', resume: true, claudePath: '/c' });
+    await openProxy({
+      sessionId: 's1',
+      cwd: '/r',
+      resume: true,
+      claudePath: '/c',
+    });
     expect(task.stop).not.toHaveBeenCalled();
     expect(task.ensure).toHaveBeenCalledTimes(1);
   });
 
   it('malformed task event is dropped and logged, not thrown', async () => {
     task.ensure.mockResolvedValue({ handle: {}, reused: true });
-    task.enum.mockResolvedValue([{ id: 'harness:claude:s1', status: 'running' }]);
+    task.enum.mockResolvedValue([
+      { id: 'harness:claude:s1', status: 'running' },
+    ]);
     let listener: ((e: string, d: unknown) => void) | undefined;
-    task.listen.mockImplementation((_id: string, cb: (e: string, d: unknown) => void) => {
-      listener = cb;
-      return () => undefined;
-    });
+    task.listen.mockImplementation(
+      (_id: string, cb: (e: string, d: unknown) => void) => {
+        listener = cb;
+        return () => undefined;
+      },
+    );
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const h = await openProxy({ sessionId: 's1', cwd: '/r', resume: true, claudePath: '/c' });
+    const h = await openProxy({
+      sessionId: 's1',
+      cwd: '/r',
+      resume: true,
+      claudePath: '/c',
+    });
     const got: unknown[] = [];
     h.onEvent((e) => got.push(e));
     expect(() => listener?.('proxy', { type: 'nope' })).not.toThrow();
@@ -167,7 +254,9 @@ describe('liveProxyStatuses', () => {
       return { state: 'needs_you', pending: 2 };
     });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    expect(await liveProxyStatuses()).toEqual([{ sessionId: 'a', state: 'needs_you', pending: 2 }]);
+    expect(await liveProxyStatuses()).toEqual([
+      { sessionId: 'a', state: 'needs_you', pending: 2 },
+    ]);
     warn.mockRestore();
   });
 
@@ -179,12 +268,18 @@ describe('liveProxyStatuses', () => {
         { id: 'harness:claude:fast', status: 'running' },
       ]);
       task.call.mockImplementation((id: string) =>
-        id.endsWith(':slow') ? new Promise(() => undefined) : Promise.resolve({ state: 'idle', pending: 0 }),
+        id.endsWith(':slow')
+          ? new Promise(() => undefined)
+          : Promise.resolve({ state: 'idle', pending: 0 }),
       );
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const warn = vi
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
       const p = liveProxyStatuses();
       await vi.advanceTimersByTimeAsync(1600);
-      expect(await p).toEqual([{ sessionId: 'fast', state: 'idle', pending: 0 }]);
+      expect(await p).toEqual([
+        { sessionId: 'fast', state: 'idle', pending: 0 },
+      ]);
       expect(warn).toHaveBeenCalled();
       warn.mockRestore();
     } finally {

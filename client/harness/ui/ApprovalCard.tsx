@@ -1,9 +1,17 @@
 // One pending tool approval: tool, what it touches (mono), Allow / Always allow / Deny.
 import React from 'react';
 import { Button, Input } from 'ugly-app/client';
-import type { ApprovalDecision, PendingApproval } from '../../../shared/harness/types';
+import type {
+  ApprovalDecision,
+  PendingApproval,
+} from '../../../shared/harness/types';
 import { MONO, v } from './theme';
-import { AskInputSchema, PlanInputSchema, PlanCard, QuestionCard } from './QuestionCards';
+import {
+  AskInputSchema,
+  PlanInputSchema,
+  PlanCard,
+  QuestionCard,
+} from './QuestionCards';
 import { approvalTitle, toolTarget } from './toolText';
 
 function waiting(askedAt: number, now: number): string {
@@ -17,16 +25,28 @@ export function ApprovalCard({
   onAnswer,
 }: {
   approval: PendingApproval;
-  onAnswer: (approvalId: string, d: ApprovalDecision) => Promise<{ ok: boolean }>;
+  onAnswer: (
+    approvalId: string,
+    d: ApprovalDecision,
+  ) => Promise<{ ok: boolean }>;
 }): React.ReactElement {
   if (approval.toolName === 'AskUserQuestion') {
     const q = AskInputSchema.safeParse(approval.input);
-    if (q.success) return <QuestionCard approval={approval} input={q.data} onAnswer={onAnswer} />;
-    console.error('harness: AskUserQuestion input did not parse', q.error.message);
+    if (q.success)
+      return (
+        <QuestionCard approval={approval} input={q.data} onAnswer={onAnswer} />
+      );
+    console.error(
+      'harness: AskUserQuestion input did not parse',
+      q.error.message,
+    );
   }
   if (approval.toolName === 'ExitPlanMode') {
     const p = PlanInputSchema.safeParse(approval.input);
-    if (p.success) return <PlanCard approval={approval} plan={p.data.plan} onAnswer={onAnswer} />;
+    if (p.success)
+      return (
+        <PlanCard approval={approval} plan={p.data.plan} onAnswer={onAnswer} />
+      );
     console.error('harness: ExitPlanMode input has no plan', p.error.message);
   }
   return <GenericApprovalCard approval={approval} onAnswer={onAnswer} />;
@@ -37,7 +57,10 @@ function GenericApprovalCard({
   onAnswer,
 }: {
   approval: PendingApproval;
-  onAnswer: (approvalId: string, d: ApprovalDecision) => Promise<{ ok: boolean }>;
+  onAnswer: (
+    approvalId: string,
+    d: ApprovalDecision,
+  ) => Promise<{ ok: boolean }>;
 }): React.ReactElement {
   const [denying, setDenying] = React.useState(false);
   const [reason, setReason] = React.useState('');
@@ -75,22 +98,53 @@ function GenericApprovalCard({
         gap: 14,
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 14.5, fontWeight: 600 }}>
-        <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: v('warn') }} />
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 10,
+          fontSize: 14.5,
+          fontWeight: 600,
+        }}
+      >
+        <span
+          aria-hidden="true"
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: 4,
+            background: v('warn'),
+          }}
+        />
         <span data-id="approval-title">{approvalTitle(approval.toolName)}</span>
         <span style={{ flexGrow: 1 }} />
-        <span style={{ fontSize: 12.5, color: v('muted'), fontWeight: 400 }}>{waiting(approval.askedAt, Date.now())}</span>
+        <span style={{ fontSize: 12.5, color: v('muted'), fontWeight: 400 }}>
+          {waiting(approval.askedAt, Date.now())}
+        </span>
       </div>
       <div style={{ fontSize: 13, color: v('muted') }}>{approval.toolName}</div>
       <div
         data-id="approval-target"
-        style={{ fontFamily: MONO, fontSize: 13.5, background: v('raised'), borderRadius: 12, padding: '12px 14px', wordBreak: 'break-all', whiteSpace: 'pre-wrap' }}
+        style={{
+          fontFamily: MONO,
+          fontSize: 13.5,
+          background: v('raised'),
+          borderRadius: 12,
+          padding: '12px 14px',
+          wordBreak: 'break-all',
+          whiteSpace: 'pre-wrap',
+        }}
       >
         {toolTarget(approval.input)}
       </div>
       {denying ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <Input data-id="approval-deny-reason" placeholder="Tell Claude why (optional)" value={reason} onChange={setReason} />
+          <Input
+            data-id="approval-deny-reason"
+            placeholder="Tell Claude why (optional)"
+            value={reason}
+            onChange={setReason}
+          />
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             <Button
               data-id="approval-deny-confirm"
@@ -98,7 +152,13 @@ function GenericApprovalCard({
               disabled={busy}
               style={pill}
               onClick={() => {
-                answer({ behavior: 'deny', message: reason.trim() === '' ? 'Denied by the user.' : reason.trim() });
+                answer({
+                  behavior: 'deny',
+                  message:
+                    reason.trim() === ''
+                      ? 'Denied by the user.'
+                      : reason.trim(),
+                });
               }}
             >
               Deny
@@ -121,7 +181,13 @@ function GenericApprovalCard({
             data-id="approval-allow"
             variant="primary"
             disabled={busy}
-            style={{ ...pill, background: v('text'), color: v('bg'), fontWeight: 600, padding: '0 20px' }}
+            style={{
+              ...pill,
+              background: v('text'),
+              color: v('bg'),
+              fontWeight: 600,
+              padding: '0 20px',
+            }}
             onClick={() => {
               answer({ behavior: 'allow' });
             }}
@@ -133,7 +199,13 @@ function GenericApprovalCard({
               data-id="approval-always"
               variant="ghost"
               disabled={busy}
-              style={{ ...pill, border: `1px solid ${v('line')}`, background: v('surface'), color: v('text'), padding: '0 18px' }}
+              style={{
+                ...pill,
+                border: `1px solid ${v('line')}`,
+                background: v('surface'),
+                color: v('text'),
+                padding: '0 18px',
+              }}
               onClick={() => {
                 answer({ behavior: 'allow', always: true });
               }}

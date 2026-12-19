@@ -8,9 +8,49 @@ export interface PathMatch {
 }
 
 const KNOWN_EXT = new Set([
-  'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'md', 'markdown', 'html', 'htm', 'csv', 'pdf',
-  'mp4', 'mov', 'webm', 'ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'py', 'go', 'rs', 'rb', 'java', 'css',
-  'json', 'sh', 'yml', 'yaml', 'toml', 'txt', 'sql', 'swift', 'kt', 'c', 'h', 'cpp', 'xml', 'lock', 'log',
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'svg',
+  'avif',
+  'md',
+  'markdown',
+  'html',
+  'htm',
+  'csv',
+  'pdf',
+  'mp4',
+  'mov',
+  'webm',
+  'ts',
+  'tsx',
+  'js',
+  'jsx',
+  'mjs',
+  'cjs',
+  'py',
+  'go',
+  'rs',
+  'rb',
+  'java',
+  'css',
+  'json',
+  'sh',
+  'yml',
+  'yaml',
+  'toml',
+  'txt',
+  'sql',
+  'swift',
+  'kt',
+  'c',
+  'h',
+  'cpp',
+  'xml',
+  'lock',
+  'log',
 ]);
 
 function hasKnownExt(seg: string): boolean {
@@ -27,13 +67,19 @@ export function findPaths(text: string): PathMatch[] {
   for (const m of text.matchAll(TOKEN)) {
     let tok = m[0];
     const start = m.index;
-    if (tok.includes('://') || tok.includes('@') || /^www\./i.test(tok)) continue;
+    if (tok.includes('://') || tok.includes('@') || /^www\./i.test(tok))
+      continue;
     // A line suffix (`:42` or `:42:7`) and trailing sentence punctuation are not part of the path.
-    tok = tok.replace(/[.:!?]+$/, '').replace(/(?::\d+){1,2}$/, '').replace(/[.:!?]+$/, '');
+    tok = tok
+      .replace(/[.:!?]+$/, '')
+      .replace(/(?::\d+){1,2}$/, '')
+      .replace(/[.:!?]+$/, '');
     if (tok === '' || tok.endsWith('/')) continue;
     if (text.charAt(start + m[0].length) === '(') continue; // a call, not a file
     if (!SHAPE.test(tok)) continue;
-    const segs = tok.split('/').filter((s) => s !== '' && s !== '.' && s !== '..');
+    const segs = tok
+      .split('/')
+      .filter((s) => s !== '' && s !== '.' && s !== '..');
     const last = segs[segs.length - 1] ?? '';
     if (last === '') continue;
     const known = hasKnownExt(last);
