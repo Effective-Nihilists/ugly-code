@@ -33,7 +33,7 @@
 7. **When to push:** a session has had pending questions since T; the last time any view was visible and focused is L (a view reports `visible && hasFocus()` on change and every 15 s, and counts as looking for 40 s after a "visible" report). Push once when `now - max(T, L) >= 15 s`, at most once per needs-you episode (keyed by T) and at most once a minute per session. The episode ends when nothing is pending.
 8. **Phone scope: chat only.** Approvals, questions, plan cards, composer with slash commands, Stop, status, usage badge. Turn rows show no Review or Undo, and there is no Code or Changes tab (they read the desktop's files; a relay of diffs is later work).
 9. **Remote events only flow while a phone watches.** A phone holds a 45 s lease per session (renewed by its 15 s ping). Without a lease the link sends nothing. Streaming text is coalesced to at most 4 frames a second. Each event carries a per-session sequence number; a gap makes the phone re-attach.
-10. **Snapshot size:** a snapshot sent to the phone keeps the last 150 chat items and cuts tool output to 2,000 characters; frames over 512 KB are refused by the server and dropped by the link (the phone re-attaches).
+10. **Snapshot size:** a snapshot sent to the phone keeps the last 150 chat items and cuts tool output to 2,000 characters; frames over 90 KB are refused by the server and dropped by the link (the phone re-attaches). The cap sits under the Node dev server's 100 KB JSON body limit; the host halves the kept items until a snapshot fits.
 11. **Not running on the desktop:** the phone can resume a session that has no proxy (`start` on the computer link: `openProxy` with resume), but only when the computer link is up, which needs ugly-code to have been opened in Studio since Studio started.
 12. **"Forbidden" status code.** ugly-app maps a handler error to 400 on Workers and 500 on Node, and an auth error to 401. Ownership failures throw `RouterAuthError` on Node (401) and an `Error('Forbidden: ...')` on Workers (400). Unauthenticated calls are 401 everywhere. A real 403 needs ugly-app support (noted, not blocking).
 
@@ -45,7 +45,7 @@
 | Squatting a computer id | Register refuses an id owned by someone else; ids carry 40 random bits | `register refuses an id owned by another user` |
 | Token leak | Token from Studio's env only, sent as a header; never in URLs, params, frames or logs | review + `relayLink.test.ts` "token only in the Cookie header and auth frame" |
 | Session content stored or leaked server-side | Server stores only computer rows; push text is generic; short link holds only ids | `notify builds a push with no session content` |
-| Flooding / cost | `rateLimit` on every endpoint; 64 KB cap on calls, 512 KB on replies and events; events only while leased; streaming coalesced | `rejects oversized payloads`, `link sends no events without a lease`, `coalesces streaming` |
+| Flooding / cost | `rateLimit` on every endpoint; 48 KB cap on calls, 90 KB on replies and events; events only while leased; streaming coalesced | `rejects oversized payloads`, `link sends no events without a lease`, `coalesces streaming` |
 | A phone calling dangerous methods | Allowlist (`list`, `start`, `attach`, `send`, `answer`, `interrupt`, `ping`); payloads parsed on the server and again on the desktop | `unknown method is refused` (server and link) |
 | Replay or spoofed replies to another phone | Replies carry `viewerId` and `callId` (random UUIDs) and only reach the same user's sockets | covered by the fan-out tests |
 
@@ -78,7 +78,7 @@ export const RemoteSnapshotSchema;   // ProxySnapshot + { seq, trimmed, computer
 export const ViewerPingSchema;       // { viewerId, visible, remote? }
 export function makeComputerId(hostname: string, random: () => string): string;
 export function trimSnapshot(s: ProxySnapshot, maxItems = 150, maxText = 2000): { snap: ProxySnapshot; trimmed: boolean };
-export const MAX_CALL_BYTES = 64 * 1024; export const MAX_FRAME_BYTES = 512 * 1024;
+export const MAX_CALL_BYTES = 48 * 1024; export const MAX_FRAME_BYTES = 90 * 1024;
 ```
 - [ ] Failing tests: frames round-trip through `RelayFrameSchema`; a call with an unknown method fails; `makeComputerId('Justin’s MacBook Pro.local', ...)` gives `justins-macbook-pro-<8>`; `trimSnapshot` keeps the last 150 items and cuts `resultText`; a snapshot under the limits is returned unchanged with `trimmed: false`.
 - [ ] Implement, pass, commit `feat(remote): relay protocol schemas`.
@@ -146,7 +146,7 @@ export function createRemoteHost(o: { link: LinkTransport; computer: { id: strin
 
 ### Task 7: Phone pages, routes and desktop settings
 
-**Files:** Modify `shared/pages.ts` (`remote`, `:computerId/:sessionId` last), `client/allPages.ts`, `client/lib/homeView.ts` (+ test), `client/pages/HomeGate.tsx`, `client/harness/ui/HomePage.tsx` (one line: `<PhoneAccessRow />`), `client/harness/ui/ChatList.tsx` (optional `turnActions={false}`); Create `client/harness/remote/RemoteHomePage.tsx`, `RemoteSessionPage.tsx`, `PhoneAccessRow.tsx`; e2e `tests/e2e/remote-phone.spec.ts`.
+**Files:** Modify `shared/pages.ts` (`remote`, `:computerId/:sessionId` last), `client/allPages.ts`, `client/lib/homeView.ts` (+ test), `client/pages/HomeGate.tsx`, `client/harness/ui/HomePage.tsx` (one line: `<PhoneAccessRow />`), `client/harness/ui/ChatList.tsx` (`onReview` / `onUndo` optional; the phone passes neither); Create `client/harness/remote/RemoteHomePage.tsx`, `RemoteSessionPage.tsx`, `PhoneAccessRow.tsx`; e2e `tests/e2e/remote-phone.spec.ts`.
 - [ ] e2e (real dev server on 4650-4699 with a local NATS, two `testAccount()` users, the desktop side run in the test process with the real `createRelayLink` + `createRemoteHost` over a real `SessionProxy` fed by a scripted query): phone Home lists the computer and its session; the phone opens the session, sees the approval, taps Allow, and the desktop's tool callback resolves `allow`; the other user gets an error from `remoteCall` and the page says the computer is not on their account; screenshots of phone Home and session at 390 x 844.
 - [ ] Implement, pass lint, tsc, unit, full suite, harness e2e; commit `feat(remote): phone Home and session pages`.
 
