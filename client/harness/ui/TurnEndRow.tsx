@@ -16,8 +16,9 @@ export function TurnEndRow({
 }: {
   item: TurnEnd;
   canUndo: boolean;
-  onReview: (turn: number) => void;
-  onUndo: (turn: number) => void;
+  /** Absent on the phone: no Review or Undo there. */
+  onReview?: (turn: number) => void;
+  onUndo?: (turn: number) => void;
 }): React.ReactElement {
   const n = item.paths.length;
   const undoable = item.undoable !== false;
@@ -29,7 +30,7 @@ export function TurnEndRow({
       <span style={{ flex: '999 1 240px', minWidth: 0 }}>
         <b style={{ fontWeight: 600 }}>This turn in plain words:</b> {item.summary}
       </span>
-      {n > 0 && (
+      {n > 0 && onReview && (
         <Button
           data-id={`review-turn-${item.turn}`}
           variant="ghost"
@@ -41,6 +42,7 @@ export function TurnEndRow({
           Review {n} {n === 1 ? 'file' : 'files'}
         </Button>
       )}
+      {onUndo && (
       <Button
         data-id={`undo-turn-${item.turn}`}
         variant="ghost"
@@ -53,7 +55,8 @@ export function TurnEndRow({
       >
         Undo this turn
       </Button>
-      {!undoable && (
+      )}
+      {onUndo && !undoable && (
         <span data-id={`turn-no-snapshot-${item.turn}`} style={{ fontSize: 12.5, color: v('muted') }}>
           No snapshot for this turn
         </span>

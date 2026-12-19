@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-14T00:31:26.453Z",
+  "generatedAt": "2026-12-19T22:35:15.501Z",
   "source": "shared/collections.ts",
   "collections": {
     "authMagicLink": {
@@ -526,6 +526,41 @@
         "trackKeys": [
           "userId"
         ],
+        "db": {
+          "kind": "d1"
+        }
+      }
+    },
+    "harnessComputer": {
+      "name": "harnessComputer",
+      "schema": {
+        "fields": {
+          "lastSeen": {
+            "type": "number",
+            "required": true
+          },
+          "name": {
+            "type": "string",
+            "required": true
+          },
+          "userId": {
+            "type": "string",
+            "required": true
+          }
+        },
+        "indexes": [
+          {
+            "fields": {
+              "userId": 1
+            }
+          }
+        ]
+      },
+      "meta": {
+        "cache": false,
+        "trackable": false,
+        "public": false,
+        "cascadeFrom": null,
         "db": {
           "kind": "d1"
         }

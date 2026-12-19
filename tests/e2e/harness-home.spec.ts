@@ -38,6 +38,9 @@ async function installScriptedNative(page: Page, deleteOk: boolean): Promise<voi
             if (payload.id === 'harness:claude:live-1') return Promise.resolve({ state: 'needs_you', pending: 1 });
             if (payload.method === 'list') return Promise.resolve(rows);
             if (payload.method === 'deleteSession') return Promise.resolve({ ok });
+            // Phone access: this computer and its link to code.ugly.bot.
+            if (payload.method === 'computer') return Promise.resolve({ id: 'e2e-mac-abcd2345', name: 'E2E Mac' });
+            if (payload.method === 'remoteStatus') return Promise.resolve({ enabled: true, connected: true, registered: true, watching: 0 });
             // Favorites persist in localStorage, standing in for ~/.ugly-code/favorites.json.
             const favs = (): string[] => JSON.parse(localStorage.getItem('favs') ?? '[]') as string[];
             if (payload.method === 'listFavorites') return Promise.resolve({ ids: favs() });
@@ -79,6 +82,8 @@ test('Home shows the live inbox and the session table', async ({ page }) => {
   await expect(page.locator('[data-id="session-row-term-3"]')).not.toContainText('terminal');
   await expect(page.locator('[data-id="home-footer"]')).toContainText('Claude keeps');
   await expect(page.locator('[data-id="home-footer"]')).toContainText('3 sessions are over 50 MB');
+  await expect(page.locator('[data-id="phone-access-status"]')).toContainText('E2E Mac');
+  await expect(page.locator('[data-id="phone-access-status"]')).toContainText('Phone access: connected');
 
   await expectClean(page);
   expect(errors).toEqual([]);

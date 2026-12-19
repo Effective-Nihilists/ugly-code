@@ -5,6 +5,7 @@ import { repoName } from '../../../shared/harness/paths';
 import { Button, Input, Modal, Pressable, ScrollView } from 'ugly-app/client';
 import type { SessionRow } from '../../../shared/harness/types';
 import { useRouter } from '../../router';
+import { PhoneAccessRow } from '../remote/PhoneAccessRow';
 import { deleteSessionViaTask } from '../index/indexClient';
 import { sessionIdFromNew } from '../proxy/proxyClient';
 import { formatActive, formatBytes, GB, homeGroups, type HomeFilter } from './homeModel';
@@ -453,6 +454,7 @@ export default function HarnessHome(): React.ReactElement {
               Claude keeps <b style={{ color: v('text'), fontWeight: 600 }}>{formatBytes(model.totalBytes)}</b> of session data on this
               computer. {model.over50MB} {model.over50MB === 1 ? 'session is' : 'sessions are'} over 50 MB.
             </div>
+            <PhoneAccessRow />
           </main>
         </ScrollView>
       </div>

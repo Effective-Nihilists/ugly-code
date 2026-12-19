@@ -5,7 +5,8 @@ import { chooseHomeView } from '../lib/homeView';
 import { lazyChunk } from '../lib/lazyChunk';
 
 // The home route.
-//  • Outside the Ugly Studio browser → the landing page (what it is + install).
+//  • Outside the Ugly Studio browser, signed out → the landing page (what it is
+//    + install); signed in → the phone Home (computers and their sessions).
 //  • Inside Studio, logged in → the harness Home (the old IDE shell lives at
 //    the `classic` route).
 //  • Inside Studio, logged out → a login prompt (rare: Studio gates ugly.bot
@@ -21,6 +22,7 @@ const StudioLandingPage = lazyChunk(() => import('./StudioLandingPage'));
 const StudioShell = lazyChunk(() => import('../studio/StudioShell'));
 const HarnessHome = lazyChunk(() => import('../harness/ui/HomePage'));
 const StudioLoginPrompt = lazyChunk(() => import('./StudioLoginPrompt'));
+const RemoteHome = lazyChunk(() => import('../harness/remote/RemoteHomePage'));
 
 export default function HomeGate({
   classic = false,
@@ -36,6 +38,7 @@ export default function HomeGate({
       {view === 'landing' && <StudioLandingPage />}
       {view === 'shell' && (classic ? <StudioShell /> : <HarnessHome />)}
       {view === 'login' && <StudioLoginPrompt />}
+      {view === 'remote' && <RemoteHome />}
     </React.Suspense>
   );
 }

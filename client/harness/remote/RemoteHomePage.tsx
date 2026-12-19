@@ -1,5 +1,201 @@
+// Phone Home: the user's computers and the sessions on each. Sessions always run
+// on the desktop; tapping one opens it at /<computer>/<session>. Touch-first.
 import React from 'react';
+import { Button, Pressable, ScrollView } from 'ugly-app/client';
+import { z } from 'zod';
+import { RemoteComputerSchema, type RemoteComputer, type RemoteSessionRow } from '../../../shared/harness/remote';
+import { useRouter } from '../../router';
+import { initPush, requestPushPermission } from '../../push';
+import { formatActive } from '../ui/homeModel';
+import { v } from '../ui/theme';
+import { browserRelayIo, pageRelay } from './remoteClient';
+import { listRemoteSessions } from './remoteProxy';
+import { Note, PhoneShell, StatusPill } from './phoneUi';
+
+const ComputersSchema = z.object({ computers: z.array(RemoteComputerSchema) });
+const REFRESH_MS = 10_000;
+/** The push frame may never answer (blocked third-party frame): give up quietly. */
+const PUSH_INIT_MS = 8_000;
+
+function within<T>(p: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([
+    p,
+    new Promise<T>((_, reject) => {
+      setTimeout(() => {
+        reject(new Error('timed out'));
+      }, ms);
+    }),
+  ]);
+}
+
+type ComputerView = RemoteComputer & { sessions: RemoteSessionRow[] | null; error?: string };
+
+async function loadAll(): Promise<ComputerView[]> {
+  const r = ComputersSchema.safeParse(await browserRelayIo().post('remoteComputers', {}));
+  if (!r.success) throw new Error('The server sent a malformed computer list.');
+  return Promise.all(
+    r.data.computers.map(async (c): Promise<ComputerView> => {
+      try {
+        const list = await listRemoteSessions(pageRelay(), c.computerId);
+        return { ...c, name: list.computer.name, sessions: list.sessions };
+      } catch (e) {
+        return { ...c, sessions: null, error: e instanceof Error ? e.message : String(e) };
+      }
+    }),
+  );
+}
+
+function NotifyButton(): React.ReactElement | null {
+  const [state, setState] = React.useState<'unknown' | 'on' | 'off' | 'busy'>('unknown');
+  const [msg, setMsg] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    let alive = true;
+    within(initPush(), PUSH_INIT_MS)
+      .then((r) => {
+        if (alive) setState(r.registered ? 'on' : 'off');
+      })
+      .catch(() => {
+        if (alive) setState('off');
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  if (state === 'on') return <Note id="notify-on">This phone gets a notification when Claude needs you.</Note>;
+  if (state === 'unknown') return null;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <Button
+        data-id="notify-enable"
+        variant="secondary"
+        disabled={state === 'busy'}
+        style={{ minHeight: 44, borderRadius: 22, alignSelf: 'flex-start' }}
+        onClick={() => {
+          setState('busy');
+          setMsg(null);
+          requestPushPermission()
+            .then((r) => {
+              setState(r.success ? 'on' : 'off');
+              if (!r.success) setMsg('Notifications could not be turned on here. On an iPhone, add this page to the Home Screen first.');
+            })
+            .catch(() => {
+              setState('off');
+              setMsg('Notifications could not be turned on here.');
+            });
+        }}
+      >
+        Notify me on this phone
+      </Button>
+      {msg !== null && <Note id="notify-error">{msg}</Note>}
+    </div>
+  );
+}
+
+function SessionRowView({ c, s }: { c: RemoteComputer; s: RemoteSessionRow }): React.ReactElement {
+  const router = useRouter();
+  return (
+    <Pressable
+      data-id={`remote-session-${s.sessionId}`}
+      aria-label={`${s.title}, ${s.repo}`}
+      onPress={() => {
+        router.push(':computerId/:sessionId', { computerId: c.computerId, sessionId: s.sessionId });
+      }}
+      style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 60, padding: '10px 16px', borderTop: `1px solid ${v('line')}` }}
+    >
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: 16, fontWeight: 550, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.title}</div>
+        <div style={{ fontSize: 13.5, color: v('muted'), marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {s.repo} · {formatActive(s.lastActive)}
+        </div>
+      </div>
+      <StatusPill status={s.status} id={`remote-status-${s.sessionId}`} />
+    </Pressable>
+  );
+}
+
+function ComputerCard({ c }: { c: ComputerView }): React.ReactElement {
+  const order: Record<RemoteSessionRow['status'], number> = { needs_you: 0, working: 1, idle: 2, not_running: 3 };
+  const sessions = c.sessions === null ? null : [...c.sessions].sort((a, b) => order[a.status] - order[b.status] || b.lastActive - a.lastActive);
+  return (
+    <div data-id={`remote-computer-${c.computerId}`} style={{ background: v('surface'), borderRadius: 18, overflow: 'hidden', boxShadow: 'var(--h-shadow)' }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, padding: '14px 16px' }}>
+        <div data-id="remote-computer-name" style={{ fontSize: 17, fontWeight: 650, flex: 1, minWidth: 0 }}>
+          {c.name}
+        </div>
+        <div style={{ fontSize: 13, color: c.sessions === null ? v('muted') : v('ok') }}>{c.sessions === null ? 'Offline' : 'Online'}</div>
+      </div>
+      {sessions === null && (
+        <div style={{ padding: '0 16px 14px' }}>
+          <Note id="remote-computer-offline">{c.error ?? 'Not connected.'}</Note>
+        </div>
+      )}
+      {sessions?.length === 0 && (
+        <div style={{ padding: '0 16px 14px' }}>
+          <Note id="remote-computer-empty">No Claude sessions on this computer yet.</Note>
+        </div>
+      )}
+      {sessions?.map((s) => <SessionRowView key={s.sessionId} c={c} s={s} />)}
+    </div>
+  );
+}
 
 export default function RemoteHomePage(): React.ReactElement {
-  return <div data-id="remote-home" />;
+  const [computers, setComputers] = React.useState<ComputerView[] | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState(false);
+
+  const refresh = React.useCallback(() => {
+    setBusy(true);
+    loadAll()
+      .then((c) => {
+        setComputers(c);
+        setError(null);
+      })
+      .catch((e: unknown) => {
+        setError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        setBusy(false);
+      });
+  }, []);
+
+  React.useEffect(() => {
+    refresh();
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') refresh();
+    }, REFRESH_MS);
+    return () => {
+      clearInterval(t);
+    };
+  }, [refresh]);
+
+  return (
+    <PhoneShell id="remote-home">
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px 6px' }}>
+        <div style={{ fontSize: 24, fontWeight: 700, flex: 1 }}>Your computers</div>
+        <Button data-id="remote-refresh" variant="ghost" disabled={busy} onClick={refresh} style={{ minHeight: 44, minWidth: 44 }}>
+          {busy ? 'Loading' : 'Refresh'}
+        </Button>
+      </div>
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        <ScrollView data-id="remote-home-scroll">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, padding: '8px 16px 24px' }}>
+            {error !== null && (
+              <Note id="remote-home-error" tone="del">
+                {error}
+              </Note>
+            )}
+            {computers === null && error === null && <Note id="remote-home-loading">Looking for your computers...</Note>}
+            {computers?.length === 0 && (
+              <Note id="remote-home-empty">
+                No computers yet. Open ugly-code in Ugly Studio on your computer and it links itself to your account. Your sessions keep running there; this page lets you answer and chat from here.
+              </Note>
+            )}
+            {computers?.map((c) => <ComputerCard key={c.computerId} c={c} />)}
+            <NotifyButton />
+          </div>
+        </ScrollView>
+      </div>
+    </PhoneShell>
+  );
 }

@@ -52,9 +52,9 @@ function ItemRow({
   inFlight: boolean;
   epoch: number;
   canUndo: boolean;
-  onReview: (turn: number) => void;
-  onUndo: (turn: number) => void;
-  onOpenSubagent: (toolUseId: string) => void;
+  onReview?: (turn: number) => void;
+  onUndo?: (turn: number) => void;
+  onOpenSubagent?: (toolUseId: string) => void;
 }): React.ReactElement {
   switch (item.kind) {
     case 'user':
@@ -78,9 +78,15 @@ function ItemRow({
     case 'tool':
       return <ToolRow item={item} cwd={cwd} />;
     case 'turnEnd':
-      return <TurnEndRow item={item} canUndo={canUndo} onReview={onReview} onUndo={onUndo} />;
+      return <TurnEndRow item={item} canUndo={canUndo} {...(onReview ? { onReview } : {})} {...(onUndo ? { onUndo } : {})} />;
     case 'subagent':
-      return <SubagentCard item={item} onOpen={onOpenSubagent} />;
+      return onOpenSubagent ? (
+        <SubagentCard item={item} onOpen={onOpenSubagent} />
+      ) : (
+        <div aria-disabled="true" style={{ pointerEvents: 'none' }}>
+          <SubagentCard item={item} onOpen={() => undefined} />
+        </div>
+      );
   }
 }
 
@@ -93,10 +99,11 @@ export function ChatList({
 }: {
   snap: ProxySnapshot;
   onAnswer: (approvalId: string, d: ApprovalDecision) => Promise<{ ok: boolean }>;
-  onReview: (turn: number) => void;
-  onUndo: (turn: number) => void;
-  /** Open a sub-agent card's read-only history. */
-  onOpenSubagent: (toolUseId: string) => void;
+  /** Without these (the phone), turn rows show only their summary. */
+  onReview?: (turn: number) => void;
+  onUndo?: (turn: number) => void;
+  /** Open a sub-agent card's read-only history. Without it (the phone) cards are not tappable. */
+  onOpenSubagent?: (toolUseId: string) => void;
 }): React.ReactElement {
   const listRef = React.useRef<FlatListHandle>(null);
   const stick = React.useRef(true);
@@ -173,7 +180,16 @@ export function ChatList({
       onContentSizeChange={onContentSizeChange}
       renderItem={({ item }) => (
         <div style={{ paddingTop: 22 }}>
-          <ItemRow item={item} cwd={snap.cwd} inFlight={item.turn === runningTurn} epoch={epoch} canUndo={canUndo} onReview={onReview} onUndo={onUndo} onOpenSubagent={onOpenSubagent} />
+          <ItemRow
+            item={item}
+            cwd={snap.cwd}
+            inFlight={item.turn === runningTurn}
+            epoch={epoch}
+            canUndo={canUndo}
+            {...(onReview ? { onReview } : {})}
+            {...(onUndo ? { onUndo } : {})}
+            {...(onOpenSubagent ? { onOpenSubagent } : {})}
+          />
         </div>
       )}
     />

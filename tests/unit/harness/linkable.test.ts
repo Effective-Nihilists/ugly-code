@@ -30,7 +30,7 @@ describe('fileExists negative cache', () => {
     const stat = vi.fn().mockImplementation((p: string) =>
       p === '/a' ? Promise.resolve({ isFile: true }) : Promise.reject(new Error('ENOENT')),
     );
-    vi.doMock('ugly-app/native', () => ({ native: { fs: { stat } } }));
+    vi.doMock('ugly-app/native', () => ({ native: { fs: { stat } }, isNativeAvailable: () => true }));
     const m = await import('../../../client/harness/native/fileExists');
     expect(await m.fileExists('/a')).toBe(true);
     expect(await m.fileExists('/a')).toBe(true);
@@ -41,6 +41,16 @@ describe('fileExists negative cache', () => {
     await m.fileExists('/b');
     await m.fileExists('/a');
     expect(stat).toHaveBeenCalledTimes(3);
+    vi.doUnmock('ugly-app/native');
+  });
+
+  it('says no without asking when there is no native bridge (the phone)', async () => {
+    vi.resetModules();
+    const stat = vi.fn();
+    vi.doMock('ugly-app/native', () => ({ native: { fs: { stat } }, isNativeAvailable: () => false }));
+    const m = await import('../../../client/harness/native/fileExists');
+    expect(await m.fileExists('/a')).toBe(false);
+    expect(stat).not.toHaveBeenCalled();
     vi.doUnmock('ugly-app/native');
   });
 });
