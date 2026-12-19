@@ -263,6 +263,7 @@ function Loaded({
             assets={assets}
             readOnly={readOnly}
             compact={compact}
+            active={tab === 'code'}
             onAsk={(prompt) => {
               setPendingPrefill(prompt);
               setTab('chat');

@@ -95,6 +95,7 @@ export function CodeView({
   assets,
   readOnly,
   compact,
+  active,
   onAsk,
 }: {
   cwd: string;
@@ -102,6 +103,8 @@ export function CodeView({
   /** Watch mode: the session runs in a terminal, so the files are read-only here. */
   readOnly: boolean;
   compact: boolean;
+  /** False while the Code tab is hidden: polling and key listeners pause. */
+  active: boolean;
   /** Receives the finished prompt; the page switches to Chat and fills the composer. */
   onAsk: (prompt: string) => void;
 }): React.ReactElement {
@@ -120,6 +123,8 @@ export function CodeView({
   const [saveError, setSaveError] = React.useState<string | null>(null);
   const editorRef = React.useRef<CmEditorHandle>(null);
   const paneRef = React.useRef<HTMLDivElement>(null);
+  const activeRef = React.useRef(active);
+  activeRef.current = active;
 
   const changed = React.useMemo(() => assets.filter((a) => isInside(a.path, cwd)), [assets, cwd]);
   const hasDirty = dirty !== null && loaded.kind === 'text' && dirty !== loaded.text;
@@ -148,9 +153,22 @@ export function CodeView({
     };
   }, [selected, cwd]);
 
+  // Resync once when the tab comes back: Claude may have edited the file meanwhile.
+  React.useEffect(() => {
+    if (!active || selected === null || loaded.kind !== 'text' || hasDirty) return;
+    const mtime = loaded.mtime;
+    void native.fs
+      .stat(selected)
+      .then((s) => {
+        if (s.mtimeMs !== mtime) void reload(selected);
+      })
+      .catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per activation, not per load
+  }, [active]);
+
   // Claude edits files while this is open: a clean buffer follows the disk.
   React.useEffect(() => {
-    if (selected === null || loaded.kind !== 'text' || hasDirty) return;
+    if (!active || selected === null || loaded.kind !== 'text' || hasDirty) return;
     const mtime = loaded.mtime;
     const id = setInterval(() => {
       void native.fs
@@ -163,7 +181,7 @@ export function CodeView({
     return () => {
       clearInterval(id);
     };
-  }, [selected, loaded, hasDirty, reload]);
+  }, [active, selected, loaded, hasDirty, reload]);
 
   const choose = (abs: string): void => {
     if (!isInside(abs, cwd) || abs === selected) {
@@ -248,13 +266,13 @@ export function CodeView({
   };
 
   const selKey = sel === null ? '' : `${selected ?? ''}:${sel.startLine}-${sel.endLine}:${sel.text.length}`;
-  const barVisible = !readOnly && sel !== null && dismissed !== selKey && loaded.kind === 'text';
+  const barVisible = active && !readOnly && sel !== null && dismissed !== selKey && loaded.kind === 'text';
 
   // Selecting again after a clear brings the bar back, even for the same lines.
   React.useEffect(() => {
     // Only while shown: a hidden tab loses its coordinates and reports no selection.
-    if (sel === null && paneRef.current?.offsetParent != null) setDismissed('');
-  }, [sel]);
+    if (active && sel === null) setDismissed('');
+  }, [sel, active]);
 
   // Esc hides the bar wherever focus is (a read-only editor never takes focus).
   React.useEffect(() => {
@@ -474,7 +492,10 @@ export function CodeView({
             onImplementation={() => undefined}
             onReferences={() => undefined}
             hoverAt={() => Promise.resolve(null)}
-            onSelectionChange={setSel}
+            onSelectionChange={(next) => {
+              // A hidden tab loses its layout and reports no selection; keep the last real one.
+              if (activeRef.current) setSel(next);
+            }}
           />
           {barVisible && (
             <div

@@ -535,3 +535,23 @@ test('Code view: links outside the project are refused, CRLF files open read-onl
   await expect(page.locator('[data-id="code-locked-note"]')).toContainText('Editing is off for this file');
   await expect(page.locator('[data-id="code-mode-edit"]')).toHaveCount(0);
 });
+
+test('Code view: a hidden Code tab does not poll the file', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await page.getByText('Code', { exact: true }).first().click();
+  await page.locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`).click();
+  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('const seen');
+  // While Code is visible the open file is polled every 2 s.
+  const dedupeStats = async (): Promise<number> =>
+    (await callsOf(page)).filter((c) => c.channel === 'fs.stat' && JSON.stringify(c.payload).includes('dedupe.ts')).length;
+  const shown = await dedupeStats();
+  await expect.poll(dedupeStats, { timeout: 8000 }).toBeGreaterThan(shown);
+
+  await page.getByText('Chat', { exact: true }).first().click();
+  await expect(page.locator('[data-id="composer-input"]')).toBeVisible();
+  await page.waitForTimeout(500);
+  const before = await dedupeStats();
+  await page.waitForTimeout(5000);
+  expect(await dedupeStats()).toBe(before);
+});
