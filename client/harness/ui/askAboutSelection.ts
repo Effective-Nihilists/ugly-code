@@ -64,7 +64,7 @@ function fenceFor(code: string): string {
   return '`'.repeat(Math.max(3, longest + 1));
 }
 
-function capCode(code: string): { text: string; cut: number } {
+function capCode(code: string): { text: string; cut: number; dropped: boolean } {
   const lines = code.split('\n');
   const kept: string[] = [];
   let chars = 0;
@@ -78,7 +78,8 @@ function capCode(code: string): { text: string; cut: number } {
     kept.push(line);
     chars += line.length + (kept.length > 1 ? 1 : 0);
   }
-  return { text: kept.join('\n'), cut: lines.length - kept.length };
+  const text = kept.join('\n');
+  return { text, cut: lines.length - kept.length, dropped: text.length < code.length };
 }
 
 export function selectionPrompt(
@@ -91,10 +92,10 @@ export function selectionPrompt(
 ): string {
   const shown = displayPath(path, cwd);
   const head = startLine === endLine ? `About ${shown} line ${startLine}:` : `About ${shown} lines ${startLine}-${endLine}:`;
-  const { text, cut } = capCode(code);
+  const { text, cut, dropped } = capCode(code);
   const fence = fenceFor(text);
   const out = [head, `${fence}${languageForExt(path)}`, text, fence];
-  if (cut > 0) out.push(`(selection truncated, ${cut} more lines)`);
+  if (cut > 0 || dropped) out.push(`(selection truncated, ${cut} more lines)`);
   out.push(question);
   return out.join('\n');
 }

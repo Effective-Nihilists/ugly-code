@@ -81,10 +81,25 @@ async function installScriptedNative(page: Page): Promise<void> {
           if (channel === 'fs.readFileBytes') {
             const path = (payload as unknown as { path: string }).path;
             // metaWebhook.ts stands in for a binary file; everything else is a small source file.
+            if (path.endsWith('crlf.ts')) return Promise.resolve({ data: 'a\r\nb\r\n' });
             if (path.endsWith('metaWebhook.ts')) return Promise.resolve({ data: 'ab\u0000cd' });
             return Promise.resolve({ data: codeText });
           }
-          if (channel === 'fs.readdir') return Promise.resolve({ entries: [{ name: 'server', isDirectory: true }, { name: 'README.md', isDirectory: false }] });
+          if (channel === 'fs.realpath') {
+            // A folder called linkout is a symlink that leads outside the project.
+            const path = (payload as unknown as { path: string }).path;
+            return Promise.resolve({ path: path.includes('/linkout') ? '/elsewhere/secret' : path });
+          }
+          if (channel === 'fs.readdir') {
+            return Promise.resolve({
+              entries: [
+                { name: 'server', isDirectory: true },
+                { name: 'linkout', isDirectory: true },
+                { name: 'crlf.ts', isDirectory: false },
+                { name: 'README.md', isDirectory: false },
+              ],
+            });
+          }
           if (channel === 'fs.stat') return Promise.resolve({ size: 1, isDirectory: false, isFile: true, mtimeMs: Number(sessionStorage.getItem('mtime') ?? '1') });
           if (channel === 'task.enum') return Promise.resolve({ tasks: started() });
           if (channel === 'task.stop') {
@@ -444,6 +459,13 @@ test('Code view: a binary file says it cannot be shown, All files lists the tree
   await page.locator('[data-id="code-tree-file-/w/ugly-studio/README.md"]').click();
   await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('const seen');
   await expect(page.locator('[data-id="code-mode-edit"]')).toHaveCount(0);
+  const line = (await page.locator('[data-id="code-editor"] .cm-line').first().boundingBox())!;
+  await page.mouse.move(line.x + 2, line.y + line.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(line.x + line.width - 2, line.y + line.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  await expect(page.locator('[data-id="selection-bar"]')).toHaveCount(0);
 });
 
 test('Code view: Edit saves, and a file changed on disk asks before it is overwritten', async ({ page }) => {
@@ -471,4 +493,45 @@ test('Code view: Edit saves, and a file changed on disk asks before it is overwr
   await page.locator('[data-id="code-confirm-yes"]').click();
   await expect(page.locator('[data-id="code-dirty"]')).toHaveCount(0);
   expect(await writes()).toBe(1);
+});
+
+test('Code view: Explain from Edit mode keeps the unsaved edit when you come back', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await page.getByText('Code', { exact: true }).first().click();
+  await page.locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`).click();
+  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('const seen');
+  await page.locator('[data-id="code-mode-edit"]').click();
+  await page.locator('[data-id="code-editor"] .cm-content').click();
+  await page.keyboard.type('// mine\n');
+  await expect(page.locator('[data-id="code-dirty"]')).toBeVisible();
+  const l2 = (await page.locator('[data-id="code-editor"] .cm-line').nth(1).boundingBox())!;
+  const l3 = (await page.locator('[data-id="code-editor"] .cm-line').nth(2).boundingBox())!;
+  await page.mouse.move(l2.x + 2, l2.y + l2.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(l3.x + l3.width - 2, l3.y + l3.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await page.locator('[data-id="selection-explain"]').click();
+  await expect(page.locator('[data-id="composer-input"]')).toHaveValue(/Explain this code\.$/);
+
+  await page.getByText('Code', { exact: true }).first().click();
+  await expect(page.locator('[data-id="code-dirty"]')).toBeVisible();
+  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('// mine');
+  await expect(page.locator('[data-id="code-path"]')).toContainText('server/leads/dedupe.ts');
+  await expect(page.locator('[data-id="selection-bar"]')).toHaveCount(0);
+});
+
+test('Code view: links outside the project are refused, CRLF files open read-only', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await page.getByText('Code', { exact: true }).first().click();
+  await page.locator('[data-id="code-scope-all"]').click();
+  await page.locator(`[data-id="code-tree-dir-${CWD}/linkout"]`).click();
+  await expect(page.locator('[data-id="code-tree-error"]')).toContainText('outside this project');
+  const reads = (await callsOf(page)).filter((c) => c.channel === 'fs.readdir' && JSON.stringify(c.payload).includes('linkout'));
+  expect(reads).toHaveLength(0);
+
+  await page.locator(`[data-id="code-tree-file-${CWD}/crlf.ts"]`).click();
+  await expect(page.locator('[data-id="code-locked-note"]')).toContainText('Editing is off for this file');
+  await expect(page.locator('[data-id="code-mode-edit"]')).toHaveCount(0);
 });

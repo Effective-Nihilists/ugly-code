@@ -58,4 +58,10 @@ describe('selectionPrompt', () => {
     expect(out).toContain('\n  a\n\tb\n');
     expect(out).not.toContain('truncated');
   });
+
+  it('notes the cut when a single over-long line is truncated', () => {
+    const out = selectionPrompt('/w/r/a.js', 1, 1, 'y'.repeat(MAX_CODE_CHARS + 50), 'q');
+    expect(out).toContain('(selection truncated, 0 more lines)');
+    expect(out.split('\n')[2]!.length).toBe(MAX_CODE_CHARS);
+  });
 });

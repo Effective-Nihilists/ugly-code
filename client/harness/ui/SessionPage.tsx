@@ -118,6 +118,7 @@ function Loaded({
   const router = useRouter();
   const view = useProxySession(sessionId, cwd, mode, resume);
   const [tab, setTab] = React.useState<SessionTab>('chat');
+  const [codeOpened, setCodeOpened] = React.useState(false);
   const [scopeTurn, setScopeTurn] = React.useState<number | undefined>(undefined);
   // Set once our proxy task is stopped (terminal opened, or it failed after the stop).
   // Text for the composer, set when "Ask Claude to commit" or a code selection switches to
@@ -127,6 +128,10 @@ function Loaded({
   const { snap, handle, readOnly } = view;
   const assets = useSessionAssets(snap?.items, cwd);
   const compact = useIsPhone();
+
+  React.useEffect(() => {
+    if (tab === 'code') setCodeOpened(true);
+  }, [tab]);
 
   React.useEffect(() => {
     if (pendingPrefill === null || tab !== 'chat' || snap === null) return;
@@ -249,7 +254,10 @@ function Loaded({
             <Composer sessionId={sessionId} snap={snap} handle={handle} readOnly={readOnly} />
           </>
         )}
-        {tab === 'code' && (
+        {/* Mounted from the first visit and hidden after, so a file, an unsaved buffer and the
+            scroll survive switching tabs (Explain and Ask switch to Chat). */}
+        {(codeOpened || tab === 'code') && (
+          <div data-id="code-tab" style={{ display: tab === 'code' ? 'flex' : 'none', flex: 1, minHeight: 0, flexDirection: 'column' }}>
           <CodeView
             cwd={cwd}
             assets={assets}
@@ -260,6 +268,7 @@ function Loaded({
               setTab('chat');
             }}
           />
+          </div>
         )}
         {tab === 'changes' && (
           <ChangesView

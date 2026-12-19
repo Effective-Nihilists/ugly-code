@@ -1,10 +1,10 @@
 // "All files": a lazy directory tree rooted at the session cwd. It lists what FilePanel
 // lists (same ignore list, folders first) but cannot be pointed anywhere else: it is rooted
-// at the cwd and every folder it expands or file it hands out is checked with isInside.
+// at the cwd and every folder it expands is checked by real path (files are checked again when opened).
 import React from 'react';
 import { Pressable } from 'ugly-app/client';
 import { native } from 'ugly-app/native';
-import { isInside } from '../assets/sessionAssets';
+import { resolveInside } from '../native/containment';
 import { MONO, v } from './theme';
 
 const IGNORED = new Set(['.git', 'node_modules', '.next', 'dist', '.turbo', '.cache', '.DS_Store']);
@@ -46,8 +46,12 @@ export function CodeTree({ root, selected, onPick }: { root: string; selected: s
     };
   }, [base]);
 
-  const toggle = (dir: string): void => {
-    if (!isInside(dir, base)) return;
+  const toggle = async (dir: string): Promise<void> => {
+    // A folder link that resolves outside the root is refused, not listed.
+    if ((await resolveInside(dir, base)) === null) {
+      setError('That folder leads outside this project.');
+      return;
+    }
     setExpanded((prev) => {
       const next = new Set(prev);
       if (next.has(dir)) next.delete(dir);
@@ -72,8 +76,8 @@ export function CodeTree({ root, selected, onPick }: { root: string; selected: s
           data-id={e.isDir ? `code-tree-dir-${e.path}` : `code-tree-file-${e.path}`}
           aria-label={e.isDir ? `${expanded.has(e.path) ? 'Collapse' : 'Expand'} ${e.name}` : `Open ${e.name}`}
           onPress={() => {
-            if (e.isDir) toggle(e.path);
-            else if (isInside(e.path, base)) onPick(e.path);
+            if (e.isDir) void toggle(e.path);
+            else onPick(e.path);
           }}
           style={{
             display: 'flex',
