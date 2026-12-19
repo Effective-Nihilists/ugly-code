@@ -10,6 +10,7 @@ import {
   ChangedSincePayloadSchema,
   IndexDeletePayloadSchema,
   IndexLivePayloadSchema,
+  MarkSeenPayloadSchema,
   SetFavoritePayloadSchema,
 } from '../../../shared/harness/schemas';
 import { FindReposPayloadSchema, PathPayloadSchema } from '../../../shared/harness/folderSchemas';
@@ -18,6 +19,7 @@ import { handleCommits, handleDiff, handleRepos, handleTurns } from '../git/chan
 import { changedSinceFirstSnapshot, pruneSessionRefs } from '../git/turnSnapshots';
 import type { IndexDeps } from './sessionIndex';
 import { forgetFavorite, readFavorites, setFavorite, type FavoritesFs } from './favorites';
+import { markSeen, readSeen } from './seen';
 import { deleteSessionGuarded, listSessionRows, totalsOf } from './sessionIndex';
 
 const g = globalThis as typeof globalThis & { UglyNative?: unknown };
@@ -126,6 +128,15 @@ defineTask({
         throw new Error(`harness-index: bad payload: ${r.error.message}`);
       }
       return { ids: await setFavorite(favFs, deps.home, r.data.sessionId, r.data.favorite) };
+    },
+    listSeen: async () => readSeen(favFs, deps.home, Date.now()),
+    markSeen: async (p: unknown) => {
+      const r = MarkSeenPayloadSchema.safeParse(p);
+      if (!r.success) {
+        console.error('harness-index: bad markSeen payload', r.error.message);
+        throw new Error(`harness-index: bad payload: ${r.error.message}`);
+      }
+      return markSeen(favFs, deps.home, r.data.sessionId, r.data.at, Date.now());
     },
   },
 });

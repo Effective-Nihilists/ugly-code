@@ -163,6 +163,7 @@ async function installScriptedNative(page: Page): Promise<void> {
             if (payload.method === 'diff') return Promise.resolve({ diff: diffText });
             if (payload.method === 'repos') return Promise.resolve({ kind: 'single', root: '/w/overhaul' });
             if (payload.method === 'listFavorites') return Promise.resolve({ ids: JSON.parse(sessionStorage.getItem('favs') ?? '[]') as string[] });
+            if (payload.method === 'listSeen' || payload.method === 'markSeen') return Promise.resolve({ since: Date.now(), seen: {} });
             if (payload.method === 'setFavorite') {
               const p = (payload as unknown as { payload: { sessionId: string; favorite: boolean } }).payload;
               const ids = p.favorite ? [p.sessionId] : [];

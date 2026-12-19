@@ -5,16 +5,26 @@ import { repoName } from '../../../shared/harness/paths';
 import { Button, Input, Modal, Pressable, ScrollView } from 'ugly-app/client';
 import type { SessionRow } from '../../../shared/harness/types';
 import { useRouter } from '../../router';
-import { deleteSessionViaTask, listSessionRowsFromTask } from '../index/indexClient';
-import { liveProxyStatuses, sessionIdFromNew } from '../proxy/proxyClient';
-import { buildHomeModel, formatActive, formatBytes, GB, homeGroups, type HomeFilter, type LiveStatus } from './homeModel';
+import { deleteSessionViaTask } from '../index/indexClient';
+import { sessionIdFromNew } from '../proxy/proxyClient';
+import { formatActive, formatBytes, GB, homeGroups, type HomeFilter } from './homeModel';
 import { FAVORITE_ROW_CSS, FavoriteStar } from './FavoriteStar';
 import { GlassTabs } from './GlassTabs';
 import { NewSessionPopup } from './NewSessionPopup';
+import { NewDot } from './SessionMarkIcon';
+import { newSessionIds } from './sessionMarks';
+import { useSeen } from './useSeen';
+import { useSessionList } from './useSessionList';
 import { useFavorites } from './useFavorites';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
-const POLL_MS = 5000;
+// Fixed widths for the trailing star and "..." cells, shared by the header row so
+// every column header sits exactly over its cells.
+const FAV_W = 32;
+const MENU_W = 40;
+// A row's cells start 16 px in (the open button's own padding); the header matches.
+const ROW_PAD = '4px 8px 4px 0';
+const HEADER_PAD = '0 8px 10px 16px';
 
 // The framework Input carries Tailwind classes this app does not build, so the
 // field is styled here: a rounded search field as tall as the New session button.
@@ -156,36 +166,11 @@ function RowMenu({
 export default function HarnessHome(): React.ReactElement {
   const router = useRouter();
   const mode = useHarnessMode();
-  const [rawRows, setRawRows] = React.useState<SessionRow[] | null>(null);
-  const [live, setLive] = React.useState<LiveStatus[]>([]);
-  const [error, setError] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState('');
   const [filter, setFilter] = React.useState<HomeFilter>('all');
-  const liveRef = React.useRef<LiveStatus[]>([]);
-
-  const refresh = React.useCallback(async (): Promise<void> => {
-    try {
-      const l = await liveProxyStatuses();
-      liveRef.current = l;
-      setLive(l);
-      setRawRows(await listSessionRowsFromTask(l.map((x) => x.sessionId)));
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  }, []);
-
-  React.useEffect(() => {
-    void refresh();
-    const t = setInterval(() => {
-      void refresh();
-    }, POLL_MS);
-    return () => {
-      clearInterval(t);
-    };
-  }, [refresh]);
-
-  const model = React.useMemo(() => buildHomeModel(rawRows ?? [], live), [rawRows, live]);
+  const { rawRows, live, model, error, refresh } = useSessionList();
+  const seen = useSeen();
+  const unseen = React.useMemo(() => newSessionIds(model.rows, live, seen), [model.rows, live, seen]);
   const liveIds = React.useMemo(() => new Set(live.map((l) => l.sessionId)), [live]);
   const runningCount = model.rows.filter((r) => r.status !== 'not_running').length;
 
@@ -264,7 +249,7 @@ export default function HarnessHome(): React.ReactElement {
       role="row"
       className="h-row"
       data-id={`session-row-${r.sessionId}`}
-      style={{ display: 'flex', alignItems: 'center', gap: 12, borderTop: `1px solid ${v('line')}`, padding: '4px 8px 4px 0' }}
+      style={{ display: 'flex', alignItems: 'center', gap: 12, borderTop: `1px solid ${v('line')}`, padding: ROW_PAD }}
     >
       <Pressable
         data-id={`open-${r.sessionId}`}
@@ -275,7 +260,10 @@ export default function HarnessHome(): React.ReactElement {
         style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 12, padding: '12px 0 12px 16px' }}
       >
         <span role="cell" style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.title}</div>
+          <div style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {unseen.has(r.sessionId) && <NewDot sessionId={r.sessionId} style={{ marginRight: 8, verticalAlign: 2 }} />}
+            {r.title}
+          </div>
           <div style={{ color: v('muted'), fontSize: 13, marginTop: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {repoName(r.cwd)}
             {r.branch !== undefined ? ` · ${r.branch}` : ''} · Claude
@@ -294,7 +282,7 @@ export default function HarnessHome(): React.ReactElement {
           {formatBytes(r.diskBytes)}
         </span>
       </Pressable>
-      <span className="h-fav" data-on={favorites.ids.has(r.sessionId) ? '1' : '0'}>
+      <span className="h-fav" data-on={favorites.ids.has(r.sessionId) ? '1' : '0'} style={{ width: FAV_W, display: 'flex', justifyContent: 'center' }}>
         <FavoriteStar
           sessionId={r.sessionId}
           on={favorites.ids.has(r.sessionId)}
@@ -303,17 +291,19 @@ export default function HarnessHome(): React.ReactElement {
           }}
         />
       </span>
-      <Button
-        data-id={`menu-${r.sessionId}`}
-        aria-label={`Actions for ${r.title}`}
-        variant="ghost"
-        size="sm"
-        onClick={() => {
-          openMenu(r);
-        }}
-      >
-        ⋯
-      </Button>
+      <span style={{ width: MENU_W, display: 'flex', justifyContent: 'center' }}>
+        <Button
+          data-id={`menu-${r.sessionId}`}
+          aria-label={`Actions for ${r.title}`}
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            openMenu(r);
+          }}
+        >
+          ⋯
+        </Button>
+      </span>
     </div>
   );
 
@@ -436,13 +426,13 @@ export default function HarnessHome(): React.ReactElement {
                 </div>
               </div>
               <div role="table" aria-label="Sessions" data-id="session-table" style={{ fontSize: 14 }}>
-                <div role="row" style={{ display: 'flex', gap: 12, padding: '0 16px 10px', color: v('muted'), fontSize: 12.5, fontWeight: 500 }}>
+                <div role="row" style={{ display: 'flex', gap: 12, padding: HEADER_PAD, color: v('muted'), fontSize: 12.5, fontWeight: 500 }}>
                   <span role="columnheader" style={{ flex: 1, minWidth: 0 }}>Session</span>
                   <span role="columnheader" style={{ width: 96 }}>Status</span>
                   <span role="columnheader" style={{ width: 72 }}>Active</span>
                   <span role="columnheader" style={{ width: 72, textAlign: 'right' }}>Disk</span>
-                  <span style={{ width: 32 }} />
-                  <span style={{ width: 44 }} />
+                  <span style={{ width: FAV_W }} />
+                  <span style={{ width: MENU_W }} />
                 </div>
                 {rawRows === null && error === null && (
                   <div style={{ padding: 16, color: v('muted') }}>Loading sessions...</div>

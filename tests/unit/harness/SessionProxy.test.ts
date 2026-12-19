@@ -462,3 +462,18 @@ describe('SessionProxy', () => {
     expect(h.proxy.attach().usage.fiveHourPct).toBe(30);
   });
 });
+
+describe('SessionProxy lastTurnEndedAt', () => {
+  it('is unset until a turn ends, then holds the time the turn ended', async () => {
+    const h = harness();
+    await h.proxy.start();
+    expect(h.proxy.lastTurnEndedAt()).toBeUndefined();
+    await h.proxy.send('hello');
+    await flush();
+    h.advance(5000);
+    h.feed(result());
+    await flush();
+    expect(h.proxy.attach().state).toBe('idle');
+    expect(h.proxy.lastTurnEndedAt()).toBe(6000);
+  });
+});

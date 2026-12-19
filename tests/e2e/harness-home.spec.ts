@@ -41,6 +41,8 @@ async function installScriptedNative(page: Page, deleteOk: boolean): Promise<voi
             // Favorites persist in localStorage, standing in for ~/.ugly-code/favorites.json.
             const favs = (): string[] => JSON.parse(localStorage.getItem('favs') ?? '[]') as string[];
             if (payload.method === 'listFavorites') return Promise.resolve({ ids: favs() });
+            // Seen-tracking began before every row finished, so nothing reads as New here.
+            if (payload.method === 'listSeen' || payload.method === 'markSeen') return Promise.resolve({ since: Date.now(), seen: {} });
             if (payload.method === 'setFavorite') {
               const p = (payload as unknown as { payload: { sessionId: string; favorite: boolean } }).payload;
               const next = p.favorite ? [p.sessionId, ...favs().filter((x) => x !== p.sessionId)] : favs().filter((x) => x !== p.sessionId);

@@ -10,6 +10,7 @@ import {
   ChangesTurnsReplySchema,
   FavoritesReplySchema,
   IndexTotalsSchema,
+  SeenStateSchema,
   SessionReposReplySchema,
   SessionRowSchema,
 } from '../../../shared/harness/schemas';
@@ -80,6 +81,18 @@ export async function listFavoritesFromTask(): Promise<string[]> {
 export async function setFavoriteViaTask(sessionId: string, favorite: boolean): Promise<string[]> {
   await ensureIndexTask();
   return parseReply(FavoritesReplySchema, await native.task.call(INDEX_TASK_ID, 'setFavorite', { sessionId, favorite }), 'setFavorite').ids;
+}
+
+/** When each session was last looked at, and when seen-tracking began. */
+export async function listSeenFromTask(): Promise<{ since: number; seen: Record<string, number> }> {
+  await ensureIndexTask();
+  return parseReply(SeenStateSchema, await native.task.call(INDEX_TASK_ID, 'listSeen', {}), 'listSeen');
+}
+
+/** Record that a session was looked at `at` (ms); returns the new state. */
+export async function markSeenViaTask(sessionId: string, at: number): Promise<{ since: number; seen: Record<string, number> }> {
+  await ensureIndexTask();
+  return parseReply(SeenStateSchema, await native.task.call(INDEX_TASK_ID, 'markSeen', { sessionId, at }), 'markSeen');
 }
 
 /** Files new or edited since the session's first snapshot; null when it has no snapshots. */

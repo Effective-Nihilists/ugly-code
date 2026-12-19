@@ -21,6 +21,9 @@ import { resolveSession, shouldResume, type ResolvedSession } from './sessionMod
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 import { UndoConfirm } from './UndoConfirm';
 import { useFavorites } from './useFavorites';
+import { SessionPanel } from './SessionPanel';
+import { readPanelOpen, SessionFrameContext, useMediaQuery, writePanelOpen, type SessionFrame } from './sessionFrame';
+import { useMarkSeenWhileLooking } from './useSeen';
 import { useSessionAssets } from './useSessionAssets';
 import { useSessionRepos } from './useSessionRepos';
 import { markRepoAssets } from '../assets/sessionAssets';
@@ -30,31 +33,83 @@ const ParamsSchema = z.object({
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
   cwd: z.string().min(1).refine((s) => !s.includes('\0')),
   new: z.string().optional(),
+  tab: z.enum(['chat', 'code', 'changes']).optional(),
 });
 
+/** Wide enough for the session list beside the page. */
+const DESKTOP_QUERY = '(min-width: 1000px)';
+
+/** The page beside the side panel. Theme and safe area come from the Frame around it. */
 function Shell({ children }: { children: React.ReactNode }): React.ReactElement {
-  const mode = useHarnessMode();
   return (
-    <div
-      data-id="session-page"
-      style={{
-        ...themeVars(mode),
-        height: '100%',
-        background: v('bg'),
-        color: v('text'),
-        fontFamily: SANS,
-        boxSizing: 'border-box',
-        paddingTop: 'var(--safe-area-inset-top)',
-        paddingLeft: 'var(--safe-area-inset-left)',
-        paddingRight: 'var(--safe-area-inset-right)',
-        paddingBottom: 'var(--safe-area-inset-bottom)',
-        display: 'flex',
-        flexDirection: 'column',
-      }}
-    >
+    <div data-id="session-page" style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       {children}
     </div>
   );
+}
+
+/**
+ * Theme, safe area and, on desktop widths, the session list on the left. It sits
+ * outside the per-session state, so switching sessions keeps the list (and its
+ * search and scroll) in place.
+ */
+function Frame({ sessionId, children }: { sessionId: string | null; children: React.ReactNode }): React.ReactElement {
+  const mode = useHarnessMode();
+  const router = useRouter();
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const [open, setOpen] = React.useState(readPanelOpen);
+  const favorites = useFavorites();
+  const tabRef = React.useRef<SessionTab>('chat');
+  const togglePanel = React.useCallback(() => {
+    setOpen((o) => {
+      writePanelOpen(!o);
+      return !o;
+    });
+  }, []);
+  const panelOpen = desktop && open;
+  const frame = React.useMemo<SessionFrame>(
+    () => ({ desktop, panelOpen, togglePanel, favorites, tabRef }),
+    [desktop, panelOpen, togglePanel, favorites],
+  );
+  return (
+    <SessionFrameContext.Provider value={frame}>
+      <div
+        data-id="session-frame"
+        style={{
+          ...themeVars(mode),
+          height: '100%',
+          background: v('bg'),
+          color: v('text'),
+          fontFamily: SANS,
+          boxSizing: 'border-box',
+          paddingTop: 'var(--safe-area-inset-top)',
+          paddingLeft: 'var(--safe-area-inset-left)',
+          paddingRight: 'var(--safe-area-inset-right)',
+          paddingBottom: 'var(--safe-area-inset-bottom)',
+          display: 'flex',
+        }}
+      >
+        {panelOpen && (
+          <SessionPanel
+            currentId={sessionId ?? ''}
+            favorites={favorites.ids}
+            onCollapse={togglePanel}
+            onOpen={(r) => {
+              if (r.sessionId === sessionId) return;
+              router.replace('s/:sessionId', { sessionId: r.sessionId, cwd: r.cwd, tab: tabRef.current });
+            }}
+          />
+        )}
+        {children}
+      </div>
+    </SessionFrameContext.Provider>
+  );
+}
+
+function useFrame(): SessionFrame {
+  const f = React.useContext(SessionFrameContext);
+  if (f === null) throw new Error('SessionPage: missing Frame');
+  return f;
 }
 
 function Notice({ id, text, children }: { id: string; text: string; children?: React.ReactNode }): React.ReactElement {
@@ -86,20 +141,7 @@ function BackButton(): React.ReactElement {
 }
 
 function useIsPhone(): boolean {
-  const q = '(max-width: 720px)';
-  const [phone, setPhone] = React.useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches);
-  React.useEffect(() => {
-    const m = window.matchMedia(q);
-    const on = (): void => {
-      setPhone(m.matches);
-    };
-    on();
-    m.addEventListener('change', on);
-    return () => {
-      m.removeEventListener('change', on);
-    };
-  }, []);
-  return phone;
+  return useMediaQuery('(max-width: 720px)');
 }
 
 function Loaded({
@@ -107,6 +149,7 @@ function Loaded({
   cwd,
   resume,
   isNew,
+  initialTab,
   diskBytes,
   onReopen,
 }: {
@@ -115,14 +158,17 @@ function Loaded({
   resume: boolean;
   /** The URL still carries ?new=1. */
   isNew: boolean;
+  /** The tab to open on (kept when switching sessions from the panel). */
+  initialTab: SessionTab;
   diskBytes?: number;
   /** Start (or attach to) the proxy again: after Stop, or after a hand-off to a terminal. */
   onReopen: () => void;
 }): React.ReactElement {
   const router = useRouter();
   const view = useProxySession(sessionId, cwd, resume);
-  const favorites = useFavorites();
-  const [tab, setTab] = React.useState<SessionTab>('chat');
+  const { favorites, tabRef } = useFrame();
+  const [tab, setTab] = React.useState<SessionTab>(initialTab);
+  tabRef.current = tab;
   const [codeOpened, setCodeOpened] = React.useState(false);
   const [scopeTurn, setScopeTurn] = React.useState<number | undefined>(undefined);
   // Text for the composer, set when "Ask Claude to commit" or a code selection switches to
@@ -143,6 +189,8 @@ function Loaded({
     [rawAssets, repos],
   );
   const compact = useIsPhone();
+  // Looked at: on open, on focus, and whenever a turn ends while this page is in view.
+  useMarkSeenWhileLooking(sessionId, `${turnEnds}:${snap?.state ?? ''}`);
   const running = snap !== null && (snap.state === 'running' || snap.state === 'needs_you' || snap.queued.length > 0);
 
   // Once the first message exists the session is on disk: drop ?new=1, so a reopen resumes it.
@@ -341,7 +389,7 @@ function Loaded({
   );
 }
 
-function Resolving({ sessionId, cwd, isNew }: { sessionId: string; cwd: string; isNew: boolean }): React.ReactElement {
+function Resolving({ sessionId, cwd, isNew, tab }: { sessionId: string; cwd: string; isNew: boolean; tab: SessionTab }): React.ReactElement {
   const [resolved, setResolved] = React.useState<(ResolvedSession & { resume: boolean }) | null>(null);
   // Read at resolve time only: dropping ?new=1 after the first send must not restart the view.
   const isNewRef = React.useRef(isNew);
@@ -394,6 +442,7 @@ function Resolving({ sessionId, cwd, isNew }: { sessionId: string; cwd: string; 
       cwd={cwd}
       resume={resolved.resume}
       isNew={isNew}
+      initialTab={tab}
       {...(resolved.diskBytes !== undefined ? { diskBytes: resolved.diskBytes } : {})}
       onReopen={() => {
         setAttempt((n) => n + 1);
@@ -402,19 +451,29 @@ function Resolving({ sessionId, cwd, isNew }: { sessionId: string; cwd: string; 
   );
 }
 
-export default function SessionPage(): React.ReactElement {
-  const { current } = useRouter();
-  const parsed = ParamsSchema.safeParse(current.params);
+/**
+ * Params come from the page's own props, not the router's current route: a
+ * switch from the side panel mounts a new page, and the old one, fading out,
+ * must keep showing (and owning) its own session.
+ */
+export default function SessionPage(props: Record<string, unknown>): React.ReactElement {
+  const parsed = ParamsSchema.safeParse(props);
   if (!parsed.success) {
     return (
+      <Frame sessionId={null}>
       <Notice
         id="session-bad-params"
         text="This session link is missing its project folder, so it cannot be opened. Go back and open it from the list."
       >
         <BackButton />
       </Notice>
+      </Frame>
     );
   }
-  const { sessionId, cwd, new: isNew } = parsed.data;
-  return <Resolving sessionId={sessionId} cwd={cwd} isNew={isNew === '1'} />;
+  const { sessionId, cwd, new: isNew, tab } = parsed.data;
+  return (
+    <Frame sessionId={sessionId}>
+      <Resolving sessionId={sessionId} cwd={cwd} isNew={isNew === '1'} tab={tab ?? 'chat'} />
+    </Frame>
+  );
 }

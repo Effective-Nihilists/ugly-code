@@ -7,6 +7,8 @@ import { useRouter } from '../../router';
 import type { TerminalResult } from './openInTerminal';
 import { FavoriteStar } from './FavoriteStar';
 import { GlassTabs } from './GlassTabs';
+import { SessionFrameContext } from './sessionFrame';
+import { PanelToggleIcon } from './SessionPanel';
 import { SessionMenu } from './SessionMenu';
 import { UsageDetails } from './UsageDetails';
 import { usageBadgeText } from './usageModel';
@@ -50,6 +52,7 @@ export function SessionHeader({
   onRestored: (paths: string[]) => void;
 }): React.ReactElement {
   const router = useRouter();
+  const frame = React.useContext(SessionFrameContext);
   const usage = snap ? usageBadgeText(snap.usage, diskBytes) : null;
   const week = snap?.usage.weekPct;
 
@@ -88,6 +91,17 @@ export function SessionHeader({
   return (
     <header data-id="session-header" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '14px 24px' }}>
       <div style={{ flex: '1 1 240px', display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+        {frame?.desktop === true && (
+          <Pressable
+            data-id="panel-toggle"
+            aria-label={frame.panelOpen ? 'Hide session list' : 'Show session list'}
+            aria-expanded={frame.panelOpen}
+            onPress={frame.togglePanel}
+            style={round}
+          >
+            <PanelToggleIcon />
+          </Pressable>
+        )}
         <Pressable data-id="session-back" aria-label="All sessions" onPress={onBack} style={round}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
             <path d="M15 6l-6 6 6 6" />

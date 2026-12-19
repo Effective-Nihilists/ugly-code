@@ -15,7 +15,7 @@ import { definePage, definePages } from 'ugly-app/shared';
 export const pages = definePages({
   '': definePage<{}>({ auth: false }),
   // Session page (Task 8). `cwd` locates the session; `new=1` starts a fresh one.
-  's/:sessionId': definePage<{ sessionId: string; cwd?: string; new?: string }>({ auth: false }),
+  's/:sessionId': definePage<{ sessionId: string; cwd?: string; new?: string; tab?: string }>({ auth: false }),
   // The previous studio shell, kept reachable.
   'classic': definePage<{}>({ auth: false }),
   'auth-demo': definePage<{}>({ auth: false }),

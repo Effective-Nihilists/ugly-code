@@ -156,6 +156,13 @@ export async function openProxy(o: {
 
 const STATUS_TIMEOUT_MS = 1500;
 
+export interface LiveProxyStatus {
+  sessionId: string;
+  state: ProxyState;
+  pending: number;
+  lastTurnEndedAt?: number;
+}
+
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -170,9 +177,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 
 /** Status of every running harness proxy task; one that errors or does not
  *  answer within 1500 ms (e.g. still loading a big transcript) is skipped. */
-export async function liveProxyStatuses(): Promise<
-  { sessionId: string; state: ProxyState; pending: number }[]
-> {
+export async function liveProxyStatuses(): Promise<LiveProxyStatus[]> {
   const prefix = 'harness:';
   const running = (await native.task.enum()).filter(
     (t) => t.status === 'running' && t.id.startsWith(prefix),
@@ -194,7 +199,7 @@ export async function liveProxyStatuses(): Promise<
       }
     }),
   );
-  return all.filter((x): x is { sessionId: string; state: ProxyState; pending: number } => x !== null);
+  return all.filter((x): x is LiveProxyStatus => x !== null);
 }
 
 /** Pure reducer: fold one task event into a snapshot. */

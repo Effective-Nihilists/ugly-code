@@ -110,7 +110,8 @@ export const ProxyParamsSchema = z.object({
   model: z.string().optional(),
 });
 
-export const StatusSchema = z.object({ state: ProxyStateSchema, pending: z.number() });
+/** `lastTurnEndedAt`: epoch ms the proxy's last turn ended (absent until one does). */
+export const StatusSchema = z.object({ state: ProxyStateSchema, pending: z.number(), lastTurnEndedAt: z.number().optional() });
 
 export const SessionRowSchema = z.object({
   sessionId: z.string(),
@@ -172,6 +173,12 @@ export const FavoriteIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/);
 export const FavoritesFileSchema = z.object({ v: z.literal(1), ids: z.array(FavoriteIdSchema) });
 export const SetFavoritePayloadSchema = z.object({ sessionId: FavoriteIdSchema, favorite: z.boolean() });
 export const FavoritesReplySchema = z.object({ ids: z.array(z.string()) });
+
+// ---- Seen (harness-index task, ~/.ugly-code/seen.json) ----
+/** `since`: when seen-tracking started; anything that finished before it counts as seen. */
+export const SeenStateSchema = z.object({ since: z.number(), seen: z.record(FavoriteIdSchema, z.number()) });
+export const SeenFileSchema = SeenStateSchema.extend({ v: z.literal(1) });
+export const MarkSeenPayloadSchema = z.object({ sessionId: FavoriteIdSchema, at: z.number() });
 
 export const IndexTotalsSchema = z.object({
   claudeBytes: z.number(),

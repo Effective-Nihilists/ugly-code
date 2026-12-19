@@ -6,6 +6,8 @@ export interface LiveStatus {
   sessionId: string;
   state: ProxyState;
   pending: number;
+  /** Epoch ms the proxy's last turn ended; absent until one does. */
+  lastTurnEndedAt?: number;
 }
 
 export interface HomeModel {

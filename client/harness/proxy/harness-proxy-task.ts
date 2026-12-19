@@ -94,7 +94,8 @@ defineTask({
     status: async () => {
       await started;
       const s = proxy.attach();
-      return { state: s.state, pending: s.pending.length };
+      const ended = proxy.lastTurnEndedAt();
+      return { state: s.state, pending: s.pending.length, ...(ended !== undefined ? { lastTurnEndedAt: ended } : {}) };
     },
     send: async (p: unknown) => {
       const { text } = parse(SendP, p, 'send');

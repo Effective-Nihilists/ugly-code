@@ -120,6 +120,8 @@ export class SessionProxy {
   private model: string;
   private lastTask = '';
   private lastTouch: number;
+  /** Epoch ms the last turn ended; unset until one does. */
+  private turnEndedAt: number | undefined;
 
   constructor(
     private readonly p: ProxyParams,
@@ -185,6 +187,11 @@ export class SessionProxy {
       ...(this.errorText !== undefined ? { error: this.errorText } : {}),
       ...(this.warning !== undefined ? { warning: this.warning } : {}),
     };
+  }
+
+  /** When the last turn ended (epoch ms), for "finished since you last looked". */
+  lastTurnEndedAt(): number | undefined {
+    return this.turnEndedAt;
   }
 
   /** A viewer is still attached. */
@@ -422,6 +429,7 @@ export class SessionProxy {
       console.warn('SessionProxy: recording the turn end failed', e);
     } finally {
       this.turnActive = false;
+      this.turnEndedAt = this.d.now();
       this.touch();
       this.publishState();
       void this.refreshContext(q);
