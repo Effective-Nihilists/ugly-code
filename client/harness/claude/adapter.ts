@@ -47,6 +47,11 @@ const toolResultBlock = z.object({
 const envelope = z.object({
   uuid: z.string().optional().catch(undefined),
   parent_tool_use_id: z.string().nullable().optional().catch(null),
+  // Only present on stored SessionMessage records (depth-1 subagent content).
+  parent_agent_id: z.string().nullable().optional().catch(null),
+  isSynthetic: z.boolean().optional().catch(undefined),
+  // Absent origin counts as human; any other kind (channel, peer, task-notification, ...) is injected.
+  origin: z.object({ kind: z.string() }).optional().catch(undefined),
   message: z.unknown(),
 });
 const messageBody = z.object({ content: z.unknown() });
@@ -142,10 +147,11 @@ function withItems(s: AdapterState, changed: ChatItem[], extra: Partial<AdapterS
 
 function onUser(s: AdapterState, raw: unknown): Out {
   const env = envelope.safeParse(raw);
-  if (!env.success || env.data.parent_tool_use_id) return { state: s, events: [] };
+  if (!env.success || env.data.parent_tool_use_id || env.data.parent_agent_id) return { state: s, events: [] };
   const body = messageBody.safeParse(env.data.message);
   if (!body.success) return { state: s, events: [] };
   const content = body.data.content;
+  const injected = env.data.isSynthetic === true || (env.data.origin !== undefined && env.data.origin.kind !== 'human');
 
   const changed: ChatItem[] = [];
   let text = '';
@@ -169,7 +175,7 @@ function onUser(s: AdapterState, raw: unknown): Out {
     }
   }
 
-  if (text.trim() && env.data.uuid) {
+  if (!injected && text.trim() && env.data.uuid) {
     const turn = s.turn + 1;
     const r = withItems(s, [{ kind: 'user', id: env.data.uuid, turn, text }], { turn });
     return r;
@@ -179,7 +185,7 @@ function onUser(s: AdapterState, raw: unknown): Out {
 
 function onAssistant(s: AdapterState, raw: unknown): Out {
   const env = envelope.safeParse(raw);
-  if (!env.success || env.data.parent_tool_use_id) return { state: s, events: [] };
+  if (!env.success || env.data.parent_tool_use_id || env.data.parent_agent_id) return { state: s, events: [] };
   const body = messageBody.safeParse(env.data.message);
   if (!body.success) return { state: s, events: [] };
 
@@ -293,8 +299,8 @@ export function reduceSdkMessage(s: AdapterState, msg: SDKMessage): Out {
 }
 
 /** Rebuild chat items from a stored transcript (getSessionMessages). Same reducer as the live path. */
-export function itemsFromHistory(msgs: SessionMessage[]): { items: ChatItem[]; turn: number } {
-  let s = initialAdapterState();
+export function itemsFromHistory(msgs: SessionMessage[], cwd?: string): { items: ChatItem[]; turn: number } {
+  let s: AdapterState = { ...initialAdapterState(), ...(cwd ? { cwd } : {}) };
   for (const m of msgs) {
     if (m.type !== 'user' && m.type !== 'assistant') continue;
     s = reduceUnknown(s, m).state;

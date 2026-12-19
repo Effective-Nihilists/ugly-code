@@ -190,6 +190,55 @@ describe('reduceSdkMessage', () => {
   });
 });
 
+describe('reduceSdkMessage injected and subagent records', () => {
+  const tool = sdk({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', content: [{ type: 'tool_use', id: 't', name: 'Bash', input: {} }] } });
+  it('skips user item and turn bump for isSynthetic and non-human origin, still applies tool_result', () => {
+    const user = (extra: Record<string, unknown>, content: unknown) =>
+      sdk({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content }, ...extra });
+    const { state, events } = run([
+      tool,
+      user({ isSynthetic: true }, 'injected'),
+      user({ origin: { kind: 'channel', server: 'x' } }, 'from channel'),
+      user({ origin: { kind: 'peer', from: 'p' } }, [{ type: 'text', text: 'peer' }, { type: 'tool_result', tool_use_id: 't', content: 'ok' }]),
+    ]);
+    expect(state.turn).toBe(0);
+    expect(itemsOf(events).some((i) => i.kind === 'user')).toBe(false);
+    expect(state.items.get('t')).toMatchObject({ status: 'done', resultText: 'ok' });
+    const human = run([user({ origin: { kind: 'human' } }, 'real'), user({}, 'also real')]);
+    expect(human.state.turn).toBe(2);
+  });
+
+  it('skips records with a non-null parent_agent_id', () => {
+    const { state } = run([
+      sdk({ type: 'user', parent_agent_id: 'ag', parent_tool_use_id: null, message: { role: 'user', content: 'sub' } }),
+      sdk({ type: 'assistant', parent_agent_id: 'ag', parent_tool_use_id: null, message: { role: 'assistant', content: [{ type: 'text', text: 'sub' }] } }),
+    ]);
+    expect(state.items.size).toBe(0);
+    expect(state.turn).toBe(0);
+  });
+});
+
+describe('expected items for a hand-written sequence', () => {
+  it('produces the exact items', () => {
+    const { state } = run(
+      [
+        sdk({ type: 'user', uuid: 'u1', parent_tool_use_id: null, message: { role: 'user', content: 'fix it' } }),
+        sdk({ type: 'assistant', uuid: 'a1', parent_tool_use_id: null, message: { role: 'assistant', content: [{ type: 'text', text: 'On it. Editing now.' }] } }),
+        sdk({ type: 'assistant', uuid: 'a2', parent_tool_use_id: null, message: { role: 'assistant', content: [{ type: 'tool_use', id: 'tu', name: 'Edit', input: { file_path: 'x.ts' } }] } }),
+        sdk({ type: 'user', uuid: 'u2', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu', content: 'edited' }] } }),
+        sdk({ type: 'result', subtype: 'success', total_cost_usd: 0.1 }),
+      ],
+      { ...initialAdapterState(), cwd: '/r' },
+    );
+    expect([...state.items.values()]).toEqual([
+      { kind: 'user', id: 'u1', turn: 1, text: 'fix it' },
+      { kind: 'assistant', id: 'a1', turn: 1, text: 'On it. Editing now.' },
+      { kind: 'tool', id: 'tu', turn: 1, name: 'Edit', input: { file_path: 'x.ts' }, status: 'done', resultText: 'edited', paths: ['/r/x.ts'] },
+      { kind: 'turnEnd', id: 'turnEnd-1', turn: 1, summary: 'On it. Editing now.', costUsd: 0.1, paths: ['/r/x.ts'] },
+    ]);
+  });
+});
+
 describe('pathsFromToolInput', () => {
   it('reads file_path / notebook_path and resolves relative paths against cwd', () => {
     expect(pathsFromToolInput('Write', { file_path: '/a/b.ts' }, '/p')).toEqual(['/a/b.ts']);
@@ -217,11 +266,20 @@ describe('itemsFromHistory', () => {
     expect(history.items.length).toBeGreaterThan(2);
   });
 
+  it('resolves relative tool paths against the cwd argument', () => {
+    const { items } = itemsFromHistory(
+      [{ type: 'assistant', uuid: 'a', session_id: 's', message: { content: [{ type: 'tool_use', id: 'w', name: 'Write', input: { file_path: 'src/n.ts' } }] }, parent_tool_use_id: null, parent_agent_id: null }],
+      '/proj',
+    );
+    expect(items[0]).toMatchObject({ paths: ['/proj/src/n.ts'] });
+  });
+
   it('skips system records and subagent records', () => {
     const { items } = itemsFromHistory([
       { type: 'system', uuid: 'x', session_id: 's', message: { content: 'x' }, parent_tool_use_id: null, parent_agent_id: null },
       { type: 'user', uuid: 'u', session_id: 's', message: { role: 'user', content: 'hey' }, parent_tool_use_id: null, parent_agent_id: null },
       { type: 'assistant', uuid: 'sub', session_id: 's', message: { content: [{ type: 'text', text: 'sub' }] }, parent_tool_use_id: 'tx', parent_agent_id: null },
+      { type: 'assistant', uuid: 'ag', session_id: 's', message: { content: [{ type: 'text', text: 'agent' }] }, parent_tool_use_id: null, parent_agent_id: 'A1' },
     ]);
     expect(items.map((i) => i.id)).toEqual(['u']);
   });
