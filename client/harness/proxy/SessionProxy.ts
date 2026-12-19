@@ -142,6 +142,8 @@ export class SessionProxy {
   private noSnapshot = new Set<number>();
   /** Start snapshots of turns Claude began by itself; the turn end waits for them. */
   private ownTurnSnapshots = new Map<number, Promise<void>>();
+  /** finishTurn of the turn that just ended, while it still records its end. */
+  private ending: Promise<void> | null = null;
   private errorText: string | undefined;
   private errorAt: number | undefined;
   private warning: string | undefined;
@@ -402,10 +404,29 @@ export class SessionProxy {
   private canUseTool(
     toolName: string,
     input: Record<string, unknown>,
-    o: { signal: AbortSignal; suggestions?: PermissionSuggestions; toolUseID?: string },
+    o: { signal: AbortSignal; suggestions?: PermissionSuggestions; toolUseID?: string; agentID?: string },
   ): Promise<PermissionResult> {
     const id = o.toolUseID ?? newId();
-    this.turnActive = true; // a tool request means a turn is in flight
+    // A main-thread request means a turn of ours is in flight (the CLI may have started
+    // it). A sub-agent's request, e.g. a background one while idle, only asks.
+    const main = o.agentID === undefined;
+    if (main && this.ownTurnStarting()) this.beginOwnTurn();
+    // The turn's files must be snapshotted before its first tool runs (bypass mode
+    // never asks, so it cannot wait here).
+    const snap = main ? this.ownTurnSnapshots.get(this.adapter.turn) : undefined;
+    const asked = this.ask(id, toolName, input, o);
+    return snap === undefined ? asked : asked.then(async (r) => {
+      if (r.behavior === 'allow') await snap;
+      return r;
+    });
+  }
+
+  private ask(
+    id: string,
+    toolName: string,
+    input: Record<string, unknown>,
+    o: { signal: AbortSignal; suggestions?: PermissionSuggestions },
+  ): Promise<PermissionResult> {
     return new Promise<PermissionResult>((resolve) => {
       const onAbort = () => {
         if (!this.pending.has(id)) return;
@@ -461,6 +482,7 @@ export class SessionProxy {
   /** Snapshot turn n+1, then hand the message to the query. */
   private async dispatch(text: string): Promise<void> {
     this.dispatching = true;
+    this.ending = null; // the turn before is fully over once we send
     this.dispatchingText = text;
     this.publishState();
     try {
@@ -534,7 +556,8 @@ export class SessionProxy {
     } catch (e) {
       console.warn('SessionProxy: recording the turn end failed', e);
     } finally {
-      this.turnActive = false;
+      // A turn the CLI started meanwhile keeps running.
+      if (this.adapter.turn === turn) this.turnActive = false;
       this.turnEndedAt = this.d.now();
       this.touch();
       this.publishState();
@@ -601,7 +624,13 @@ export class SessionProxy {
         this.touch();
         if (this.startsOwnTurn(msg)) this.beginOwnTurn();
         this.reduce(msg);
-        if (msg.type === 'result') void this.finishTurn(q, this.adapter.turn);
+        if (msg.type === 'result') {
+          const ending = this.finishTurn(q, this.adapter.turn);
+          this.ending = ending;
+          void ending.finally(() => {
+            if (this.ending === ending) this.ending = null;
+          });
+        }
       }
       this.fail('Session ended');
     } catch (e) {
@@ -614,9 +643,14 @@ export class SessionProxy {
    * (a background agent finished while idle). Only the main thread counts.
    */
   private startsOwnTurn(msg: SDKMessage): boolean {
-    if (this.turnActive || this.dispatching || this.state === 'error') return false;
     if (msg.type !== 'assistant' && msg.type !== 'stream_event') return false;
-    return msg.parent_tool_use_id === null;
+    return msg.parent_tool_use_id === null && this.ownTurnStarting();
+  }
+
+  /** Nothing of ours in flight: idle, or the last turn ended and only records its end. */
+  private ownTurnStarting(): boolean {
+    if (this.dispatching || this.state === 'error') return false;
+    return !this.turnActive || this.ending !== null;
   }
 
   /** Number it n+1 and snapshot it like a sent message, so its turn end, Review and Undo work. */
@@ -624,9 +658,12 @@ export class SessionProxy {
     const turn = this.adapter.turn + 1;
     this.adapter = { ...this.adapter, turn };
     this.turnActive = true;
+    // If the last turn is still recording its end, snapshot after it (same git refs).
+    const after = this.ending ?? Promise.resolve();
+    this.ending = null;
     this.ownTurnSnapshots.set(
       turn,
-      this.d.snapshot(turn).then(
+      after.then(() => this.d.snapshot(turn)).then(
         (ok) => {
           if (!ok) this.noSnapshot.add(turn);
         },

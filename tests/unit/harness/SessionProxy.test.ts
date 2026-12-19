@@ -646,6 +646,88 @@ describe('SessionProxy sub-agents: review fixes', () => {
     expect(h.proxy.attach().state).toBe('idle');
   });
 
+  const notice = () =>
+    sdk({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: '<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>x</summary>\n</task-notification>' } });
+  const said = (text: string) => sdk({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text }] } });
+  const count = (order: string[], k: string) => order.filter((o) => o === k).length;
+
+  it("a background sub-agent's permission request while idle asks but does not start a turn", async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('go');
+    h.feed(result());
+    await flush();
+    const p = h.canUse()('Bash', { command: 'ls' }, { signal: sig(), toolUseID: 'sb1', agentID: 'a1' });
+    await flush();
+    expect(h.proxy.attach().state).toBe('needs_you');
+    expect(h.proxy.attach().turn).toBe(1);
+    expect(h.proxy.answer('sb1', { behavior: 'allow' })).toEqual({ ok: true });
+    await expect(p).resolves.toMatchObject({ behavior: 'allow' });
+    await flush();
+    expect(h.proxy.attach().state).toBe('idle');
+    // The CLI's own turn after it is still n+1, snapshotted, and ends once.
+    h.feed(notice());
+    h.feed(said('Done.'));
+    await flush();
+    expect(h.proxy.attach().turn).toBe(2);
+    expect(h.order).toContain('snapshot:2');
+    h.feed(result());
+    await flush();
+    expect(h.proxy.attach().state).toBe('idle');
+    expect(count(h.order, 'end:1')).toBe(1);
+    expect(count(h.order, 'end:2')).toBe(1);
+  });
+
+  it('a turn the CLI starts while the last turn is still ending becomes n+1 after it', async () => {
+    let release: (() => void) | undefined;
+    const h = harness({
+      snapshotEnd: (t) => (t === 1 ? new Promise<null>((r) => (release = () => r(null))) : Promise.resolve(null)),
+    });
+    await h.proxy.start();
+    await h.proxy.send('go');
+    h.feed(result());
+    await flush();
+    expect(release).toBeDefined(); // finishTurn(1) is waiting on snapshotEnd
+    h.feed(notice());
+    h.feed(said('Back again.'));
+    await flush();
+    expect(h.proxy.attach().turn).toBe(2);
+    const it2 = h.proxy.attach().items.find((i) => i.kind === 'assistant' && i.text === 'Back again.');
+    expect(it2?.turn).toBe(2);
+    expect(h.order).not.toContain('snapshot:2'); // waits for turn 1 to finish recording
+    release?.();
+    await flush();
+    expect(h.order.indexOf('end:1')).toBeLessThan(h.order.indexOf('snapshot:2'));
+    expect(h.proxy.attach().state).toBe('running'); // turn 1 ending does not end turn 2
+    h.feed(result());
+    await flush();
+    expect(h.proxy.attach().state).toBe('idle');
+    expect(count(h.order, 'end:2')).toBe(1);
+  });
+
+  it("a main-thread tool in a turn the CLI started waits for that turn's snapshot", async () => {
+    let release: (() => void) | undefined;
+    const h = harness({ snapshot: (t) => (t === 2 ? new Promise<void>((r) => (release = r)) : Promise.resolve()) });
+    await h.proxy.start();
+    await h.proxy.send('go');
+    h.feed(result());
+    await flush();
+    h.feed(notice());
+    h.feed(sdk({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 'e1', name: 'Edit', input: {} }] } }));
+    await flush();
+    let done = false;
+    const p = h.canUse()('Edit', {}, { signal: sig(), toolUseID: 'e1' }).then((r) => {
+      done = true;
+      return r;
+    });
+    await flush();
+    h.proxy.answer('e1', { behavior: 'allow' });
+    await flush();
+    expect(done).toBe(false);
+    release?.();
+    await expect(p).resolves.toMatchObject({ behavior: 'allow' });
+  });
+
   it('keeps only running sub-agents and the most recently finished ones in memory', async () => {
     const h = harness();
     await h.proxy.start();

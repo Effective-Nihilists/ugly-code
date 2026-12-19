@@ -643,9 +643,70 @@ export function reduceTranscriptRecord(s: AdapterState, rec: unknown): AdapterSt
 /** Rebuild chat items from a stored transcript (getSessionMessages). Same reducer as the live path. */
 export function itemsFromHistory(msgs: SessionMessage[], cwd?: string): { items: ChatItem[]; turn: number } {
   let s: AdapterState = { ...initialAdapterState(), ...(cwd ? { cwd } : {}) };
+  const turns = ownTurnCounter();
   for (const m of msgs) {
     if (m.type !== 'user' && m.type !== 'assistant') continue;
+    if (turns(m)) s = { ...s, turn: s.turn + 1 };
     s = reduceUnknown(s, m).state;
   }
   return { items: [...s.items.values()], turn: s.turn };
+}
+
+const historyRecord = z.object({
+  type: z.string(),
+  parent_tool_use_id: z.string().nullish(),
+  message: z.object({ content: z.union([z.string(), z.array(z.unknown())]) }).nullish(),
+});
+const toolUseId = z.object({ type: z.literal('tool_use'), id: z.string() });
+const toolResultId = z.object({ type: z.literal('tool_result'), tool_use_id: z.string() });
+const textOf = z.object({ type: z.literal('text'), text: z.string() });
+
+/**
+ * The live proxy numbers a turn Claude starts by itself (a background agent's notice
+ * arrives while idle) as n+1. A transcript has no result records, so: the main thread
+ * had answered with no tool open, a notice came, and then Claude speaks. Returns true
+ * for the record that starts such a turn.
+ */
+function ownTurnCounter(): (rec: unknown) => boolean {
+  const open = new Set<string>();
+  let ended = false;
+  let notified = false;
+  return (rec) => {
+    const r = historyRecord.safeParse(rec);
+    if (!r.success || (r.data.parent_tool_use_id ?? null) !== null) return false;
+    const content = r.data.message?.content ?? [];
+    const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : content;
+    if (r.data.type === 'assistant') {
+      const starts = notified;
+      notified = false;
+      let uses = 0;
+      for (const b of blocks) {
+        const t = toolUseId.safeParse(b);
+        if (t.success) {
+          open.add(t.data.id);
+          uses++;
+        }
+      }
+      ended = uses === 0 && open.size === 0;
+      return starts;
+    }
+    let results = 0;
+    let text = '';
+    for (const b of blocks) {
+      const t = toolResultId.safeParse(b);
+      if (t.success) {
+        open.delete(t.data.tool_use_id);
+        results++;
+      }
+      const x = textOf.safeParse(b);
+      if (x.success) text += x.data.text;
+    }
+    if (isTaskNotificationText(text)) {
+      if (ended && open.size === 0) notified = true;
+    } else if (results > 0 || text !== '') {
+      ended = false;
+      notified = false;
+    }
+    return false;
+  };
 }

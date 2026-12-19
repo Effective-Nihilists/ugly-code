@@ -268,6 +268,31 @@ describe('itemsFromHistory', () => {
     expect(history.items.length).toBeGreaterThan(2);
   });
 
+  it('numbers a turn Claude started after a notice while idle like the live proxy (n+1)', () => {
+    const base = { session_id: 's', parent_tool_use_id: null, parent_agent_id: null };
+    const note = (id: string) => `<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>\n<summary>Agent "D" finished</summary>\n</task-notification>`;
+    const msgs = [
+      { ...base, type: 'user', uuid: 'u1', message: { role: 'user', content: 'go' } },
+      { ...base, type: 'assistant', uuid: 'a1', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Agent', input: { description: 'D', prompt: 'P', run_in_background: true } }] } },
+      { ...base, type: 'user', uuid: 'r1', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: [{ type: 'text', text: 'Async agent launched successfully.\nagentId: a2d (internal)' }] }] } },
+      // A notice mid-turn (a tool is still open) stays in the turn.
+      { ...base, type: 'assistant', uuid: 'a1b', message: { content: [{ type: 'tool_use', id: 'toolu_2', name: 'Bash', input: { command: 'ls' } }] } },
+      { ...base, type: 'user', uuid: 'n0', message: { role: 'user', content: note('other') } },
+      { ...base, type: 'user', uuid: 'r2', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_2', content: 'x' }] } },
+      { ...base, type: 'assistant', uuid: 'a1c', message: { content: [{ type: 'text', text: 'Waiting for the agent.' }] } },
+      // Idle: the notice arrives and Claude answers on its own.
+      { ...base, type: 'user', uuid: 'n1', message: { role: 'user', content: note('a2d') } },
+      { ...base, type: 'assistant', uuid: 'a2', message: { content: [{ type: 'text', text: 'the agent finished' }] } },
+      { ...base, type: 'user', uuid: 'u2', message: { role: 'user', content: 'next' } },
+    ] as unknown as SessionMessage[];
+    const h = itemsFromHistory(msgs);
+    const turnOf = (id: string) => h.items.find((i) => i.id === id)?.turn;
+    expect(turnOf('a1c')).toBe(1);
+    expect(turnOf('a2')).toBe(2);
+    expect(turnOf('u2')).toBe(3);
+    expect(h.turn).toBe(3);
+  });
+
   it('resolves relative tool paths against the cwd argument', () => {
     const { items } = itemsFromHistory(
       [{ type: 'assistant', uuid: 'a', session_id: 's', message: { content: [{ type: 'tool_use', id: 'w', name: 'Write', input: { file_path: 'src/n.ts' } }] }, parent_tool_use_id: null, parent_agent_id: null }],
