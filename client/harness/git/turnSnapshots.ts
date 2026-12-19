@@ -5,9 +5,9 @@
  * `git status` are never touched.
  */
 import { randomBytes } from 'node:crypto';
-import { rmSync } from 'node:fs';
+import { rmSync, rmdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { git, gitEnv } from '../../studio/agent/finish/gitExec';
 
 const IDENTITY: Record<string, string> = {
@@ -87,6 +87,19 @@ async function workingTreeSha(repo: string): Promise<string> {
   });
 }
 
+async function commitTreeToRef(
+  repo: string,
+  tree: string,
+  message: string,
+  ref: string,
+): Promise<string> {
+  const args = ['commit-tree', tree, '-m', message];
+  if (await hasHead(repo)) args.splice(2, 0, '-p', 'HEAD');
+  const commit = (await run(repo, args, IDENTITY)).trim();
+  await run(repo, ['update-ref', ref, commit], {});
+  return commit;
+}
+
 export async function takeTurnSnapshot(
   repo: string,
   sessionId: string,
@@ -94,11 +107,12 @@ export async function takeTurnSnapshot(
 ): Promise<string | null> {
   if (!(await isGitRepo(repo))) return null;
   const tree = await workingTreeSha(repo);
-  const args = ['commit-tree', tree, '-m', `ugly-code turn ${turn}`];
-  if (await hasHead(repo)) args.splice(2, 0, '-p', 'HEAD');
-  const commit = (await run(repo, args, IDENTITY)).trim();
-  await run(repo, ['update-ref', turnRef(sessionId, turn), commit], {});
-  return commit;
+  return commitTreeToRef(
+    repo,
+    tree,
+    `ugly-code turn ${turn}`,
+    turnRef(sessionId, turn),
+  );
 }
 
 export async function listTurnSnapshots(
@@ -137,6 +151,7 @@ export async function diffForScope(
   if (!(await isGitRepo(repo))) return null;
   switch (scope.kind) {
     case 'commit': {
+      if (!/^[0-9a-f]{4,64}$/i.test(scope.sha)) return null;
       const hasParent =
         (await git(repo, ['rev-parse', '--verify', '-q', `${scope.sha}^`]))
           .code === 0;
@@ -211,23 +226,40 @@ export async function restoreTurn(
     .split('\0')
     .filter(Boolean);
 
-  await withTempIndex(async (env) => {
-    await run(top, ['read-tree', ref], env);
-    await run(top, ['checkout-index', '-a', '-f'], env);
-  });
+  // Recovery point: the working tree as it is right before the undo.
+  await commitTreeToRef(
+    repo,
+    nowTree,
+    `ugly-code pre-undo turn ${turn}`,
+    `refs/ugly-code/${sessionId}/pre-undo-${turn}`,
+  );
 
+  // Delete first, so a path that is a file now but a directory in the snapshot
+  // (or the reverse) is cleared before checkout-index recreates it.
   for (const rel of added) {
     const abs = join(top, rel);
-    rmSync(abs, { force: true, recursive: true });
-    // Prune now-empty parent directories (rmdir only succeeds on empty dirs).
+    try {
+      rmSync(abs, { force: true, recursive: true });
+    } catch (e) {
+      // A parent is a file now (ENOTDIR): the entry is already gone.
+      if ((e as NodeJS.ErrnoException).code !== 'ENOTDIR') throw e;
+      continue;
+    }
+    // Prune parents the removal emptied; rmdir fails on non-empty dirs, and
+    // checkout-index recreates any directory the snapshot needs.
     let dir = dirname(abs);
-    while (dir !== top && dir.startsWith(top)) {
+    while (dir !== top && dir.startsWith(top + sep)) {
       try {
-        rmSync(dir, { recursive: false });
+        rmdirSync(dir);
       } catch {
         break;
       }
       dir = dirname(dir);
     }
   }
+
+  await withTempIndex(async (env) => {
+    await run(top, ['read-tree', ref], env);
+    await run(top, ['checkout-index', '-a', '-f'], env);
+  });
 }

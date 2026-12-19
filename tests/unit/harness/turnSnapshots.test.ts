@@ -209,6 +209,7 @@ describe('turn snapshots', () => {
     await restoreTurn(repo, 's1', 1);
     expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('turn1\n');
     expect(existsSync(join(repo, 'sub', 'made.txt'))).toBe(false);
+    expect(existsSync(join(repo, 'sub'))).toBe(false);
     expect(existsSync(join(repo, 'made2.txt'))).toBe(false);
     expect(readFileSync(join(repo, 'ignored.txt'), 'utf8')).toBe('keep me\n');
     expect(sh(repo, 'rev-parse', 'HEAD')).toBe(headBefore);
@@ -220,5 +221,50 @@ describe('turn snapshots', () => {
     await restoreTurn(repo, 's1', 1);
     expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('one\n');
     await expect(restoreTurn(repo, 's1', 9)).rejects.toThrow(/turn 9/);
+  });
+
+  it('restoreTurn handles a file replaced by a directory and the reverse', async () => {
+    writeFileSync(join(repo, 'foo'), 'file\n');
+    mkdirSync(join(repo, 'dir'));
+    writeFileSync(join(repo, 'dir', 'x.txt'), 'x\n');
+    await takeTurnSnapshot(repo, 's1', 1);
+    rmSync(join(repo, 'foo'));
+    mkdirSync(join(repo, 'foo'));
+    writeFileSync(join(repo, 'foo', 'bar'), 'bar\n');
+    rmSync(join(repo, 'dir'), { recursive: true });
+    writeFileSync(join(repo, 'dir'), 'now a file\n');
+    await restoreTurn(repo, 's1', 1);
+    expect(readFileSync(join(repo, 'foo'), 'utf8')).toBe('file\n');
+    expect(readFileSync(join(repo, 'dir', 'x.txt'), 'utf8')).toBe('x\n');
+  });
+
+  it('restoreTurn keeps non-empty directories and records a pre-undo ref', async () => {
+    mkdirSync(join(repo, 'keep'));
+    writeFileSync(join(repo, 'keep', 'old.txt'), 'old\n');
+    await takeTurnSnapshot(repo, 's1', 1);
+    writeFileSync(join(repo, 'keep', 'new.txt'), 'new\n');
+    writeFileSync(join(repo, 'a.txt'), 'post-turn\n');
+    await restoreTurn(repo, 's1', 1);
+    expect(existsSync(join(repo, 'keep', 'old.txt'))).toBe(true);
+    expect(existsSync(join(repo, 'keep', 'new.txt'))).toBe(false);
+    expect(sh(repo, 'show', 'refs/ugly-code/s1/pre-undo-1:a.txt')).toBe(
+      'post-turn\n',
+    );
+    expect(sh(repo, 'show', 'refs/ugly-code/s1/pre-undo-1:keep/new.txt')).toBe(
+      'new\n',
+    );
+    expect(await listTurnSnapshots(repo, 's1')).toEqual([1]);
+  });
+
+  it('commit scope rejects a sha that is not hex, so it never reaches git argv', async () => {
+    expect(
+      await diffForScope(repo, 's1', {
+        kind: 'commit',
+        sha: '--output=/tmp/x',
+      }),
+    ).toBeNull();
+    expect(
+      await diffForScope(repo, 's1', { kind: 'commit', sha: 'HEAD' }),
+    ).toBeNull();
   });
 });
