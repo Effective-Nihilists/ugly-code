@@ -29,7 +29,7 @@ export function pillsFor(turns: number[], scopeTurn: number | undefined): PillSp
   const commit: PillSpec = { id: 'commit', label: 'Pick a commit' };
   if (turns.length === 0) return [{ id: 'uncommitted', label: 'Uncommitted' }, commit];
   const last = turns[turns.length - 1];
-  const label = scopeTurn !== undefined && scopeTurn !== last ? `Turn ${scopeTurn}` : 'Last turn';
+  const label = scopeTurn !== undefined && scopeTurn !== last && turns.includes(scopeTurn) ? `Turn ${scopeTurn}` : 'Last turn';
   return [
     { id: 'turn', label },
     { id: 'session', label: 'Whole session' },
@@ -50,6 +50,16 @@ function scopeOf(pill: Pill, turns: number[], scopeTurn: number | undefined, sha
     return { kind: 'turn', turn: scopeTurn };
   }
   return { kind: 'lastTurn' };
+}
+
+/** Every path the diff touches; a rename also needs its old path so the deletion is staged. */
+export function commitPaths(files: DiffFile[]): string[] {
+  const out = new Set<string>();
+  for (const f of files) {
+    out.add(f.path);
+    if (f.oldPath !== undefined) out.add(f.oldPath);
+  }
+  return [...out];
 }
 
 function totalLines(files: DiffFile[]): number {
@@ -223,7 +233,7 @@ function CommitModal({
             onClick={() => {
               setBusy(true);
               setError(null);
-              void commitFiles(cwd, paths, msg).then((r) => {
+              void commitFiles(cwd, paths, msg, { exact: true }).then((r) => {
                 setBusy(false);
                 if (r.ok) onDone();
                 else setError(r.out);
@@ -338,7 +348,7 @@ export function ChangesView({
   const openCommit = (): void => {
     const popup = router.openPopup(
       <CommitModal
-        paths={files.map((f) => f.path)}
+        paths={commitPaths(files)}
         cwd={cwd}
         onClose={() => {
           popup.hide();

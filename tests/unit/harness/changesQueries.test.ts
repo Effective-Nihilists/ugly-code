@@ -43,3 +43,12 @@ describe('capDiff', () => {
     expect(capDiff('aaaa\nbbbb\ncccc\n', 11)).toEqual({ diff: 'aaaa\nbbbb\n', truncated: true });
   });
 });
+
+import { pillsFor } from '../../../client/harness/ui/ChangesView';
+describe('pillsFor', () => {
+  it('labels a missing scope turn as Last turn', () => {
+    expect(pillsFor([1, 2], 7)[0].label).toBe('Last turn');
+    expect(pillsFor([1, 2], 1)[0].label).toBe('Turn 1');
+    expect(pillsFor([1, 2], 2)[0].label).toBe('Last turn');
+  });
+});

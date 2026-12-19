@@ -157,10 +157,12 @@ export const DiffScopeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('commit'), sha: z.string().regex(/^[0-9a-f]{4,64}$/i) }),
 ]);
 
-export const ChangesTurnsPayloadSchema = z.object({ cwd: z.string().min(1), sessionId: z.string().min(1) });
+/** Forms a ref name (refs/ugly-code/<id>/...), so keep it to safe characters. */
+const RefSafeId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+export const ChangesTurnsPayloadSchema = z.object({ cwd: z.string().min(1), sessionId: RefSafeId });
 export const ChangesDiffPayloadSchema = z.object({
   cwd: z.string().min(1),
-  sessionId: z.string().min(1),
+  sessionId: RefSafeId,
   scope: DiffScopeSchema,
 });
 export const ChangesCommitsPayloadSchema = z.object({ cwd: z.string().min(1) });
