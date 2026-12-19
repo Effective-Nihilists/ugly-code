@@ -10,7 +10,7 @@ import {
   IndexDeletePayloadSchema,
   IndexLivePayloadSchema,
 } from '../../../shared/harness/schemas';
-import { handleCommits, handleDiff, handleTurns } from '../git/changesQueries';
+import { handleCommits, handleDiff, handleRepos, handleTurns } from '../git/changesQueries';
 import { changedSinceFirstSnapshot, pruneSessionRefs } from '../git/turnSnapshots';
 import type { IndexDeps } from './sessionIndex';
 import { deleteSessionGuarded, listSessionRows, totalsOf } from './sessionIndex';
@@ -53,6 +53,7 @@ defineTask({
     turns: (p: unknown) => handleTurns(p),
     diff: (p: unknown) => handleDiff(p),
     commits: (p: unknown) => handleCommits(p),
+    repos: (p: unknown) => handleRepos(p),
     changedSince: async (p: unknown) => {
       const r = ChangedSincePayloadSchema.safeParse(p);
       if (!r.success) return { error: 'Invalid changedSince request' };

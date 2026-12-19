@@ -11,7 +11,7 @@ import { listSessionRowsFromTask } from '../index/indexClient';
 import { liveProxyStatuses } from '../proxy/proxyClient';
 import { AssetsRail } from './AssetsRail';
 import { ChatList } from './ChatList';
-import { ASK_COMMIT_TEXT, ChangesView } from './ChangesView';
+import { ChangesView } from './ChangesView';
 import { CodeView } from './CodeView';
 import { Composer } from './Composer';
 import { openInTerminal } from './openInTerminal';
@@ -20,6 +20,8 @@ import { resolveSession, shouldResume, type ResolvedSession } from './sessionMod
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 import { UndoConfirm } from './UndoConfirm';
 import { useSessionAssets } from './useSessionAssets';
+import { useSessionRepos } from './useSessionRepos';
+import { markRepoAssets } from '../assets/sessionAssets';
 import { prefillComposer, useProxySession } from './useProxySession';
 
 const ParamsSchema = z.object({
@@ -127,7 +129,16 @@ function Loaded({
   const [handedOff, setHandedOff] = React.useState<{ command?: string; reason?: string } | null>(null);
   const [stopped, setStopped] = React.useState(false);
   const { snap, handle } = view;
-  const assets = useSessionAssets(snap?.items, cwd, sessionId);
+  const rawAssets = useSessionAssets(snap?.items, cwd, sessionId);
+  // Looked up again after each turn and whenever Changes opens (Claude may have committed or edited).
+  const turnEnds = (snap?.items ?? []).reduce((n, i) => (i.kind === 'turnEnd' ? n + 1 : n), 0);
+  const [reposTick, setReposTick] = React.useState(0);
+  const touchedPaths = React.useMemo(() => rawAssets.map((a) => a.path), [rawAssets]);
+  const repos = useSessionRepos(cwd, touchedPaths, turnEnds * 1000 + reposTick);
+  const assets = React.useMemo(
+    () => (repos?.kind === 'multi' ? markRepoAssets(rawAssets, repos.repos.map((r) => r.root)) : rawAssets),
+    [rawAssets, repos],
+  );
   const compact = useIsPhone();
   const running = snap !== null && (snap.state === 'running' || snap.state === 'needs_you' || snap.queued.length > 0);
 
@@ -139,6 +150,7 @@ function Loaded({
 
   React.useEffect(() => {
     if (tab === 'code') setCodeOpened(true);
+    if (tab === 'changes') setReposTick((n) => n + 1);
   }, [tab]);
 
   React.useEffect(() => {
@@ -304,10 +316,11 @@ function Loaded({
           <ChangesView
             sessionId={sessionId}
             cwd={cwd}
+            repos={repos}
             running={running}
             {...(scopeTurn !== undefined ? { scopeTurn } : {})}
-            onAskClaudeToCommit={() => {
-              setPendingPrefill(ASK_COMMIT_TEXT);
+            onAskClaudeToCommit={(text) => {
+              setPendingPrefill(text);
               setScopeTurn(undefined);
               setTab('chat');
             }}

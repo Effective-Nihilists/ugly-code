@@ -1,0 +1,44 @@
+// How a text file opens in the file popup: HTML rendered (Preview) with Source beside
+// it, JSON as a tree with Source beside it, everything else as Source (the editor).
+// JSON that does not parse falls back to Source with a note.
+export type FileView = 'preview' | 'tree' | 'source';
+
+export interface FileViews {
+  views: FileView[];
+  initial: FileView;
+  note?: string;
+}
+
+function ext(path: string): string {
+  const base = path.slice(path.lastIndexOf('/') + 1);
+  const dot = base.lastIndexOf('.');
+  return dot <= 0 ? '' : base.slice(dot + 1).toLowerCase();
+}
+
+export type JsonParse = { ok: true; value: unknown } | { ok: false; error: string };
+
+export function parseJson(text: string): JsonParse {
+  try {
+    const value: unknown = JSON.parse(text);
+    return { ok: true, value };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+export function isHtmlPath(path: string): boolean {
+  const e = ext(path);
+  return e === 'html' || e === 'htm';
+}
+
+export function fileViews(path: string, text: string): FileViews {
+  if (isHtmlPath(path)) return { views: ['preview', 'source'], initial: 'preview' };
+  if (ext(path) === 'json') {
+    const r = parseJson(text);
+    if (r.ok) return { views: ['tree', 'source'], initial: 'tree' };
+    return { views: ['source'], initial: 'source', note: `This JSON does not parse, so it opens as source: ${r.error}` };
+  }
+  return { views: ['source'], initial: 'source' };
+}
+
+export const VIEW_LABEL: Record<FileView, string> = { preview: 'Preview', tree: 'Tree', source: 'Source' };

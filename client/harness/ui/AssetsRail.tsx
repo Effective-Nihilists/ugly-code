@@ -95,13 +95,18 @@ function Thumb({ asset, cwd }: { asset: Asset; cwd: string }): React.ReactElemen
 
 function FileRow({ asset, cwd }: { asset: Asset; cwd: string }): React.ReactElement {
   const name = asset.path.slice(asset.path.lastIndexOf('/') + 1);
+  const tag: React.CSSProperties = { fontSize: 11, flexShrink: 0, whiteSpace: 'nowrap' };
   return (
     <div data-id={`asset-${asset.path}`} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', minWidth: 0 }}>
       <span style={{ flex: 1, minWidth: 0 }}>
-        <FileLink path={asset.path} cwd={cwd} label={name} />
+        <FileLink path={asset.path} cwd={cwd} label={name} row />
       </span>
-      {!asset.insideRepo && <span style={{ fontSize: 11, color: v('muted') }}>outside repo</span>}
-      <span style={{ fontSize: 11, color: asset.change === 'new' ? v('ok') : v('muted'), flexShrink: 0 }}>{asset.change}</span>
+      {!asset.insideRepo && (
+        <span data-id="asset-outside" style={{ ...tag, color: v('muted'), opacity: 0.8 }}>
+          outside repo
+        </span>
+      )}
+      <span style={{ ...tag, color: asset.change === 'new' ? v('ok') : v('muted') }}>{asset.change}</span>
     </div>
   );
 }

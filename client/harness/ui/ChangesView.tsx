@@ -253,19 +253,24 @@ function CommitModal({
   );
 }
 
-export function ChangesView({
+function RepoChanges({
   sessionId,
   cwd,
   scopeTurn,
   running,
+  turnsEnabled,
+  picker,
   onAskClaudeToCommit,
 }: {
   sessionId: string;
+  /** The repo (or the session cwd inside it) the diffs and commits run in. */
   cwd: string;
   scopeTurn?: number;
-  /** A turn is running or queued: committing now would race Claude's writes. */
   running: boolean;
-  /** Switch to Chat and prefill the composer. */
+  /** False for a folder of repos: no turn snapshots exist there, only Uncommitted and commits. */
+  turnsEnabled: boolean;
+  /** Repo pills shown above the scopes (folder of repos only). */
+  picker?: React.ReactNode;
   onAskClaudeToCommit: () => void;
 }): React.ReactElement {
   const router = useRouter();
@@ -282,6 +287,11 @@ export function ChangesView({
 
   React.useEffect(() => {
     let alive = true;
+    if (!turnsEnabled) {
+      setTurns([]);
+      setPill((p) => p ?? 'uncommitted');
+      return;
+    }
     listSessionTurns(cwd, sessionId)
       .then((t) => {
         if (!alive) return;
@@ -298,7 +308,7 @@ export function ChangesView({
     return () => {
       alive = false;
     };
-  }, [cwd, sessionId]);
+  }, [cwd, sessionId, turnsEnabled]);
 
   const scope = turns === null || pill === null ? null : scopeOf(pill, turns, scopeTurn, sha);
 
@@ -473,6 +483,14 @@ export function ChangesView({
 
   return (
     <div data-id="changes-view" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', width: '100%', maxWidth: 980, margin: '0 auto', padding: '16px 24px 0', boxSizing: 'border-box' }}>
+      {picker}
+      {!turnsEnabled && (
+        <div data-id="changes-no-turns" style={{ paddingBottom: 10, fontSize: 13, color: v('muted') }}>
+          {scopeTurn !== undefined
+            ? `Turn ${scopeTurn} has no snapshot: this session runs in a folder of repos, where turn snapshots and Undo are not kept. Uncommitted changes and commits are below.`
+            : 'This session runs in a folder of repos, so turn snapshots and Undo are not kept. Uncommitted changes and commits still work.'}
+        </div>
+      )}
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, paddingBottom: 12 }}>
         <div data-id="changes-pills" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, flex: '1 1 320px' }}>
           {pills.map((p) => (
@@ -529,5 +547,126 @@ export function ChangesView({
         {isList ? body : <ScrollView data-id="changes-scroll">{body}</ScrollView>}
       </div>
     </div>
+  );
+}
+
+export interface RepoChoice {
+  root: string;
+  touched: number;
+  dirty: number;
+}
+
+export type ChangesRepos = { kind: 'single'; root: string } | { kind: 'multi'; repos: RepoChoice[]; partial: boolean };
+
+/** The repo's folder name, with its parent when two picked repos share a name. */
+export function repoLabel(root: string, all: string[]): string {
+  const parts = root.split('/').filter(Boolean);
+  const name = parts[parts.length - 1] ?? root;
+  const clash = all.filter((r) => r !== root && r.split('/').filter(Boolean).pop() === name).length > 0;
+  return clash && parts.length > 1 ? `${parts[parts.length - 2]}/${name}` : name;
+}
+
+/** The text "Ask Claude to commit" puts in the composer; names the repo in a folder of repos. */
+export function askCommitText(repo: string | null): string {
+  return repo === null ? ASK_COMMIT_TEXT : `Commit the uncommitted changes in ${repo} with a clear message.`;
+}
+
+export function ChangesView({
+  sessionId,
+  cwd,
+  repos,
+  scopeTurn,
+  running,
+  onAskClaudeToCommit,
+}: {
+  sessionId: string;
+  cwd: string;
+  /** null while the repos are being looked up. */
+  repos: ChangesRepos | null;
+  scopeTurn?: number;
+  /** A turn is running or queued: committing now would race Claude's writes. */
+  running: boolean;
+  /** Switch to Chat and prefill the composer with this text. */
+  onAskClaudeToCommit: (text: string) => void;
+}): React.ReactElement {
+  const [picked, setPicked] = React.useState<string | null>(null);
+  const wrap = (child: React.ReactNode): React.ReactElement => (
+    <div data-id="changes-view" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', width: '100%', maxWidth: 980, margin: '0 auto', padding: '16px 24px 0', boxSizing: 'border-box' }}>
+      {child}
+    </div>
+  );
+  if (repos === null) {
+    return wrap(
+      <div data-id="changes-loading" style={{ padding: 24, color: v('muted') }}>
+        Loading changes...
+      </div>,
+    );
+  }
+  if (repos.kind === 'single') {
+    return (
+      <RepoChanges
+        sessionId={sessionId}
+        cwd={cwd}
+        running={running}
+        turnsEnabled
+        {...(scopeTurn !== undefined ? { scopeTurn } : {})}
+        onAskClaudeToCommit={() => {
+          onAskClaudeToCommit(askCommitText(null));
+        }}
+      />
+    );
+  }
+  if (repos.repos.length === 0) {
+    return wrap(
+      <div data-id="changes-no-repos" style={{ padding: 24, color: v('muted'), lineHeight: 1.5 }}>
+        {repos.partial
+          ? 'This folder is not a git repository, and the search for repos in it ran out of time before it found any.'
+          : 'This folder is not a git repository, and the session has not changed files in one.'}
+      </div>,
+    );
+  }
+  const roots = repos.repos.map((r) => r.root);
+  const root = picked !== null && roots.includes(picked) ? picked : roots[0];
+  const picker = (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingBottom: 12 }}>
+      <div data-id="changes-repos" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {repos.repos.map((r) => {
+          const on = r.root === root;
+          return (
+            <Pressable
+              key={r.root}
+              data-id={`changes-repo-${repoLabel(r.root, roots)}`}
+              aria-label={`Show changes in ${r.root}`}
+              aria-pressed={on}
+              onPress={() => {
+                setPicked(r.root);
+              }}
+              style={{ ...pillStyle(on), height: 30, fontSize: 13, gap: 6 }}
+            >
+              <span>{repoLabel(r.root, roots)}</span>
+              {r.dirty > 0 && <span style={{ fontSize: 11.5, color: on ? v('accent') : v('muted') }}>{r.dirty}</span>}
+            </Pressable>
+          );
+        })}
+      </div>
+      <div data-id="changes-repo-path" style={{ fontFamily: MONO, fontSize: 12, color: v('muted'), overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={root}>
+        {root}
+        {repos.partial && <span> · stopped looking for more repos after 5 s</span>}
+      </div>
+    </div>
+  );
+  return (
+    <RepoChanges
+      key={root}
+      sessionId={sessionId}
+      cwd={root}
+      running={running}
+      turnsEnabled={false}
+      picker={picker}
+      {...(scopeTurn !== undefined ? { scopeTurn } : {})}
+      onAskClaudeToCommit={() => {
+        onAskClaudeToCommit(askCommitText(root));
+      }}
+    />
   );
 }

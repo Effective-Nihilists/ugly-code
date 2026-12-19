@@ -1,13 +1,14 @@
-// A path rendered as a link. Hover (400 ms) shows a small preview, click opens a
-// popup with the full preview, Cmd/Ctrl-click opens a Studio tab (popup when Studio
+// A path rendered as a link. Hover (400 ms) shows a small preview, click opens the
+// file in the editor popup, Cmd/Ctrl-click opens a Studio tab (popup when Studio
 // cannot), Enter on the focused link opens the popup.
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { Modal, Pressable } from 'ugly-app/client';
+import { Pressable } from 'ugly-app/client';
 import { resolveInCwd } from '../../../shared/harness/paths';
 import { assetKind, isInside } from '../assets/sessionAssets';
 import { openInStudioTab } from '../native/openInStudio';
 import { useRouter } from '../../router';
+import { FileEditorPopup } from './FileEditorPopup';
 import { FilePreview } from './FilePreview';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
@@ -16,30 +17,15 @@ export const HOVER_DELAY_MS = 400;
 // One hover preview at a time: opening a new one closes the previous.
 let closeActive: (() => void) | null = null;
 
-function PreviewPopup({ abs, outside, onClose }: { abs: string; outside: boolean; onClose: () => void }): React.ReactElement {
-  const mode = useHarnessMode();
-  const name = abs.slice(abs.lastIndexOf('/') + 1);
-  return (
-    <Modal title={name} onClose={onClose} width={640} data-id="file-preview-popup">
-      <div style={{ ...themeVars(mode), fontFamily: SANS, color: v('text'), display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div style={{ fontFamily: MONO, fontSize: 12, color: v('muted'), overflowWrap: 'anywhere' }}>
-          {abs}
-          {outside && <span data-id="file-outside-repo"> (outside repo)</span>}
-        </div>
-        <FilePreview path={abs} kind={assetKind(abs)} />
-      </div>
-    </Modal>
-  );
-}
-
-/** Opens the full-preview popup for a file. */
+/** Opens a file in the editor popup (images, PDFs and videos in a preview). */
 export function useOpenFilePopup(cwd: string): (abs: string) => void {
   const router = useRouter();
   return React.useCallback(
     (abs: string) => {
       const popup = router.openPopup(
-        <PreviewPopup
+        <FileEditorPopup
           abs={abs}
+          cwd={cwd}
           outside={!isInside(abs, cwd)}
           onClose={() => {
             popup.hide();
@@ -96,11 +82,14 @@ export function FileLink({
   path,
   cwd,
   label,
+  row = false,
 }: {
   path: string;
   cwd: string;
   /** Text to show instead of the path. */
   label?: string;
+  /** One line with an ellipsis and no "outside repo" tag (the files rail draws its own). */
+  row?: boolean;
 }): React.ReactElement {
   const abs = resolveInCwd(path, cwd);
   const outside = !isInside(abs, cwd);
@@ -127,7 +116,8 @@ export function FileLink({
       data-id={`file-link-${abs}`}
       ref={anchorRef}
       tabIndex={0}
-      style={{ display: 'inline', outlineOffset: 2 }}
+      title={row ? abs : undefined}
+      style={row ? { display: 'block', minWidth: 0, overflow: 'hidden', outlineOffset: 2 } : { display: 'inline', outlineOffset: 2 }}
       onMouseEnter={() => {
         if (timer.current !== null) clearTimeout(timer.current);
         timer.current = setTimeout(() => {
@@ -155,18 +145,26 @@ export function FileLink({
       <Pressable
         as="span"
         data-id={`file-link-open-${abs}`}
-        aria-label={`Preview ${abs}`}
+        aria-label={`Open ${abs}`}
         onPress={() => {
           const mod = modifier.current;
           modifier.current = false;
           close();
           open(abs, mod);
         }}
-        style={{ fontFamily: MONO, fontSize: '0.92em', color: v('accent'), textDecoration: 'underline', textDecorationColor: v('line'), textUnderlineOffset: 3, overflowWrap: 'anywhere' }}
+        style={{
+          fontFamily: MONO,
+          fontSize: '0.92em',
+          color: v('accent'),
+          textDecoration: 'underline',
+          textDecorationColor: v('line'),
+          textUnderlineOffset: 3,
+          ...(row ? { display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } : { overflowWrap: 'anywhere' }),
+        }}
       >
         {label ?? path}
       </Pressable>
-      {outside && (
+      {outside && !row && (
         <span data-id="file-link-outside" style={{ marginLeft: 6, fontSize: 11, color: v('muted') }}>
           outside repo
         </span>

@@ -235,3 +235,18 @@ export const ChangedSinceReplySchema = z.union([
   }),
   ErrorReply,
 ]);
+
+/** `repos`: the git repos a session works in (cwd's repo, or, for a folder of repos, the touched and dirty ones). */
+export const SessionReposPayloadSchema = z.object({
+  cwd: z.string().min(1),
+  paths: z.array(z.string()).max(5000),
+});
+export const SessionReposReplySchema = z.union([
+  z.object({ kind: z.literal('single'), root: z.string() }),
+  z.object({
+    kind: z.literal('multi'),
+    repos: z.array(z.object({ root: z.string(), touched: z.number(), dirty: z.number() })),
+    partial: z.boolean(),
+  }),
+  ErrorReply,
+]);

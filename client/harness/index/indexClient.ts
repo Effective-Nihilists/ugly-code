@@ -9,6 +9,7 @@ import {
   ChangesDiffReplySchema,
   ChangesTurnsReplySchema,
   IndexTotalsSchema,
+  SessionReposReplySchema,
   SessionRowSchema,
 } from '../../../shared/harness/schemas';
 import type { SessionRow } from '../../../shared/harness/types';
@@ -104,5 +105,17 @@ export async function listRecentCommits(cwd: string): Promise<CommitInfo[]> {
   await ensureIndexTask();
   const r = parseReply(ChangesCommitsReplySchema, await native.task.call(INDEX_TASK_ID, 'commits', { cwd }), 'commits');
   if (!Array.isArray(r)) throw new Error(r.error);
+  return r;
+}
+
+export type SessionReposInfo =
+  | { kind: 'single'; root: string }
+  | { kind: 'multi'; repos: { root: string; touched: number; dirty: number }[]; partial: boolean };
+
+/** The repos a session works in: cwd's repo, or for a folder of repos the ones it touched or left dirty. */
+export async function findSessionRepos(cwd: string, paths: string[]): Promise<SessionReposInfo> {
+  await ensureIndexTask();
+  const r = parseReply(SessionReposReplySchema, await native.task.call(INDEX_TASK_ID, 'repos', { cwd, paths: paths.slice(0, 5000) }), 'repos');
+  if ('error' in r) throw new Error(r.error);
   return r;
 }

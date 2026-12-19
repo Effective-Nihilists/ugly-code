@@ -157,3 +157,11 @@ export function collectAssetsFrom(items: ChatItem[], changes: ChangedFile[], cwd
       turn,
     }));
 }
+
+/** In a folder of repos (cwd is not a repo), a file is "in a repo" only when one of the session's repos holds it. */
+export function markRepoAssets(assets: Asset[], repoRoots: string[]): Asset[] {
+  return assets.map((a) => {
+    const inside = repoRoots.some((r) => isInside(a.path, r));
+    return inside === a.insideRepo ? a : { ...a, insideRepo: inside };
+  });
+}

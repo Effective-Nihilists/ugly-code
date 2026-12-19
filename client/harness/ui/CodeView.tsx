@@ -2,7 +2,7 @@
 // editor on the right. Selecting lines shows a small bar; Explain / Ask put a prompt
 // into the composer and switch to Chat, and the user presses the normal Send.
 import React from 'react';
-import { Button, Input, Modal, Pressable } from 'ugly-app/client';
+import { Button, Input, Pressable } from 'ugly-app/client';
 import { native } from 'ugly-app/native';
 import { CodeMirrorFileEditor, type CmEditorHandle, type CmSelection } from '../../studio/components/CodeMirrorFileEditor';
 import { isInside, type Asset } from '../assets/sessionAssets';
@@ -13,6 +13,7 @@ import { decodeFile, LOCKED_NOTE } from '../native/textDecode';
 import { useRouter } from '../../router';
 import { selectionPrompt } from './askAboutSelection';
 import { CodeTree } from './CodeTree';
+import { ConfirmPopup } from './ConfirmPopup';
 import { useOpenFilePopup } from './FileLink';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
@@ -44,37 +45,6 @@ async function loadCodeFile(path: string, cwd: string): Promise<Loaded> {
 function relTo(path: string, cwd: string): string {
   const root = cwd.replace(/\/+$/, '');
   return path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path;
-}
-
-function ConfirmPopup({
-  title,
-  body,
-  confirmLabel,
-  onCancel,
-  onConfirm,
-}: {
-  title: string;
-  body: string;
-  confirmLabel: string;
-  onCancel: () => void;
-  onConfirm: () => void;
-}): React.ReactElement {
-  const mode = useHarnessMode();
-  return (
-    <Modal title={title} onClose={onCancel} width={420} data-id="code-confirm-modal">
-      <div style={{ ...themeVars(mode), fontFamily: SANS, color: v('text'), display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div style={{ lineHeight: 1.45 }}>{body}</div>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-          <Button data-id="code-confirm-cancel" variant="ghost" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button data-id="code-confirm-yes" variant="error" onClick={onConfirm}>
-            {confirmLabel}
-          </Button>
-        </div>
-      </div>
-    </Modal>
-  );
 }
 
 const pill = (on: boolean): React.CSSProperties => ({

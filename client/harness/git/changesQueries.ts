@@ -5,9 +5,11 @@ import {
   ChangesCommitsPayloadSchema,
   ChangesDiffPayloadSchema,
   ChangesTurnsPayloadSchema,
+  SessionReposPayloadSchema,
 } from '../../../shared/harness/schemas';
 import { git } from '../../studio/agent/finish/gitExec';
 import { COMMIT_LOG_FORMAT, parseCommitLog, type CommitInfo } from './commitLog';
+import { discoverSessionRepos, type SessionRepos } from './sessionRepos';
 import { diffForScope, listTurnSnapshots } from './turnSnapshots';
 
 export const MAX_DIFF_CHARS = 2 * 1024 * 1024;
@@ -57,6 +59,16 @@ export async function handleCommits(p: unknown): Promise<CommitInfo[] | ErrorRep
     const out = await git(r.data.cwd, ['log', '-n', '20', `--format=${COMMIT_LOG_FORMAT}`]);
     // An unborn branch or a non-repo is "no commits", not an error.
     return out.code === 0 ? parseCommitLog(out.stdout) : [];
+  } catch (e) {
+    return { error: message(e) };
+  }
+}
+
+export async function handleRepos(p: unknown): Promise<SessionRepos | ErrorReply> {
+  const r = SessionReposPayloadSchema.safeParse(p);
+  if (!r.success) return { error: 'Invalid repos request' };
+  try {
+    return await discoverSessionRepos(r.data.cwd, r.data.paths);
   } catch (e) {
     return { error: message(e) };
   }

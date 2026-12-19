@@ -161,6 +161,7 @@ async function installScriptedNative(page: Page): Promise<void> {
             if (payload.method === 'changedSince') return Promise.resolve({ changes: null });
             if (payload.method === 'commits') return Promise.resolve([{ sha: 'abc1234def', subject: 'Earlier work', author: 'Ada', date: '2026-12-01T10:00:00+00:00' }]);
             if (payload.method === 'diff') return Promise.resolve({ diff: diffText });
+            if (payload.method === 'repos') return Promise.resolve({ kind: 'single', root: '/w/overhaul' });
           }
           if (channel === 'task.call' && payload.id === 'harness-index') return Promise.resolve([]);
           void sid;
