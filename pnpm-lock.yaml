@@ -75,8 +75,8 @@ importers:
         specifier: ^0.183.2
         version: 0.183.2
       ugly-app:
-        specifier: 0.1.1172
-        version: 0.1.1172(@types/react@19.2.17)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(three@0.183.2)(typescript@5.9.3)(ugly-game@0.15.86(react@18.3.1))(vega-lite@6.4.3(vega@6.2.0))(vega@6.2.0)(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
+        specifier: 0.1.1174
+        version: 0.1.1174(@types/react@19.2.17)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(three@0.183.2)(typescript@5.9.3)(ugly-game@0.15.86(react@18.3.1))(vega-lite@6.4.3(vega@6.2.0))(vega@6.2.0)(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
       yjs:
         specifier: ^13.6.30
         version: 13.6.31
@@ -4214,8 +4214,8 @@ packages:
     engines: {node: '>=0.8.0'}
     hasBin: true
 
-  ugly-app@0.1.1172:
-    resolution: {integrity: sha512-tyu6GHwp3GvcK9Uw6sYZOws0YkDgeSyG1rI4fhyAllmVFKh9p/2pUBzABvqiB0tW7Nolb9h2ZJgLBl0uYyratw==}
+  ugly-app@0.1.1174:
+    resolution: {integrity: sha512-P45m2ilidaHORmMGX5xN9gGs8NrvCYYniZS3WMKtuIvfwH/2TaSnPqc28E9fYhIfLP/Yy5v7oB+0seoP65vYbw==}
     engines: {node: '>=22.12'}
     hasBin: true
     peerDependencies:
@@ -5178,8 +5178,8 @@ snapshots:
   '@codemirror/autocomplete@6.20.4':
     dependencies:
       '@codemirror/language': 6.13.1
-      '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.3
+      '@codemirror/state': 6.7.1
+      '@codemirror/view': 6.43.6
       '@lezer/common': 1.5.7
 
   '@codemirror/commands@6.10.4':
@@ -5234,8 +5234,8 @@ snapshots:
       '@codemirror/autocomplete': 6.20.4
       '@codemirror/lang-html': 6.4.11
       '@codemirror/language': 6.13.1
-      '@codemirror/state': 6.7.6
-      '@codemirror/view': 6.44.3
+      '@codemirror/state': 6.7.1
+      '@codemirror/view': 6.43.6
       '@lezer/common': 1.5.7
       '@lezer/markdown': 1.8.3
 
@@ -5267,9 +5267,9 @@ snapshots:
 
   '@codemirror/language@6.13.1':
     dependencies:
-      '@codemirror/state': 6.7.6
+      '@codemirror/state': 6.7.1
       '@codemirror/streamparser': 6.0.0
-      '@codemirror/view': 6.44.3
+      '@codemirror/view': 6.43.6
       '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.14
@@ -5313,7 +5313,7 @@ snapshots:
 
   '@codemirror/view@6.44.3':
     dependencies:
-      '@codemirror/state': 6.7.6
+      '@codemirror/state': 6.7.1
       crelt: 1.0.7
       style-mod: 4.1.5
       w3c-keyname: 2.2.8
@@ -8122,7 +8122,7 @@ snapshots:
     dependencies:
       '@babel/runtime': 7.29.20
       '@vscode/markdown-it-katex': 1.1.2
-      highlight.js: 11.13.0
+      highlight.js: 11.11.1
       katex: 0.16.47
       markdown-it: 14.3.4
       markdown-it-ins: 4.0.0
@@ -9375,7 +9375,7 @@ snapshots:
   uglify-js@3.19.3:
     optional: true
 
-  ugly-app@0.1.1172(@types/react@19.2.17)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(three@0.183.2)(typescript@5.9.3)(ugly-game@0.15.86(react@18.3.1))(vega-lite@6.4.3(vega@6.2.0))(vega@6.2.0)(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31):
+  ugly-app@0.1.1174(@types/react@19.2.17)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(three@0.183.2)(typescript@5.9.3)(ugly-game@0.15.86(react@18.3.1))(vega-lite@6.4.3(vega@6.2.0))(vega@6.2.0)(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31):
     dependencies:
       '@aws-sdk/client-s3': 3.1194.0
       '@aws-sdk/s3-request-presigner': 3.1194.0
@@ -9756,14 +9756,14 @@ snapshots:
       d3-array: 3.2.5
       vega-dataflow: 6.1.5
       vega-statistics: 2.0.1
-      vega-time: 3.3.2
+      vega-time: 3.1.0
       vega-util: 2.1.4
 
   vega-typings@2.1.0:
     dependencies:
       '@types/geojson': 7946.0.16
       vega-event-selector: 4.0.0
-      vega-expression: 6.2.3
+      vega-expression: 6.1.0
       vega-util: 2.1.4
 
   vega-util@2.1.4: {}
@@ -9771,7 +9771,7 @@ snapshots:
   vega-view-transforms@5.1.0:
     dependencies:
       vega-dataflow: 6.1.5
-      vega-scenegraph: 5.3.2
+      vega-scenegraph: 5.1.0
       vega-util: 2.1.4
 
   vega-view@6.1.2:
@@ -9780,7 +9780,7 @@ snapshots:
       d3-timer: 3.0.2
       vega-dataflow: 6.1.5
       vega-format: 2.1.4
-      vega-functions: 6.2.3
+      vega-functions: 6.1.3
       vega-runtime: 7.1.4
       vega-scenegraph: 5.3.2
       vega-util: 2.1.4
