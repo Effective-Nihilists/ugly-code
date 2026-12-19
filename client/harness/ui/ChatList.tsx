@@ -4,13 +4,17 @@ import React from 'react';
 import { FlatList, type FlatListHandle } from 'ugly-app/client';
 import type { ApprovalDecision, ChatItem, ProxySnapshot } from '../../../shared/harness/types';
 import { ApprovalCard } from './ApprovalCard';
+import { FileLink } from './FileLink';
+import { LinkedText } from './LinkedText';
 import { MONO, v } from './theme';
 import { toolTarget, toolVerb } from './toolText';
 import { TurnEndRow } from './TurnEndRow';
 
 type Tool = Extract<ChatItem, { kind: 'tool' }>;
 
-function ToolRow({ item }: { item: Tool }): React.ReactElement {
+function ToolRow({ item, cwd }: { item: Tool; cwd: string }): React.ReactElement {
+  const target = toolTarget(item.input);
+  const linked = item.paths.length > 0 ? item.paths[0] : null;
   const color = item.status === 'error' ? v('del') : v('muted');
   return (
     <div
@@ -19,7 +23,7 @@ function ToolRow({ item }: { item: Tool }): React.ReactElement {
     >
       <span style={{ flexShrink: 0 }}>{toolVerb(item.name)}</span>
       <span style={{ fontFamily: MONO, fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
-        {toolTarget(item.input)}
+        {linked !== null ? <FileLink path={linked} cwd={cwd} label={target} /> : target}
       </span>
       <span style={{ flexGrow: 1 }} />
       {item.status === 'running' && <span style={{ flexShrink: 0 }}>running</span>}
@@ -30,11 +34,13 @@ function ToolRow({ item }: { item: Tool }): React.ReactElement {
 
 function ItemRow({
   item,
+  cwd,
   canUndo,
   onReview,
   onUndo,
 }: {
   item: ChatItem;
+  cwd: string;
   canUndo: boolean;
   onReview: (turn: number) => void;
   onUndo: (turn: number) => void;
@@ -52,11 +58,11 @@ function ItemRow({
     case 'assistant':
       return (
         <div data-id={`assistant-${item.id}`} style={{ fontSize: 15, lineHeight: 1.65, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-          {item.text}
+          <LinkedText text={item.text} cwd={cwd} />
         </div>
       );
     case 'tool':
-      return <ToolRow item={item} />;
+      return <ToolRow item={item} cwd={cwd} />;
     case 'turnEnd':
       return <TurnEndRow item={item} canUndo={canUndo} onReview={onReview} onUndo={onUndo} />;
   }
@@ -123,7 +129,7 @@ export function ChatList({
       }}
       renderItem={({ item }) => (
         <div style={{ paddingTop: 22 }}>
-          <ItemRow item={item} canUndo={canUndo} onReview={onReview} onUndo={onUndo} />
+          <ItemRow item={item} cwd={snap.cwd} canUndo={canUndo} onReview={onReview} onUndo={onUndo} />
         </div>
       )}
     />

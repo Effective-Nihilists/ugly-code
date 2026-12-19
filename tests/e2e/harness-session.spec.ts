@@ -196,3 +196,31 @@ test('a link without a cwd shows a clear error and a Back button', async ({ page
   await expect(page.locator('[data-id="session-bad-params"]')).toContainText('project folder');
   await expect(page.locator('[data-id="session-error-back"]')).toBeVisible();
 });
+
+test('file links render in chat and the assets rail lists the asset (desktop and phone)', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  const abs = `${CWD}/server/leads/dedupe.ts`;
+  // The scripted fs.stat says every path is a file, so prose paths become links.
+  await expect(page.locator('[data-id="assistant-a1"] [data-id^="file-link-/w/overhaul/dedupe.ts"]')).toBeVisible();
+  await expect(page.locator('[data-id="tool-t1"]').locator(`[data-id="file-link-${abs}"]`)).toBeVisible();
+  const rail = page.locator('[data-id="assets-rail"]');
+  await expect(rail).toBeVisible();
+  await expect(rail.locator(`[data-id="asset-${abs}"]`)).toBeVisible();
+  await expectClean(page);
+
+  // Click opens the popup with a preview.
+  await page.locator(`[data-id="tool-t1"] [data-id="file-link-open-${abs}"]`).click();
+  await expect(page.locator('[data-id="file-preview-popup"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // Phone: the rail collapses into a "Files (N)" button that opens the list in a popup.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setDevice(page, 'ios');
+  await expect(page.locator('[data-id="assets-rail"]')).toHaveCount(0);
+  const button = page.locator('[data-id="assets-button"]');
+  await expect(button).toContainText('Files (');
+  await expectClean(page);
+  await button.click();
+  await expect(page.locator('[data-id="assets-popup"]').locator(`[data-id="asset-${abs}"]`)).toBeVisible();
+});

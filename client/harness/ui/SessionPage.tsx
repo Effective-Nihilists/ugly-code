@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { useRouter } from '../../router';
 import { listSessionRowsFromTask } from '../index/indexClient';
 import { liveProxyStatuses } from '../proxy/proxyClient';
+import { AssetsRail } from './AssetsRail';
 import { ChatList } from './ChatList';
 import { ComingNext } from './ComingNext';
 import { Composer } from './Composer';
@@ -15,6 +16,7 @@ import { SessionHeader, type SessionTab } from './SessionHeader';
 import { resolveSessionMode, type ResolvedMode } from './sessionMode';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 import { UndoConfirm } from './UndoConfirm';
+import { useSessionAssets } from './useSessionAssets';
 import { prefillComposer, useProxySession } from './useProxySession';
 
 const ParamsSchema = z.object({
@@ -80,6 +82,23 @@ function BackButton(): React.ReactElement {
   );
 }
 
+function useIsPhone(): boolean {
+  const q = '(max-width: 720px)';
+  const [phone, setPhone] = React.useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches);
+  React.useEffect(() => {
+    const m = window.matchMedia(q);
+    const on = (): void => {
+      setPhone(m.matches);
+    };
+    on();
+    m.addEventListener('change', on);
+    return () => {
+      m.removeEventListener('change', on);
+    };
+  }, []);
+  return phone;
+}
+
 function Loaded({
   sessionId,
   cwd,
@@ -102,6 +121,8 @@ function Loaded({
   // Set once our proxy task is stopped (terminal opened, or it failed after the stop).
   const [handedOff, setHandedOff] = React.useState<{ command?: string; reason?: string } | null>(null);
   const { snap, handle, readOnly } = view;
+  const assets = useSessionAssets(snap?.items, cwd);
+  const compact = useIsPhone();
 
   const changed = React.useMemo(() => {
     const s = new Set<string>();
@@ -196,20 +217,24 @@ function Loaded({
         )}
         {snap !== null && tab === 'chat' && (
           <>
-            <div style={{ flex: 1, minHeight: 0, width: '100%', maxWidth: 760, margin: '0 auto', padding: '0 32px', boxSizing: 'border-box' }}>
-              <ChatList
-                snap={snap}
-                readOnly={readOnly}
-                onAnswer={async (id, d) => {
-                  if (handle === null) return { ok: false };
-                  return handle.answer(id, d);
-                }}
-                onReview={(turn) => {
-                  setScopeTurn(turn);
-                  setTab('changes');
-                }}
-                onUndo={askUndo}
-              />
+            {compact && <AssetsRail assets={assets} cwd={cwd} compact />}
+            <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+              <div style={{ flex: 1, minWidth: 0, maxWidth: compact ? undefined : 760, margin: '0 auto', padding: '0 32px', boxSizing: 'border-box' }}>
+                <ChatList
+                  snap={snap}
+                  readOnly={readOnly}
+                  onAnswer={async (id, d) => {
+                    if (handle === null) return { ok: false };
+                    return handle.answer(id, d);
+                  }}
+                  onReview={(turn) => {
+                    setScopeTurn(turn);
+                    setTab('changes');
+                  }}
+                  onUndo={askUndo}
+                />
+              </div>
+              {!compact && <AssetsRail assets={assets} cwd={cwd} compact={false} />}
             </div>
             <Composer sessionId={sessionId} snap={snap} handle={handle} readOnly={readOnly} />
           </>

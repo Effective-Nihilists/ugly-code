@@ -54,7 +54,7 @@ export function assetKind(path: string): AssetKind {
 }
 
 /** Collapse `.`, `..` and repeated slashes in a POSIX path. */
-function normalize(p: string): string {
+export function normalize(p: string): string {
   const abs = p.startsWith('/');
   const out: string[] = [];
   for (const seg of p.split('/')) {
@@ -67,7 +67,7 @@ function normalize(p: string): string {
   return (abs ? '/' : '') + out.join('/');
 }
 
-function isInside(path: string, cwd: string): boolean {
+export function isInside(path: string, cwd: string): boolean {
   const root = normalize(cwd);
   const p = normalize(path);
   if (p === root) return true;
