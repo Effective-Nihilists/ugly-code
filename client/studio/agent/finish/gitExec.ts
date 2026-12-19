@@ -87,6 +87,16 @@ export function git(cwd: string, args: string[]): Promise<GitRun> {
   return runInGitQueue(() => spawnCollect('git', args, { cwd }));
 }
 
+/** Queued git run with extra environment variables (overlaid on the host env).
+ *  Like git(): never throws, returns the full result. */
+export function gitEnv(
+  cwd: string,
+  args: string[],
+  env: Record<string, string>,
+): Promise<GitRun> {
+  return runInGitQueue(() => spawnCollect('git', args, { cwd, env }));
+}
+
 /** Bare (UNqueued) git run — only for use INSIDE a runInGitQueue callback that
  *  needs several git ops to stay atomic on one queue slot (e.g. commit +
  *  rev-parse). Calling this outside the queue re-introduces the index.lock race. */
