@@ -90,7 +90,11 @@ export function createSessionController(
     let snap = await handle.attach();
     for (let i = 1; !dead() && st.buffer.length > 0; i++) {
       if (i >= MAX_ATTACH_TRIES) {
-        for (const e of st.buffer) snap = applyProxyEvent(snap, e);
+        // 'state' and 'pending' are full replacements, not idempotent: an old one
+        // could regress the newest snapshot, so only fold the mergeable kinds.
+        for (const e of st.buffer) {
+          if (e.type !== 'state' && e.type !== 'pending') snap = applyProxyEvent(snap, e);
+        }
         st.buffer = [];
         break;
       }

@@ -12,7 +12,7 @@ import { ComingNext } from './ComingNext';
 import { Composer } from './Composer';
 import { openInTerminal } from './openInTerminal';
 import { SessionHeader, type SessionTab } from './SessionHeader';
-import { resolveSessionMode } from './sessionMode';
+import { resolveSessionMode, type ResolvedMode } from './sessionMode';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 import { UndoConfirm } from './UndoConfirm';
 import { prefillComposer, useProxySession } from './useProxySession';
@@ -85,19 +85,22 @@ function Loaded({
   cwd,
   mode,
   resume,
-  onReload,
+  diskBytes,
+  onWatchHere,
 }: {
   sessionId: string;
   cwd: string;
   mode: 'live' | 'watch';
   resume: boolean;
-  onReload: () => void;
+  diskBytes?: number;
+  onWatchHere: () => void;
 }): React.ReactElement {
   const router = useRouter();
   const view = useProxySession(sessionId, cwd, mode, resume);
   const [tab, setTab] = React.useState<SessionTab>('chat');
   const [scopeTurn, setScopeTurn] = React.useState<number | undefined>(undefined);
-  const [handedOff, setHandedOff] = React.useState(false);
+  // Set once our proxy task is stopped (terminal opened, or it failed after the stop).
+  const [handedOff, setHandedOff] = React.useState<{ command?: string; reason?: string } | null>(null);
   const { snap, handle, readOnly } = view;
 
   const changed = React.useMemo(() => {
@@ -134,15 +137,24 @@ function Loaded({
 
   const terminal = async (): ReturnType<typeof openInTerminal> => {
     const r = await openInTerminal(sessionId, cwd);
-    if (r.ok) setHandedOff(true);
+    if (r.ok) setHandedOff({});
+    else if (r.stopped) setHandedOff({ command: r.command, reason: r.reason });
     return r;
   };
 
-  if (handedOff) {
+  if (handedOff !== null) {
     return (
-      <Notice id="handed-off" text="Opened in a terminal. This session now runs there.">
+      <Notice
+        id="handed-off"
+        text={handedOff.reason ?? 'Opened in a terminal. This session now runs there.'}
+      >
+        {handedOff.command !== undefined && (
+          <div data-id="handed-off-command" style={{ fontFamily: MONO, fontSize: 12.5, background: v('raised'), borderRadius: 10, padding: '10px 12px', userSelect: 'all', wordBreak: 'break-all' }}>
+            {handedOff.command}
+          </div>
+        )}
         <div style={{ display: 'flex', gap: 8 }}>
-          <Button data-id="handed-off-watch" variant="ghost" onClick={onReload}>
+          <Button data-id="handed-off-watch" variant="ghost" onClick={onWatchHere}>
             Watch it here
           </Button>
           <BackButton />
@@ -162,6 +174,7 @@ function Loaded({
           if (t !== 'changes') setScopeTurn(undefined);
         }}
         changesCount={changed}
+        {...(diskBytes !== undefined ? { diskBytes } : {})}
         snap={snap}
         handle={handle}
         readOnly={readOnly}
@@ -209,13 +222,16 @@ function Loaded({
 }
 
 function Resolving({ sessionId, cwd, isNew }: { sessionId: string; cwd: string; isNew: boolean }): React.ReactElement {
-  const [mode, setMode] = React.useState<'live' | 'watch' | null>(null);
+  const [resolved, setResolved] = React.useState<ResolvedMode | null>(null);
+  // After a hand-off to a terminal the proxy is stopped, but the index may not see
+  // the terminal's claude yet and would resolve to live (a second writer). So
+  // "Watch it here" forces watch mode instead of re-resolving.
+  const [forceWatch, setForceWatch] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [nonce, setNonce] = React.useState(0);
 
   React.useEffect(() => {
     let alive = true;
-    setMode(null);
+    setResolved(null);
     // Always resolve, even for ?new=1: a reload of a new session must re-attach
     // to its running proxy rather than start a second one.
     resolveSessionMode(sessionId, {
@@ -223,7 +239,7 @@ function Resolving({ sessionId, cwd, isNew }: { sessionId: string; cwd: string; 
       listRows: listSessionRowsFromTask,
     })
       .then((m) => {
-        if (alive) setMode(m);
+        if (alive) setResolved(m);
       })
       .catch((e: unknown) => {
         if (alive) setError(e instanceof Error ? e.message : String(e));
@@ -231,7 +247,7 @@ function Resolving({ sessionId, cwd, isNew }: { sessionId: string; cwd: string; 
     return () => {
       alive = false;
     };
-  }, [sessionId, nonce]);
+  }, [sessionId]);
 
   if (error !== null) {
     return (
@@ -240,7 +256,7 @@ function Resolving({ sessionId, cwd, isNew }: { sessionId: string; cwd: string; 
       </Notice>
     );
   }
-  if (mode === null) {
+  if (resolved === null) {
     return (
       <Shell>
         <div data-id="session-loading" style={{ padding: 32, color: v('muted') }}>
@@ -249,15 +265,17 @@ function Resolving({ sessionId, cwd, isNew }: { sessionId: string; cwd: string; 
       </Shell>
     );
   }
+  const mode = forceWatch ? 'watch' : resolved.mode;
   return (
     <Loaded
-      key={`${sessionId}:${mode}:${nonce}`}
+      key={`${sessionId}:${mode}`}
       sessionId={sessionId}
       cwd={cwd}
       mode={mode}
       resume={!isNew}
-      onReload={() => {
-        setNonce((n) => n + 1);
+      {...(resolved.diskBytes !== undefined ? { diskBytes: resolved.diskBytes } : {})}
+      onWatchHere={() => {
+        setForceWatch(true);
       }}
     />
   );

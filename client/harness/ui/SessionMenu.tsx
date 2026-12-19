@@ -27,10 +27,22 @@ export function SessionMenu({
   const mode = useHarnessMode();
   const [note, setNote] = React.useState<string | null>(null);
   const [fallback, setFallback] = React.useState<string | null>(null);
+  const [confirming, setConfirming] = React.useState(false);
   const run = (p: Promise<unknown>): void => {
     p.then(onClose).catch((e: unknown) => {
       setNote(e instanceof Error ? e.message : String(e));
     });
+  };
+  // A failure after our proxy was stopped is handed to the page (onOpenTerminal
+  // switches it to the hand-off view with the copyable command), so the menu closes.
+  const openTerminal = async (): Promise<void> => {
+    setConfirming(false);
+    const r = await onOpenTerminal();
+    if (r.ok || r.stopped) onClose();
+    else {
+      setNote(r.reason);
+      setFallback(r.command);
+    }
   };
   return (
     <Modal title="Session" onClose={onClose} width={340} data-id="session-menu">
@@ -60,21 +72,44 @@ export function SessionMenu({
         >
           Interrupt
         </Button>
-        <Button
-          data-id="menu-open-terminal"
-          variant="ghost"
-          onClick={() => {
-            void onOpenTerminal().then((r) => {
-              if (r.ok) onClose();
-              else {
-                setNote(r.reason);
-                setFallback(r.command);
-              }
-            });
-          }}
-        >
-          Open in terminal
-        </Button>
+        {confirming ? (
+          <div data-id="terminal-confirm" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ fontSize: 13.5, lineHeight: 1.45 }}>
+              Claude is still working. Stop this turn and continue in a terminal?
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <Button
+                data-id="terminal-confirm-yes"
+                variant="primary"
+                onClick={() => {
+                  void openTerminal();
+                }}
+              >
+                Stop and open
+              </Button>
+              <Button
+                data-id="terminal-confirm-cancel"
+                variant="ghost"
+                onClick={() => {
+                  setConfirming(false);
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button
+            data-id="menu-open-terminal"
+            variant="ghost"
+            onClick={() => {
+              if (running) setConfirming(true);
+              else void openTerminal();
+            }}
+          >
+            Open in terminal
+          </Button>
+        )}
         {note !== null && (
           <div data-id="menu-note" style={{ fontSize: 13, color: v('muted'), lineHeight: 1.4 }}>
             {note}

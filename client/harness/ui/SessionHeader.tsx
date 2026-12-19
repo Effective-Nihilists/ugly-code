@@ -1,22 +1,17 @@
 // Header: back, title, Chat / Code / Changes, usage badge and the "..." menu.
 import React from 'react';
 import { HeaderTabPicker, Pressable } from 'ugly-app/client';
-import type { ProxySnapshot, UsageInfo } from '../../../shared/harness/types';
+import type { ProxySnapshot } from '../../../shared/harness/types';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import { useRouter } from '../../router';
 import type { TerminalResult } from './openInTerminal';
 import { SessionMenu } from './SessionMenu';
+import { UsageDetails } from './UsageDetails';
+import { usageBadgeText } from './usageModel';
 import { v } from './theme';
 
 export type SessionTab = 'chat' | 'code' | 'changes';
 const TABS: SessionTab[] = ['chat', 'code', 'changes'];
-
-export function usageLabel(u: UsageInfo): string | null {
-  const parts: string[] = [];
-  if (u.weekPct !== undefined) parts.push(`${Math.round(u.weekPct)}% of week`);
-  if (u.contextPct !== undefined) parts.push(`${Math.round(u.contextPct)}% context`);
-  return parts.length > 0 ? parts.join(' · ') : null;
-}
 
 const round = { width: 36, height: 36, borderRadius: 18, border: `1px solid ${v('line')}`, background: v('surface'), color: v('text'), display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 } as const;
 
@@ -26,6 +21,7 @@ export function SessionHeader({
   tab,
   onTab,
   changesCount,
+  diskBytes,
   snap,
   handle,
   readOnly,
@@ -37,6 +33,7 @@ export function SessionHeader({
   tab: SessionTab;
   onTab: (t: SessionTab) => void;
   changesCount: number;
+  diskBytes?: number;
   snap: ProxySnapshot | null;
   handle: ProxyHandle | null;
   readOnly: boolean;
@@ -44,8 +41,22 @@ export function SessionHeader({
   onOpenTerminal: () => Promise<TerminalResult>;
 }): React.ReactElement {
   const router = useRouter();
-  const usage = snap ? usageLabel(snap.usage) : null;
+  const usage = snap ? usageBadgeText(snap.usage, diskBytes) : null;
   const week = snap?.usage.weekPct;
+
+  const openUsage = (): void => {
+    if (snap === null) return;
+    const pop = router.openPopup(
+      <UsageDetails
+        usage={snap.usage}
+        {...(diskBytes !== undefined ? { diskBytes } : {})}
+        onClose={() => {
+          pop.hide();
+        }}
+      />,
+      { mode: 'transient' },
+    );
+  };
 
   const openMenu = (): void => {
     if (handle === null || snap === null) return;
@@ -92,18 +103,20 @@ export function SessionHeader({
       </div>
       <div style={{ flex: '1 1 160px', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8 }}>
         {usage !== null && (
-          <span
+          <Pressable
             data-id="usage-badge"
+            aria-label="Usage details"
+            onPress={openUsage}
             style={{ height: 36, padding: '0 14px', borderRadius: 18, border: `1px solid ${v('line')}`, background: v('surface'), color: v('muted'), fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}
           >
             {week !== undefined && (
               <svg width="16" height="16" viewBox="0 0 36 36" aria-hidden="true">
                 <circle cx="18" cy="18" r="14" fill="none" stroke="var(--h-line)" strokeWidth="5" />
-                <circle cx="18" cy="18" r="14" fill="none" stroke="var(--h-warn)" strokeWidth="5" strokeDasharray={`${Math.min(100, Math.max(0, week)) * 0.88} 88`} transform="rotate(-90 18 18)" />
+                <circle cx="18" cy="18" r="14" fill="none" stroke="var(--h-accent)" strokeWidth="5" strokeDasharray={`${Math.min(100, Math.max(0, week)) * 0.88} 88`} transform="rotate(-90 18 18)" />
               </svg>
             )}
             {usage}
-          </span>
+          </Pressable>
         )}
         {!readOnly && handle !== null && (
           <Pressable data-id="session-menu-open" aria-label="More: model, interrupt, open in terminal" onPress={openMenu} style={round}>

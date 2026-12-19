@@ -132,6 +132,26 @@ describe('createSessionController', () => {
     c.dispose();
   });
 
+  it('after the re-attach limit, folds only mergeable buffered events (never state or pending)', async () => {
+    let n = 0;
+    const h = fakeHandle(async () => {
+      n++;
+      // every attach races an event, so the limit is reached
+      h.emit({ type: 'state', state: 'running' });
+      h.emit({ type: 'pending', pending: [{ id: 'old', toolName: 'Bash', input: {}, askedAt: 1, canAlwaysAllow: false }] });
+      h.emit({ type: 'usage', usage: { weekPct: 5 } });
+      return snap({ state: 'idle', turn: n });
+    });
+    const s = setup(h);
+    const c = createSessionController({ sessionId: 's1', cwd: '/r', mode: 'live', resume: true }, s.deps, (v) => s.views.push(v));
+    c.start();
+    await flush();
+    expect(s.last().snap?.state).toBe('idle');
+    expect(s.last().snap?.pending).toEqual([]);
+    expect(s.last().snap?.usage.weekPct).toBe(5);
+    c.dispose();
+  });
+
   it('dispose before openProxy resolves unsubscribes nothing and never publishes', async () => {
     const h = fakeHandle(async () => snap());
     const s = setup(h);

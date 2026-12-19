@@ -60,6 +60,11 @@ async function installScriptedNative(page: Page): Promise<void> {
           if (channel === 'permissions.query') return Promise.resolve({ granted: { fs: 'granted', process: 'granted', terminal: 'granted' } });
           if (channel === 'fs.stat') return Promise.resolve({ size: 1, isDirectory: false, isFile: true, mtimeMs: 1 });
           if (channel === 'task.enum') return Promise.resolve({ tasks: started() });
+          if (channel === 'task.stop') {
+            sessionStorage.setItem('tasks', JSON.stringify(started().filter((t) => t.id !== payload.id)));
+            return Promise.resolve({ stopped: true });
+          }
+          if (channel === 'terminal.open') return Promise.resolve({ id: 'term-1' });
           if (channel === 'task.start') {
             const p = payload as unknown as { id: string; entry: string; kind: string };
             const all = started().filter((t) => t.id !== p.id);
@@ -162,6 +167,27 @@ test('a watch-only session shows the transcript and no composer', async ({ page 
   await expect(page.locator('[data-id="composer-input"]')).toHaveCount(0);
   const proxies = (await callsOf(page)).filter((c) => c.channel === 'task.start' && JSON.stringify(c.payload).includes('harness:'));
   expect(proxies).toHaveLength(0);
+});
+
+test('Open in terminal confirms, stops the task, and Watch it here never starts a second writer', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await expect(page.locator('[data-id="approval-card-ap1"]')).toBeVisible();
+  await page.locator('[data-id="session-menu-open"]').click();
+  await page.locator('[data-id="menu-open-terminal"]').click();
+  await expect(page.locator('[data-id="terminal-confirm"]')).toContainText('Claude is still working. Stop this turn and continue in a terminal?');
+  await page.locator('[data-id="terminal-confirm-yes"]').click();
+  await expect(page.locator('[data-id="handed-off"]')).toBeVisible();
+  const before = await callsOf(page);
+  expect(before.some((c) => c.channel === 'task.stop')).toBe(true);
+  expect(before.some((c) => c.channel === 'terminal.open')).toBe(true);
+  const starts = (calls: typeof before): number => calls.filter((c) => c.channel === 'task.start' && JSON.stringify(c.payload).includes('harness:')).length;
+
+  // The index does not list this session as watch_only (the terminal is not up yet);
+  // the page must still go to watch mode, not open a proxy.
+  await page.locator('[data-id="handed-off-watch"]').click();
+  await expect(page.locator('[data-id="composer-watch-only"]')).toBeVisible();
+  expect(starts(await callsOf(page))).toBe(starts(before));
 });
 
 test('a link without a cwd shows a clear error and a Back button', async ({ page }) => {
