@@ -91,6 +91,7 @@ export class SessionProxy {
   private slashCommands: string[] = [];
   private model: string;
   private lastTask = '';
+  private sendChain: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly p: ProxyParams,
@@ -145,7 +146,14 @@ export class SessionProxy {
     };
   }
 
-  async send(text: string): Promise<void> {
+  send(text: string): Promise<void> {
+    // Sends run one at a time so each snapshots its own turn number.
+    const run = this.sendChain.then(() => this.doSend(text));
+    this.sendChain = run.catch(() => undefined);
+    return run;
+  }
+
+  private async doSend(text: string): Promise<void> {
     if (!this.query) throw new Error('SessionProxy not started');
     if (this.state === 'error') throw new Error(`Session is in an error state: ${this.errorText ?? 'unknown'}`);
     await this.d.snapshot(this.adapter.turn + 1);
@@ -288,15 +296,28 @@ export class SessionProxy {
         if (msg.type === 'result') {
           this.turnActive = false;
           this.publishState();
-          await this.refreshContext(q);
+          void this.refreshContext(q);
         }
       }
+      this.fail('Session ended');
     } catch (e) {
-      this.errorText = e instanceof Error ? e.message : String(e);
-      this.state = 'error';
-      this.lastTask = '';
-      this.publishState();
+      this.fail(e instanceof Error ? e.message : String(e));
     }
+  }
+
+  /** The stream is over: deny every pending approval and park in the error state. */
+  private fail(message: string): void {
+    const entries = [...this.pending.values()];
+    this.pending.clear();
+    for (const e of entries) {
+      e.cleanup();
+      e.resolve({ behavior: 'deny', message: 'Session ended' });
+    }
+    if (entries.length) this.publishPending();
+    this.errorText = message;
+    this.state = 'error';
+    this.lastTask = '';
+    this.publishState();
   }
 
   private async refreshContext(q: QueryLike): Promise<void> {

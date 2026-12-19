@@ -10,7 +10,7 @@ function sdk(m: Record<string, unknown>): SDKMessage {
 }
 const flush = () => new Promise<void>((r) => setTimeout(r, 0));
 
-function harness(opts: { resume?: boolean; history?: SessionMessage[]; ctx?: () => Promise<unknown> } = {}) {
+function harness(opts: { snapshot?: (t: number) => Promise<void>; resume?: boolean; history?: SessionMessage[]; ctx?: () => Promise<unknown> } = {}) {
   const order: string[] = [];
   const events: ProxyEvent[] = [];
   const taskSnaps: { state: ProxyState; pending: number }[] = [];
@@ -19,6 +19,7 @@ function harness(opts: { resume?: boolean; history?: SessionMessage[]; ctx?: () 
   const queue: SDKMessage[] = [];
   let wake: (() => void) | undefined;
   let fail: Error | undefined;
+  let ended = false;
   const query: QueryLike = {
     interrupt: vi.fn(async () => undefined),
     setModel: vi.fn(async () => undefined),
@@ -30,6 +31,7 @@ function harness(opts: { resume?: boolean; history?: SessionMessage[]; ctx?: () 
             if (fail) throw fail;
             const m = queue.shift();
             if (m) return { value: m, done: false };
+            if (ended) return { value: undefined, done: true };
             await new Promise<void>((r) => (wake = r));
           }
         },
@@ -48,7 +50,10 @@ function harness(opts: { resume?: boolean; history?: SessionMessage[]; ctx?: () 
       return query;
     },
     loadHistory: vi.fn(async () => opts.history ?? []),
-    snapshot: vi.fn(async (t: number) => void order.push(`snapshot:${t}`)),
+    snapshot: vi.fn(async (t: number) => {
+      await opts.snapshot?.(t);
+      order.push(`snapshot:${t}`);
+    }),
     restore: vi.fn(async () => undefined),
     emit: (e) => events.push(e),
     setTaskSnapshot: (s) => taskSnaps.push({ ...s }),
@@ -64,6 +69,7 @@ function harness(opts: { resume?: boolean; history?: SessionMessage[]; ctx?: () 
     canUse: () => (options as Options).canUseTool as CanUse,
     feed(m: SDKMessage) { queue.push(m); wake?.(); },
     throwNow(e: Error) { fail = e; wake?.(); },
+    endNow() { ended = true; wake?.(); },
   };
 }
 
@@ -231,5 +237,60 @@ describe('SessionProxy', () => {
     expect(h.proxy.attach().pending).toHaveLength(1);
     expect(h.proxy.attach().items).toHaveLength(0);
     expect(h.proxy.attach().usage.contextPct).toBeUndefined();
+  });
+
+  it('a clean end of the stream parks the proxy in error and rejects later sends', async () => {
+    const h = harness();
+    await h.proxy.start();
+    h.endNow();
+    await flush();
+    const snap = h.proxy.attach();
+    expect(snap.state).toBe('error');
+    expect(snap.error).toBe('Session ended');
+    await expect(h.proxy.send('x')).rejects.toThrow(/ended/);
+  });
+
+  it('denies every pending approval when the stream ends', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const p = h.canUse()('Bash', {}, { signal: sig(), toolUseID: 't1' });
+    h.endNow();
+    expect(await p).toMatchObject({ behavior: 'deny', message: 'Session ended' });
+    const snap = h.proxy.attach();
+    expect(snap.pending).toHaveLength(0);
+    expect(snap.state).toBe('error');
+    expect(h.events.filter((e) => e.type === 'pending').at(-1)).toEqual({ type: 'pending', pending: [] });
+  });
+
+  it('overlapping sends snapshot consecutive turns in order', async () => {
+    const h = harness({ snapshot: () => new Promise((r) => setTimeout(r, 10)) });
+    await h.proxy.start();
+    await Promise.all([h.proxy.send('a'), h.proxy.send('b')]);
+    await flush();
+    expect(h.order).toEqual(['snapshot:1', 'push', 'snapshot:2', 'push']);
+    expect(h.proxy.attach().turn).toBe(2);
+  });
+
+  it('a failed send does not poison later sends', async () => {
+    let n = 0;
+    const h = harness({ snapshot: async () => { if (n++ === 0) throw new Error('git broke'); } });
+    await h.proxy.start();
+    const first = h.proxy.send('a');
+    const second = h.proxy.send('b');
+    await expect(first).rejects.toThrow('git broke');
+    await second;
+    await flush();
+    expect(h.prompts).toHaveLength(1);
+    expect(h.proxy.attach().turn).toBe(1);
+  });
+
+  it('a hung getContextUsage does not stall the stream', async () => {
+    const h = harness({ ctx: () => new Promise(() => undefined) });
+    await h.proxy.start();
+    await h.proxy.send('go');
+    h.feed(sdk({ type: 'result', subtype: 'success', is_error: false, result: 'ok' }));
+    h.feed(sdk({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', utilization: 0.3 } }));
+    await flush();
+    expect(h.proxy.attach().usage.fiveHourPct).toBe(30);
   });
 });
