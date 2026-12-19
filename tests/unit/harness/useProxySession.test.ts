@@ -70,17 +70,26 @@ describe('createSessionController', () => {
     c.dispose();
   });
 
-  it('a live viewer pings the proxy every minute until disposed', async () => {
+  it('a live viewer pings the proxy at once and every 15 s until disposed, saying whether it is looking', async () => {
     const h = fakeHandle(async () => snap());
-    const s = setup(h);
+    let looking = true;
+    let changed: (() => void) | null = null;
+    const s = setup(h, { looking: { now: () => looking, subscribe: (cb) => { changed = cb; return () => { changed = null; }; } } });
     const c = createSessionController({ sessionId: 's1', cwd: '/r', resume: true }, s.deps, (v) => s.views.push(v));
     c.start();
     await flush();
-    await vi.advanceTimersByTimeAsync(120_000);
-    expect(h.handle.ping).toHaveBeenCalledTimes(2);
+    expect(h.handle.ping).toHaveBeenCalledTimes(1);
+    expect(h.handle.ping).toHaveBeenLastCalledWith({ viewerId: expect.any(String) as string, visible: true });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(h.handle.ping).toHaveBeenCalledTimes(3);
+    looking = false;
+    changed?.();
+    expect(h.handle.ping).toHaveBeenCalledTimes(4);
+    expect(h.handle.ping).toHaveBeenLastCalledWith({ viewerId: expect.any(String) as string, visible: false });
     c.dispose();
+    expect(changed).toBeNull();
     await vi.advanceTimersByTimeAsync(120_000);
-    expect(h.handle.ping).toHaveBeenCalledTimes(2);
+    expect(h.handle.ping).toHaveBeenCalledTimes(4);
   });
 
   it('live session attaches and applies events in order', async () => {

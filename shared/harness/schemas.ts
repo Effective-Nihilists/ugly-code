@@ -136,7 +136,16 @@ export const ProxyParamsSchema = z.object({
 });
 
 /** `lastTurnEndedAt`: epoch ms the proxy's last turn ended (absent until one does). */
-export const StatusSchema = z.object({ state: ProxyStateSchema, pending: z.number(), lastTurnEndedAt: z.number().optional() });
+export const StatusSchema = z.object({
+  state: ProxyStateSchema,
+  pending: z.number(),
+  lastTurnEndedAt: z.number().optional(),
+  // Presence (push notifications): absent from proxies started by an older build.
+  lookingNow: z.boolean().optional(),
+  remoteViewers: z.number().optional(),
+  needsYouSince: z.number().optional(),
+  lastLookedAt: z.number().optional(),
+});
 
 export const SessionRowSchema = z.object({
   sessionId: z.string(),

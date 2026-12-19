@@ -529,3 +529,45 @@ describe('SessionProxy sub-agents', () => {
     expect(stopTask).not.toHaveBeenCalled();
   });
 });
+
+describe('presence (push notifications)', () => {
+  it('needsYouSince starts with the first question and clears when none is left', async () => {
+    const h = harness();
+    await h.proxy.start();
+    expect(h.proxy.presence(1000).needsYouSince).toBeUndefined();
+    void h.canUse()('Bash', { command: 'ls' }, { signal: sig(), toolUseID: 'q1' });
+    h.advance(2000);
+    void h.canUse()('Bash', { command: 'pwd' }, { signal: sig(), toolUseID: 'q2' });
+    expect(h.proxy.presence(3000).needsYouSince).toBe(1000);
+    h.proxy.answer('q1', { behavior: 'allow' });
+    expect(h.proxy.presence(3000).needsYouSince).toBe(1000);
+    h.proxy.answer('q2', { behavior: 'deny', message: 'no' });
+    expect(h.proxy.presence(3000).needsYouSince).toBeUndefined();
+  });
+
+  it('a visible report counts as looking for 40 s, a hidden one ends it at once', async () => {
+    const h = harness();
+    await h.proxy.start();
+    h.proxy.ping({ viewerId: 'desk', visible: true });
+    expect(h.proxy.presence(1000 + 39_000)).toMatchObject({ lookingNow: true, lastLookedAt: 1000 + 39_000 });
+    expect(h.proxy.presence(1000 + 41_000)).toMatchObject({ lookingNow: false, lastLookedAt: 1000 });
+    h.advance(5000);
+    h.proxy.ping({ viewerId: 'desk', visible: false });
+    expect(h.proxy.presence(6000)).toMatchObject({ lookingNow: false, lastLookedAt: 1000 });
+  });
+
+  it('a remote viewer is counted and can be the one looking', async () => {
+    const h = harness();
+    await h.proxy.start();
+    h.proxy.ping({ viewerId: 'desk', visible: false });
+    h.proxy.ping({ viewerId: 'phone', visible: true, remote: true });
+    expect(h.proxy.presence(1000)).toMatchObject({ lookingNow: true, remoteViewers: 1 });
+  });
+
+  it('a plain ping still keeps the proxy alive and says nothing about looking', async () => {
+    const h = harness();
+    await h.proxy.start();
+    h.proxy.ping();
+    expect(h.proxy.presence(1000)).toEqual({ lookingNow: false, remoteViewers: 0 });
+  });
+});

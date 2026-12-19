@@ -5,6 +5,7 @@ import { defineTask, taskContext, createNodeUglyNative } from 'ugly-app/native';
 import { getSessionMessages, query } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { ApprovalDecisionSchema, ProxyParamsSchema } from '../../../shared/harness/schemas';
+import { ViewerPingSchema } from '../../../shared/harness/remote';
 import {
   listRecoveries,
   listTurnSnapshots,
@@ -96,7 +97,13 @@ defineTask({
       await started;
       const s = proxy.attach();
       const ended = proxy.lastTurnEndedAt();
-      return { state: s.state, pending: s.pending.length, ...(ended !== undefined ? { lastTurnEndedAt: ended } : {}) };
+      return {
+        state: s.state,
+        pending: s.pending.length,
+        ...(ended !== undefined ? { lastTurnEndedAt: ended } : {}),
+        // Who is looking and since when questions wait: the computer link decides pushes from this.
+        ...proxy.presence(Date.now()),
+      };
     },
     send: async (p: unknown) => {
       const { text } = parse(SendP, p, 'send');
@@ -104,9 +111,11 @@ defineTask({
       const r = await proxy.send(text);
       return { ok: true, queued: r.queued };
     },
-    ping: async () => {
+    ping: async (p: unknown) => {
+      // No payload: an older page that only keeps the proxy alive.
+      const v = p === undefined || p === null ? undefined : parse(ViewerPingSchema, p, 'ping');
       await started;
-      proxy.ping();
+      proxy.ping(v);
       return { ok: true };
     },
     answer: async (p: unknown) => {

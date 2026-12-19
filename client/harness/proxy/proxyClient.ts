@@ -23,6 +23,7 @@ import type {
   UndoResult,
 } from '../../../shared/harness/types';
 import { z } from 'zod';
+import type { ViewerPing } from '../../../shared/harness/remote';
 import { waitForTaskRunning } from '../../studio/hooks/taskReady';
 
 const ProxyOkSchema = z.object({ ok: z.boolean() });
@@ -62,8 +63,9 @@ export interface ProxyHandle {
   undoPreview(turn: number): Promise<UndoPreview>;
   recoveries(): Promise<RecoveryPoint[]>;
   restoreRecovery(ref: string): Promise<UndoResult>;
-  /** Tell the proxy a viewer is still attached (it stops itself when idle and unwatched). */
-  ping(): Promise<void>;
+  /** Tell the proxy a viewer is still attached (it stops itself when idle and unwatched),
+   *  and, with `v`, whether this view is visible and focused (for push notifications). */
+  ping(v?: ViewerPing): Promise<void>;
   /** Stop the proxy task (and the Claude process it owns). */
   stop(): Promise<void>;
   /** Messages of one sub-agent this proxy saw live ([] when none). */
@@ -152,8 +154,8 @@ export async function openProxy(o: {
     async restoreRecovery(ref) {
       return parseReply(UndoResultSchema, await native.task.call(id, 'restoreRecovery', { ref }), 'restore');
     },
-    async ping() {
-      await native.task.call(id, 'ping');
+    async ping(v) {
+      await native.task.call(id, 'ping', v);
     },
     async stop() {
       await native.task.stop(id);

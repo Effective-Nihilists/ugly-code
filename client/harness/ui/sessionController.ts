@@ -14,7 +14,31 @@ export interface SessionView {
 export interface SessionDeps {
   openProxy: (o: { sessionId: string; cwd: string; resume: boolean; claudePath: string }) => Promise<ProxyHandle>;
   claudePath: (cwd: string) => Promise<string | null>;
+  /** Is this view visible and focused right now, and tell me when that changes.
+   *  Defaults to the document (visibilityState + hasFocus). */
+  looking?: LookingSource;
 }
+
+export interface LookingSource {
+  now(): boolean;
+  subscribe(cb: () => void): () => void;
+}
+
+/** The page is visible and its window focused (a hidden Studio tab can still say "visible"). */
+export const documentLooking: LookingSource = {
+  now: () => typeof document !== 'undefined' && document.visibilityState === 'visible' && document.hasFocus(),
+  subscribe(cb) {
+    if (typeof window === 'undefined') return () => undefined;
+    document.addEventListener('visibilitychange', cb);
+    window.addEventListener('focus', cb);
+    window.addEventListener('blur', cb);
+    return () => {
+      document.removeEventListener('visibilitychange', cb);
+      window.removeEventListener('focus', cb);
+      window.removeEventListener('blur', cb);
+    };
+  },
+};
 
 export interface SessionArgs {
   sessionId: string;
@@ -22,8 +46,9 @@ export interface SessionArgs {
   resume: boolean;
 }
 
-/** Live viewers ping the proxy this often, so it knows someone is watching. */
-export const PING_MS = 60_000;
+/** Live viewers ping the proxy this often, so it knows someone is watching and
+ *  whether they are looking (the proxy treats a report as fresh for 40 s). */
+export const PING_MS = 15_000;
 /** Re-attach at most this many times when events race the snapshot. */
 const MAX_ATTACH_TRIES = 3;
 
@@ -42,6 +67,7 @@ export function createSessionController(
   let view: SessionView = { snap: null, handle: null };
   let unsubscribe: (() => void) | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
+  let stopLooking: (() => void) | null = null;
 
   const publish = (next: SessionView): void => {
     if (dead()) return;
@@ -78,11 +104,16 @@ export function createSessionController(
       publish({ snap: st.current, handle });
     });
 
-    timer = setInterval(() => {
-      handle.ping().catch((e: unknown) => {
+    const looking = deps.looking ?? documentLooking;
+    const viewerId = globalThis.crypto.randomUUID();
+    const ping = (): void => {
+      handle.ping({ viewerId, visible: looking.now() }).catch((e: unknown) => {
         console.warn('harness: ping failed', e);
       });
-    }, PING_MS);
+    };
+    timer = setInterval(ping, PING_MS);
+    stopLooking = looking.subscribe(ping);
+    ping();
 
     let snap = await handle.attach();
     for (let i = 1; !dead() && st.buffer.length > 0; i++) {
@@ -113,6 +144,8 @@ export function createSessionController(
       disposed = true;
       if (timer !== null) clearInterval(timer);
       timer = null;
+      stopLooking?.();
+      stopLooking = null;
       unsubscribe?.();
       unsubscribe = null;
     },
