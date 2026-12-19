@@ -10,7 +10,7 @@ import { liveProxyStatuses } from '../proxy/proxyClient';
 import { AssetsRail } from './AssetsRail';
 import { ChatList } from './ChatList';
 import { ASK_COMMIT_TEXT, ChangesView } from './ChangesView';
-import { ComingNext } from './ComingNext';
+import { CodeView } from './CodeView';
 import { Composer } from './Composer';
 import { openInTerminal } from './openInTerminal';
 import { SessionHeader, type SessionTab } from './SessionHeader';
@@ -120,18 +120,19 @@ function Loaded({
   const [tab, setTab] = React.useState<SessionTab>('chat');
   const [scopeTurn, setScopeTurn] = React.useState<number | undefined>(undefined);
   // Set once our proxy task is stopped (terminal opened, or it failed after the stop).
-  // Set when "Ask Claude to commit" switches to Chat; the Composer mounts first, then it is filled.
-  const [askCommit, setAskCommit] = React.useState(false);
+  // Text for the composer, set when "Ask Claude to commit" or a code selection switches to
+  // Chat; the Composer mounts first, then it is filled.
+  const [pendingPrefill, setPendingPrefill] = React.useState<string | null>(null);
   const [handedOff, setHandedOff] = React.useState<{ command?: string; reason?: string } | null>(null);
   const { snap, handle, readOnly } = view;
   const assets = useSessionAssets(snap?.items, cwd);
   const compact = useIsPhone();
 
   React.useEffect(() => {
-    if (!askCommit || tab !== 'chat' || snap === null) return;
-    setAskCommit(false);
-    prefillComposer(sessionId, ASK_COMMIT_TEXT);
-  }, [askCommit, tab, snap, sessionId]);
+    if (pendingPrefill === null || tab !== 'chat' || snap === null) return;
+    setPendingPrefill(null);
+    prefillComposer(sessionId, pendingPrefill);
+  }, [pendingPrefill, tab, snap, sessionId]);
 
   const changed = React.useMemo(() => {
     const s = new Set<string>();
@@ -248,7 +249,18 @@ function Loaded({
             <Composer sessionId={sessionId} snap={snap} handle={handle} readOnly={readOnly} />
           </>
         )}
-        {tab === 'code' && <ComingNext view="code" />}
+        {tab === 'code' && (
+          <CodeView
+            cwd={cwd}
+            assets={assets}
+            readOnly={readOnly}
+            compact={compact}
+            onAsk={(prompt) => {
+              setPendingPrefill(prompt);
+              setTab('chat');
+            }}
+          />
+        )}
         {tab === 'changes' && (
           <ChangesView
             sessionId={sessionId}
@@ -256,7 +268,7 @@ function Loaded({
             readOnly={readOnly}
             {...(scopeTurn !== undefined ? { scopeTurn } : {})}
             onAskClaudeToCommit={() => {
-              setAskCommit(true);
+              setPendingPrefill(ASK_COMMIT_TEXT);
               setScopeTurn(undefined);
               setTab('chat');
             }}

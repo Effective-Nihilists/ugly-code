@@ -1,0 +1,518 @@
+// The Code tab: files on the left (changed in this session, or the whole tree), the
+// editor on the right. Selecting lines shows a small bar; Explain / Ask put a prompt
+// into the composer and switch to Chat, and the user presses the normal Send.
+import React from 'react';
+import { Button, Input, Modal, Pressable } from 'ugly-app/client';
+import { native } from 'ugly-app/native';
+import { CodeMirrorFileEditor, type CmEditorHandle, type CmSelection } from '../../studio/components/CodeMirrorFileEditor';
+import { isInside, type Asset } from '../assets/sessionAssets';
+import { openInStudioTab } from '../native/openInStudio';
+import { useRouter } from '../../router';
+import { selectionPrompt } from './askAboutSelection';
+import { CodeTree } from './CodeTree';
+import { useOpenFilePopup } from './FileLink';
+import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
+
+export const MAX_CODE_FILE_BYTES = 2 * 1024 * 1024;
+const BAR_H = 46;
+const BAR_GAP = 6;
+
+type Loaded =
+  | { kind: 'loading' }
+  | { kind: 'text'; text: string; mtime: number }
+  | { kind: 'blocked'; reason: 'binary' | 'large' | 'unreadable' };
+
+async function loadCodeFile(path: string): Promise<Loaded> {
+  try {
+    const st = await native.fs.stat(path);
+    if (!st.isFile) return { kind: 'blocked', reason: 'unreadable' };
+    if (st.size > MAX_CODE_FILE_BYTES) return { kind: 'blocked', reason: 'large' };
+    const bytes = await native.fs.readFileBytes(path);
+    if (bytes.includes(0)) return { kind: 'blocked', reason: 'binary' };
+    return { kind: 'text', text: new TextDecoder().decode(bytes), mtime: st.mtimeMs };
+  } catch {
+    return { kind: 'blocked', reason: 'unreadable' };
+  }
+}
+
+function relTo(path: string, cwd: string): string {
+  const root = cwd.replace(/\/+$/, '');
+  return path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path;
+}
+
+function ConfirmPopup({
+  title,
+  body,
+  confirmLabel,
+  onCancel,
+  onConfirm,
+}: {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}): React.ReactElement {
+  const mode = useHarnessMode();
+  return (
+    <Modal title={title} onClose={onCancel} width={420} data-id="code-confirm-modal">
+      <div style={{ ...themeVars(mode), fontFamily: SANS, color: v('text'), display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ lineHeight: 1.45 }}>{body}</div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <Button data-id="code-confirm-cancel" variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button data-id="code-confirm-yes" variant="error" onClick={onConfirm}>
+            {confirmLabel}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+const pill = (on: boolean): React.CSSProperties => ({
+  height: 30,
+  padding: '0 12px',
+  borderRadius: 15,
+  border: `1px solid ${on ? v('accent') : v('line')}`,
+  background: on ? v('accentSoft') : v('surface'),
+  color: on ? v('accent') : v('text'),
+  fontSize: 13,
+  fontWeight: 500,
+  display: 'flex',
+  alignItems: 'center',
+  whiteSpace: 'nowrap',
+});
+
+export function CodeView({
+  cwd,
+  assets,
+  readOnly,
+  compact,
+  onAsk,
+}: {
+  cwd: string;
+  assets: Asset[];
+  /** Watch mode: the session runs in a terminal, so the files are read-only here. */
+  readOnly: boolean;
+  compact: boolean;
+  /** Receives the finished prompt; the page switches to Chat and fills the composer. */
+  onAsk: (prompt: string) => void;
+}): React.ReactElement {
+  const mode = useHarnessMode();
+  const router = useRouter();
+  const popupFor = useOpenFilePopup(cwd);
+  const [scope, setScope] = React.useState<'changed' | 'all'>('changed');
+  const [selected, setSelected] = React.useState<string | null>(null);
+  const [loaded, setLoaded] = React.useState<Loaded>({ kind: 'loading' });
+  const [edit, setEdit] = React.useState(false);
+  const [dirty, setDirty] = React.useState<string | null>(null);
+  const [listOpen, setListOpen] = React.useState(true);
+  const [sel, setSel] = React.useState<CmSelection | null>(null);
+  const [dismissed, setDismissed] = React.useState('');
+  const [question, setQuestion] = React.useState('');
+  const [saveError, setSaveError] = React.useState<string | null>(null);
+  const editorRef = React.useRef<CmEditorHandle>(null);
+  const paneRef = React.useRef<HTMLDivElement>(null);
+
+  const changed = React.useMemo(() => assets.filter((a) => isInside(a.path, cwd)), [assets, cwd]);
+  const hasDirty = dirty !== null && loaded.kind === 'text' && dirty !== loaded.text;
+
+  const reload = React.useCallback(async (path: string): Promise<void> => {
+    const r = await loadCodeFile(path);
+    setLoaded(r);
+    setDirty(null);
+  }, []);
+
+  React.useEffect(() => {
+    if (selected === null) return;
+    let alive = true;
+    setLoaded({ kind: 'loading' });
+    setDirty(null);
+    setSel(null);
+    setSaveError(null);
+    void loadCodeFile(selected).then((r) => {
+      if (alive) setLoaded(r);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [selected]);
+
+  // Claude edits files while this is open: a clean buffer follows the disk.
+  React.useEffect(() => {
+    if (selected === null || loaded.kind !== 'text' || hasDirty) return;
+    const mtime = loaded.mtime;
+    const id = setInterval(() => {
+      void native.fs
+        .stat(selected)
+        .then((s) => {
+          if (s.mtimeMs !== mtime) void reload(selected);
+        })
+        .catch(() => undefined);
+    }, 2000);
+    return () => {
+      clearInterval(id);
+    };
+  }, [selected, loaded, hasDirty, reload]);
+
+  const choose = (abs: string): void => {
+    if (!isInside(abs, cwd) || abs === selected) {
+      if (compact) setListOpen(false);
+      return;
+    }
+    const go = (): void => {
+      setEdit(false);
+      setSelected(abs);
+      if (compact) setListOpen(false);
+    };
+    if (!hasDirty) {
+      go();
+      return;
+    }
+    const popup = router.openPopup(
+      <ConfirmPopup
+        title="Discard your changes?"
+        body="This file has changes you have not saved. Opening another file drops them."
+        confirmLabel="Discard"
+        onCancel={() => {
+          popup.hide();
+        }}
+        onConfirm={() => {
+          popup.hide();
+          go();
+        }}
+      />,
+      { mode: 'transient' },
+    );
+  };
+
+  const write = async (path: string, text: string): Promise<void> => {
+    try {
+      await native.fs.writeFile(path, text);
+      const st = await native.fs.stat(path);
+      setLoaded({ kind: 'text', text, mtime: st.mtimeMs });
+      setDirty(null);
+      setSaveError(null);
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const save = async (): Promise<void> => {
+    if (selected === null || loaded.kind !== 'text' || dirty === null || !hasDirty) return;
+    const path = selected;
+    const text = dirty;
+    let diskMtime: number | null = null;
+    try {
+      diskMtime = (await native.fs.stat(path)).mtimeMs;
+    } catch {
+      diskMtime = null;
+    }
+    if (diskMtime !== null && diskMtime !== loaded.mtime) {
+      const popup = router.openPopup(
+        <ConfirmPopup
+          title="This file changed on disk"
+          body="Claude or another program changed this file after you opened it. Saving replaces those changes with yours."
+          confirmLabel="Overwrite"
+          onCancel={() => {
+            popup.hide();
+          }}
+          onConfirm={() => {
+            popup.hide();
+            void write(path, text);
+          }}
+        />,
+        { mode: 'transient' },
+      );
+      return;
+    }
+    await write(path, text);
+  };
+
+  const ask = (q: string): void => {
+    if (sel === null || selected === null) return;
+    onAsk(selectionPrompt(selected, sel.startLine, sel.endLine, sel.text, q, cwd));
+    setQuestion('');
+  };
+
+  const selKey = sel === null ? '' : `${selected ?? ''}:${sel.startLine}-${sel.endLine}:${sel.text.length}`;
+  const barVisible = sel !== null && dismissed !== selKey && loaded.kind === 'text';
+
+  // Selecting again after a clear brings the bar back, even for the same lines.
+  React.useEffect(() => {
+    if (sel === null) setDismissed('');
+  }, [sel]);
+
+  // Esc hides the bar wherever focus is (a read-only editor never takes focus).
+  React.useEffect(() => {
+    if (!barVisible) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setDismissed(selKey);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [barVisible, selKey]);
+
+  const barStyle = ((): React.CSSProperties => {
+    const pane = paneRef.current?.getBoundingClientRect();
+    if (sel === null || !pane) return { display: 'none' };
+    const width = Math.min(460, pane.width - 16);
+    const left = Math.max(8, Math.min(sel.left - pane.left, pane.width - width - 8));
+    const below = sel.bottom - pane.top + BAR_GAP;
+    const above = sel.top - pane.top - BAR_H - BAR_GAP;
+    const top = below + BAR_H <= pane.height ? below : above >= 0 ? above : Math.max(0, pane.height - BAR_H - 8);
+    return { position: 'absolute', top, left, width };
+  })();
+
+  const showList = !compact || listOpen;
+  const showEditor = !compact || !listOpen;
+  const current = selected === null ? null : relTo(selected, cwd);
+
+  const list = (
+    <div
+      data-id="code-files"
+      style={{
+        width: compact ? '100%' : 270,
+        flexShrink: 0,
+        borderRight: compact ? 'none' : `1px solid ${v('line')}`,
+        display: 'flex',
+        flexDirection: 'column',
+        minHeight: 0,
+        background: v('surface'),
+      }}
+    >
+      <div style={{ display: 'flex', gap: 6, padding: 10, borderBottom: `1px solid ${v('line')}` }}>
+        <Pressable
+          data-id="code-scope-changed"
+          onPress={() => {
+            setScope('changed');
+          }}
+          style={pill(scope === 'changed')}
+        >
+          Changed in this session
+        </Pressable>
+        <Pressable
+          data-id="code-scope-all"
+          onPress={() => {
+            setScope('all');
+          }}
+          style={pill(scope === 'all')}
+        >
+          All files
+        </Pressable>
+      </div>
+      <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+        {scope === 'changed' ? (
+          changed.length === 0 ? (
+            <div data-id="code-files-empty" style={{ padding: 14, color: v('muted'), fontSize: 13.5, lineHeight: 1.45 }}>
+              Nothing has changed yet. Switch to All files to read the project.
+            </div>
+          ) : (
+            changed.map((a) => (
+              <Pressable
+                key={a.path}
+                data-id={`code-file-${a.path}`}
+                aria-label={`Open ${relTo(a.path, cwd)}`}
+                onPress={() => {
+                  choose(a.path);
+                }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  minHeight: 36,
+                  padding: '0 12px',
+                  fontFamily: MONO,
+                  fontSize: 12.5,
+                  background: selected === a.path ? v('accentSoft') : 'transparent',
+                  color: selected === a.path ? v('accent') : v('text'),
+                }}
+              >
+                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{relTo(a.path, cwd)}</span>
+                <span style={{ fontSize: 11, color: a.change === 'new' ? v('ok') : v('muted') }}>{a.change === 'new' ? 'new' : 'edited'}</span>
+              </Pressable>
+            ))
+          )
+        ) : (
+          <CodeTree root={cwd} selected={selected} onPick={choose} />
+        )}
+      </div>
+    </div>
+  );
+
+  const blockedText = (reason: 'binary' | 'large' | 'unreadable'): string =>
+    reason === 'binary' ? 'It is not a text file.' : reason === 'large' ? 'It is over 2 MB.' : 'It could not be read.';
+
+  const editorPane = (
+    <div data-id="code-editor-pane" style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', borderBottom: `1px solid ${v('line')}`, minHeight: 28 }}>
+        {compact && (
+          <Button
+            data-id="code-files-toggle"
+            variant="ghost"
+            onClick={() => {
+              setListOpen(true);
+            }}
+          >
+            Files
+          </Button>
+        )}
+        <span data-id="code-path" style={{ flex: 1, minWidth: 0, fontFamily: MONO, fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {current ?? ''}
+          {hasDirty && (
+            <span data-id="code-dirty" title="Unsaved changes" style={{ color: v('accent'), marginLeft: 6 }}>
+              ●
+            </span>
+          )}
+        </span>
+        {selected !== null && loaded.kind === 'text' && !readOnly && (
+          <div style={{ display: 'flex', gap: 4 }}>
+            <Pressable
+              data-id="code-mode-read"
+              onPress={() => {
+                setEdit(false);
+                setSel(null);
+              }}
+              style={pill(!edit)}
+            >
+              Read
+            </Pressable>
+            <Pressable
+              data-id="code-mode-edit"
+              onPress={() => {
+                setEdit(true);
+                setSel(null);
+              }}
+              style={pill(edit)}
+            >
+              Edit
+            </Pressable>
+          </div>
+        )}
+        {edit && hasDirty && (
+          <Button
+            data-id="code-save"
+            onClick={() => {
+              void save();
+            }}
+          >
+            Save
+          </Button>
+        )}
+      </div>
+      {saveError !== null && (
+        <div data-id="code-save-error" style={{ padding: '6px 12px', color: v('del'), fontSize: 13 }}>
+          {saveError}
+        </div>
+      )}
+      {selected === null && (
+        <div data-id="code-empty" style={{ padding: 24, color: v('muted'), fontSize: 14 }}>
+          Pick a file to read it. Select some lines to ask Claude about them.
+        </div>
+      )}
+      {selected !== null && loaded.kind === 'loading' && (
+        <div data-id="code-loading" style={{ padding: 24, color: v('muted'), fontSize: 14 }}>
+          Loading...
+        </div>
+      )}
+      {selected !== null && loaded.kind === 'blocked' && (
+        <div data-id="code-cant-show" style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'flex-start' }}>
+          <div style={{ fontSize: 15, fontWeight: 600 }}>Can't show this file here</div>
+          <div style={{ color: v('muted'), fontSize: 13.5 }}>{blockedText(loaded.reason)}</div>
+          <Button
+            data-id="code-open-in-studio"
+            variant="secondary"
+            onClick={() => {
+              void openInStudioTab(selected).then((r) => {
+                if (r === 'unsupported') popupFor(selected);
+              });
+            }}
+          >
+            Open in Studio
+          </Button>
+        </div>
+      )}
+      {selected !== null && loaded.kind === 'text' && (
+        <div
+          ref={paneRef}
+          data-id="code-editor-host"
+          style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', fontSize: 13 }}
+        >
+          <CodeMirrorFileEditor
+            key={`${selected}:${edit ? 'edit' : 'read'}`}
+            ref={editorRef}
+            path={selected}
+            value={dirty ?? loaded.text}
+            readOnly={readOnly || !edit}
+            onChange={(next) => {
+              setDirty(next);
+            }}
+            onSave={() => {
+              void save();
+            }}
+            onDefinition={() => undefined}
+            onImplementation={() => undefined}
+            onReferences={() => undefined}
+            hoverAt={() => Promise.resolve(null)}
+            onSelectionChange={setSel}
+          />
+          {barVisible && (
+            <div
+              data-id="selection-bar"
+              style={{
+                ...barStyle,
+                height: BAR_H,
+                boxSizing: 'border-box',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '0 8px',
+                background: v('surface'),
+                border: `1px solid ${v('line')}`,
+                borderRadius: 12,
+                boxShadow: 'var(--h-shadow)',
+                zIndex: 5,
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && question.trim() !== '') ask(question.trim());
+              }}
+            >
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <Input data-id="selection-input" placeholder="Ask about these lines" value={question} onChange={setQuestion} />
+              </div>
+              <Button
+                data-id="selection-explain"
+                variant="secondary"
+                onClick={() => {
+                  ask('Explain this code.');
+                }}
+              >
+                Explain
+              </Button>
+              <Button
+                data-id="selection-ask"
+                disabled={question.trim() === ''}
+                onClick={() => {
+                  ask(question.trim());
+                }}
+              >
+                Ask
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div data-id="code-view" style={{ ...themeVars(mode), flex: 1, minHeight: 0, display: 'flex', color: v('text'), fontFamily: SANS }}>
+      {showList && list}
+      {showEditor && editorPane}
+    </div>
+  );
+}

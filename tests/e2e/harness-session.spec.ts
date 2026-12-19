@@ -49,9 +49,11 @@ const DIFF = [
   '',
 ].join('\n');
 
+const CODE = ['export function dedupe(leads) {', '  const seen = new Set();', '  return leads.filter((l) => !seen.has(l.phone));', '}', ''].join('\n');
+
 async function installScriptedNative(page: Page): Promise<void> {
   await page.addInitScript(
-    ([snapshot, taskId, sid, watchRow, diffText]) => {
+    ([snapshot, taskId, sid, watchRow, diffText, codeText]) => {
       const w = window as unknown as Record<string, unknown>;
       w['__AUTH_TOKEN__'] = 'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
       const calls: { channel: string; payload: unknown }[] = [];
@@ -76,7 +78,14 @@ async function installScriptedNative(page: Page): Promise<void> {
         invoke: (channel: string, payload: { id?: string; method?: string; payload?: { approvalId?: string } }) => {
           calls.push({ channel, payload });
           if (channel === 'permissions.query') return Promise.resolve({ granted: { fs: 'granted', process: 'granted', terminal: 'granted' } });
-          if (channel === 'fs.stat') return Promise.resolve({ size: 1, isDirectory: false, isFile: true, mtimeMs: 1 });
+          if (channel === 'fs.readFileBytes') {
+            const path = (payload as unknown as { path: string }).path;
+            // metaWebhook.ts stands in for a binary file; everything else is a small source file.
+            if (path.endsWith('metaWebhook.ts')) return Promise.resolve({ data: 'ab\u0000cd' });
+            return Promise.resolve({ data: codeText });
+          }
+          if (channel === 'fs.readdir') return Promise.resolve({ entries: [{ name: 'server', isDirectory: true }, { name: 'README.md', isDirectory: false }] });
+          if (channel === 'fs.stat') return Promise.resolve({ size: 1, isDirectory: false, isFile: true, mtimeMs: Number(sessionStorage.getItem('mtime') ?? '1') });
           if (channel === 'task.enum') return Promise.resolve({ tasks: started() });
           if (channel === 'task.stop') {
             sessionStorage.setItem('tasks', JSON.stringify(started().filter((t) => t.id !== payload.id)));
@@ -124,7 +133,7 @@ async function installScriptedNative(page: Page): Promise<void> {
         },
       };
     },
-    [SNAPSHOT, TASK, SID, WATCH_ROW, DIFF] as const,
+    [SNAPSHOT, TASK, SID, WATCH_ROW, DIFF, CODE] as const,
   );
 }
 
@@ -353,4 +362,113 @@ test('clicking a link in history does not move the chat list', async ({ page }) 
   await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
   await expect(page.locator('[data-id="file-preview-popup"]')).toBeVisible();
   expect(await list.evaluate((el) => el.scrollTop)).toBe(reading);
+});
+
+test('Code view: pick a changed file, select lines, Explain fills the composer in Chat (desktop and phone)', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await page.getByText('Code', { exact: true }).first().click();
+  await expect(page.locator('[data-id="code-view"]')).toBeVisible();
+  await expect(page.locator('[data-id="code-scope-changed"]')).toBeVisible();
+  await page.locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`).click();
+  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('const seen = new Set();');
+  await expect(page.locator('[data-id="code-mode-edit"]')).toBeVisible();
+  await expect(page.locator('[data-id="selection-bar"]')).toHaveCount(0);
+  await page.waitForTimeout(600); // tab indicator animation
+  await expectClean(page);
+
+  // Select lines 2-3 by dragging, as a user would (Read mode is not editable, so no keyboard caret).
+  const dragLines = async (): Promise<void> => {
+    const l2 = (await page.locator('[data-id="code-editor"] .cm-line').nth(1).boundingBox())!;
+    const l3 = (await page.locator('[data-id="code-editor"] .cm-line').nth(2).boundingBox())!;
+    await page.mouse.move(l2.x + 2, l2.y + l2.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(l3.x + l3.width - 2, l3.y + l3.height / 2, { steps: 6 });
+    await page.mouse.up();
+  };
+  await dragLines();
+  const bar = page.locator('[data-id="selection-bar"]');
+  await expect(bar).toBeVisible();
+  await expect(page.locator('[data-id="selection-ask"]')).toBeDisabled();
+  // The bar does not cover the selected lines.
+  const barBox = await bar.boundingBox();
+  const lastSel = await page.locator('[data-id="code-editor"] .cm-line').nth(2).boundingBox();
+  expect(barBox!.y).toBeGreaterThanOrEqual(lastSel!.y + lastSel!.height - 1);
+  // The bar floats over the editor pane on purpose, so overlap is allowed for this check only.
+  await expectClean(page, { allowOverlaps: true });
+
+  await page.keyboard.press('Escape');
+  await expect(bar).toHaveCount(0);
+  await dragLines();
+  await expect(bar).toBeVisible();
+
+  await page.locator('[data-id="selection-explain"]').click();
+  await expect(page.locator('[data-id="composer-input"]')).toHaveValue(
+    ['About server/leads/dedupe.ts lines 2-3:', '```typescript', '  const seen = new Set();', '  return leads.filter((l) => !seen.has(l.phone));', '```', 'Explain this code.'].join('\n'),
+  );
+
+  // Phone: the list and the editor take turns, and the bar fits.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setDevice(page, 'ios');
+  await page.getByText('Code', { exact: true }).first().click();
+  await expect(page.locator('[data-id="code-files"]')).toBeVisible();
+  await page.waitForTimeout(600);
+  await expectClean(page);
+  await page.locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`).click();
+  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('const seen');
+  const first = (await page.locator('[data-id="code-editor"] .cm-line').first().boundingBox())!;
+  await page.mouse.move(first.x + 2, first.y + first.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(first.x + first.width - 2, first.y + first.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.locator('[data-id="selection-bar"]')).toBeVisible();
+  await expectClean(page, { allowOverlaps: true });
+});
+
+test('Code view: a binary file says it cannot be shown, All files lists the tree, watch mode has no Edit', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await page.getByText('Code', { exact: true }).first().click();
+  await page.locator(`[data-id="code-file-${CWD}/server/leads/metaWebhook.ts"]`).click();
+  await expect(page.locator('[data-id="code-cant-show"]')).toContainText("Can't show this file here");
+  await expect(page.locator('[data-id="code-open-in-studio"]')).toBeVisible();
+  await page.locator('[data-id="code-scope-all"]').click();
+  await expect(page.locator(`[data-id="code-tree-dir-${CWD}/server"]`)).toBeVisible();
+  await page.locator(`[data-id="code-tree-file-${CWD}/README.md"]`).click();
+  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('const seen');
+
+  await page.goto(`/s/term-3?cwd=${encodeURIComponent('/w/ugly-studio')}`);
+  await expect(page.locator('[data-id="composer-watch-only"]')).toBeVisible();
+  await page.getByText('Code', { exact: true }).first().click();
+  await page.locator('[data-id="code-scope-all"]').click();
+  await page.locator('[data-id="code-tree-file-/w/ugly-studio/README.md"]').click();
+  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('const seen');
+  await expect(page.locator('[data-id="code-mode-edit"]')).toHaveCount(0);
+});
+
+test('Code view: Edit saves, and a file changed on disk asks before it is overwritten', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await page.getByText('Code', { exact: true }).first().click();
+  await page.locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`).click();
+  await expect(page.locator('[data-id="code-editor"] .cm-content')).toContainText('const seen');
+  await page.locator('[data-id="code-mode-edit"]').click();
+  await page.locator('[data-id="code-editor"] .cm-content').click();
+  await page.keyboard.type('// mine\n');
+  await expect(page.locator('[data-id="code-dirty"]')).toBeVisible();
+  const writes = async (): Promise<number> => (await callsOf(page)).filter((c) => c.channel === 'fs.writeFile').length;
+
+  // The file changes on disk (Claude edited it) after it was opened: ask first.
+  await page.evaluate(() => sessionStorage.setItem('mtime', '2'));
+  await page.locator('[data-id="code-save"]').click();
+  await expect(page.locator('[data-id="code-confirm-modal"]')).toContainText('changed on disk');
+  expect(await writes()).toBe(0);
+  await page.locator('[data-id="code-confirm-cancel"]').click();
+  expect(await writes()).toBe(0);
+  await expect(page.locator('[data-id="code-dirty"]')).toBeVisible();
+
+  await page.locator('[data-id="code-save"]').click();
+  await page.locator('[data-id="code-confirm-yes"]').click();
+  await expect(page.locator('[data-id="code-dirty"]')).toHaveCount(0);
+  expect(await writes()).toBe(1);
 });

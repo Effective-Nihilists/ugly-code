@@ -25,6 +25,19 @@ import { languageForPath, type CmLanguage, type EditorPos } from './editorLsp';
 
 export interface CmEditorHandle {
   revealLine(line1: number): void;
+  /** Select whole lines (1-indexed, inclusive) and scroll them into view. */
+  selectLines(startLine1: number, endLine1: number): void;
+}
+
+/** A non-empty selection: its 1-indexed inclusive line range, its text, and where it sits
+ *  on screen (viewport coordinates: top of the first line, bottom of the last). */
+export interface CmSelection {
+  startLine: number;
+  endLine: number;
+  text: string;
+  top: number;
+  bottom: number;
+  left: number;
 }
 
 interface Props {
@@ -37,6 +50,8 @@ interface Props {
   onReferences(pos: EditorPos): void;
   hoverAt(pos: EditorPos): Promise<string | null>;
   readOnly?: boolean;
+  /** Called with the selection when it changes, scrolls or resizes; null when empty. */
+  onSelectionChange?: (sel: CmSelection | null) => void;
 }
 
 function langExt(lang: CmLanguage | null) {
@@ -87,9 +102,46 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, Props>(
           });
           v.focus();
         },
+        selectLines(startLine1: number, endLine1: number) {
+          const v = viewRef.current;
+          if (!v) return;
+          const last = v.state.doc.lines;
+          const a = v.state.doc.line(Math.max(1, Math.min(startLine1, last)));
+          const b = v.state.doc.line(Math.max(1, Math.min(endLine1, last)));
+          v.dispatch({
+            selection: { anchor: a.from, head: b.to },
+            effects: EditorView.scrollIntoView(a.from, { y: 'nearest' }),
+          });
+        },
       }),
       [],
     );
+
+    const reportSelection = (v: EditorView): void => {
+      const report = cb.current.onSelectionChange;
+      if (report === undefined) return;
+      const { from, to } = v.state.selection.main;
+      if (from === to) {
+        report(null);
+        return;
+      }
+      // A selection that ends at the very start of a line does not include that line.
+      const endPos = to > from && v.state.doc.lineAt(to).from === to ? to - 1 : to;
+      const a = v.coordsAtPos(from);
+      const b = v.coordsAtPos(endPos, -1) ?? v.coordsAtPos(endPos);
+      if (!a || !b) {
+        report(null);
+        return;
+      }
+      report({
+        startLine: v.state.doc.lineAt(from).number,
+        endLine: v.state.doc.lineAt(endPos).number,
+        text: v.state.sliceDoc(from, endPos),
+        top: a.top,
+        bottom: b.bottom,
+        left: Math.min(a.left, b.left),
+      });
+    };
 
     // Build the view once per file (path change) — value updates dispatched below.
     useEffect(() => {
@@ -159,6 +211,12 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, Props>(
           EditorView.editable.of(!props.readOnly),
           EditorView.updateListener.of((u) => {
             if (u.docChanged) cb.current.onChange(u.state.doc.toString());
+            if (u.selectionSet || u.docChanged || u.viewportChanged || u.geometryChanged) reportSelection(u.view);
+          }),
+          EditorView.domEventHandlers({
+            scroll: (_e, v) => {
+              reportSelection(v);
+            },
           }),
         ],
       });
