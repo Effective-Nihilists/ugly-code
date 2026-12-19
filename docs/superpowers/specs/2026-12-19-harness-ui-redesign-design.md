@@ -248,8 +248,10 @@ composer autocompletes slash commands and skills from the SDK init list.
 
 ## Open questions
 
-1. **Budget numbers.** Where do Claude's 5-hour and weekly percentages come from in
-   SDK mode? Codex reports rate limits in its events; Claude's source is unknown.
+1. **Budget numbers.** Answered 2026-12-19: the Agent SDK (0.3.353) emits
+   `rate_limit_event` with `five_hour` / `seven_day` utilization and reset time, and
+   has an experimental `Query.usage_...` method with the same windows. Use the event.
+   Codex reports rate limits in its own events.
 2. **Phone relay.** Does Studio's cross-device relay work from a plain mobile
    browser, or only from the Studio mobile app?
 3. **Forks for Codex.** Does `codex app-server` support forking a thread? If not,
