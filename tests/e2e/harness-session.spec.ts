@@ -215,6 +215,9 @@ test('file links render in chat and the assets rail lists the asset (desktop and
   await expect(page.locator('[data-id="assistant-a3"] [data-id^="file-link-"]')).toHaveCount(0);
 
   // Hover a tool-row link (inside an overflow:hidden row): the card shows and stays on screen.
+  // Wait for the late streamed item first so the list is done moving under the pointer.
+  await expect(page.locator('[data-id="assistant-a2"]')).toBeVisible();
+  await page.waitForTimeout(500);
   await page.locator(`[data-id="tool-t1"] [data-id="file-link-open-${abs}"]`).hover();
   const card = page.locator('[data-id="file-hover-preview"]');
   await expect(card).toBeVisible();
@@ -228,11 +231,7 @@ test('file links render in chat and the assets rail lists the asset (desktop and
   await page.mouse.move(5, 5);
   await expect(card).toHaveCount(0);
 
-  // Click opens the popup with a preview. Settle the chat at its bottom first: the chat
-  // list re-sticks to the bottom on the next render, which would move the row under the pointer.
-  await page.locator('[data-id="chat-list"]').evaluate((el) => {
-    el.scrollTop = el.scrollHeight;
-  });
+  // Click opens the popup with a preview.
   await page.locator(`[data-id="tool-t1"] [data-id="file-link-open-${abs}"]`).click();
   await expect(page.locator('[data-id="file-preview-popup"]')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -246,4 +245,45 @@ test('file links render in chat and the assets rail lists the asset (desktop and
   await expectClean(page);
   await button.click();
   await expect(page.locator('[data-id="assets-popup"]').locator(`[data-id="asset-${abs}"]`)).toBeVisible();
+});
+
+test('clicking a link in history does not move the chat list', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  const abs = `${CWD}/server/leads/dedupe.ts`;
+  const list = page.locator('[data-id="chat-list"]');
+  const link = page.locator(`[data-id="tool-t1"] [data-id="file-link-open-${abs}"]`);
+  await expect(link).toBeVisible();
+  await expect(page.locator('[data-id="assistant-a2"]')).toBeVisible();
+  await page.waitForTimeout(500);
+  // Before the fix the list sat above its bottom with a stale "stuck" flag, and the first
+  // press re-fired the size callback and jumped it (the click then missed its row).
+  const before = await list.evaluate((el) => el.scrollTop);
+  await link.click();
+  await expect(page.locator('[data-id="file-preview-popup"]')).toBeVisible();
+  expect(await list.evaluate((el) => el.scrollTop)).toBe(before);
+
+  // Same for a manual scroll up: reading history, then clicking, leaves the list alone.
+  // A short window makes the content clearly taller than the view (more than 80 px above the bottom).
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1280, height: 360 });
+  await expect.poll(() => list.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(200);
+  await list.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(0);
+  // Put the row near the top of the list ourselves and click by coordinates, so
+  // Playwright's own scroll-into-view retries cannot move the list.
+  await link.evaluate((n) => {
+    const l = document.querySelector('[data-id="chat-list"]');
+    if (l !== null) l.scrollTop += n.getBoundingClientRect().top - l.getBoundingClientRect().top - 20;
+  });
+  await page.waitForTimeout(300);
+  const reading = await list.evaluate((el) => el.scrollTop);
+  expect(reading).toBeGreaterThan(0);
+  const box = await link.boundingBox();
+  expect(box).not.toBeNull();
+  await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+  await expect(page.locator('[data-id="file-preview-popup"]')).toBeVisible();
+  expect(await list.evaluate((el) => el.scrollTop)).toBe(reading);
 });

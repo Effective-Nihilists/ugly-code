@@ -11,6 +11,8 @@ import { MONO, v } from './theme';
 import { toolTarget, toolVerb } from './toolText';
 import { TurnEndRow } from './TurnEndRow';
 
+const STICK_PX = 80;
+
 type Tool = Extract<ChatItem, { kind: 'tool' }>;
 
 function ToolRow({ item, cwd }: { item: Tool; cwd: string }): React.ReactElement {
@@ -101,6 +103,29 @@ export function ChatList({
   }, [epoch]);
   const canUndo = !readOnly && snap.state !== 'running' && snap.state !== 'needs_you';
 
+  // Stable callbacks: FlatList re-subscribes (and re-fires the size callback) when they change.
+  const onLayout = React.useCallback((l: { height: number }) => {
+    layoutH.current = l.height;
+  }, []);
+  const onScroll = React.useCallback((offset: number) => {
+    stick.current = offset + layoutH.current >= sizeRef.current - STICK_PX;
+  }, []);
+  const onContentSizeChange = React.useCallback((size: number) => {
+    sizeRef.current = size;
+    // Follow new content only while the reader is at the bottom.
+    if (stick.current) listRef.current?.scrollTo(size);
+  }, []);
+
+  // Sending a message always jumps to the bottom.
+  const lastUserId = [...snap.items].reverse().find((i) => i.kind === 'user')?.id;
+  const seenUser = React.useRef(lastUserId);
+  React.useEffect(() => {
+    if (lastUserId === seenUser.current) return;
+    seenUser.current = lastUserId;
+    stick.current = true;
+    listRef.current?.scrollTo(sizeRef.current);
+  }, [lastUserId]);
+
   const bottom = (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 22, paddingTop: 22 }}>
       {snap.streamingText !== '' && (
@@ -131,16 +156,9 @@ export function ChatList({
       data={snap.items}
       keyExtractor={(it) => it.id}
       bottom={bottom}
-      onLayout={(l) => {
-        layoutH.current = l.height;
-      }}
-      onScroll={(offset) => {
-        stick.current = offset + layoutH.current >= sizeRef.current - 80;
-      }}
-      onContentSizeChange={(size) => {
-        sizeRef.current = size;
-        if (stick.current) listRef.current?.scrollTo(size);
-      }}
+      onLayout={onLayout}
+      onScroll={onScroll}
+      onContentSizeChange={onContentSizeChange}
       renderItem={({ item }) => (
         <div style={{ paddingTop: 22 }}>
           <ItemRow item={item} cwd={snap.cwd} inFlight={item.turn === runningTurn} epoch={epoch} canUndo={canUndo} onReview={onReview} onUndo={onUndo} />
