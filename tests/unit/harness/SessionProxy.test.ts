@@ -1,0 +1,235 @@
+import type { Options, PermissionResult, SDKMessage, SDKUserMessage, SessionMessage } from '@anthropic-ai/claude-agent-sdk';
+import { describe, expect, it, vi } from 'vitest';
+import { SessionProxy, type ProxyDeps, type QueryLike } from '../../../client/harness/proxy/SessionProxy';
+import type { ProxyEvent, ProxyState } from '../../../shared/harness/types';
+
+type CanUse = NonNullable<Options['canUseTool']>;
+
+function sdk(m: Record<string, unknown>): SDKMessage {
+  return { session_id: 's', uuid: 'u-' + Math.random().toString(36).slice(2), ...m } as unknown as SDKMessage;
+}
+const flush = () => new Promise<void>((r) => setTimeout(r, 0));
+
+function harness(opts: { resume?: boolean; history?: SessionMessage[]; ctx?: () => Promise<unknown> } = {}) {
+  const order: string[] = [];
+  const events: ProxyEvent[] = [];
+  const taskSnaps: { state: ProxyState; pending: number }[] = [];
+  const prompts: SDKUserMessage[] = [];
+  let options: Options | undefined;
+  const queue: SDKMessage[] = [];
+  let wake: (() => void) | undefined;
+  let fail: Error | undefined;
+  const query: QueryLike = {
+    interrupt: vi.fn(async () => undefined),
+    setModel: vi.fn(async () => undefined),
+    getContextUsage: (opts.ctx ?? (async () => ({ percentage: 42 }))) as QueryLike['getContextUsage'],
+    [Symbol.asyncIterator]() {
+      return {
+        async next(): Promise<IteratorResult<SDKMessage>> {
+          for (;;) {
+            if (fail) throw fail;
+            const m = queue.shift();
+            if (m) return { value: m, done: false };
+            await new Promise<void>((r) => (wake = r));
+          }
+        },
+      };
+    },
+  };
+  const deps: ProxyDeps = {
+    startQuery(prompt, o) {
+      options = o;
+      void (async () => {
+        for await (const m of prompt) {
+          order.push('push');
+          prompts.push(m);
+        }
+      })();
+      return query;
+    },
+    loadHistory: vi.fn(async () => opts.history ?? []),
+    snapshot: vi.fn(async (t: number) => void order.push(`snapshot:${t}`)),
+    restore: vi.fn(async () => undefined),
+    emit: (e) => events.push(e),
+    setTaskSnapshot: (s) => taskSnaps.push({ ...s }),
+    now: () => 1000,
+  };
+  const proxy = new SessionProxy(
+    { sessionId: 'sid', cwd: '/w', resume: opts.resume ?? false, claudePath: '/bin/claude' },
+    deps,
+  );
+  return {
+    proxy, deps, events, taskSnaps, prompts, order, query,
+    options: () => options as Options,
+    canUse: () => (options as Options).canUseTool as CanUse,
+    feed(m: SDKMessage) { queue.push(m); wake?.(); },
+    throwNow(e: Error) { fail = e; wake?.(); },
+  };
+}
+
+const sig = () => new AbortController().signal;
+
+describe('SessionProxy', () => {
+  it('resume loads history into the snapshot before the first send', async () => {
+    const history = [
+      { type: 'user', uuid: 'h1', session_id: 's', parent_tool_use_id: null, parent_agent_id: null, message: { role: 'user', content: 'old question' } },
+      { type: 'assistant', uuid: 'h2', session_id: 's', parent_tool_use_id: null, parent_agent_id: null, message: { role: 'assistant', content: [{ type: 'text', text: 'old answer' }] } },
+    ] as unknown as SessionMessage[];
+    const h = harness({ resume: true, history });
+    await h.proxy.start();
+    const snap = h.proxy.attach();
+    expect(snap.items.map((i) => i.kind)).toEqual(['user', 'assistant']);
+    expect(snap.turn).toBe(1);
+    expect(h.options().resume).toBe('sid');
+    expect(h.options().sessionId).toBeUndefined();
+    expect(h.options().settingSources).toEqual(['user', 'project', 'local']);
+    expect(h.options().pathToClaudeCodeExecutable).toBe('/bin/claude');
+  });
+
+  it('send snapshots turn n+1 before the message reaches the query', async () => {
+    const h = harness();
+    await h.proxy.start();
+    expect(h.options().sessionId).toBe('sid');
+    await h.proxy.send('hello');
+    await flush();
+    expect(h.order).toEqual(['snapshot:1', 'push']);
+    expect(h.prompts).toHaveLength(1);
+    const snap = h.proxy.attach();
+    expect(snap.turn).toBe(1);
+    expect(snap.items[0]).toMatchObject({ kind: 'user', text: 'hello', turn: 1 });
+  });
+
+  it('an echoed user message with the same uuid does not double-bump the turn', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('hello');
+    await flush();
+    const echoed = h.prompts[0] as SDKUserMessage;
+    h.feed(sdk({ type: 'user', uuid: echoed.uuid, message: echoed.message, parent_tool_use_id: null }));
+    await flush();
+    const snap = h.proxy.attach();
+    expect(snap.turn).toBe(1);
+    expect(snap.items.filter((i) => i.kind === 'user')).toHaveLength(1);
+  });
+
+  it('keeps a pending approval across detach and reattach', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const p = h.canUse()('Bash', { command: 'ls' }, { signal: sig(), toolUseID: 't1', suggestions: [] });
+    expect(h.proxy.attach().pending).toHaveLength(1);
+    expect(h.proxy.attach().pending[0]).toMatchObject({ id: 't1', toolName: 'Bash', canAlwaysAllow: false, askedAt: 1000 });
+    expect(h.proxy.attach().state).toBe('needs_you');
+    expect(h.proxy.answer('t1', { behavior: 'allow' })).toEqual({ ok: true });
+    const r = await p;
+    expect(r.behavior).toBe('allow');
+    expect(h.proxy.attach().pending).toHaveLength(0);
+    expect(h.proxy.attach().state).toBe('running');
+  });
+
+  it('first answer wins', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const p = h.canUse()('Bash', {}, { signal: sig(), toolUseID: 't1' });
+    expect(h.proxy.answer('t1', { behavior: 'deny', message: 'no' })).toEqual({ ok: true });
+    expect(h.proxy.answer('t1', { behavior: 'allow' })).toEqual({ ok: false });
+    expect(((await p) as PermissionResult).behavior).toBe('deny');
+  });
+
+  it('deny passes message through', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const p = h.canUse()('Bash', {}, { signal: sig(), toolUseID: 't1' });
+    h.proxy.answer('t1', { behavior: 'deny', message: 'not today' });
+    expect(await p).toMatchObject({ behavior: 'deny', message: 'not today' });
+  });
+
+  it('always allow returns updatedPermissions from suggestions', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const suggestions = [{ type: 'addRules', rules: [{ toolName: 'Bash' }], behavior: 'allow', destination: 'session' }] as never;
+    const input = { command: 'ls' };
+    const p = h.canUse()('Bash', input, { signal: sig(), toolUseID: 't1', suggestions });
+    expect(h.proxy.attach().pending[0]?.canAlwaysAllow).toBe(true);
+    h.proxy.answer('t1', { behavior: 'allow', always: true });
+    expect(await p).toEqual({ behavior: 'allow', updatedInput: input, updatedPermissions: suggestions });
+  });
+
+  it('aborting while pending denies with Cancelled and clears the approval', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const ac = new AbortController();
+    const p = h.canUse()('Bash', {}, { signal: ac.signal, toolUseID: 't1' });
+    expect(h.proxy.attach().state).toBe('needs_you');
+    ac.abort();
+    expect(await p).toMatchObject({ behavior: 'deny', message: 'Cancelled' });
+    expect(h.proxy.attach().pending).toHaveLength(0);
+    expect(h.proxy.answer('t1', { behavior: 'allow' })).toEqual({ ok: false });
+    expect(h.events.filter((e) => e.type === 'pending')).toHaveLength(2);
+  });
+
+  it('state goes running on send, idle on result, error when the iterator throws', async () => {
+    const h = harness();
+    await h.proxy.start();
+    expect(h.proxy.attach().state).toBe('idle');
+    await h.proxy.send('go');
+    expect(h.proxy.attach().state).toBe('running');
+    h.feed(sdk({ type: 'result', subtype: 'success', is_error: false, result: 'ok', total_cost_usd: 0.01 }));
+    await flush();
+    expect(h.proxy.attach().state).toBe('idle');
+    h.throwNow(new Error('boom'));
+    await flush();
+    const snap = h.proxy.attach();
+    expect(snap.state).toBe('error');
+    expect(snap.error).toContain('boom');
+    expect(h.events).toContainEqual({ type: 'state', state: 'error', error: 'boom' });
+    await expect(h.proxy.send('again')).rejects.toThrow(/error/i);
+    expect(h.taskSnaps.at(-1)).toEqual({ state: 'error', pending: 0 });
+  });
+
+  it('usage merges rate_limit events and context percentage after each result', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('go');
+    h.feed(sdk({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', utilization: 0.3, resetsAt: 5 } }));
+    h.feed(sdk({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'seven_day', utilization: 0.5 } }));
+    h.feed(sdk({ type: 'result', subtype: 'success', is_error: false, result: 'ok' }));
+    await flush();
+    await flush();
+    const u = h.proxy.attach().usage;
+    expect(u.fiveHourPct).toBe(30);
+    expect(u.weekPct).toBe(50);
+    expect(u.contextPct).toBe(42);
+  });
+
+  it('a getContextUsage failure is ignored', async () => {
+    const h = harness({ ctx: async () => { throw new Error('nope'); } });
+    await h.proxy.start();
+    await h.proxy.send('go');
+    h.feed(sdk({ type: 'result', subtype: 'success', is_error: false, result: 'ok' }));
+    await flush();
+    await flush();
+    expect(h.proxy.attach().state).toBe('idle');
+  });
+
+  it('undoTurn restores, but refuses while running or needs_you', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.undoTurn(1);
+    expect(h.deps.restore).toHaveBeenCalledWith(1);
+    await h.proxy.send('go');
+    await expect(h.proxy.undoTurn(1)).rejects.toThrow();
+  });
+
+  it('attach returns a copy', async () => {
+    const h = harness();
+    await h.proxy.start();
+    void h.canUse()('Bash', {}, { signal: sig(), toolUseID: 't1' });
+    const a = h.proxy.attach();
+    a.pending.length = 0;
+    a.items.push({ kind: 'user', id: 'x', turn: 9, text: 'x' });
+    a.usage.contextPct = 99;
+    expect(h.proxy.attach().pending).toHaveLength(1);
+    expect(h.proxy.attach().items).toHaveLength(0);
+    expect(h.proxy.attach().usage.contextPct).toBeUndefined();
+  });
+});
