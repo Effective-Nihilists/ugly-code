@@ -28,6 +28,7 @@ const SNAPSHOT = {
   slashCommands: ['compact', 'clear', 'review'],
   model: 'opus',
   turn: 1,
+  queued: [],
 };
 
 const WATCH_ROW = { sessionId: 'term-3', harness: 'claude', title: 'Studio sync', cwd: '/w/ugly-studio', lastActive: Date.now(), diskBytes: 1000, status: 'watch_only' };
@@ -62,6 +63,7 @@ async function installScriptedNative(page: Page): Promise<void> {
       const emit = (e: unknown): void => {
         for (const cb of subs.get(`task.event:${taskId}`) ?? []) cb({ event: 'proxy', data: e });
       };
+      w['__emit'] = emit;
       const answered = (): boolean => sessionStorage.getItem('answered') === '1';
       const started = (): { id: string; status: string; entry: string; kind: string }[] => {
         const raw = sessionStorage.getItem('tasks');
@@ -124,6 +126,13 @@ async function installScriptedNative(page: Page): Promise<void> {
               const snap = { ...(snapshot as object), ...(answered() ? { pending: [], state: 'running' } : {}) };
               return Promise.resolve(snap);
             }
+            if (payload.method === 'undoPreview') {
+              return Promise.resolve({ turn: 1, files: [{ path: 'server/leads/dedupe.ts', action: 'restore', changedLater: true }, { path: 'notes.md', action: 'delete', changedLater: false }], skipped: [] });
+            }
+            if (payload.method === 'undoTurn') {
+              return Promise.resolve({ recoveryRef: 'refs/ugly-code/x/recovery-1', restored: ['server/leads/dedupe.ts'], deleted: ['notes.md'], skipped: [] });
+            }
+            if (payload.method === 'recoveries') return Promise.resolve([]);
             if (payload.method === 'answer') {
               sessionStorage.setItem('answered', '1');
               setTimeout(() => {
@@ -134,8 +143,12 @@ async function installScriptedNative(page: Page): Promise<void> {
             }
           }
           if (channel === 'task.call' && payload.id === 'harness-index') {
-            if (payload.method === 'list') return Promise.resolve([watchRow]);
+            if (payload.method === 'list') {
+              const maybe = sessionStorage.getItem('maybe') === '1';
+              return Promise.resolve([maybe ? { ...(watchRow as object), maybeTerminal: true } : watchRow]);
+            }
             if (payload.method === 'turns') return Promise.resolve([1]);
+            if (payload.method === 'changedSince') return Promise.resolve({ changes: null });
             if (payload.method === 'commits') return Promise.resolve([{ sha: 'abc1234def', subject: 'Earlier work', author: 'Ada', date: '2026-12-01T10:00:00+00:00' }]);
             if (payload.method === 'diff') return Promise.resolve({ diff: diffText });
             if (payload.method === 'history') {
@@ -226,8 +239,77 @@ test('Review opens the Changes view: files, line numbers, and Ask Claude to comm
   await expect(page.locator('[data-id="commit-row-abc1234"]')).toContainText('Earlier work');
   await page.locator('[data-id="scope-turn"]').click();
 
+  // Committing waits while Claude still needs an answer or is working.
+  await expect(page.locator('[data-id="commit-open"]')).toBeDisabled();
+  await expect(page.locator('[data-id="commit-wait"]')).toBeVisible();
+  await page.evaluate(() => {
+    const emit = (window as unknown as { __emit: (e: unknown) => void }).__emit;
+    emit({ type: 'pending', pending: [] });
+    emit({ type: 'state', state: 'idle' });
+  });
+  await expect(page.locator('[data-id="commit-open"]')).toBeEnabled();
+
   await page.locator('[data-id="ask-claude-commit"]').click();
   await expect(page.locator('[data-id="composer-input"]')).toHaveValue('Commit these changes with a clear message.');
+});
+
+function emitFromPage(page: Page, events: unknown[]): Promise<void> {
+  return page.evaluate((evs) => {
+    const emit = (window as unknown as { __emit: (e: unknown) => void }).__emit;
+    for (const e of evs) emit(e);
+  }, events);
+}
+
+test('AskUserQuestion shows the questions and sends the answers back', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await expect(page.locator('[data-id="approval-card-ap1"]')).toBeVisible();
+  const question = {
+    id: 'q1',
+    toolName: 'AskUserQuestion',
+    askedAt: Date.now(),
+    canAlwaysAllow: false,
+    input: { questions: [{ question: 'Which phone format?', header: 'Format', options: [{ label: 'E.164', description: 'Plus and country code' }, { label: 'Local', description: 'As typed' }], multiSelect: false }] },
+  };
+  await emitFromPage(page, [{ type: 'pending', pending: [question] }]);
+  const card = page.locator('[data-id="question-card-q1"]');
+  await expect(card).toContainText('Which phone format?');
+  await expect(card).not.toContainText('{');
+  await expect(page.locator('[data-id="question-submit"]')).toBeDisabled();
+  await page.locator('[data-id="question-0-option-E.164"]').click();
+  await page.locator('[data-id="question-submit"]').click();
+  await expect
+    .poll(async () => (await callsOf(page)).filter((c) => c.channel === 'task.call' && c.payload.method === 'answer').map((c) => c.payload.payload?.decision))
+    .toContainEqual({ behavior: 'allow', answers: { 'Which phone format?': 'E.164' } });
+});
+
+test('ExitPlanMode shows the whole plan, not 200 characters', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await expect(page.locator('[data-id="approval-card-ap1"]')).toBeVisible();
+  const plan = `# Plan\n\n${'Step one is long. '.repeat(30)}\n\nFINAL STEP: ship it.`;
+  await emitFromPage(page, [{ type: 'pending', pending: [{ id: 'p1', toolName: 'ExitPlanMode', askedAt: Date.now(), canAlwaysAllow: false, input: { plan } }] }]);
+  await expect(page.locator('[data-id="plan-text"]')).toContainText('FINAL STEP: ship it.');
+  await page.locator('[data-id="plan-deny"]').click();
+  await page.locator('[data-id="plan-deny-reason"] input, input[data-id="plan-deny-reason"]').first().fill('Add tests first');
+  await page.locator('[data-id="plan-deny-confirm"]').click();
+  await expect
+    .poll(async () => (await callsOf(page)).filter((c) => c.channel === 'task.call' && c.payload.method === 'answer').map((c) => c.payload.payload?.decision))
+    .toContainEqual({ behavior: 'deny', message: 'Add tests first' });
+});
+
+test('Undo lists the files it will touch, then tells Claude which ones', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await expect(page.locator('[data-id="undo-turn-1"]')).toBeDisabled();
+  await emitFromPage(page, [{ type: 'pending', pending: [] }, { type: 'state', state: 'idle' }]);
+  await page.locator('[data-id="undo-turn-1"]').click();
+  const modal = page.locator('[data-id="undo-turn-modal"]');
+  await expect(modal).toContainText('server/leads/dedupe.ts');
+  await expect(modal).toContainText('changed again after the turn');
+  await expect(modal).toContainText('notes.md');
+  await page.locator('[data-id="undo-turn-confirm"]').click();
+  await expect(page.locator('[data-id="composer-input"]')).toHaveValue(/I reverted turn 1\..*server\/leads\/dedupe\.ts, notes\.md/);
 });
 
 test('Changes view is clean on a phone', async ({ page }) => {
@@ -249,6 +331,23 @@ test('a watch-only session hides the commit buttons in Changes', async ({ page }
   await expect(page.locator('[data-id="changes-view"]')).toBeVisible();
   await expect(page.locator('[data-id="ask-claude-commit"]')).toHaveCount(0);
   await expect(page.locator('[data-id="commit-open"]')).toHaveCount(0);
+});
+
+test('a session that may be open in a terminal watches, and Take over asks first', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.addInitScript(() => {
+    sessionStorage.setItem('maybe', '1');
+  });
+  await page.goto(`/s/term-3?cwd=${encodeURIComponent('/w/ugly-studio')}`);
+  await expect(page.locator('[data-id="composer-watch-only"]')).toBeVisible();
+  await page.locator('[data-id="take-over-open"]').click();
+  await expect(page.locator('[data-id="take-over-modal"]')).toBeVisible();
+  const before = (await callsOf(page)).filter((c) => c.channel === 'task.start' && JSON.stringify(c.payload).includes('harness:claude:term-3'));
+  expect(before).toHaveLength(0);
+  await page.locator('[data-id="take-over-confirm"]').click();
+  await expect
+    .poll(async () => (await callsOf(page)).filter((c) => c.channel === 'task.start' && JSON.stringify(c.payload).includes('harness:claude:term-3')).length)
+    .toBeGreaterThan(0);
 });
 
 test('a watch-only session shows the transcript and no composer', async ({ page }) => {

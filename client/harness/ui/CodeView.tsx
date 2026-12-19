@@ -453,7 +453,7 @@ export function CodeView({
         </div>
       )}
       {diskChanged && hasDirty && (
-        <div data-id="code-disk-changed" style={{ padding: '6px 12px', color: v('warn'), background: v('warnSoft'), fontSize: 13 }}>
+        <div data-id="code-disk-changed" style={{ padding: '6px 12px', color: v('text'), background: v('accentSoft'), fontSize: 13 }}>
           This file changed on disk. Your edits are kept; saving asks before it replaces the new version.
         </div>
       )}

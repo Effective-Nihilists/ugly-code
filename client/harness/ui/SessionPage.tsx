@@ -1,8 +1,10 @@
-// The session page: composes header, chat, composer and the Code / Changes
-// placeholders. Route params are parsed with zod; the mode (live proxy vs
-// watch-only transcript) is resolved once on load.
+// The session page: composes header, chat, composer and the Code / Changes tabs.
+// Route params are parsed with zod; the mode (live proxy vs watch-only transcript)
+// is resolved once on load, and changes when a terminal takes the session, when
+// the user takes it over, or when the session is stopped and reopened.
 import React from 'react';
-import { Button } from 'ugly-app/client';
+import { repoName } from '../../../shared/harness/paths';
+import { Button, Modal } from 'ugly-app/client';
 import { z } from 'zod';
 import { useRouter } from '../../router';
 import { listSessionRowsFromTask } from '../index/indexClient';
@@ -14,7 +16,7 @@ import { CodeView } from './CodeView';
 import { Composer } from './Composer';
 import { openInTerminal } from './openInTerminal';
 import { SessionHeader, type SessionTab } from './SessionHeader';
-import { resolveSessionMode, type ResolvedMode } from './sessionMode';
+import { resolveSessionMode, shouldResume, type ResolvedMode } from './sessionMode';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 import { UndoConfirm } from './UndoConfirm';
 import { useSessionAssets } from './useSessionAssets';
@@ -25,10 +27,6 @@ const ParamsSchema = z.object({
   cwd: z.string().min(1).refine((s) => !s.includes('\0')),
   new: z.string().optional(),
 });
-
-function repoName(cwd: string): string {
-  return cwd.split('/').filter(Boolean).pop() ?? cwd;
-}
 
 function Shell({ children }: { children: React.ReactNode }): React.ReactElement {
   const mode = useHarnessMode();
@@ -100,34 +98,81 @@ function useIsPhone(): boolean {
   return phone;
 }
 
+function TakeOverConfirm({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }): React.ReactElement {
+  const mode = useHarnessMode();
+  return (
+    <Modal title="Take over this session?" onClose={onCancel} width={440} data-id="take-over-modal">
+      <div style={{ ...themeVars(mode), fontFamily: SANS, color: v('text'), display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ lineHeight: 1.45 }}>
+          A Claude Code process is running in this project folder, and it may have this session open. If it does, both would write the same conversation. Quit it in the terminal first, or continue only if you are sure it is a different session.
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <Button data-id="take-over-cancel" variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button data-id="take-over-confirm" variant="primary" onClick={onConfirm}>
+            Take over
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 function Loaded({
   sessionId,
   cwd,
   mode,
   resume,
+  isNew,
+  canTakeOver,
+  notice,
   diskBytes,
   onWatchHere,
+  onTakeOver,
+  onReopen,
 }: {
   sessionId: string;
   cwd: string;
   mode: 'live' | 'watch';
   resume: boolean;
+  /** The URL still carries ?new=1. */
+  isNew: boolean;
+  canTakeOver: boolean;
+  /** Why the page is watching (shown in place of the composer). */
+  notice: string | null;
   diskBytes?: number;
-  onWatchHere: () => void;
+  onWatchHere: (notice?: string) => void;
+  onTakeOver: () => void;
+  onReopen: () => void;
 }): React.ReactElement {
   const router = useRouter();
   const view = useProxySession(sessionId, cwd, mode, resume);
   const [tab, setTab] = React.useState<SessionTab>('chat');
   const [codeOpened, setCodeOpened] = React.useState(false);
   const [scopeTurn, setScopeTurn] = React.useState<number | undefined>(undefined);
-  // Set once our proxy task is stopped (terminal opened, or it failed after the stop).
   // Text for the composer, set when "Ask Claude to commit" or a code selection switches to
   // Chat; the Composer mounts first, then it is filled.
   const [pendingPrefill, setPendingPrefill] = React.useState<string | null>(null);
+  // Set once our proxy task is stopped (terminal opened, or it failed after the stop).
   const [handedOff, setHandedOff] = React.useState<{ command?: string; reason?: string } | null>(null);
+  const [stopped, setStopped] = React.useState(false);
   const { snap, handle, readOnly } = view;
-  const assets = useSessionAssets(snap?.items, cwd);
+  const assets = useSessionAssets(snap?.items, cwd, sessionId);
   const compact = useIsPhone();
+  const running = snap !== null && (snap.state === 'running' || snap.state === 'needs_you' || snap.queued.length > 0);
+
+  // A terminal opened this session: our proxy stopped, so follow it read-only.
+  const elsewhere = snap?.elsewhere === true;
+  React.useEffect(() => {
+    if (elsewhere) onWatchHere('This session was opened in a terminal, so it stopped here. Watching it instead.');
+  }, [elsewhere, onWatchHere]);
+
+  // Once the first message exists the session is on disk: drop ?new=1, so a reopen resumes it.
+  const hasUser = snap?.items.some((i) => i.kind === 'user') === true;
+  React.useEffect(() => {
+    if (isNew && hasUser) router.replace('s/:sessionId', { sessionId, cwd });
+  }, [isNew, hasUser, router, sessionId, cwd]);
 
   React.useEffect(() => {
     if (tab === 'code') setCodeOpened(true);
@@ -153,18 +198,38 @@ function Loaded({
     const popup = router.openPopup(
       <UndoConfirm
         turn={turn}
+        loadPreview={() => handle.undoPreview(turn)}
         onCancel={() => {
           popup.hide();
         }}
         onConfirm={async () => {
           try {
-            await handle.undoTurn(turn);
+            const r = await handle.undoTurn(turn);
             popup.hide();
-            prefillComposer(sessionId, `I reverted turn ${turn}. Files are back to how they were before it.`);
+            const files = [...r.restored, ...r.deleted];
+            prefillComposer(
+              sessionId,
+              `I reverted turn ${turn}. These files are back to how they were before it: ${files.join(', ')}.`,
+            );
             return null;
           } catch (e) {
             return e instanceof Error ? e.message : String(e);
           }
+        }}
+      />,
+      { mode: 'transient' },
+    );
+  };
+
+  const askTakeOver = (): void => {
+    const popup = router.openPopup(
+      <TakeOverConfirm
+        onCancel={() => {
+          popup.hide();
+        }}
+        onConfirm={() => {
+          popup.hide();
+          onTakeOver();
         }}
       />,
       { mode: 'transient' },
@@ -178,6 +243,19 @@ function Loaded({
     return r;
   };
 
+  if (stopped) {
+    return (
+      <Notice id="session-stopped" text="Session stopped. Claude is no longer running for it. Opening it again resumes the conversation.">
+        <div style={{ display: 'flex', gap: 8 }}>
+          <Button data-id="session-reopen" variant="primary" onClick={onReopen}>
+            Open again
+          </Button>
+          <BackButton />
+        </div>
+      </Notice>
+    );
+  }
+
   if (handedOff !== null) {
     return (
       <Notice
@@ -190,7 +268,13 @@ function Loaded({
           </div>
         )}
         <div style={{ display: 'flex', gap: 8 }}>
-          <Button data-id="handed-off-watch" variant="ghost" onClick={onWatchHere}>
+          <Button
+            data-id="handed-off-watch"
+            variant="ghost"
+            onClick={() => {
+              onWatchHere();
+            }}
+          >
             Watch it here
           </Button>
           <BackButton />
@@ -218,7 +302,23 @@ function Loaded({
           router.push('', {});
         }}
         onOpenTerminal={terminal}
+        onStopped={() => {
+          setStopped(true);
+        }}
+        onRestored={(paths) => {
+          prefillComposer(sessionId, `I restored files an undo had replaced: ${paths.join(', ')}.`);
+        }}
       />
+      {readOnly && canTakeOver && (
+        <div data-id="take-over-bar" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, margin: '0 24px 8px', padding: '10px 14px', borderRadius: 14, background: v('raised'), fontSize: 13.5 }}>
+          <span style={{ flex: '1 1 240px', color: v('muted') }}>
+            Claude Code is running in a terminal in this folder and may have this session open, so it opens read-only.
+          </span>
+          <Button data-id="take-over-open" variant="ghost" onClick={askTakeOver}>
+            Take over
+          </Button>
+        </div>
+      )}
       <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
         {view.error !== undefined && snap === null && (
           <div data-id="session-load-error" style={{ padding: '16px 32px', color: v('del'), fontSize: 14, fontFamily: MONO }}>
@@ -251,7 +351,13 @@ function Loaded({
               </div>
               {!compact && <AssetsRail assets={assets} cwd={cwd} compact={false} />}
             </div>
-            <Composer sessionId={sessionId} snap={snap} handle={handle} readOnly={readOnly} />
+            <Composer
+              sessionId={sessionId}
+              snap={snap}
+              handle={handle}
+              readOnly={readOnly}
+              {...(notice !== null ? { watchText: notice } : canTakeOver ? { watchText: 'Watching only. Take over above to continue here.' } : {})}
+            />
           </>
         )}
         {/* Mounted from the first visit and hidden after, so a file, an unsaved buffer and the
@@ -276,6 +382,7 @@ function Loaded({
             sessionId={sessionId}
             cwd={cwd}
             readOnly={readOnly}
+            running={running}
             {...(scopeTurn !== undefined ? { scopeTurn } : {})}
             onAskClaudeToCommit={() => {
               setPendingPrefill(ASK_COMMIT_TEXT);
@@ -290,24 +397,29 @@ function Loaded({
 }
 
 function Resolving({ sessionId, cwd, isNew }: { sessionId: string; cwd: string; isNew: boolean }): React.ReactElement {
-  const [resolved, setResolved] = React.useState<ResolvedMode | null>(null);
+  const [resolved, setResolved] = React.useState<(ResolvedMode & { resume: boolean }) | null>(null);
+  // Read at resolve time only: dropping ?new=1 after the first send must not restart the view.
+  const isNewRef = React.useRef(isNew);
+  isNewRef.current = isNew;
   // After a hand-off to a terminal the proxy is stopped, but the index may not see
   // the terminal's claude yet and would resolve to live (a second writer). So
-  // "Watch it here" forces watch mode instead of re-resolving.
-  const [forceWatch, setForceWatch] = React.useState(false);
+  // "Watch it here" forces watch mode instead of re-resolving. "Take over" forces live.
+  const [force, setForce] = React.useState<{ mode: 'live' | 'watch'; notice: string | null } | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [attempt, setAttempt] = React.useState(0);
 
   React.useEffect(() => {
     let alive = true;
     setResolved(null);
     // Always resolve, even for ?new=1: a reload of a new session must re-attach
-    // to its running proxy rather than start a second one.
+    // to its running proxy rather than start a second one, and a session that
+    // already exists on disk must be resumed.
     resolveSessionMode(sessionId, {
       liveSessionIds: async () => (await liveProxyStatuses()).map((s) => s.sessionId),
       listRows: listSessionRowsFromTask,
     })
       .then((m) => {
-        if (alive) setResolved(m);
+        if (alive) setResolved({ ...m, resume: shouldResume(isNewRef.current, m) });
       })
       .catch((e: unknown) => {
         if (alive) setError(e instanceof Error ? e.message : String(e));
@@ -315,7 +427,11 @@ function Resolving({ sessionId, cwd, isNew }: { sessionId: string; cwd: string; 
     return () => {
       alive = false;
     };
-  }, [sessionId]);
+  }, [sessionId, attempt]);
+
+  const onWatchHere = React.useCallback((notice?: string) => {
+    setForce({ mode: 'watch', notice: notice ?? null });
+  }, []);
 
   if (error !== null) {
     return (
@@ -333,17 +449,25 @@ function Resolving({ sessionId, cwd, isNew }: { sessionId: string; cwd: string; 
       </Shell>
     );
   }
-  const mode = forceWatch ? 'watch' : resolved.mode;
+  const mode = force?.mode ?? resolved.mode;
   return (
     <Loaded
-      key={`${sessionId}:${mode}`}
+      key={`${sessionId}:${mode}:${attempt}`}
       sessionId={sessionId}
       cwd={cwd}
       mode={mode}
-      resume={!isNew}
+      resume={resolved.resume}
+      isNew={isNew}
+      canTakeOver={mode === 'watch' && force === null && resolved.canTakeOver === true}
+      notice={force?.notice ?? null}
       {...(resolved.diskBytes !== undefined ? { diskBytes: resolved.diskBytes } : {})}
-      onWatchHere={() => {
-        setForceWatch(true);
+      onWatchHere={onWatchHere}
+      onTakeOver={() => {
+        setForce({ mode: 'live', notice: null });
+      }}
+      onReopen={() => {
+        setForce(null);
+        setAttempt((n) => n + 1);
       }}
     />
   );

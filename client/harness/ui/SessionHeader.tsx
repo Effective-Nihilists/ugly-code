@@ -27,6 +27,8 @@ export function SessionHeader({
   readOnly,
   onBack,
   onOpenTerminal,
+  onStopped,
+  onRestored,
 }: {
   title: string;
   subtitle: string;
@@ -39,6 +41,8 @@ export function SessionHeader({
   readOnly: boolean;
   onBack: () => void;
   onOpenTerminal: () => Promise<TerminalResult>;
+  onStopped: () => void;
+  onRestored: (paths: string[]) => void;
 }): React.ReactElement {
   const router = useRouter();
   const usage = snap ? usageBadgeText(snap.usage, diskBytes) : null;
@@ -69,6 +73,8 @@ export function SessionHeader({
           menu.hide();
         }}
         onOpenTerminal={onOpenTerminal}
+        onStopped={onStopped}
+        onRestored={onRestored}
       />,
       { mode: 'transient' },
     );
@@ -119,7 +125,7 @@ export function SessionHeader({
           </Pressable>
         )}
         {!readOnly && handle !== null && (
-          <Pressable data-id="session-menu-open" aria-label="More: model, interrupt, open in terminal" onPress={openMenu} style={round}>
+          <Pressable data-id="session-menu-open" aria-label="More: model, interrupt, open in terminal, stop" onPress={openMenu} style={round}>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <circle cx="5" cy="12" r="1.8" />
               <circle cx="12" cy="12" r="1.8" />

@@ -1,6 +1,7 @@
 // The Home screen: "Waiting on you" inbox, search + filters, and a table of
 // every local Claude session with status, last active and disk size.
 import React from 'react';
+import { repoName } from '../../../shared/harness/paths';
 import { Button, Input, Modal, Pressable, ScrollView } from 'ugly-app/client';
 import type { SessionRow } from '../../../shared/harness/types';
 import { useRouter } from '../../router';
@@ -38,10 +39,6 @@ function commonParent(paths: string[]): string | null {
   }
   const out = first.slice(0, n).join('/');
   return out.length > 1 ? out : null;
-}
-
-function repoName(cwd: string): string {
-  return cwd.split('/').filter(Boolean).pop() ?? cwd;
 }
 
 function Dot({ s }: { s: SessionRow['status'] }): React.ReactElement {

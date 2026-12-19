@@ -1,7 +1,10 @@
 // Builds the session "assets" rail: files the session created or edited,
 // from tool-call paths plus `git status --porcelain` output.
 // Pure POSIX string logic (no node:path) so it runs in the browser and Node.
+import { isInside, normalize } from '../../../shared/harness/paths';
 import type { ChatItem } from '../../../shared/harness/types';
+
+export { isInside, normalize };
 
 export type AssetKind = 'image' | 'markdown' | 'html' | 'csv' | 'pdf' | 'video' | 'code' | 'other';
 
@@ -51,28 +54,6 @@ export function assetKind(path: string): AssetKind {
   const dot = base.lastIndexOf('.');
   if (dot <= 0) return 'other';
   return KIND_BY_EXT[base.slice(dot + 1).toLowerCase()] ?? 'other';
-}
-
-/** Collapse `.`, `..` and repeated slashes in a POSIX path. */
-export function normalize(p: string): string {
-  const abs = p.startsWith('/');
-  const out: string[] = [];
-  for (const seg of p.split('/')) {
-    if (seg === '' || seg === '.') continue;
-    if (seg === '..') {
-      if (out.length > 0 && out[out.length - 1] !== '..') out.pop();
-      else if (!abs) out.push('..');
-    } else out.push(seg);
-  }
-  return (abs ? '/' : '') + out.join('/');
-}
-
-export function isInside(path: string, cwd: string): boolean {
-  const root = normalize(cwd);
-  const p = normalize(path);
-  if (p === root) return true;
-  const prefix = root.endsWith('/') ? root : `${root}/`;
-  return p.startsWith(prefix);
 }
 
 /** Undo git's C-style quoting (octal escapes are UTF-8 bytes). */
@@ -127,7 +108,24 @@ function parsePorcelain(text: string): PorcelainEntry[] {
   return out;
 }
 
+/** A file new or edited since the session's first snapshot (absolute path). */
+export interface ChangedFile {
+  path: string;
+  change: 'new' | 'edited';
+}
+
+/** Assets from `git status --porcelain` text (paths relative to `cwd`, the repo root). */
 export function collectAssets(items: ChatItem[], porcelainSinceStart: string, cwd: string): Asset[] {
+  const root = normalize(cwd);
+  const changes = parsePorcelain(porcelainSinceStart).map((e) => ({
+    path: e.rel.startsWith('/') ? e.rel : `${root}/${e.rel}`,
+    change: e.change,
+  }));
+  return collectAssetsFrom(items, changes, cwd);
+}
+
+/** Tool-call paths plus files changed since the first snapshot. */
+export function collectAssetsFrom(items: ChatItem[], changes: ChangedFile[], cwd: string): Asset[] {
   let maxTurn = 0;
   const seen: { path: string; turn: number }[] = [];
   for (const it of items) {
@@ -138,10 +136,7 @@ export function collectAssets(items: ChatItem[], porcelainSinceStart: string, cw
   }
   const root = normalize(cwd);
   const porcelain = new Map<string, 'new' | 'edited'>();
-  for (const e of parsePorcelain(porcelainSinceStart)) {
-    const abs = normalize(e.rel.startsWith('/') ? e.rel : `${root}/${e.rel}`);
-    porcelain.set(abs, e.change);
-  }
+  for (const e of changes) porcelain.set(normalize(e.path), e.change);
   const toolPaths = new Set(seen.map((s) => s.path));
   for (const abs of porcelain.keys()) {
     if (!toolPaths.has(abs)) seen.push({ path: abs, turn: maxTurn });

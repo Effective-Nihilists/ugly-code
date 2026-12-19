@@ -101,7 +101,7 @@ export function ChatList({
   React.useMemo(() => {
     expireMissing();
   }, [epoch]);
-  const canUndo = !readOnly && snap.state !== 'running' && snap.state !== 'needs_you';
+  const canUndo = !readOnly && snap.state !== 'running' && snap.state !== 'needs_you' && snap.state !== 'error' && snap.queued.length === 0;
 
   // Stable callbacks: FlatList re-subscribes (and re-fires the size callback) when they change.
   const onLayout = React.useCallback((l: { height: number }) => {
@@ -141,6 +141,11 @@ export function ChatList({
       {snap.pending.map((p) => (
         <ApprovalCard key={p.id} approval={p} onAnswer={onAnswer} />
       ))}
+      {snap.warning !== undefined && (
+        <div data-id="session-warning" style={{ fontSize: 13.5, color: v('muted') }}>
+          {snap.warning}
+        </div>
+      )}
       {snap.error !== undefined && (
         <div data-id="session-error" style={{ fontSize: 13.5, color: v('del') }}>
           {snap.error}

@@ -1,6 +1,8 @@
-// The "..." menu: model, interrupt, open in terminal.
+// The "..." menu: model, interrupt, open in terminal, stop the session, and
+// "Restore what Undo replaced" (each undo saves the files it replaced first).
 import React from 'react';
 import { Button, Modal } from 'ugly-app/client';
+import type { RecoveryPoint } from '../../../shared/harness/types';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import type { TerminalResult } from './openInTerminal';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
@@ -17,17 +19,67 @@ export function SessionMenu({
   running,
   onClose,
   onOpenTerminal,
+  onStopped,
+  onRestored,
 }: {
   handle: ProxyHandle;
   model: string;
   running: boolean;
   onClose: () => void;
   onOpenTerminal: () => Promise<TerminalResult>;
+  /** The proxy task was stopped from this menu. */
+  onStopped: () => void;
+  /** Files were put back from a recovery point. */
+  onRestored: (paths: string[]) => void;
 }): React.ReactElement {
   const mode = useHarnessMode();
   const [note, setNote] = React.useState<string | null>(null);
   const [fallback, setFallback] = React.useState<string | null>(null);
   const [confirming, setConfirming] = React.useState(false);
+  const [confirmStop, setConfirmStop] = React.useState(false);
+  const [recoveries, setRecoveries] = React.useState<RecoveryPoint[] | null>(null);
+  const [confirmRestore, setConfirmRestore] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    let alive = true;
+    handle
+      .recoveries()
+      .then((r) => {
+        if (alive) setRecoveries(r);
+      })
+      .catch((e: unknown) => {
+        console.warn('harness: listing recovery points failed', e);
+        if (alive) setRecoveries([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [handle]);
+
+  const stop = (): void => {
+    handle
+      .stop()
+      .then(() => {
+        onClose();
+        onStopped();
+      })
+      .catch((e: unknown) => {
+        setNote(e instanceof Error ? e.message : String(e));
+      });
+  };
+
+  const restore = (r: RecoveryPoint): void => {
+    setConfirmRestore(null);
+    handle
+      .restoreRecovery(r.ref)
+      .then(() => {
+        onClose();
+        onRestored(r.paths);
+      })
+      .catch((e: unknown) => {
+        setNote(e instanceof Error ? e.message : String(e));
+      });
+  };
   const run = (p: Promise<unknown>): void => {
     p.then(onClose).catch((e: unknown) => {
       setNote(e instanceof Error ? e.message : String(e));
@@ -109,6 +161,87 @@ export function SessionMenu({
           >
             Open in terminal
           </Button>
+        )}
+        {confirmStop ? (
+          <div data-id="stop-confirm" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ fontSize: 13.5, lineHeight: 1.45 }}>Claude is still working. Stop this turn and end the session here?</div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <Button data-id="stop-confirm-yes" variant="error" onClick={stop}>
+                Stop session
+              </Button>
+              <Button
+                data-id="stop-confirm-cancel"
+                variant="ghost"
+                onClick={() => {
+                  setConfirmStop(false);
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button
+            data-id="menu-stop-session"
+            variant="ghost"
+            onClick={() => {
+              if (running) setConfirmStop(true);
+              else stop();
+            }}
+          >
+            Stop session
+          </Button>
+        )}
+        {recoveries !== null && recoveries.length > 0 && (
+          <div data-id="menu-recoveries" style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 6 }}>
+            <span style={{ fontSize: 12.5, color: v('muted') }}>Restore what Undo replaced</span>
+            {recoveries.slice(0, 5).map((r) => (
+              <div key={r.ref} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 13 }}>
+                    {`${r.kind === 'undo' ? `Before undo of turn ${r.turn ?? '?'}` : 'Before a restore'}, ${new Date(r.at).toLocaleTimeString()}, ${r.paths.length} ${r.paths.length === 1 ? 'file' : 'files'}`}
+                  </span>
+                  <Button
+                    data-id={`menu-restore-${r.at}`}
+                    variant="ghost"
+                    disabled={running}
+                    onClick={() => {
+                      setConfirmRestore(r.ref);
+                    }}
+                  >
+                    Restore
+                  </Button>
+                </div>
+                {confirmRestore === r.ref && (
+                  <div data-id="restore-confirm" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ fontSize: 13, lineHeight: 1.45 }}>
+                      {`Put these files back as they were then? Their current version is saved first. ${r.paths.join(', ')}`}
+                    </div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <Button
+                        data-id="restore-confirm-yes"
+                        variant="primary"
+                        onClick={() => {
+                          restore(r);
+                        }}
+                      >
+                        Restore files
+                      </Button>
+                      <Button
+                        data-id="restore-confirm-cancel"
+                        variant="ghost"
+                        onClick={() => {
+                          setConfirmRestore(null);
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
         )}
         {note !== null && (
           <div data-id="menu-note" style={{ fontSize: 13, color: v('muted'), lineHeight: 1.4 }}>

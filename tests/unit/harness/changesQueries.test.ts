@@ -44,11 +44,21 @@ describe('capDiff', () => {
   });
 });
 
-import { pillsFor } from '../../../client/harness/ui/ChangesView';
+import { missingTurn, pillsFor, scopeOf } from '../../../client/harness/ui/ChangesView';
 describe('pillsFor', () => {
   it('labels a missing scope turn as Last turn', () => {
-    expect(pillsFor([1, 2], 7)[0].label).toBe('Last turn');
+    expect(pillsFor([1, 2], 7)[0].label).toBe('Turn 7');
     expect(pillsFor([1, 2], 1)[0].label).toBe('Turn 1');
     expect(pillsFor([1, 2], 2)[0].label).toBe('Last turn');
+  });
+});
+
+describe('a turn without a snapshot', () => {
+  it('is reported, never swapped for the last turn', () => {
+    expect(missingTurn([1, 2], 7)).toBe(7);
+    expect(missingTurn([1, 2], 1)).toBeNull();
+    expect(scopeOf('turn', [1, 2], 7, null)).toBeNull();
+    expect(scopeOf('turn', [1, 2], 1, null)).toEqual({ kind: 'turn', turn: 1 });
+    expect(scopeOf('turn', [1, 2], undefined, null)).toEqual({ kind: 'lastTurn' });
   });
 });

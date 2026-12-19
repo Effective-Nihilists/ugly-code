@@ -4,7 +4,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Modal, Pressable } from 'ugly-app/client';
-import { resolveInCwd } from '../assets/linkable';
+import { resolveInCwd } from '../../../shared/harness/paths';
 import { assetKind, isInside } from '../assets/sessionAssets';
 import { openInStudioTab } from '../native/openInStudio';
 import { useRouter } from '../../router';
@@ -12,10 +12,6 @@ import { FilePreview } from './FilePreview';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
 export const HOVER_DELAY_MS = 400;
-
-export function resolvePath(path: string, cwd: string): string {
-  return resolveInCwd(path, cwd);
-}
 
 // One hover preview at a time: opening a new one closes the previous.
 let closeActive: (() => void) | null = null;
@@ -106,7 +102,7 @@ export function FileLink({
   /** Text to show instead of the path. */
   label?: string;
 }): React.ReactElement {
-  const abs = resolvePath(path, cwd);
+  const abs = resolveInCwd(path, cwd);
   const outside = !isInside(abs, cwd);
   const open = useOpenFile(cwd);
   const [hover, setHover] = React.useState<DOMRect | null>(null);

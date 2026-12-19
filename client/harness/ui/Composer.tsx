@@ -19,11 +19,16 @@ export function Composer({
   snap,
   handle,
   readOnly,
+  watchText = 'Running in a terminal. Watching only.',
+  onSent,
 }: {
   sessionId: string;
   snap: ProxySnapshot;
   handle: ProxyHandle | null;
   readOnly: boolean;
+  watchText?: string;
+  /** After a message was accepted (sent or queued). */
+  onSent?: () => void;
 }): React.ReactElement {
   const [text, setText] = React.useState('');
   const [active, setActive] = React.useState(0);
@@ -47,7 +52,7 @@ export function Composer({
     return (
       <div data-id="composer-watch-only" style={{ padding: '0 32px 28px', maxWidth: 760, width: '100%', margin: '0 auto', boxSizing: 'border-box' }}>
         <div style={{ borderRadius: 24, background: v('raised'), padding: '18px 22px', fontSize: 14.5, color: v('muted') }}>
-          Running in a terminal. Watching only.
+          {watchText}
         </div>
       </div>
     );
@@ -58,10 +63,27 @@ export function Composer({
     if (t === '') return;
     setText('');
     setError(null);
-    handle.send(t).catch((e: unknown) => {
-      setText(t);
-      setError(e instanceof Error ? e.message : String(e));
-    });
+    handle
+      .send(t)
+      .then(() => {
+        onSent?.();
+      })
+      .catch((e: unknown) => {
+        setText(t);
+        setError(e instanceof Error ? e.message : String(e));
+      });
+  };
+
+  // Stopping hands any queued messages back to the box instead of sending them.
+  const stop = (): void => {
+    handle
+      .interrupt()
+      .then((back) => {
+        if (back.length > 0) setText((cur) => [...back, cur].filter((x) => x.trim() !== '').join('\n\n'));
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : String(err));
+      });
   };
 
   const pick = (cmd: string): void => {
@@ -92,9 +114,7 @@ export function Composer({
     }
     if (e.key === 'Escape' && running) {
       e.preventDefault();
-      handle.interrupt().catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : String(err));
-      });
+      stop();
       return;
     }
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -124,6 +144,15 @@ export function Composer({
             >
               /{c}
             </Pressable>
+          ))}
+        </div>
+      )}
+      {snap.queued.length > 0 && (
+        <div data-id="composer-queued" style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingBottom: 10 }}>
+          {snap.queued.map((q, i) => (
+            <div key={i} style={{ fontSize: 13, color: v('muted'), background: v('raised'), borderRadius: 12, padding: '8px 12px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {`Queued, sends when this turn ends: ${q}`}
+            </div>
           ))}
         </div>
       )}
@@ -161,11 +190,7 @@ export function Composer({
               aria-label="Stop"
               variant="ghost"
               style={{ width: 38, height: 38, borderRadius: 19, border: `1px solid ${v('line')}` }}
-              onClick={() => {
-                handle.interrupt().catch((e: unknown) => {
-                  setError(e instanceof Error ? e.message : String(e));
-                });
-              }}
+              onClick={stop}
             >
               ■
             </Button>

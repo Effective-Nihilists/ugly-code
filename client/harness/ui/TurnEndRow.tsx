@@ -1,4 +1,6 @@
 // End-of-turn summary with Review (to the Changes view for that turn) and Undo.
+// The file count is the turn's own diff (turn-n to turn-n-end) once the proxy has it,
+// so files made by Bash count too.
 import React from 'react';
 import { Button } from 'ugly-app/client';
 import type { ChatItem } from '../../../shared/harness/types';
@@ -18,6 +20,7 @@ export function TurnEndRow({
   onUndo: (turn: number) => void;
 }): React.ReactElement {
   const n = item.paths.length;
+  const undoable = item.undoable !== false;
   return (
     <div
       data-id={`turn-end-${item.turn}`}
@@ -41,7 +44,8 @@ export function TurnEndRow({
       <Button
         data-id={`undo-turn-${item.turn}`}
         variant="ghost"
-        disabled={!canUndo}
+        disabled={!canUndo || !undoable}
+        aria-label={undoable ? 'Undo this turn' : 'This turn has no snapshot, so it cannot be undone'}
         style={{ height: 34, padding: '0 14px', borderRadius: 17, border: `1px solid ${v('line')}`, background: v('surface'), color: v('text'), fontSize: 13 }}
         onClick={() => {
           onUndo(item.turn);
@@ -49,6 +53,11 @@ export function TurnEndRow({
       >
         Undo this turn
       </Button>
+      {!undoable && (
+        <span data-id={`turn-no-snapshot-${item.turn}`} style={{ fontSize: 12.5, color: v('muted') }}>
+          No snapshot for this turn
+        </span>
+      )}
     </div>
   );
 }

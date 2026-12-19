@@ -29,7 +29,7 @@ export function pillsFor(turns: number[], scopeTurn: number | undefined): PillSp
   const commit: PillSpec = { id: 'commit', label: 'Pick a commit' };
   if (turns.length === 0) return [{ id: 'uncommitted', label: 'Uncommitted' }, commit];
   const last = turns[turns.length - 1];
-  const label = scopeTurn !== undefined && scopeTurn !== last && turns.includes(scopeTurn) ? `Turn ${scopeTurn}` : 'Last turn';
+  const label = scopeTurn !== undefined && scopeTurn !== last ? `Turn ${scopeTurn}` : 'Last turn';
   return [
     { id: 'turn', label },
     { id: 'session', label: 'Whole session' },
@@ -42,13 +42,18 @@ export function defaultPill(turns: number[]): Pill {
   return turns.length === 0 ? 'uncommitted' : 'turn';
 }
 
-function scopeOf(pill: Pill, turns: number[], scopeTurn: number | undefined, sha: string | null): DiffScope | null {
+/** A turn asked for (Review on a turn row) that has no snapshot. */
+export function missingTurn(turns: number[], scopeTurn: number | undefined): number | null {
+  return scopeTurn !== undefined && !turns.includes(scopeTurn) ? scopeTurn : null;
+}
+
+export function scopeOf(pill: Pill, turns: number[], scopeTurn: number | undefined, sha: string | null): DiffScope | null {
   if (pill === 'session') return { kind: 'session' };
   if (pill === 'uncommitted') return { kind: 'uncommitted' };
   if (pill === 'commit') return sha === null ? null : { kind: 'commit', sha };
-  if (scopeTurn !== undefined && turns.includes(scopeTurn) && scopeTurn !== turns[turns.length - 1]) {
-    return { kind: 'turn', turn: scopeTurn };
-  }
+  // Never fall back to another turn silently: the view says there is no snapshot.
+  if (missingTurn(turns, scopeTurn) !== null) return null;
+  if (scopeTurn !== undefined && scopeTurn !== turns[turns.length - 1]) return { kind: 'turn', turn: scopeTurn };
   return { kind: 'lastTurn' };
 }
 
@@ -253,12 +258,15 @@ export function ChangesView({
   cwd,
   scopeTurn,
   readOnly,
+  running,
   onAskClaudeToCommit,
 }: {
   sessionId: string;
   cwd: string;
   scopeTurn?: number;
   readOnly: boolean;
+  /** A turn is running or queued: committing now would race Claude's writes. */
+  running: boolean;
   /** Switch to Chat and prefill the composer. */
   onAskClaudeToCommit: () => void;
 }): React.ReactElement {
@@ -343,7 +351,8 @@ export function ChangesView({
   const added = files.reduce((n, f) => n + f.added, 0);
   const removed = files.reduce((n, f) => n + f.removed, 0);
   const pills = turns === null ? [] : pillsFor(turns, scopeTurn);
-  const canCommit = !readOnly && pill !== 'commit' && files.length > 0;
+  const canCommit = !readOnly && !running && pill !== 'commit' && files.length > 0;
+  const missing = turns === null || pill !== 'turn' ? null : missingTurn(turns, scopeTurn);
 
   const openCommit = (): void => {
     const popup = router.openPopup(
@@ -368,6 +377,12 @@ export function ChangesView({
     body = (
       <div data-id="changes-error" style={{ padding: 24, color: v('del'), fontFamily: MONO, fontSize: 13 }}>
         {error}
+      </div>
+    );
+  } else if (missing !== null) {
+    body = (
+      <div data-id="changes-no-snapshot" style={{ padding: 24, color: v('muted') }}>
+        {`No snapshot for turn ${missing}, so its changes cannot be shown. Whole session and Uncommitted still work.`}
       </div>
     );
   } else if (scope === null && pill === 'commit') {
@@ -425,7 +440,7 @@ export function ChangesView({
         top={
           <>
             {text.truncated && (
-              <div data-id="changes-truncated" style={{ padding: '8px 12px', marginBottom: 12, borderRadius: 10, background: v('warnSoft'), color: v('warn'), fontSize: 13 }}>
+              <div data-id="changes-truncated" style={{ padding: '8px 12px', marginBottom: 12, borderRadius: 10, background: v('raised'), color: v('muted'), fontSize: 13 }}>
                 This diff is very large, so only the first 2 MB is shown.
               </div>
             )}
@@ -485,6 +500,11 @@ export function ChangesView({
             <Button data-id="commit-open" disabled={!canCommit} onClick={openCommit}>
               Commit...
             </Button>
+            {running && (
+              <span data-id="commit-wait" style={{ alignSelf: 'center', fontSize: 12.5, color: v('muted') }}>
+                Commit is available when Claude finishes.
+              </span>
+            )}
           </div>
         )}
       </div>

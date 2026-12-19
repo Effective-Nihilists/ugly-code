@@ -1,11 +1,9 @@
 // Which path-looking spans of assistant prose may become links: inside the session
 // cwd only (never /etc/passwd, ../x.ts, ~/...), and only after `exists` confirms.
 import { findPaths, type PathMatch } from './pathMatch';
-import { isInside, normalize } from './sessionAssets';
+import { isInside, resolveInCwd } from '../../../shared/harness/paths';
 
-export function resolveInCwd(path: string, cwd: string): string {
-  return path.startsWith('/') ? normalize(path) : normalize(`${cwd}/${path}`);
-}
+export { resolveInCwd };
 
 export function candidateMatches(text: string, cwd: string): PathMatch[] {
   return findPaths(text).filter((m) => isInside(resolveInCwd(m.path, cwd), cwd));

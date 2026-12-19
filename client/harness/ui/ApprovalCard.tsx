@@ -3,6 +3,7 @@ import React from 'react';
 import { Button, Input } from 'ugly-app/client';
 import type { ApprovalDecision, PendingApproval } from '../../../shared/harness/types';
 import { MONO, v } from './theme';
+import { AskInputSchema, PlanInputSchema, PlanCard, QuestionCard } from './QuestionCards';
 import { approvalTitle, toolTarget } from './toolText';
 
 function waiting(askedAt: number, now: number): string {
@@ -10,7 +11,28 @@ function waiting(askedAt: number, now: number): string {
   return min < 1 ? 'waiting now' : `waiting ${min} min`;
 }
 
+/** AskUserQuestion and ExitPlanMode get their own cards; any other tool the generic one. */
 export function ApprovalCard({
+  approval,
+  onAnswer,
+}: {
+  approval: PendingApproval;
+  onAnswer: (approvalId: string, d: ApprovalDecision) => Promise<{ ok: boolean }>;
+}): React.ReactElement {
+  if (approval.toolName === 'AskUserQuestion') {
+    const q = AskInputSchema.safeParse(approval.input);
+    if (q.success) return <QuestionCard approval={approval} input={q.data} onAnswer={onAnswer} />;
+    console.error('harness: AskUserQuestion input did not parse', q.error.message);
+  }
+  if (approval.toolName === 'ExitPlanMode') {
+    const p = PlanInputSchema.safeParse(approval.input);
+    if (p.success) return <PlanCard approval={approval} plan={p.data.plan} onAnswer={onAnswer} />;
+    console.error('harness: ExitPlanMode input has no plan', p.error.message);
+  }
+  return <GenericApprovalCard approval={approval} onAnswer={onAnswer} />;
+}
+
+function GenericApprovalCard({
   approval,
   onAnswer,
 }: {

@@ -1,20 +1,32 @@
-// The assets list for a session: tool-call paths plus git porcelain. Porcelain is
-// refreshed when a turn ends and when the page becomes visible, never on a timer.
+// The assets list for a session: tool-call paths plus files new or edited since the
+// session's first snapshot (from the harness-index task). A session without snapshots
+// gets tool paths only, never every dirty file in the repo. Refreshed when a turn
+// ends and when the page becomes visible, never on a timer.
 import React from 'react';
 import type { ChatItem } from '../../../shared/harness/types';
-import { collectAssets, normalize, type Asset } from '../assets/sessionAssets';
-import { repoStatus, type RepoStatus } from '../native/gitPorcelain';
+import { resolveInCwd } from '../../../shared/harness/paths';
+import { collectAssetsFrom, type Asset, type ChangedFile } from '../assets/sessionAssets';
+import { readChangedSince } from '../index/indexClient';
 
-export function useSessionAssets(items: ChatItem[] | undefined, cwd: string): Asset[] {
-  const [status, setStatus] = React.useState<RepoStatus>({ root: cwd, porcelain: '' });
+interface Changes {
+  root: string;
+  entries: ChangedFile[];
+}
+
+export function useSessionAssets(items: ChatItem[] | undefined, cwd: string, sessionId: string): Asset[] {
+  const [changes, setChanges] = React.useState<Changes>({ root: cwd, entries: [] });
   const turnEnds = (items ?? []).reduce((n, i) => (i.kind === 'turnEnd' ? n + 1 : n), 0);
 
   React.useEffect(() => {
     let alive = true;
     const refresh = (): void => {
-      void repoStatus(cwd).then((s) => {
-        if (alive) setStatus((prev) => (prev.root === s.root && prev.porcelain === s.porcelain ? prev : s));
-      });
+      readChangedSince(cwd, sessionId)
+        .then((c) => {
+          if (alive) setChanges(c ?? { root: cwd, entries: [] });
+        })
+        .catch((e: unknown) => {
+          console.warn('harness: reading changed files failed', e);
+        });
     };
     refresh();
     const onVisible = (): void => {
@@ -25,17 +37,15 @@ export function useSessionAssets(items: ChatItem[] | undefined, cwd: string): As
       alive = false;
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [cwd, turnEnds]);
+  }, [cwd, sessionId, turnEnds]);
 
   // Tool paths may be relative to the session cwd; collectAssets wants them absolute.
   const absolute = React.useMemo(
     () =>
       (items ?? []).map((it) =>
-        it.kind === 'tool' || it.kind === 'turnEnd'
-          ? { ...it, paths: it.paths.map((p) => (p.startsWith('/') ? p : normalize(`${cwd}/${p}`))) }
-          : it,
+        it.kind === 'tool' || it.kind === 'turnEnd' ? { ...it, paths: it.paths.map((p) => resolveInCwd(p, cwd)) } : it,
       ),
     [items, cwd],
   );
-  return React.useMemo(() => collectAssets(absolute, status.porcelain, status.root), [absolute, status]);
+  return React.useMemo(() => collectAssetsFrom(absolute, changes.entries, changes.root), [absolute, changes]);
 }
