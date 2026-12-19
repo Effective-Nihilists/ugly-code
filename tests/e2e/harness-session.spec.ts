@@ -32,9 +32,26 @@ const SNAPSHOT = {
 
 const WATCH_ROW = { sessionId: 'term-3', harness: 'claude', title: 'Studio sync', cwd: '/w/ugly-studio', lastActive: Date.now(), diskBytes: 1000, status: 'watch_only' };
 
+const DIFF = [
+  'diff --git a/server/leads/dedupe.ts b/server/leads/dedupe.ts',
+  'index 111..222 100644',
+  '--- a/server/leads/dedupe.ts',
+  '+++ b/server/leads/dedupe.ts',
+  '@@ -10,3 +10,4 @@ export function dedupe() {',
+  '   const seen = new Set();',
+  '-  return leads;',
+  '+  const byPhone = leads.filter((l) => !seen.has(l.phone));',
+  '+  return byPhone;',
+  ' }',
+  'diff --git a/logo.png b/logo.png',
+  'index 1..2 100644',
+  'Binary files a/logo.png and b/logo.png differ',
+  '',
+].join('\n');
+
 async function installScriptedNative(page: Page): Promise<void> {
   await page.addInitScript(
-    ([snapshot, taskId, sid, watchRow]) => {
+    ([snapshot, taskId, sid, watchRow, diffText]) => {
       const w = window as unknown as Record<string, unknown>;
       w['__AUTH_TOKEN__'] = 'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
       const calls: { channel: string; payload: unknown }[] = [];
@@ -94,6 +111,9 @@ async function installScriptedNative(page: Page): Promise<void> {
           }
           if (channel === 'task.call' && payload.id === 'harness-index') {
             if (payload.method === 'list') return Promise.resolve([watchRow]);
+            if (payload.method === 'turns') return Promise.resolve([1]);
+            if (payload.method === 'commits') return Promise.resolve([{ sha: 'abc1234def', subject: 'Earlier work', author: 'Ada', date: '2026-12-01T10:00:00+00:00' }]);
+            if (payload.method === 'diff') return Promise.resolve({ diff: diffText });
             if (payload.method === 'history') {
               return Promise.resolve({ items: [{ kind: 'user', id: 'h1', turn: 1, text: 'History from the terminal.' }], turn: 1 });
             }
@@ -104,7 +124,7 @@ async function installScriptedNative(page: Page): Promise<void> {
         },
       };
     },
-    [SNAPSHOT, TASK, SID, WATCH_ROW] as const,
+    [SNAPSHOT, TASK, SID, WATCH_ROW, DIFF] as const,
   );
 }
 
@@ -153,11 +173,58 @@ test('approval card renders, Allow answers by id, and a reload re-attaches', asy
   expect(errors).toEqual([]);
 });
 
-test('Review opens the Changes view scoped to that turn', async ({ page }) => {
+test('Review opens the Changes view: files, line numbers, and Ask Claude to commit prefills the composer', async ({ page }) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await page.locator('[data-id="review-turn-1"]').click();
-  await expect(page.locator('[data-id="coming-next-changes"]')).toHaveAttribute('data-scope-turn', '1');
+  await expect(page.locator('[data-id="changes-view"]')).toBeVisible();
+  await expect(page.locator('[data-id="scope-turn"]')).toHaveText('Last turn');
+  const diffCalls = (await callsOf(page)).filter((c) => c.channel === 'task.call' && c.payload.method === 'diff');
+  expect(JSON.stringify(diffCalls[0].payload.payload)).toContain('"kind":"lastTurn"');
+
+  const file = page.locator('[data-id="diff-file-server/leads/dedupe.ts"]');
+  await expect(file).toBeVisible();
+  await expect(file).toContainText('+2');
+  await expect(file).toContainText('-1');
+  const added = file.locator('[data-id="diff-line-add"]').first();
+  await expect(added).toContainText('const byPhone');
+  await expect(added.locator('span').nth(1)).toHaveText('11');
+  await expect(page.locator('[data-id="binary-logo.png"]')).toBeVisible();
+  await expect(page.locator('[data-id="changes-summary"]')).toContainText('2 files');
+
+  await page.locator('[data-id="reviewed-server/leads/dedupe.ts"]').click();
+  await expect(page.locator('[data-id="changes-summary"]')).toContainText('1 of 2 reviewed');
+
+  await page.waitForTimeout(600); // tab indicator animation
+  await expectClean(page);
+
+  await page.locator('[data-id="scope-commit"]').click();
+  await expect(page.locator('[data-id="commit-row-abc1234"]')).toContainText('Earlier work');
+  await page.locator('[data-id="scope-turn"]').click();
+
+  await page.locator('[data-id="ask-claude-commit"]').click();
+  await expect(page.locator('[data-id="composer-input"]')).toHaveValue('Commit these changes with a clear message.');
+});
+
+test('Changes view is clean on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await setDevice(page, 'ios');
+  await page.locator('[data-id="review-turn-1"]').click();
+  await expect(page.locator('[data-id="diff-file-server/leads/dedupe.ts"]')).toBeVisible();
+  await page.waitForTimeout(600);
+  await expectClean(page);
+});
+
+test('a watch-only session hides the commit buttons in Changes', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/term-3?cwd=${encodeURIComponent('/w/ugly-studio')}`);
+  await expect(page.locator('[data-id="composer-watch-only"]')).toBeVisible();
+  await page.getByText('Changes', { exact: true }).first().click();
+  await expect(page.locator('[data-id="changes-view"]')).toBeVisible();
+  await expect(page.locator('[data-id="ask-claude-commit"]')).toHaveCount(0);
+  await expect(page.locator('[data-id="commit-open"]')).toHaveCount(0);
 });
 
 test('a watch-only session shows the transcript and no composer', async ({ page }) => {

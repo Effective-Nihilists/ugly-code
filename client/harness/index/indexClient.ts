@@ -4,11 +4,16 @@ import { native, taskEntryUrl } from 'ugly-app/native';
 import { z } from 'zod';
 import { buildId } from '../../../shared/Build';
 import {
+  ChangesCommitsReplySchema,
+  ChangesDiffReplySchema,
+  ChangesTurnsReplySchema,
   IndexHistoryReplySchema,
   IndexTotalsSchema,
   SessionRowSchema,
 } from '../../../shared/harness/schemas';
 import type { ChatItem, SessionRow } from '../../../shared/harness/types';
+import type { CommitInfo } from '../git/commitLog';
+import type { DiffScope } from '../git/turnSnapshots';
 import { waitForTaskRunning } from '../../studio/hooks/taskReady';
 
 export const INDEX_TASK_ID = 'harness-index';
@@ -62,5 +67,33 @@ export async function readSessionHistory(
   const raw = await native.task.call(INDEX_TASK_ID, 'history', { sessionId, cwd });
   const r = IndexHistoryReplySchema.parse(raw);
   if ('error' in r) throw new Error(r.error);
+  return r;
+}
+
+/** Turn numbers that have a hidden snapshot for this session. */
+export async function listSessionTurns(cwd: string, sessionId: string): Promise<number[]> {
+  await ensureIndexTask();
+  const r = ChangesTurnsReplySchema.parse(await native.task.call(INDEX_TASK_ID, 'turns', { cwd, sessionId }));
+  if (!Array.isArray(r)) throw new Error(r.error);
+  return r;
+}
+
+/** Diff text for a scope (null: not a git repository). Capped by the task at 2 MB. */
+export async function readScopeDiff(
+  cwd: string,
+  sessionId: string,
+  scope: DiffScope,
+): Promise<{ diff: string | null; truncated: boolean }> {
+  await ensureIndexTask();
+  const r = ChangesDiffReplySchema.parse(await native.task.call(INDEX_TASK_ID, 'diff', { cwd, sessionId, scope }));
+  if ('error' in r) throw new Error(r.error);
+  return { diff: r.diff, truncated: r.truncated === true };
+}
+
+/** The last 20 commits of the repo at cwd. */
+export async function listRecentCommits(cwd: string): Promise<CommitInfo[]> {
+  await ensureIndexTask();
+  const r = ChangesCommitsReplySchema.parse(await native.task.call(INDEX_TASK_ID, 'commits', { cwd }));
+  if (!Array.isArray(r)) throw new Error(r.error);
   return r;
 }

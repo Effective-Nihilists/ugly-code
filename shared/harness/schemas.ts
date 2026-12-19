@@ -147,3 +147,34 @@ export type SchemaSyncChecks = [
   Assert<Same<z.infer<typeof ProxyEventSchema>, ProxyEvent>>,
   Assert<Same<z.infer<typeof SessionRowSchema>, SessionRow>>,
 ];
+
+// ---- Changes view queries (harness-index task) ----
+export const DiffScopeSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('lastTurn') }),
+  z.object({ kind: z.literal('turn'), turn: z.number().int().nonnegative() }),
+  z.object({ kind: z.literal('session') }),
+  z.object({ kind: z.literal('uncommitted') }),
+  z.object({ kind: z.literal('commit'), sha: z.string().regex(/^[0-9a-f]{4,64}$/i) }),
+]);
+
+export const ChangesTurnsPayloadSchema = z.object({ cwd: z.string().min(1), sessionId: z.string().min(1) });
+export const ChangesDiffPayloadSchema = z.object({
+  cwd: z.string().min(1),
+  sessionId: z.string().min(1),
+  scope: DiffScopeSchema,
+});
+export const ChangesCommitsPayloadSchema = z.object({ cwd: z.string().min(1) });
+
+const ErrorReply = z.object({ error: z.string() });
+export const ChangesTurnsReplySchema = z.union([z.array(z.number()), ErrorReply]);
+export const ChangesDiffReplySchema = z.union([
+  z.object({ diff: z.string().nullable(), truncated: z.boolean().optional() }),
+  ErrorReply,
+]);
+export const CommitInfoSchema = z.object({
+  sha: z.string(),
+  subject: z.string(),
+  author: z.string(),
+  date: z.string(),
+});
+export const ChangesCommitsReplySchema = z.union([z.array(CommitInfoSchema), ErrorReply]);

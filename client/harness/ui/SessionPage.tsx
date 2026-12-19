@@ -9,6 +9,7 @@ import { listSessionRowsFromTask } from '../index/indexClient';
 import { liveProxyStatuses } from '../proxy/proxyClient';
 import { AssetsRail } from './AssetsRail';
 import { ChatList } from './ChatList';
+import { ASK_COMMIT_TEXT, ChangesView } from './ChangesView';
 import { ComingNext } from './ComingNext';
 import { Composer } from './Composer';
 import { openInTerminal } from './openInTerminal';
@@ -119,10 +120,18 @@ function Loaded({
   const [tab, setTab] = React.useState<SessionTab>('chat');
   const [scopeTurn, setScopeTurn] = React.useState<number | undefined>(undefined);
   // Set once our proxy task is stopped (terminal opened, or it failed after the stop).
+  // Set when "Ask Claude to commit" switches to Chat; the Composer mounts first, then it is filled.
+  const [askCommit, setAskCommit] = React.useState(false);
   const [handedOff, setHandedOff] = React.useState<{ command?: string; reason?: string } | null>(null);
   const { snap, handle, readOnly } = view;
   const assets = useSessionAssets(snap?.items, cwd);
   const compact = useIsPhone();
+
+  React.useEffect(() => {
+    if (!askCommit || tab !== 'chat' || snap === null) return;
+    setAskCommit(false);
+    prefillComposer(sessionId, ASK_COMMIT_TEXT);
+  }, [askCommit, tab, snap, sessionId]);
 
   const changed = React.useMemo(() => {
     const s = new Set<string>();
@@ -240,7 +249,19 @@ function Loaded({
           </>
         )}
         {tab === 'code' && <ComingNext view="code" />}
-        {tab === 'changes' && <ComingNext view="changes" {...(scopeTurn !== undefined ? { scopeTurn } : {})} />}
+        {tab === 'changes' && (
+          <ChangesView
+            sessionId={sessionId}
+            cwd={cwd}
+            readOnly={readOnly}
+            {...(scopeTurn !== undefined ? { scopeTurn } : {})}
+            onAskClaudeToCommit={() => {
+              setAskCommit(true);
+              setScopeTurn(undefined);
+              setTab('chat');
+            }}
+          />
+        )}
       </div>
     </Shell>
   );

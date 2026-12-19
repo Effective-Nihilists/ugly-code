@@ -7,47 +7,12 @@ import {
   getCachedRepos,
   type GitRepo,
 } from './findGitRepos';
+import { commitFiles, git } from './gitCommit';
 import { GitRepoSelector, useQueryParam } from './GitRepoSelector';
 
 // A real git workspace: status (staged/unstaged/untracked) + colored diff +
 // stage-select + commit + history, all over `native.process.spawn('git', …)`.
 // Mirrors the monolith's GitPanel feature set, trimmed to the core workflow.
-
-/** Run a git command in `cwd`; resolve { ok, out } (stdout, or stderr on fail). */
-function git(
-  args: string[],
-  cwd: string,
-): Promise<{ ok: boolean; out: string }> {
-  return new Promise((resolve) => {
-    let stdout = '';
-    let stderr = '';
-    try {
-      const p = native.process.spawn('git', args, { cwd });
-      p.onStdout((c) => (stdout += c));
-      p.onStderr((c) => (stderr += c));
-      p.onError((e) => {
-        resolve({ ok: false, out: `${stderr}\n${e}` });
-      });
-      p.onExit((code) => {
-        resolve({
-          ok: code === 0,
-          out: code === 0 ? stdout : `${stdout}${stderr}`.trim(),
-        });
-      });
-    } catch (e) {
-      console.error(
-        '[GitPanel:git-spawn]',
-        JSON.stringify({
-          args,
-          cwd,
-          error: e instanceof Error ? e.message : String(e),
-        }),
-        e instanceof Error ? e.stack : undefined,
-      );
-      resolve({ ok: false, out: (e as Error).message });
-    }
-  });
-}
 
 interface GitFile {
   path: string;
@@ -227,24 +192,7 @@ export function GitPanel({
     if (!cwd || !commitMsg.trim() || toCommit.length === 0 || busy) return;
     setBusy(true);
     setNotice(null);
-    const add = await git(['add', '-f', '--', ...toCommit], cwd);
-    if (!add.ok) {
-      setNotice(add.out);
-      setBusy(false);
-      return;
-    }
-    const res = await git(
-      [
-        '-c',
-        'user.name=Ugly Studio',
-        '-c',
-        'user.email=studio@ugly.bot',
-        'commit',
-        '-m',
-        commitMsg.trim(),
-      ],
-      cwd,
-    );
+    const res = await commitFiles(cwd, toCommit, commitMsg);
     setNotice(res.ok ? 'Committed.' : res.out);
     setBusy(false);
     if (res.ok) {

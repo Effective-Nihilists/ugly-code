@@ -1,0 +1,507 @@
+// The Changes tab: scope pills (last turn / whole session / uncommitted / a commit),
+// a file list with reviewed checkboxes, and a unified diff per file. Diff text comes
+// from the harness-index task (capped at 2 MB); files render lazily.
+import React from 'react';
+import { Button, FlatList, type FlatListHandle, Input, Modal, Pressable, ScrollView } from 'ugly-app/client';
+import { useRouter } from '../../router';
+import { commitFiles } from '../../studio/panels/gitCommit';
+import type { CommitInfo } from '../git/commitLog';
+import type { DiffScope } from '../git/turnSnapshots';
+import { listRecentCommits, listSessionTurns, readScopeDiff } from '../index/indexClient';
+import { parseUnifiedDiff, type DiffFile } from './diffModel';
+import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
+
+export const ASK_COMMIT_TEXT = 'Commit these changes with a clear message.';
+/** Past this many files or diff lines, files start collapsed. */
+export const AUTO_EXPAND_FILES = 30;
+export const AUTO_EXPAND_LINES = 2000;
+const LINES_PER_CHUNK = 500;
+
+type Pill = 'turn' | 'session' | 'uncommitted' | 'commit';
+
+export interface PillSpec {
+  id: Pill;
+  label: string;
+}
+
+/** Which scope pills a session gets; sessions without turn refs only get two. */
+export function pillsFor(turns: number[], scopeTurn: number | undefined): PillSpec[] {
+  const commit: PillSpec = { id: 'commit', label: 'Pick a commit' };
+  if (turns.length === 0) return [{ id: 'uncommitted', label: 'Uncommitted' }, commit];
+  const last = turns[turns.length - 1];
+  const label = scopeTurn !== undefined && scopeTurn !== last ? `Turn ${scopeTurn}` : 'Last turn';
+  return [
+    { id: 'turn', label },
+    { id: 'session', label: 'Whole session' },
+    { id: 'uncommitted', label: 'Uncommitted' },
+    commit,
+  ];
+}
+
+export function defaultPill(turns: number[]): Pill {
+  return turns.length === 0 ? 'uncommitted' : 'turn';
+}
+
+function scopeOf(pill: Pill, turns: number[], scopeTurn: number | undefined, sha: string | null): DiffScope | null {
+  if (pill === 'session') return { kind: 'session' };
+  if (pill === 'uncommitted') return { kind: 'uncommitted' };
+  if (pill === 'commit') return sha === null ? null : { kind: 'commit', sha };
+  if (scopeTurn !== undefined && turns.includes(scopeTurn) && scopeTurn !== turns[turns.length - 1]) {
+    return { kind: 'turn', turn: scopeTurn };
+  }
+  return { kind: 'lastTurn' };
+}
+
+function totalLines(files: DiffFile[]): number {
+  return files.reduce((n, f) => n + f.added + f.removed, 0);
+}
+
+const pillStyle = (on: boolean): React.CSSProperties => ({
+  height: 34,
+  padding: '0 14px',
+  borderRadius: 17,
+  border: `1px solid ${on ? v('accent') : v('line')}`,
+  background: on ? v('accentSoft') : v('surface'),
+  color: on ? v('accent') : v('text'),
+  fontSize: 13.5,
+  fontWeight: 500,
+  whiteSpace: 'nowrap',
+  display: 'flex',
+  alignItems: 'center',
+});
+
+function lineBg(kind: 'ctx' | 'add' | 'del'): string {
+  if (kind === 'add') return 'color-mix(in srgb, var(--h-ok) 14%, transparent)';
+  if (kind === 'del') return 'color-mix(in srgb, var(--h-del) 14%, transparent)';
+  return 'transparent';
+}
+
+function FileBody({ file }: { file: DiffFile }): React.ReactElement {
+  const [shown, setShown] = React.useState(LINES_PER_CHUNK);
+  if (file.binary) {
+    return (
+      <div data-id={`diff-binary-${file.path}`} style={{ padding: '12px 16px', color: v('muted'), fontSize: 13 }}>
+        Binary file, no preview.
+      </div>
+    );
+  }
+  if (file.hunks.length === 0) {
+    return (
+      <div style={{ padding: '12px 16px', color: v('muted'), fontSize: 13 }}>
+        {file.status === 'renamed' ? `Renamed from ${file.oldPath ?? 'an earlier path'}.` : 'No content changes.'}
+      </div>
+    );
+  }
+  let budget = shown;
+  const total = file.hunks.reduce((n, h) => n + h.lines.length, 0);
+  return (
+    <div style={{ fontFamily: MONO, fontSize: 12.5, lineHeight: 1.6, overflowX: 'auto' }}>
+      {file.hunks.map((h, hi) => {
+        if (budget <= 0) return null;
+        const lines = h.lines.slice(0, budget);
+        budget -= lines.length;
+        return (
+          <div key={hi}>
+            <div style={{ padding: '2px 16px', color: v('muted'), background: v('raised') }}>{h.header}</div>
+            {lines.map((l, i) => (
+              <div key={i} data-id={`diff-line-${l.kind}`} style={{ display: 'flex', background: lineBg(l.kind), minWidth: 'max-content' }}>
+                <span style={{ width: 44, textAlign: 'right', paddingRight: 8, color: v('muted'), flexShrink: 0, userSelect: 'none' }}>{l.oldNo ?? ''}</span>
+                <span style={{ width: 44, textAlign: 'right', paddingRight: 8, color: v('muted'), flexShrink: 0, userSelect: 'none' }}>{l.newNo ?? ''}</span>
+                <span style={{ width: 16, flexShrink: 0, color: l.kind === 'add' ? v('ok') : l.kind === 'del' ? v('del') : v('muted'), userSelect: 'none' }}>
+                  {l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '}
+                </span>
+                <span style={{ whiteSpace: 'pre', paddingRight: 16 }}>
+                  {l.text}
+                  {l.noNewline === true && <span style={{ color: v('muted') }}> (no newline at end of file)</span>}
+                </span>
+              </div>
+            ))}
+          </div>
+        );
+      })}
+      {total > shown && (
+        <div style={{ padding: 10 }}>
+          <Button
+            data-id={`diff-more-${file.path}`}
+            variant="ghost"
+            onClick={() => {
+              setShown((n) => n + LINES_PER_CHUNK);
+            }}
+          >
+            {`Show ${Math.min(LINES_PER_CHUNK, total - shown)} more lines`}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FileBlock({
+  file,
+  open,
+  reviewed,
+  onToggleOpen,
+  onToggleReviewed,
+}: {
+  file: DiffFile;
+  open: boolean;
+  reviewed: boolean;
+  onToggleOpen: () => void;
+  onToggleReviewed: () => void;
+}): React.ReactElement {
+  return (
+    <div data-id={`diff-file-${file.path}`} style={{ border: `1px solid ${v('line')}`, borderRadius: 14, background: v('surface'), overflow: 'hidden', marginBottom: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px' }}>
+        <Pressable
+          data-id={`reviewed-${file.path}`}
+          aria-label={reviewed ? `Unmark ${file.path} as reviewed` : `Mark ${file.path} as reviewed`}
+          onPress={onToggleReviewed}
+          style={{ width: 22, height: 22, borderRadius: 6, border: `1.5px solid ${reviewed ? v('accent') : v('line')}`, background: reviewed ? v('accent') : 'transparent', color: v('accentText'), display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
+        >
+          {reviewed ? (
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" aria-hidden="true">
+              <path d="M5 12l5 5 9-10" />
+            </svg>
+          ) : null}
+        </Pressable>
+        <Pressable
+          data-id={`diff-toggle-${file.path}`}
+          aria-label={`${open ? 'Collapse' : 'Expand'} ${file.path}`}
+          aria-expanded={open}
+          onPress={onToggleOpen}
+          style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left', color: v('text') }}
+        >
+          <span style={{ fontFamily: MONO, fontSize: 13, flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{file.path}</span>
+          {file.binary && <span data-id={`binary-${file.path}`} style={{ fontSize: 11.5, color: v('muted'), border: `1px solid ${v('line')}`, borderRadius: 6, padding: '1px 6px' }}>binary</span>}
+          {file.status === 'added' && <span style={{ fontSize: 11.5, color: v('ok') }}>new</span>}
+          {file.status === 'deleted' && <span style={{ fontSize: 11.5, color: v('del') }}>deleted</span>}
+          <span style={{ fontFamily: MONO, fontSize: 12.5, color: v('ok'), whiteSpace: 'nowrap' }}>{`+${file.added}`}</span>
+          <span style={{ fontFamily: MONO, fontSize: 12.5, color: v('del'), whiteSpace: 'nowrap' }}>{`-${file.removed}`}</span>
+        </Pressable>
+      </div>
+      {open && (
+        <div style={{ borderTop: `1px solid ${v('line')}` }}>
+          <FileBody file={file} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CommitModal({
+  paths,
+  cwd,
+  onClose,
+  onDone,
+}: {
+  paths: string[];
+  cwd: string;
+  onClose: () => void;
+  onDone: () => void;
+}): React.ReactElement {
+  const mode = useHarnessMode();
+  const [msg, setMsg] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  return (
+    <Modal title="Commit changes" onClose={onClose} width={460} data-id="commit-modal">
+      <div style={{ ...themeVars(mode), fontFamily: SANS, color: v('text'), display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ fontSize: 13.5, color: v('muted') }}>{`${paths.length} file${paths.length === 1 ? '' : 's'} will be committed.`}</div>
+        <Input data-id="commit-message" placeholder="Commit message" value={msg} onChange={setMsg} />
+        {error !== null && (
+          <div data-id="commit-error" style={{ color: v('del'), fontSize: 13, fontFamily: MONO, whiteSpace: 'pre-wrap' }}>
+            {error}
+          </div>
+        )}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <Button data-id="commit-cancel" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            data-id="commit-submit"
+            disabled={busy || msg.trim() === ''}
+            onClick={() => {
+              setBusy(true);
+              setError(null);
+              void commitFiles(cwd, paths, msg).then((r) => {
+                setBusy(false);
+                if (r.ok) onDone();
+                else setError(r.out);
+              });
+            }}
+          >
+            Commit
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export function ChangesView({
+  sessionId,
+  cwd,
+  scopeTurn,
+  readOnly,
+  onAskClaudeToCommit,
+}: {
+  sessionId: string;
+  cwd: string;
+  scopeTurn?: number;
+  readOnly: boolean;
+  /** Switch to Chat and prefill the composer. */
+  onAskClaudeToCommit: () => void;
+}): React.ReactElement {
+  const router = useRouter();
+  const [turns, setTurns] = React.useState<number[] | null>(null);
+  const [pill, setPill] = React.useState<Pill | null>(null);
+  const [sha, setSha] = React.useState<string | null>(null);
+  const [commits, setCommits] = React.useState<CommitInfo[] | null>(null);
+  const [text, setText] = React.useState<{ diff: string | null; truncated: boolean } | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [reviewed, setReviewed] = React.useState<Set<string>>(new Set());
+  const [openOverride, setOpenOverride] = React.useState<Map<string, boolean>>(new Map());
+  const [reload, setReload] = React.useState(0);
+  const listRef = React.useRef<FlatListHandle>(null);
+
+  React.useEffect(() => {
+    let alive = true;
+    listSessionTurns(cwd, sessionId)
+      .then((t) => {
+        if (!alive) return;
+        setTurns(t);
+        setPill((p) => p ?? defaultPill(t));
+      })
+      .catch((e: unknown) => {
+        if (!alive) return;
+        // Without refs the session still gets Uncommitted and commit scopes.
+        setTurns([]);
+        setPill((p) => p ?? 'uncommitted');
+        setError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [cwd, sessionId]);
+
+  const scope = turns === null || pill === null ? null : scopeOf(pill, turns, scopeTurn, sha);
+
+  React.useEffect(() => {
+    if (pill !== 'commit' || commits !== null) return;
+    let alive = true;
+    listRecentCommits(cwd)
+      .then((c) => {
+        if (alive) setCommits(c);
+      })
+      .catch((e: unknown) => {
+        if (alive) {
+          setCommits([]);
+          setError(e instanceof Error ? e.message : String(e));
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, [pill, commits, cwd]);
+
+  const scopeKey = scope === null ? '' : JSON.stringify(scope);
+  React.useEffect(() => {
+    if (scope === null) {
+      setText(null);
+      return;
+    }
+    let alive = true;
+    setText(null);
+    setError(null);
+    setReviewed(new Set());
+    setOpenOverride(new Map());
+    readScopeDiff(cwd, sessionId, scope)
+      .then((r) => {
+        if (alive) setText(r);
+      })
+      .catch((e: unknown) => {
+        if (alive) setError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [scopeKey, cwd, sessionId, reload]);
+
+  const files = React.useMemo(() => (text?.diff ? parseUnifiedDiff(text.diff) : []), [text]);
+  const collapsedByDefault = files.length > AUTO_EXPAND_FILES || totalLines(files) > AUTO_EXPAND_LINES;
+  const isOpen = (f: DiffFile): boolean => openOverride.get(f.path) ?? !collapsedByDefault;
+  const added = files.reduce((n, f) => n + f.added, 0);
+  const removed = files.reduce((n, f) => n + f.removed, 0);
+  const pills = turns === null ? [] : pillsFor(turns, scopeTurn);
+  const canCommit = !readOnly && pill !== 'commit' && files.length > 0;
+
+  const openCommit = (): void => {
+    const popup = router.openPopup(
+      <CommitModal
+        paths={files.map((f) => f.path)}
+        cwd={cwd}
+        onClose={() => {
+          popup.hide();
+        }}
+        onDone={() => {
+          popup.hide();
+          setReload((n) => n + 1);
+        }}
+      />,
+      { mode: 'transient' },
+    );
+  };
+
+  let body: React.ReactElement;
+  let isList = false;
+  if (error !== null && text === null) {
+    body = (
+      <div data-id="changes-error" style={{ padding: 24, color: v('del'), fontFamily: MONO, fontSize: 13 }}>
+        {error}
+      </div>
+    );
+  } else if (scope === null && pill === 'commit') {
+    body = (
+      <div style={{ padding: '4px 0' }}>
+        {commits === null && <div style={{ color: v('muted'), padding: 16 }}>Loading commits...</div>}
+        {commits?.length === 0 && (
+          <div data-id="changes-no-commits" style={{ color: v('muted'), padding: 16 }}>
+            No commits yet.
+          </div>
+        )}
+        {commits?.map((c) => (
+          <Pressable
+            key={c.sha}
+            data-id={`commit-row-${c.sha.slice(0, 7)}`}
+            aria-label={`Show commit ${c.sha.slice(0, 7)}`}
+            onPress={() => {
+              setSha(c.sha);
+            }}
+            style={{ display: 'flex', width: '100%', gap: 12, padding: '10px 4px', borderBottom: `1px solid ${v('line')}`, textAlign: 'left', color: v('text'), alignItems: 'baseline' }}
+          >
+            <span style={{ fontFamily: MONO, fontSize: 12.5, color: v('muted') }}>{c.sha.slice(0, 7)}</span>
+            <span style={{ flex: 1, minWidth: 0, fontSize: 14 }}>{c.subject}</span>
+            <span style={{ fontSize: 12.5, color: v('muted') }}>{c.author}</span>
+          </Pressable>
+        ))}
+      </div>
+    );
+  } else if (text === null) {
+    body = (
+      <div data-id="changes-loading" style={{ padding: 24, color: v('muted') }}>
+        Loading changes...
+      </div>
+    );
+  } else if (text.diff === null) {
+    body = (
+      <div data-id="changes-not-git" style={{ padding: 24, color: v('muted') }}>
+        Not a git repository
+      </div>
+    );
+  } else if (files.length === 0) {
+    body = (
+      <div data-id="changes-empty" style={{ padding: 24, color: v('muted') }}>
+        No changes in this scope.
+      </div>
+    );
+  } else {
+    isList = true;
+    body = (
+      <FlatList
+        data-id="changes-files"
+        listRef={listRef}
+        data={files}
+        keyExtractor={(f) => f.path}
+        top={
+          <>
+            {text.truncated && (
+              <div data-id="changes-truncated" style={{ padding: '8px 12px', marginBottom: 12, borderRadius: 10, background: v('warnSoft'), color: v('warn'), fontSize: 13 }}>
+                This diff is very large, so only the first 2 MB is shown.
+              </div>
+            )}
+            {collapsedByDefault && (
+              <div data-id="changes-collapsed-note" style={{ padding: '4px 0 12px', color: v('muted'), fontSize: 13 }}>
+                Large change: files start collapsed. Open the ones you want to read.
+              </div>
+            )}
+          </>
+        }
+        renderItem={({ item }) => (
+          <FileBlock
+            file={item}
+            open={isOpen(item)}
+            reviewed={reviewed.has(item.path)}
+            onToggleOpen={() => {
+              setOpenOverride((m) => new Map(m).set(item.path, !isOpen(item)));
+            }}
+            onToggleReviewed={() => {
+              setReviewed((s) => {
+                const n = new Set(s);
+                if (n.has(item.path)) n.delete(item.path);
+                else n.add(item.path);
+                return n;
+              });
+            }}
+          />
+        )}
+      />
+    );
+  }
+
+  return (
+    <div data-id="changes-view" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', width: '100%', maxWidth: 980, margin: '0 auto', padding: '16px 24px 0', boxSizing: 'border-box' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, paddingBottom: 12 }}>
+        <div data-id="changes-pills" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, flex: '1 1 320px' }}>
+          {pills.map((p) => (
+            <Pressable
+              key={p.id}
+              data-id={`scope-${p.id}`}
+              aria-label={p.label}
+              aria-pressed={pill === p.id}
+              onPress={() => {
+                setPill(p.id);
+              }}
+              style={pillStyle(pill === p.id)}
+            >
+              {p.label}
+            </Pressable>
+          ))}
+        </div>
+        {!readOnly && (
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Button data-id="ask-claude-commit" variant="ghost" disabled={!canCommit} onClick={onAskClaudeToCommit}>
+              Ask Claude to commit
+            </Button>
+            <Button data-id="commit-open" disabled={!canCommit} onClick={openCommit}>
+              Commit...
+            </Button>
+          </div>
+        )}
+      </div>
+      {files.length > 0 && (
+        <div data-id="changes-summary" style={{ display: 'flex', gap: 12, alignItems: 'baseline', paddingBottom: 12, fontSize: 13.5, color: v('muted') }}>
+          <span>{`${files.length} file${files.length === 1 ? '' : 's'}`}</span>
+          <span style={{ fontFamily: MONO, color: v('ok') }}>{`+${added}`}</span>
+          <span style={{ fontFamily: MONO, color: v('del') }}>{`-${removed}`}</span>
+          <span>{`${reviewed.size} of ${files.length} reviewed`}</span>
+        </div>
+      )}
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        {pill === 'commit' && scope !== null && (
+          <div style={{ paddingBottom: 8 }}>
+            <Button
+              data-id="commit-pick-another"
+              variant="ghost"
+              onClick={() => {
+                setSha(null);
+              }}
+            >
+              Choose another commit
+            </Button>
+          </div>
+        )}
+        {isList ? body : <ScrollView data-id="changes-scroll">{body}</ScrollView>}
+      </div>
+    </div>
+  );
+}

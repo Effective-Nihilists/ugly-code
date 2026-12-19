@@ -8,6 +8,7 @@ import {
   IndexDeletePayloadSchema,
   IndexLivePayloadSchema,
 } from '../../../shared/harness/schemas';
+import { handleCommits, handleDiff, handleTurns } from '../git/changesQueries';
 import type { IndexDeps } from './sessionIndex';
 import { readHistory } from './sessionHistory';
 import { deleteSessionGuarded, listSessionRows, totalsOf } from './sessionIndex';
@@ -59,6 +60,9 @@ defineTask({
     },
     history: (p: unknown) =>
       readHistory((sessionId, cwd) => getSessionMessages(sessionId, { dir: cwd }), p),
+    turns: (p: unknown) => handleTurns(p),
+    diff: (p: unknown) => handleDiff(p),
+    commits: (p: unknown) => handleCommits(p),
     deleteSession: async (p: unknown) => {
       const { sessionId, cwd, live } = IndexDeletePayloadSchema.parse(p);
       return deleteSessionGuarded(deps, sessionId, cwd, live ?? []);
