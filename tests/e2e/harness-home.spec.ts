@@ -38,6 +38,15 @@ async function installScriptedNative(page: Page, deleteOk: boolean): Promise<voi
             if (payload.id === 'harness:claude:live-1') return Promise.resolve({ state: 'needs_you', pending: 1 });
             if (payload.method === 'list') return Promise.resolve(rows);
             if (payload.method === 'deleteSession') return Promise.resolve({ ok });
+            // Favorites persist in localStorage, standing in for ~/.ugly-code/favorites.json.
+            const favs = (): string[] => JSON.parse(localStorage.getItem('favs') ?? '[]') as string[];
+            if (payload.method === 'listFavorites') return Promise.resolve({ ids: favs() });
+            if (payload.method === 'setFavorite') {
+              const p = (payload as unknown as { payload: { sessionId: string; favorite: boolean } }).payload;
+              const next = p.favorite ? [p.sessionId, ...favs().filter((x) => x !== p.sessionId)] : favs().filter((x) => x !== p.sessionId);
+              localStorage.setItem('favs', JSON.stringify(next));
+              return Promise.resolve({ ids: next });
+            }
           }
           return Promise.resolve(undefined);
         },
@@ -155,4 +164,40 @@ test('a long session list scrolls under a fixed header', async ({ page }) => {
   await expect(page.locator('[data-id="home-filters"]')).toHaveAttribute('role', 'tablist');
   await page.locator('[data-id="filter-largest"]').click();
   await expect(page.locator('[data-id="filter-largest"]')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('starring a session moves it into Favorites, and it stays there after a reload', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await installScriptedNative(page, true);
+  await page.goto('/');
+  const rows = page.locator('[data-id="session-table"] [data-id^="session-row-"]');
+  await expect(rows).toHaveCount(3);
+  await expect(page.locator('[data-id="group-favorites"]')).toHaveCount(0);
+
+  const star = page.locator('[data-id="favorite-big-2"]');
+  await expect(star).toHaveAttribute('aria-pressed', 'false');
+  await expect(star).toHaveAttribute('aria-label', 'Add to favorites');
+  await page.locator('[data-id="session-row-big-2"]').hover();
+  await star.click();
+  await expect(star).toHaveAttribute('aria-pressed', 'true');
+  await expect(star).toHaveAttribute('aria-label', 'Remove from favorites');
+  await expect(page.locator('[data-id="group-favorites"]')).toBeVisible();
+  await expect(rows.first()).toHaveAttribute('data-id', 'session-row-big-2');
+
+  await page.reload();
+  await expect(page.locator('[data-id="group-favorites"]')).toBeVisible();
+  await expect(rows.first()).toHaveAttribute('data-id', 'session-row-big-2');
+  await expect(page.locator('[data-id="favorite-big-2"]')).toHaveAttribute('aria-pressed', 'true');
+
+  // The Favorites filter keeps only starred sessions.
+  await page.locator('[data-id="filter-favorites"]').click();
+  await expect(rows).toHaveCount(1);
+  await page.locator('[data-id="filter-all"]').click();
+
+  // Unstar: back to one plain list.
+  await page.locator('[data-id="favorite-big-2"]').click();
+  await expect(page.locator('[data-id="group-favorites"]')).toHaveCount(0);
+  await expectClean(page);
+  expect(errors).toEqual([]);
 });

@@ -58,3 +58,23 @@ export function formatActive(ts: number, now: number = Date.now()): string {
   if (d < 7) return `${d} days`;
   return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
+
+export type HomeFilter = 'all' | 'favorites' | 'running' | 'largest';
+
+/**
+ * The table's two groups after search and filter: favorites on top (newest
+ * activity first, or largest first), then the rest. The Favorites filter keeps
+ * only the first group.
+ */
+export function homeGroups(
+  rows: SessionRow[],
+  o: { query: string; filter: HomeFilter; favorites: ReadonlySet<string> },
+): { favorites: SessionRow[]; rest: SessionRow[] } {
+  const q = o.query.trim().toLowerCase();
+  let out = rows.filter((r) => q === '' || r.title.toLowerCase().includes(q) || r.cwd.toLowerCase().includes(q));
+  if (o.filter === 'running') out = out.filter((r) => r.status !== 'not_running');
+  if (o.filter === 'largest') out = [...out].sort((a, b) => b.diskBytes - a.diskBytes);
+  const favorites = out.filter((r) => o.favorites.has(r.sessionId));
+  const rest = o.filter === 'favorites' ? [] : out.filter((r) => !o.favorites.has(r.sessionId));
+  return { favorites, rest };
+}

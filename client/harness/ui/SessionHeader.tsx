@@ -5,6 +5,7 @@ import type { ProxySnapshot } from '../../../shared/harness/types';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import { useRouter } from '../../router';
 import type { TerminalResult } from './openInTerminal';
+import { FavoriteStar } from './FavoriteStar';
 import { GlassTabs } from './GlassTabs';
 import { SessionMenu } from './SessionMenu';
 import { UsageDetails } from './UsageDetails';
@@ -16,6 +17,9 @@ export type SessionTab = 'chat' | 'code' | 'changes';
 const round = { width: 36, height: 36, borderRadius: 18, border: `1px solid ${v('line')}`, background: v('surface'), color: v('text'), display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 } as const;
 
 export function SessionHeader({
+  sessionId,
+  favorite,
+  onToggleFavorite,
   title,
   subtitle,
   tab,
@@ -29,6 +33,9 @@ export function SessionHeader({
   onStopped,
   onRestored,
 }: {
+  sessionId: string;
+  favorite: boolean;
+  onToggleFavorite: () => void;
   title: string;
   subtitle: string;
   tab: SessionTab;
@@ -92,6 +99,7 @@ export function SessionHeader({
           </div>
           <div style={{ color: v('muted'), fontSize: 12.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{subtitle}</div>
         </div>
+        <FavoriteStar sessionId={sessionId} on={favorite} onToggle={onToggleFavorite} />
       </div>
       <div style={{ flex: '1 1 260px', maxWidth: 360 }}>
         <GlassTabs

@@ -162,6 +162,13 @@ async function installScriptedNative(page: Page): Promise<void> {
             if (payload.method === 'commits') return Promise.resolve([{ sha: 'abc1234def', subject: 'Earlier work', author: 'Ada', date: '2026-12-01T10:00:00+00:00' }]);
             if (payload.method === 'diff') return Promise.resolve({ diff: diffText });
             if (payload.method === 'repos') return Promise.resolve({ kind: 'single', root: '/w/overhaul' });
+            if (payload.method === 'listFavorites') return Promise.resolve({ ids: JSON.parse(sessionStorage.getItem('favs') ?? '[]') as string[] });
+            if (payload.method === 'setFavorite') {
+              const p = (payload as unknown as { payload: { sessionId: string; favorite: boolean } }).payload;
+              const ids = p.favorite ? [p.sessionId] : [];
+              sessionStorage.setItem('favs', JSON.stringify(ids));
+              return Promise.resolve({ ids });
+            }
           }
           if (channel === 'task.call' && payload.id === 'harness-index') return Promise.resolve([]);
           void sid;
@@ -707,5 +714,13 @@ test('assistant text renders as markdown with file links, user text in a bubble,
   await expect(page.locator('[data-id="tab-chat"]')).toHaveAttribute('aria-selected', 'false');
   await page.locator('[data-id="tab-changes"]').press('ArrowLeft');
   await expect(page.locator('[data-id="tab-code"]')).toHaveAttribute('aria-selected', 'true');
+
+  // The header's star favorites this session.
+  const star = page.locator(`[data-id="session-header"] [data-id="favorite-${SID}"]`);
+  await expect(star).toHaveAttribute('aria-pressed', 'false');
+  await star.click();
+  await expect(star).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await expect(page.locator(`[data-id="favorite-${SID}"]`)).toHaveAttribute('aria-pressed', 'true');
   expect(errors).toEqual([]);
 });

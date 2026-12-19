@@ -20,6 +20,7 @@ import { SessionHeader, type SessionTab } from './SessionHeader';
 import { resolveSession, shouldResume, type ResolvedSession } from './sessionMode';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 import { UndoConfirm } from './UndoConfirm';
+import { useFavorites } from './useFavorites';
 import { useSessionAssets } from './useSessionAssets';
 import { useSessionRepos } from './useSessionRepos';
 import { markRepoAssets } from '../assets/sessionAssets';
@@ -120,6 +121,7 @@ function Loaded({
 }): React.ReactElement {
   const router = useRouter();
   const view = useProxySession(sessionId, cwd, resume);
+  const favorites = useFavorites();
   const [tab, setTab] = React.useState<SessionTab>('chat');
   const [codeOpened, setCodeOpened] = React.useState(false);
   const [scopeTurn, setScopeTurn] = React.useState<number | undefined>(undefined);
@@ -243,6 +245,11 @@ function Loaded({
   return (
     <Shell>
       <SessionHeader
+        sessionId={sessionId}
+        favorite={favorites.ids.has(sessionId)}
+        onToggleFavorite={() => {
+          favorites.toggle(sessionId);
+        }}
         title={title}
         subtitle={`${repoName(cwd)} · Claude`}
         tab={tab}

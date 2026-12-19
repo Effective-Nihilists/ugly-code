@@ -162,6 +162,7 @@ stores nothing. URL shape: `https://code.ugly.bot/<computer>/<session>`.
   2026-12-19, replacing the earlier "watch only" design).
 - Index cached in a local file (for example `~/.ugly-code/index.json`), rebuilt
   incrementally by mtime.
+- Favorites (added 2026-12-19): a star on each Home row and in the session header; starred sessions sit in a Favorites group on top and under a Favorites filter, stored locally in `~/.ugly-code/favorites.json` by the index task and dropped when a session is deleted.
 
 ### Per-turn snapshots and diff scopes
 

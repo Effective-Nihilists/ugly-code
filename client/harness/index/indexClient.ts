@@ -8,6 +8,7 @@ import {
   ChangesCommitsReplySchema,
   ChangesDiffReplySchema,
   ChangesTurnsReplySchema,
+  FavoritesReplySchema,
   IndexTotalsSchema,
   SessionReposReplySchema,
   SessionRowSchema,
@@ -67,6 +68,18 @@ export async function deleteSessionViaTask(
   const raw = await native.task.call(INDEX_TASK_ID, 'deleteSession', { sessionId, cwd, live });
   const r = OkSchema.safeParse(raw);
   return { ok: r.success && r.data.ok };
+}
+
+/** Favorite session ids, newest first. */
+export async function listFavoritesFromTask(): Promise<string[]> {
+  await ensureIndexTask();
+  return parseReply(FavoritesReplySchema, await native.task.call(INDEX_TASK_ID, 'listFavorites', {}), 'listFavorites').ids;
+}
+
+/** Star or unstar a session; returns the new list. */
+export async function setFavoriteViaTask(sessionId: string, favorite: boolean): Promise<string[]> {
+  await ensureIndexTask();
+  return parseReply(FavoritesReplySchema, await native.task.call(INDEX_TASK_ID, 'setFavorite', { sessionId, favorite }), 'setFavorite').ids;
 }
 
 /** Files new or edited since the session's first snapshot; null when it has no snapshots. */

@@ -167,6 +167,12 @@ export const IndexDeletePayloadSchema = z.object({
   live: z.array(z.string()).optional(),
 });
 
+// ---- Favorites (harness-index task, ~/.ugly-code/favorites.json) ----
+export const FavoriteIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/);
+export const FavoritesFileSchema = z.object({ v: z.literal(1), ids: z.array(FavoriteIdSchema) });
+export const SetFavoritePayloadSchema = z.object({ sessionId: FavoriteIdSchema, favorite: z.boolean() });
+export const FavoritesReplySchema = z.object({ ids: z.array(z.string()) });
+
 export const IndexTotalsSchema = z.object({
   claudeBytes: z.number(),
   sessionsOver50MB: z.number(),

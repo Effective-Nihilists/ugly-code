@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildHomeModel } from '../../../client/harness/ui/homeModel';
+import { buildHomeModel, homeGroups } from '../../../client/harness/ui/homeModel';
 import type { SessionRow } from '../../../shared/harness/types';
 
 function row(id: string, over: Partial<SessionRow> = {}): SessionRow {
@@ -62,5 +62,32 @@ describe('buildHomeModel', () => {
       ],
     );
     expect(m.inbox.map((r) => r.sessionId)).toEqual(['b', 'a']);
+  });
+});
+
+describe('homeGroups', () => {
+  const rows = [
+    row('a', { title: 'Alpha', diskBytes: 5, status: 'idle' }),
+    row('b', { title: 'Beta', diskBytes: 50 }),
+    row('c', { title: 'Gamma', diskBytes: 20 }),
+  ];
+  const favorites = new Set(['c']);
+
+  it('puts favorites in their own group above the rest', () => {
+    const g = homeGroups(rows, { query: '', filter: 'all', favorites });
+    expect(g.favorites.map((r) => r.sessionId)).toEqual(['c']);
+    expect(g.rest.map((r) => r.sessionId)).toEqual(['a', 'b']);
+  });
+
+  it('the Favorites filter keeps only favorites, and search still applies', () => {
+    expect(homeGroups(rows, { query: '', filter: 'favorites', favorites })).toEqual({ favorites: [rows[2]], rest: [] });
+    expect(homeGroups(rows, { query: 'alp', filter: 'favorites', favorites })).toEqual({ favorites: [], rest: [] });
+    expect(homeGroups(rows, { query: 'gam', filter: 'all', favorites }).favorites).toHaveLength(1);
+  });
+
+  it('running and largest apply inside each group', () => {
+    expect(homeGroups(rows, { query: '', filter: 'running', favorites }).rest.map((r) => r.sessionId)).toEqual(['a']);
+    const big = homeGroups(rows, { query: '', filter: 'largest', favorites: new Set(['a', 'b']) });
+    expect(big.favorites.map((r) => r.sessionId)).toEqual(['b', 'a']);
   });
 });
