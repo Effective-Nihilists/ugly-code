@@ -271,7 +271,7 @@ export class SessionProxy {
     this.touch();
     const card = this.findCard(toolUseId);
     const id = card?.taskId ?? card?.agentId;
-    if (!card || card.status !== 'running' || id === undefined || !this.query?.stopTask) return { ok: false };
+    if (card?.status !== 'running' || id === undefined || !this.query?.stopTask) return { ok: false };
     await this.query.stopTask(id);
     return { ok: true };
   }
