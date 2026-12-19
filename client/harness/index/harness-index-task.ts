@@ -5,12 +5,15 @@ import { defineTask, createNodeUglyNative } from 'ugly-app/native';
 import { deleteSession, listSessions } from '@anthropic-ai/claude-agent-sdk';
 import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
+import { join } from 'node:path';
 import {
   ChangedSincePayloadSchema,
   IndexDeletePayloadSchema,
   IndexLivePayloadSchema,
   SetFavoritePayloadSchema,
 } from '../../../shared/harness/schemas';
+import { FindReposPayloadSchema, PathPayloadSchema } from '../../../shared/harness/folderSchemas';
+import { createFolderService } from './folderService';
 import { handleCommits, handleDiff, handleRepos, handleTurns } from '../git/changesQueries';
 import { changedSinceFirstSnapshot, pruneSessionRefs } from '../git/turnSnapshots';
 import type { IndexDeps } from './sessionIndex';
@@ -47,6 +50,11 @@ const favFs: FavoritesFs = {
     await mkdir(p, { recursive: true });
   },
 };
+const folders = createFolderService({
+  home: homedir(),
+  stateDir: join(homedir(), '.ugly-code'),
+  sessions: async () => (await listSessions()).map((s) => ({ cwd: s.cwd ?? '', lastActive: s.lastModified })),
+});
 
 function liveOf(p: unknown): string[] {
   const r = IndexLivePayloadSchema.safeParse(p);
@@ -73,6 +81,25 @@ defineTask({
       } catch (e) {
         return { error: e instanceof Error ? e.message : String(e) };
       }
+    },
+    homeDir: () => folders.homeDir(),
+    pickerStart: () => folders.pickerStart(),
+    setLastFolder: async (p: unknown) => {
+      const r = PathPayloadSchema.safeParse(p);
+      return r.success ? folders.setLastFolder(r.data.path) : { ok: false };
+    },
+    listDir: async (p: unknown) => {
+      const r = PathPayloadSchema.safeParse(p);
+      if (!r.success) return { error: 'Invalid listDir request' };
+      try {
+        return await folders.listDir(r.data.path);
+      } catch (e) {
+        return { error: e instanceof Error ? e.message : String(e) };
+      }
+    },
+    findRepos: (p: unknown) => {
+      const r = FindReposPayloadSchema.safeParse(p);
+      return folders.findRepos(r.success ? r.data?.refresh : undefined);
     },
     deleteSession: async (p: unknown) => {
       const r = IndexDeletePayloadSchema.safeParse(p);

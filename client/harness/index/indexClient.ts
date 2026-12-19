@@ -33,7 +33,7 @@ function parseReply<S extends z.ZodType>(schema: S, raw: unknown, what: string):
 
 let ready: Promise<void> | null = null;
 
-function ensureIndexTask(): Promise<void> {
+export function ensureIndexTask(): Promise<void> {
   ready ??= (async () => {
     await native.task.ensure({
       id: INDEX_TASK_ID,
