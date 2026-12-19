@@ -96,7 +96,22 @@ export async function openProxy(o: {
   };
 }
 
-/** Status of every running harness proxy task; one that errors is skipped. */
+const STATUS_TIMEOUT_MS = 1500;
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`timed out after ${ms} ms`));
+    }, ms);
+  });
+  return Promise.race([p, timeout]).finally(() => {
+    clearTimeout(timer);
+  });
+}
+
+/** Status of every running harness proxy task; one that errors or does not
+ *  answer within 1500 ms (e.g. still loading a big transcript) is skipped. */
 export async function liveProxyStatuses(): Promise<
   { sessionId: string; state: ProxyState; pending: number }[]
 > {
@@ -104,16 +119,19 @@ export async function liveProxyStatuses(): Promise<
   const running = (await native.task.enum()).filter(
     (t) => t.status === 'running' && t.id.startsWith(prefix),
   );
-  const out: { sessionId: string; state: ProxyState; pending: number }[] = [];
-  for (const t of running) {
-    try {
-      const s = StatusSchema.parse(await native.task.call(t.id, 'status'));
-      out.push({ sessionId: t.id.split(':').slice(2).join(':'), ...s });
-    } catch (e) {
-      console.warn('harness proxy: status failed for', t.id, e);
-    }
-  }
-  return out;
+  const all = await Promise.all(
+    running.map(async (t) => {
+      try {
+        const raw = await withTimeout(native.task.call(t.id, 'status'), STATUS_TIMEOUT_MS);
+        const s = StatusSchema.parse(raw);
+        return { sessionId: t.id.split(':').slice(2).join(':'), ...s };
+      } catch (e) {
+        console.warn('harness proxy: status failed for', t.id, e);
+        return null;
+      }
+    }),
+  );
+  return all.filter((x): x is { sessionId: string; state: ProxyState; pending: number } => x !== null);
 }
 
 /** Pure reducer: fold one task event into a snapshot. */

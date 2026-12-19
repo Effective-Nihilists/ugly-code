@@ -54,7 +54,7 @@ test('drives a tool round-trip: tool_use → native fs → tool_result → final
     };
   });
 
-  await page.goto('/');
+  await page.goto('/classic');
 
   // The agent pane is part of the IDE chrome (native available).
   await expect(page.locator('[data-id="agent-panel"]')).toBeVisible();

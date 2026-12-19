@@ -1,0 +1,434 @@
+// The Home screen: "Waiting on you" inbox, search + filters, and a table of
+// every local Claude session with status, last active and disk size.
+import React from 'react';
+import { Button, Input, Modal, Pressable, ScrollView } from 'ugly-app/client';
+import type { SessionRow } from '../../../shared/harness/types';
+import { useRouter } from '../../router';
+import { deleteSessionViaTask, listSessionRowsFromTask } from '../index/indexClient';
+import { liveProxyStatuses, sessionIdFromNew } from '../proxy/proxyClient';
+import { buildHomeModel, formatActive, formatBytes, GB, type LiveStatus } from './homeModel';
+import { NewSessionPopup } from './NewSessionPopup';
+import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
+
+type Filter = 'all' | 'running' | 'largest';
+const POLL_MS = 5000;
+
+const STATUS_LABEL: Record<SessionRow['status'], string> = {
+  needs_you: 'Needs you',
+  working: 'Working',
+  watch_only: 'Watch only',
+  idle: 'Idle',
+};
+
+function statusColor(s: SessionRow['status']): string {
+  if (s === 'needs_you') return v('warn');
+  if (s === 'working') return v('ok');
+  return v('muted');
+}
+
+function commonParent(paths: string[]): string | null {
+  if (paths.length === 0) return null;
+  const split = paths.map((p) => p.split('/'));
+  const first = split[0];
+  let n = first.length - 1;
+  for (const s of split) {
+    let i = 0;
+    while (i < n && i < s.length - 1 && s[i] === first[i]) i++;
+    n = i;
+  }
+  const out = first.slice(0, n).join('/');
+  return out.length > 1 ? out : null;
+}
+
+function repoName(cwd: string): string {
+  return cwd.split('/').filter(Boolean).pop() ?? cwd;
+}
+
+function Dot({ s }: { s: SessionRow['status'] }): React.ReactElement {
+  return (
+    <span
+      aria-hidden="true"
+      style={{
+        width: 7,
+        height: 7,
+        borderRadius: 4,
+        boxSizing: 'border-box',
+        background: s === 'watch_only' || s === 'idle' ? 'transparent' : statusColor(s),
+        border: s === 'watch_only' ? `1.5px solid ${v('muted')}` : 'none',
+        display: s === 'idle' ? 'none' : 'inline-block',
+      }}
+    />
+  );
+}
+
+function ConfirmDelete({
+  row,
+  onCancel,
+  onConfirm,
+}: {
+  row: SessionRow;
+  onCancel: () => void;
+  onConfirm: () => Promise<string | null>;
+}): React.ReactElement {
+  const mode = useHarnessMode();
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  return (
+    <Modal title="Delete session?" onClose={onCancel} width={420} data-id="delete-session-modal">
+      <div style={{ ...themeVars(mode), fontFamily: SANS, color: v('text'), display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ lineHeight: 1.45 }}>
+          <b>{row.title}</b> will be deleted from this computer, freeing{' '}
+          <b data-id="delete-session-size">{formatBytes(row.diskBytes)}</b>. This cannot be undone.
+        </div>
+        {error !== null && (
+          <div data-id="delete-session-error" style={{ color: v('del') }}>
+            {error}
+          </div>
+        )}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <Button data-id="delete-session-cancel" variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button
+            data-id="delete-session-confirm"
+            variant="error"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              void onConfirm().then((err) => {
+                setBusy(false);
+                setError(err);
+              });
+            }}
+          >
+            Delete
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function RowMenu({
+  row,
+  canDelete,
+  onDelete,
+  onClose,
+}: {
+  row: SessionRow;
+  canDelete: boolean;
+  onDelete: () => void;
+  onClose: () => void;
+}): React.ReactElement {
+  const mode = useHarnessMode();
+  return (
+    <Modal title={row.title} onClose={onClose} width={320} data-id="session-menu">
+      <div style={{ ...themeVars(mode), fontFamily: SANS, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <Button data-id="session-menu-delete" variant="error" disabled={!canDelete} onClick={onDelete}>
+          Delete
+        </Button>
+        {!canDelete && (
+          <span style={{ fontSize: 12.5, color: v('muted') }}>
+            Running and watch-only sessions can't be deleted.
+          </span>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+export default function HarnessHome(): React.ReactElement {
+  const router = useRouter();
+  const mode = useHarnessMode();
+  const [rawRows, setRawRows] = React.useState<SessionRow[] | null>(null);
+  const [live, setLive] = React.useState<LiveStatus[]>([]);
+  const [error, setError] = React.useState<string | null>(null);
+  const [query, setQuery] = React.useState('');
+  const [filter, setFilter] = React.useState<Filter>('all');
+  const liveRef = React.useRef<LiveStatus[]>([]);
+
+  const refresh = React.useCallback(async (): Promise<void> => {
+    try {
+      const l = await liveProxyStatuses();
+      liveRef.current = l;
+      setLive(l);
+      setRawRows(await listSessionRowsFromTask(l.map((x) => x.sessionId)));
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void refresh();
+    const t = setInterval(() => {
+      void refresh();
+    }, POLL_MS);
+    return () => {
+      clearInterval(t);
+    };
+  }, [refresh]);
+
+  const model = React.useMemo(() => buildHomeModel(rawRows ?? [], live), [rawRows, live]);
+  const liveIds = React.useMemo(() => new Set(live.map((l) => l.sessionId)), [live]);
+  const runningCount = model.rows.filter((r) => r.status === 'working' || r.status === 'needs_you').length;
+
+  const visible = React.useMemo(() => {
+    const q = query.trim().toLowerCase();
+    let out = model.rows.filter(
+      (r) => q === '' || r.title.toLowerCase().includes(q) || r.cwd.toLowerCase().includes(q),
+    );
+    if (filter === 'running') out = out.filter((r) => r.status === 'working' || r.status === 'needs_you');
+    if (filter === 'largest') out = [...out].sort((a, b) => b.diskBytes - a.diskBytes);
+    return out;
+  }, [model.rows, query, filter]);
+
+  const openSession = (r: SessionRow): void => {
+    router.push('s/:sessionId', { sessionId: r.sessionId, cwd: r.cwd });
+  };
+
+  const startNew = (): void => {
+    const popup = router.openPopup(
+      <NewSessionPopup
+        root={commonParent(model.rows.map((r) => r.cwd))}
+        onClose={() => {
+          popup.hide();
+        }}
+        onStart={(cwd) => {
+          popup.hide();
+          router.push('s/:sessionId', { sessionId: sessionIdFromNew(), cwd, new: '1' });
+        }}
+      />,
+      { mode: 'transient' },
+    );
+  };
+
+  const askDelete = (r: SessionRow): void => {
+    const confirm = router.openPopup(
+      <ConfirmDelete
+        row={r}
+        onCancel={() => {
+          confirm.hide();
+        }}
+        onConfirm={async () => {
+          try {
+            const res = await deleteSessionViaTask(r.sessionId, r.cwd, [...liveIds]);
+            if (!res.ok) return "This session is running, so it can't be deleted.";
+            confirm.hide();
+            await refresh();
+            return null;
+          } catch (e) {
+            return e instanceof Error ? e.message : String(e);
+          }
+        }}
+      />,
+      { mode: 'transient' },
+    );
+  };
+
+  const openMenu = (r: SessionRow): void => {
+    const canDelete = r.status !== 'watch_only' && !liveIds.has(r.sessionId) && r.status !== 'working' && r.status !== 'needs_you';
+    const menu = router.openPopup(
+      <RowMenu
+        row={r}
+        canDelete={canDelete}
+        onClose={() => {
+          menu.hide();
+        }}
+        onDelete={() => {
+          menu.hide();
+          askDelete(r);
+        }}
+      />,
+      { mode: 'transient' },
+    );
+  };
+
+  const pill = (id: Filter, label: string): React.ReactElement => (
+    <Pressable
+      key={id}
+      data-id={`filter-${id}`}
+      aria-label={label}
+      onPress={() => {
+        setFilter(id);
+      }}
+      style={{
+        padding: '7px 14px',
+        borderRadius: 16,
+        fontSize: 13.5,
+        background: filter === id ? v('raised') : 'transparent',
+        color: filter === id ? v('text') : v('muted'),
+        fontWeight: filter === id ? 600 : 400,
+      }}
+    >
+      {label}
+    </Pressable>
+  );
+
+  return (
+    <div
+      data-id="harness-home"
+      style={{
+        ...themeVars(mode),
+        height: '100%',
+        background: v('bg'),
+        color: v('text'),
+        fontFamily: SANS,
+        boxSizing: 'border-box',
+        paddingTop: 'var(--safe-area-inset-top)',
+        paddingLeft: 'var(--safe-area-inset-left)',
+        paddingRight: 'var(--safe-area-inset-right)',
+        paddingBottom: 'var(--safe-area-inset-bottom)',
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+    >
+      <header style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '18px 32px', fontWeight: 600, fontSize: 15 }}>
+        <span
+          aria-hidden="true"
+          style={{ width: 28, height: 28, borderRadius: 9, background: v('text'), color: v('bg'), display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: MONO, fontSize: 12 }}
+        >
+          {'</>'}
+        </span>
+        ugly-code
+      </header>
+      <div style={{ flex: 1, minHeight: 0 }}>
+        <ScrollView data-id="home-scroll">
+          <main style={{ width: '100%', maxWidth: 1080, margin: '0 auto', padding: '16px 32px 56px', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 28 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+              <h1 style={{ margin: '0 auto 0 0', fontSize: 34, fontWeight: 600, letterSpacing: '-0.02em' }}>Sessions</h1>
+              <div style={{ flex: '0 1 340px' }}>
+                <Input data-id="home-search" placeholder="Search sessions" value={query} onChange={setQuery} />
+              </div>
+              <Button data-id="new-session" variant="primary" style={{ background: v('accent'), color: v('accentText'), borderRadius: 22, height: 44 }} onClick={startNew}>
+                New session
+              </Button>
+            </div>
+
+            {error !== null && (
+              <div data-id="home-error" style={{ color: v('del'), fontSize: 14 }}>
+                Could not load sessions: {error}
+              </div>
+            )}
+
+            {model.inbox.length > 0 && (
+              <section aria-label="Waiting on you" data-id="inbox" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>Waiting on you</h2>
+                {model.inbox.map((r, i) => (
+                  <Pressable
+                    key={r.sessionId}
+                    data-id={`inbox-row-${r.sessionId}`}
+                    aria-label={`Answer ${r.title}`}
+                    onPress={() => {
+                      openSession(r);
+                    }}
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      gap: 14,
+                      padding: '14px 16px 14px 20px',
+                      borderRadius: 18,
+                      background: i === 0 ? v('warnSoft') : v('surface'),
+                      boxShadow: i === 0 ? 'none' : 'var(--h-shadow)',
+                    }}
+                  >
+                    <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 5, background: v('warn') }} />
+                    <span style={{ flex: '999 1 280px', minWidth: 0, fontSize: 14.5, lineHeight: 1.45 }}>
+                      <b style={{ fontWeight: 600 }}>{r.title}</b>{' '}
+                      <span style={{ color: v('muted') }}>
+                        {repoName(r.cwd)} · {formatActive(r.lastActive)}
+                      </span>
+                    </span>
+                    <span style={{ height: 36, padding: '0 16px', borderRadius: 18, background: v('text'), color: v('bg'), fontWeight: 600, fontSize: 13, display: 'flex', alignItems: 'center' }}>
+                      Answer
+                    </span>
+                  </Pressable>
+                ))}
+              </section>
+            )}
+
+            <div style={{ background: v('surface'), borderRadius: 20, boxShadow: 'var(--h-shadow)', padding: '18px 8px 6px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, padding: '0 12px 16px' }}>
+                {pill('all', 'All')}
+                {pill('running', runningCount > 0 ? `Running ${runningCount}` : 'Running')}
+                {pill('largest', 'Largest first')}
+              </div>
+              <div role="table" aria-label="Sessions" data-id="session-table" style={{ fontSize: 14 }}>
+                <div role="row" style={{ display: 'flex', gap: 12, padding: '0 16px 10px', color: v('muted'), fontSize: 12.5, fontWeight: 500 }}>
+                  <span role="columnheader" style={{ flex: 1, minWidth: 0 }}>Session</span>
+                  <span role="columnheader" style={{ width: 96 }}>Status</span>
+                  <span role="columnheader" style={{ width: 72 }}>Active</span>
+                  <span role="columnheader" style={{ width: 72, textAlign: 'right' }}>Disk</span>
+                  <span style={{ width: 44 }} />
+                </div>
+                {rawRows === null && error === null && (
+                  <div style={{ padding: 16, color: v('muted') }}>Loading sessions...</div>
+                )}
+                {rawRows !== null && visible.length === 0 && (
+                  <div data-id="session-empty" style={{ padding: 16, color: v('muted'), borderTop: `1px solid ${v('line')}` }}>
+                    No sessions found.
+                  </div>
+                )}
+                {visible.map((r) => (
+                  <div
+                    key={r.sessionId}
+                    role="row"
+                    data-id={`session-row-${r.sessionId}`}
+                    style={{ display: 'flex', alignItems: 'center', gap: 12, borderTop: `1px solid ${v('line')}`, padding: '4px 8px 4px 0' }}
+                  >
+                    <Pressable
+                      data-id={`open-${r.sessionId}`}
+                      aria-label={`${r.status === 'watch_only' ? 'Watch' : 'Open'} ${r.title}`}
+                      onPress={() => {
+                        openSession(r);
+                      }}
+                      style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 12, padding: '12px 0 12px 16px' }}
+                    >
+                      <span role="cell" style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.title}</div>
+                        <div style={{ color: v('muted'), fontSize: 13, marginTop: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {repoName(r.cwd)}
+                          {r.branch !== undefined ? ` · ${r.branch}` : ''} · Claude
+                          {r.status === 'watch_only' ? ' · started in a terminal' : ''}
+                        </div>
+                      </span>
+                      <span role="cell" style={{ width: 96, display: 'inline-flex', alignItems: 'center', gap: 7, color: statusColor(r.status), fontWeight: 500 }}>
+                        <Dot s={r.status} />
+                        {STATUS_LABEL[r.status]}
+                      </span>
+                      <span role="cell" style={{ width: 72, color: v('muted') }}>{formatActive(r.lastActive)}</span>
+                      <span
+                        role="cell"
+                        data-id={`disk-${r.sessionId}`}
+                        style={{ width: 72, textAlign: 'right', color: r.diskBytes > GB ? v('del') : v('muted'), fontWeight: r.diskBytes > GB ? 500 : 400 }}
+                      >
+                        {formatBytes(r.diskBytes)}
+                      </span>
+                    </Pressable>
+                    <Button
+                      data-id={`menu-${r.sessionId}`}
+                      aria-label={`Actions for ${r.title}`}
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        openMenu(r);
+                      }}
+                    >
+                      ⋯
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div data-id="home-footer" style={{ fontSize: 13.5, color: v('muted') }}>
+              Claude keeps <b style={{ color: v('text'), fontWeight: 600 }}>{formatBytes(model.totalBytes)}</b> of session data on this
+              computer. {model.over50MB} {model.over50MB === 1 ? 'session is' : 'sessions are'} over 50 MB.
+            </div>
+          </main>
+        </ScrollView>
+      </div>
+    </div>
+  );
+}

@@ -26,7 +26,7 @@ test.describe('project URL (?path=)', () => {
     page,
   }) => {
     await enterStudioShell(page, auth); // lands on the picker at /
-    await page.goto(`/?path=${PROJECT}`);
+    await page.goto(`/classic?path=${PROJECT}`);
 
     // No picker interaction — the workspace mounts directly from the URL.
     await page.locator('[data-id=home-prompt-input]').waitFor();
@@ -54,7 +54,7 @@ test.describe('workspace URL (?tab= / ?session=)', () => {
   }) => {
     await enterStudioShell(page, auth);
     // Deep-link straight to the Git view of a project.
-    await page.goto(`/?path=${PROJECT}&tab=git`);
+    await page.goto(`/classic?path=${PROJECT}&tab=git`);
     await page.locator('[data-id=git-panel]').waitFor({ timeout: 10_000 });
     expect(new URL(page.url()).searchParams.get('tab')).toBe('git');
   });

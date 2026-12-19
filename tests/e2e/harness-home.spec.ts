@@ -1,0 +1,103 @@
+import { expect, test, type Page } from '@playwright/test';
+import { expectClean } from 'ugly-app/playwright';
+
+// Home page against a scripted UglyNative (the same window.UglyNative seam the
+// native-gate spec drives): the harness-index task answers `list`/`deleteSession`,
+// and one harness proxy task reports a pending approval.
+const NOW = Date.now();
+const MB = 1024 * 1024;
+const ROWS = [
+  { sessionId: 'live-1', harness: 'claude', title: 'Lead form: dedupe Meta leads', cwd: '/w/overhaul', branch: 'main', lastActive: NOW - 4 * 60_000, diskBytes: 212 * MB, status: 'idle' },
+  { sessionId: 'big-2', harness: 'claude', title: 'Voxel water shader pass', cwd: '/w/all-mine-sky', branch: 'main', lastActive: NOW - 5 * 86_400_000, diskBytes: 2200 * MB, status: 'idle' },
+  { sessionId: 'term-3', harness: 'claude', title: 'Studio sync conflicts', cwd: '/w/ugly-studio', lastActive: NOW - 60_000, diskBytes: 96 * MB, status: 'watch_only' },
+];
+
+async function installScriptedNative(page: Page, deleteOk: boolean): Promise<void> {
+  await page.addInitScript(
+    ([rows, ok]) => {
+      const w = window as unknown as Record<string, unknown>;
+      w['__AUTH_TOKEN__'] = 'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
+      const started: { id: string; status: string; entry: string; kind: string }[] = [];
+      const calls: { channel: string; payload: unknown }[] = [];
+      w['__nativeCalls'] = calls;
+      const liveTask = { id: 'harness:claude:live-1', status: 'running', entry: 'x', kind: 'harness-proxy' };
+      w['UglyNative'] = {
+        platform: 'desktop',
+        subscribe: () => () => undefined,
+        invoke: (channel: string, payload: { id?: string; method?: string }) => {
+          calls.push({ channel, payload });
+          if (channel === 'task.enum') return Promise.resolve({ tasks: [liveTask, ...started] });
+          if (channel === 'task.start') {
+            const p = payload as unknown as { id: string; entry: string; kind: string };
+            started.push({ id: p.id, status: 'running', entry: p.entry, kind: p.kind });
+            return Promise.resolve({ id: p.id });
+          }
+          if (channel === 'task.stop') return Promise.resolve(undefined);
+          if (channel === 'task.call') {
+            if (payload.id === 'harness:claude:live-1') return Promise.resolve({ state: 'needs_you', pending: 1 });
+            if (payload.method === 'list') return Promise.resolve(rows);
+            if (payload.method === 'deleteSession') return Promise.resolve({ ok });
+          }
+          return Promise.resolve(undefined);
+        },
+      };
+    },
+    [ROWS, deleteOk] as const,
+  );
+}
+
+test('Home shows the live inbox and the session table', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    // The scripted token is not a real session (the dev server closes the socket
+    // with 4001) and the dev server has no service-worker script: both are test
+    // scaffolding, not Home errors.
+    if (m.type() === 'error' && !/\[socket\]|fetching the script/.test(m.text())) errors.push(m.text());
+  });
+  await installScriptedNative(page, true);
+  await page.goto('/');
+
+  await expect(page.locator('[data-id="inbox-row-live-1"]')).toBeVisible();
+  await expect(page.locator('[data-id="inbox"] [data-id^="inbox-row-"]')).toHaveCount(1);
+  await expect(page.locator('[data-id^="session-row-"]')).toHaveCount(3);
+  await expect(page.locator('[data-id="disk-big-2"]')).toHaveText('2.1 GB');
+  await expect(page.locator('[data-id="home-footer"]')).toContainText('Claude keeps');
+  await expect(page.locator('[data-id="home-footer"]')).toContainText('3 sessions are over 50 MB');
+
+  await expectClean(page);
+  expect(errors).toEqual([]);
+});
+
+test('clicking a row opens the session route with its cwd', async ({ page }) => {
+  await installScriptedNative(page, true);
+  await page.goto('/');
+  await page.locator('[data-id="open-big-2"]').click();
+  await expect(page).toHaveURL(/\/s\/big-2\?.*cwd=%2Fw%2Fall-mine-sky/);
+  await expect(page.locator('[data-id="session-page-placeholder"]')).toContainText('big-2');
+});
+
+test('delete confirms with the size and reports a running session', async ({ page }) => {
+  await installScriptedNative(page, false);
+  await page.goto('/');
+  await expect(page.locator('[data-id="menu-live-1"]')).toBeVisible();
+
+  // Live and watch-only rows cannot be deleted.
+  await page.locator('[data-id="menu-term-3"]').click();
+  await expect(page.locator('[data-id="session-menu-delete"]')).toBeDisabled();
+  await page.keyboard.press('Escape');
+
+  await page.locator('[data-id="menu-big-2"]').click();
+  await page.locator('[data-id="session-menu-delete"]').click();
+  await expect(page.locator('[data-id="delete-session-size"]')).toHaveText('2.1 GB');
+  await page.locator('[data-id="delete-session-confirm"]').click();
+  await expect(page.locator('[data-id="delete-session-error"]')).toHaveText(
+    "This session is running, so it can't be deleted.",
+  );
+});
+
+test('the old studio shell stays reachable at /classic', async ({ page }) => {
+  await installScriptedNative(page, true);
+  await page.goto('/classic');
+  await expect(page.locator('[data-id="harness-home"]')).toHaveCount(0);
+});

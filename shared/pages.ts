@@ -14,6 +14,10 @@ import { definePage, definePages } from 'ugly-app/shared';
 // Navigate to it from anywhere via: useRouter().push('route-key', params)
 export const pages = definePages({
   '': definePage<{}>({ auth: false }),
+  // Session page (Task 8). `cwd` locates the session; `new=1` starts a fresh one.
+  's/:sessionId': definePage<{ sessionId: string; cwd?: string; new?: string }>({ auth: false }),
+  // The previous studio shell, kept reachable.
+  'classic': definePage<{}>({ auth: false }),
   'auth-demo': definePage<{}>({ auth: false }),
   'user/:userId': definePage<{ userId: string }>(),
   'search': definePage<{ q?: string }>({ auth: false }),

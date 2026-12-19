@@ -40,7 +40,7 @@ test.describe('coding harness — real filesystem', () => {
     try {
       await installRealNative(page, root);
       await authenticate(page, auth!);
-      await page.goto('/');
+      await page.goto('/classic');
 
       // Open the real project (openProject echoes the path → StudioProjectPage).
       await page
@@ -124,7 +124,7 @@ test.describe('coding harness — real filesystem', () => {
     try {
       await installRealNative(page, root);
       await authenticate(page, auth!);
-      await page.goto('/');
+      await page.goto('/classic');
       await page
         .getByRole('button', { name: /Open Folder/ })
         .first()

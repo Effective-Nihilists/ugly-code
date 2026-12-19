@@ -6,7 +6,8 @@ import { lazyChunk } from '../lib/lazyChunk';
 
 // The home route.
 //  • Outside the Ugly Studio browser → the landing page (what it is + install).
-//  • Inside Studio, logged in → the IDE.
+//  • Inside Studio, logged in → the harness Home (the old IDE shell lives at
+//    the `classic` route).
 //  • Inside Studio, logged out → a login prompt (rare: Studio gates ugly.bot
 //    login before opening the browser, and code.ugly.bot shares ugly.bot SSO).
 // Native + auth are both stable at mount (login transitions reload the page),
@@ -18,16 +19,22 @@ import { lazyChunk } from '../lib/lazyChunk';
 // a redeploy wedges the app at the front door with nothing rendered.
 const StudioLandingPage = lazyChunk(() => import('./StudioLandingPage'));
 const StudioShell = lazyChunk(() => import('../studio/StudioShell'));
+const HarnessHome = lazyChunk(() => import('../harness/ui/HomePage'));
 const StudioLoginPrompt = lazyChunk(() => import('./StudioLoginPrompt'));
 
-export default function HomeGate(): React.ReactElement {
+export default function HomeGate({
+  classic = false,
+}: {
+  /** Show the old studio shell instead of the harness Home (the `classic` route). */
+  classic?: boolean;
+}): React.ReactElement {
   const [view] = React.useState(() =>
     chooseHomeView({ native: isNativeAvailable(), authed: hasSessionCookie() }),
   );
   return (
     <React.Suspense fallback={null}>
       {view === 'landing' && <StudioLandingPage />}
-      {view === 'shell' && <StudioShell />}
+      {view === 'shell' && (classic ? <StudioShell /> : <HarnessHome />)}
       {view === 'login' && <StudioLoginPrompt />}
     </React.Suspense>
   );

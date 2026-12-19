@@ -31,7 +31,7 @@ export async function enterStudioShell(
     },
   });
   await authenticate(page, auth);
-  await page.goto('/');
+  await page.goto('/classic');
   return mock;
 }
 

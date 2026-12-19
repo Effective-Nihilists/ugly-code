@@ -61,7 +61,7 @@ test.describe('Recent projects — cross-device sync', () => {
       .locator(`[data-id="recent-project-delete-${projectPath}"]`)
       .click();
     await page.waitForTimeout(1_000); // let the remove request land
-    await page.goto('/');
+    await page.goto('/classic');
     await expect(
       page.locator(`[data-id="recent-project-${projectPath}"]`),
     ).toHaveCount(0, {

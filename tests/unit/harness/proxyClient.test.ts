@@ -128,4 +128,25 @@ describe('liveProxyStatuses', () => {
     expect(await liveProxyStatuses()).toEqual([{ sessionId: 'a', state: 'needs_you', pending: 2 }]);
     warn.mockRestore();
   });
+
+  it('skips a task whose status() never answers (1500 ms timeout)', async () => {
+    vi.useFakeTimers();
+    try {
+      task.enum.mockResolvedValue([
+        { id: 'harness:claude:slow', status: 'running' },
+        { id: 'harness:claude:fast', status: 'running' },
+      ]);
+      task.call.mockImplementation((id: string) =>
+        id.endsWith(':slow') ? new Promise(() => undefined) : Promise.resolve({ state: 'idle', pending: 0 }),
+      );
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const p = liveProxyStatuses();
+      await vi.advanceTimersByTimeAsync(1600);
+      expect(await p).toEqual([{ sessionId: 'fast', state: 'idle', pending: 0 }]);
+      expect(warn).toHaveBeenCalled();
+      warn.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
