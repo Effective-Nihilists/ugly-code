@@ -32,6 +32,7 @@ import type { RecentProject } from '../shared/collections';
 import { cronTasks } from '../shared/cron';
 import { agentTurnHandler } from 'ugly-app/agent/server';
 import { makeCodingSessionHandlers } from './codingSessionHandlers';
+import { createCodeReadGuard } from './readGuard';
 import {
   DEFAULT_USER_SETTINGS,
   mergeUserSettings,
@@ -183,6 +184,9 @@ const app = createWorkersApp(
   collections,
   (cfg) => {
     cfg.setWorkers(cronTasks, cronHandlers);
+    // Generic reads: the caller's own sessions, messages, interactions and
+    // recent projects only (server/readGuard.ts).
+    cfg.setReadAccessGuard(createCodeReadGuard(workersDb));
   },
 );
 
