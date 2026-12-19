@@ -4,10 +4,11 @@ import { native, taskEntryUrl } from 'ugly-app/native';
 import { z } from 'zod';
 import { buildId } from '../../../shared/Build';
 import {
+  IndexHistoryReplySchema,
   IndexTotalsSchema,
   SessionRowSchema,
 } from '../../../shared/harness/schemas';
-import type { SessionRow } from '../../../shared/harness/types';
+import type { ChatItem, SessionRow } from '../../../shared/harness/types';
 import { waitForTaskRunning } from '../../studio/hooks/taskReady';
 
 export const INDEX_TASK_ID = 'harness-index';
@@ -50,4 +51,16 @@ export async function deleteSessionViaTask(
   const raw = await native.task.call(INDEX_TASK_ID, 'deleteSession', { sessionId, cwd, live });
   const r = OkSchema.safeParse(raw);
   return { ok: r.success && r.data.ok };
+}
+
+/** Transcript of a watch-only session (the page cannot run the SDK itself). */
+export async function readSessionHistory(
+  sessionId: string,
+  cwd: string,
+): Promise<{ items: ChatItem[]; turn: number }> {
+  await ensureIndexTask();
+  const raw = await native.task.call(INDEX_TASK_ID, 'history', { sessionId, cwd });
+  const r = IndexHistoryReplySchema.parse(raw);
+  if ('error' in r) throw new Error(r.error);
+  return r;
 }

@@ -1,0 +1,142 @@
+// One pending tool approval: tool, what it touches (mono), Allow / Always allow / Deny.
+import React from 'react';
+import { Button, Input } from 'ugly-app/client';
+import type { ApprovalDecision, PendingApproval } from '../../../shared/harness/types';
+import { MONO, v } from './theme';
+import { approvalTitle, toolTarget } from './toolText';
+
+function waiting(askedAt: number, now: number): string {
+  const min = Math.floor((now - askedAt) / 60_000);
+  return min < 1 ? 'waiting now' : `waiting ${min} min`;
+}
+
+export function ApprovalCard({
+  approval,
+  onAnswer,
+}: {
+  approval: PendingApproval;
+  onAnswer: (approvalId: string, d: ApprovalDecision) => Promise<{ ok: boolean }>;
+}): React.ReactElement {
+  const [denying, setDenying] = React.useState(false);
+  const [reason, setReason] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const [note, setNote] = React.useState<string | null>(null);
+
+  const answer = (d: ApprovalDecision): void => {
+    setBusy(true);
+    setNote(null);
+    onAnswer(approval.id, d)
+      .then((r) => {
+        if (!r.ok) setNote('This request was already answered.');
+      })
+      .catch((e: unknown) => {
+        setNote(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        setBusy(false);
+      });
+  };
+
+  const pill = { height: 42, borderRadius: 21, fontSize: 14 } as const;
+  return (
+    <div
+      role="group"
+      aria-label="Approval needed"
+      data-id={`approval-card-${approval.id}`}
+      style={{
+        borderRadius: 20,
+        background: v('surface'),
+        boxShadow: `0 0 0 2px ${v('warn')}, var(--h-shadow)`,
+        padding: 20,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 14,
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 14.5, fontWeight: 600 }}>
+        <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 4, background: v('warn') }} />
+        <span data-id="approval-title">{approvalTitle(approval.toolName)}</span>
+        <span style={{ flexGrow: 1 }} />
+        <span style={{ fontSize: 12.5, color: v('muted'), fontWeight: 400 }}>{waiting(approval.askedAt, Date.now())}</span>
+      </div>
+      <div style={{ fontSize: 13, color: v('muted') }}>{approval.toolName}</div>
+      <div
+        data-id="approval-target"
+        style={{ fontFamily: MONO, fontSize: 13.5, background: v('raised'), borderRadius: 12, padding: '12px 14px', wordBreak: 'break-all', whiteSpace: 'pre-wrap' }}
+      >
+        {toolTarget(approval.input)}
+      </div>
+      {denying ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <Input data-id="approval-deny-reason" placeholder="Tell Claude why (optional)" value={reason} onChange={setReason} />
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <Button
+              data-id="approval-deny-confirm"
+              variant="error"
+              disabled={busy}
+              style={pill}
+              onClick={() => {
+                answer({ behavior: 'deny', message: reason.trim() === '' ? 'Denied by the user.' : reason.trim() });
+              }}
+            >
+              Deny
+            </Button>
+            <Button
+              data-id="approval-deny-cancel"
+              variant="ghost"
+              style={pill}
+              onClick={() => {
+                setDenying(false);
+              }}
+            >
+              Back
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <Button
+            data-id="approval-allow"
+            variant="primary"
+            disabled={busy}
+            style={{ ...pill, background: v('text'), color: v('bg'), fontWeight: 600, padding: '0 20px' }}
+            onClick={() => {
+              answer({ behavior: 'allow' });
+            }}
+          >
+            Allow
+          </Button>
+          {approval.canAlwaysAllow && (
+            <Button
+              data-id="approval-always"
+              variant="ghost"
+              disabled={busy}
+              style={{ ...pill, border: `1px solid ${v('line')}`, background: v('surface'), color: v('text'), padding: '0 18px' }}
+              onClick={() => {
+                answer({ behavior: 'allow', always: true });
+              }}
+            >
+              Always allow
+            </Button>
+          )}
+          <Button
+            data-id="approval-deny"
+            variant="ghost"
+            disabled={busy}
+            style={{ ...pill, color: v('muted'), padding: '0 18px' }}
+            onClick={() => {
+              setDenying(true);
+            }}
+          >
+            Deny…
+          </Button>
+        </div>
+      )}
+      {note !== null && (
+        <div data-id="approval-note" style={{ fontSize: 13, color: v('del') }}>
+          {note}
+        </div>
+      )}
+    </div>
+  );
+}

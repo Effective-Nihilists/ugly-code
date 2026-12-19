@@ -1,7 +1,7 @@
 // Singleton Studio task `harness-index`: lists every local Claude session with disk
 // size and watch-only status, from local files only. Never reads transcript contents.
 import { defineTask, createNodeUglyNative, native } from 'ugly-app/native';
-import { deleteSession, listSessions } from '@anthropic-ai/claude-agent-sdk';
+import { deleteSession, getSessionMessages, listSessions } from '@anthropic-ai/claude-agent-sdk';
 import { lstat, readdir, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import {
@@ -9,6 +9,7 @@ import {
   IndexLivePayloadSchema,
 } from '../../../shared/harness/schemas';
 import type { IndexDeps } from './sessionIndex';
+import { readHistory } from './sessionHistory';
 import { deleteSessionGuarded, listSessionRows, totalsOf } from './sessionIndex';
 
 const g = globalThis as typeof globalThis & { UglyNative?: unknown };
@@ -56,6 +57,8 @@ defineTask({
       const live = IndexLivePayloadSchema.parse(p)?.live ?? [];
       return totalsOf(await listSessionRows(deps, live));
     },
+    history: (p: unknown) =>
+      readHistory((sessionId, cwd) => getSessionMessages(sessionId, { dir: cwd }), p),
     deleteSession: async (p: unknown) => {
       const { sessionId, cwd, live } = IndexDeletePayloadSchema.parse(p);
       return deleteSessionGuarded(deps, sessionId, cwd, live ?? []);

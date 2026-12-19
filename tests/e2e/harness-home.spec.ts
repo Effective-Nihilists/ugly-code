@@ -74,7 +74,6 @@ test('clicking a row opens the session route with its cwd', async ({ page }) => 
   await page.goto('/');
   await page.locator('[data-id="open-big-2"]').click();
   await expect(page).toHaveURL(/\/s\/big-2\?.*cwd=%2Fw%2Fall-mine-sky/);
-  await expect(page.locator('[data-id="session-page-placeholder"]')).toContainText('big-2');
 });
 
 test('delete confirms with the size and reports a running session', async ({ page }) => {

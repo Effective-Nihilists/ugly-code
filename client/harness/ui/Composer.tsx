@@ -1,0 +1,187 @@
+// Message box: Enter sends, Shift+Enter newline, Esc interrupts while running,
+// slash autocomplete from the session's commands, prefill from the undo flow.
+import React from 'react';
+import { Button, Pressable } from 'ugly-app/client';
+import type { ProxySnapshot } from '../../../shared/harness/types';
+import type { ProxyHandle } from '../proxy/proxyClient';
+import { subscribePrefill } from './sessionController';
+import { MONO, v } from './theme';
+
+/** Suggestions while the text is a single leading `/word` with no space yet. */
+export function slashMatches(text: string, commands: string[]): string[] {
+  if (!/^\/\S*$/.test(text)) return [];
+  const q = text.slice(1).toLowerCase();
+  return commands.filter((c) => c.toLowerCase().startsWith(q)).slice(0, 8);
+}
+
+export function Composer({
+  sessionId,
+  snap,
+  handle,
+  readOnly,
+}: {
+  sessionId: string;
+  snap: ProxySnapshot;
+  handle: ProxyHandle | null;
+  readOnly: boolean;
+}): React.ReactElement {
+  const [text, setText] = React.useState('');
+  const [active, setActive] = React.useState(0);
+  const [menuOpen, setMenuOpen] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+  const ref = React.useRef<HTMLTextAreaElement>(null);
+  const running = snap.state === 'running' || snap.state === 'needs_you';
+
+  React.useEffect(
+    () =>
+      subscribePrefill(sessionId, (t) => {
+        setText(t);
+        ref.current?.focus();
+      }),
+    [sessionId],
+  );
+
+  const matches = menuOpen ? slashMatches(text, snap.slashCommands) : [];
+
+  if (readOnly || handle === null) {
+    return (
+      <div data-id="composer-watch-only" style={{ padding: '0 32px 28px', maxWidth: 760, width: '100%', margin: '0 auto', boxSizing: 'border-box' }}>
+        <div style={{ borderRadius: 24, background: v('raised'), padding: '18px 22px', fontSize: 14.5, color: v('muted') }}>
+          Running in a terminal. Watching only.
+        </div>
+      </div>
+    );
+  }
+
+  const send = (): void => {
+    const t = text.trim();
+    if (t === '') return;
+    setText('');
+    setError(null);
+    handle.send(t).catch((e: unknown) => {
+      setText(t);
+      setError(e instanceof Error ? e.message : String(e));
+    });
+  };
+
+  const pick = (cmd: string): void => {
+    setText(`/${cmd} `);
+    setActive(0);
+    ref.current?.focus();
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (e.nativeEvent.isComposing) return;
+    if (matches.length > 0) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const d = e.key === 'ArrowDown' ? 1 : -1;
+        setActive((a) => (a + d + matches.length) % matches.length);
+        return;
+      }
+      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+        e.preventDefault();
+        pick(matches[Math.min(active, matches.length - 1)]);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMenuOpen(false);
+        return;
+      }
+    }
+    if (e.key === 'Escape' && running) {
+      e.preventDefault();
+      handle.interrupt().catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : String(err));
+      });
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      send();
+    }
+  };
+
+  return (
+    <div style={{ padding: '0 32px 28px', maxWidth: 760, width: '100%', margin: '0 auto', boxSizing: 'border-box', position: 'relative' }}>
+      {matches.length > 0 && (
+        <div
+          role="listbox"
+          aria-label="Slash commands"
+          data-id="slash-menu"
+          style={{ position: 'absolute', left: 32, right: 32, bottom: '100%', marginBottom: -20, background: v('surface'), borderRadius: 16, boxShadow: 'var(--h-shadow)', border: `1px solid ${v('line')}`, padding: 6, display: 'flex', flexDirection: 'column', zIndex: 5 }}
+        >
+          {matches.map((c, i) => (
+            <Pressable
+              key={c}
+              data-id={`slash-${c}`}
+              aria-label={`Command ${c}`}
+              onPress={() => {
+                pick(c);
+              }}
+              style={{ padding: '8px 12px', borderRadius: 10, fontFamily: MONO, fontSize: 13, background: i === active ? v('accentSoft') : 'transparent', color: v('text') }}
+            >
+              /{c}
+            </Pressable>
+          ))}
+        </div>
+      )}
+      <div style={{ borderRadius: 24, background: v('surface'), boxShadow: 'var(--h-shadow)', border: `1px solid ${v('line')}`, padding: '14px 14px 10px 20px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <textarea
+          ref={ref}
+          data-id="composer-input"
+          aria-label="Message Claude"
+          rows={2}
+          value={text}
+          placeholder="Message Claude. Type / for commands and skills."
+          onChange={(e) => {
+            setText(e.target.value);
+            setActive(0);
+            setMenuOpen(true);
+          }}
+          onKeyDown={onKeyDown}
+          style={{ width: '100%', background: 'transparent', border: 0, color: v('text'), fontSize: 15, resize: 'none', outline: 'none', fontFamily: 'inherit', boxSizing: 'border-box' }}
+        />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: v('muted') }}>
+          {snap.model !== '' && (
+            <span data-id="composer-model" style={{ padding: '6px 12px', borderRadius: 16, background: v('raised') }}>
+              {snap.model}
+            </span>
+          )}
+          {error !== null && (
+            <span data-id="composer-error" style={{ color: v('del'), minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {error}
+            </span>
+          )}
+          <span style={{ flexGrow: 1 }} />
+          {running && (
+            <Button
+              data-id="composer-stop"
+              aria-label="Stop"
+              variant="ghost"
+              style={{ width: 38, height: 38, borderRadius: 19, border: `1px solid ${v('line')}` }}
+              onClick={() => {
+                handle.interrupt().catch((e: unknown) => {
+                  setError(e instanceof Error ? e.message : String(e));
+                });
+              }}
+            >
+              ■
+            </Button>
+          )}
+          <Button
+            data-id="composer-send"
+            aria-label="Send"
+            variant="primary"
+            disabled={text.trim() === ''}
+            style={{ width: 38, height: 38, borderRadius: 19, background: v('accent'), color: v('accentText'), padding: 0 }}
+            onClick={send}
+          >
+            ↑
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

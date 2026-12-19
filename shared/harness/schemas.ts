@@ -117,6 +117,18 @@ export const IndexDeletePayloadSchema = z.object({
   live: z.array(z.string()).optional(),
 });
 
+/** Payload of the harness-index `history` call (read a watched transcript). */
+export const IndexHistoryPayloadSchema = z.object({
+  sessionId: z.string().min(1),
+  cwd: z.string().min(1),
+});
+
+/** Reply of `history`: the rebuilt chat, or an error result (never a throw). */
+export const IndexHistoryReplySchema = z.union([
+  z.object({ items: z.array(ChatItemSchema), turn: z.number() }),
+  z.object({ error: z.string() }),
+]);
+
 export const IndexTotalsSchema = z.object({
   claudeBytes: z.number(),
   sessionsOver50MB: z.number(),

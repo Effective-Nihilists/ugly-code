@@ -1,0 +1,172 @@
+import { expect, test, type Page } from '@playwright/test';
+import { expectClean, setDevice } from 'ugly-app/playwright';
+
+// Session page against a scripted UglyNative. The proxy task replays a recorded
+// stream: attach() returns the init snapshot (meta, user + assistant text, a tool
+// item, one pending approval); a late `items` event arrives after attach. The
+// task's state lives in sessionStorage so a reload re-attaches to the same
+// "running task", like Studio's real per-session task.
+const SID = 'sess-1';
+const CWD = '/w/overhaul';
+const TASK = `harness:claude:${SID}`;
+
+const SNAPSHOT = {
+  sessionId: SID,
+  cwd: CWD,
+  harness: 'claude',
+  state: 'needs_you',
+  items: [
+    { kind: 'user', id: 'u1', turn: 1, text: 'Dedupe Meta leads by phone number.' },
+    { kind: 'assistant', id: 'a1', turn: 1, text: 'I added a check in dedupe.ts and call it from metaWebhook.ts.' },
+    { kind: 'tool', id: 't1', turn: 1, name: 'Edit', input: { file_path: 'server/leads/dedupe.ts' }, status: 'done', paths: ['server/leads/dedupe.ts'] },
+    { kind: 'turnEnd', id: 'e1', turn: 1, summary: 'new leads are matched by phone before saving.', paths: ['server/leads/dedupe.ts', 'server/leads/metaWebhook.ts'] },
+  ],
+  pending: [{ id: 'ap1', toolName: 'Bash', input: { command: 'pnpm run test:e2e -- tests/leads.spec.ts' }, askedAt: Date.now() - 4 * 60_000, canAlwaysAllow: true }],
+  streamingText: '',
+  usage: { weekPct: 78, contextPct: 42 },
+  slashCommands: ['compact', 'clear', 'review'],
+  model: 'opus',
+  turn: 1,
+};
+
+const WATCH_ROW = { sessionId: 'term-3', harness: 'claude', title: 'Studio sync', cwd: '/w/ugly-studio', lastActive: Date.now(), diskBytes: 1000, status: 'watch_only' };
+
+async function installScriptedNative(page: Page): Promise<void> {
+  await page.addInitScript(
+    ([snapshot, taskId, sid, watchRow]) => {
+      const w = window as unknown as Record<string, unknown>;
+      w['__AUTH_TOKEN__'] = 'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
+      const calls: { channel: string; payload: unknown }[] = [];
+      w['__nativeCalls'] = calls;
+      const subs = new Map<string, ((d: unknown) => void)[]>();
+      const emit = (e: unknown): void => {
+        for (const cb of subs.get(`task.event:${taskId}`) ?? []) cb({ event: 'proxy', data: e });
+      };
+      const answered = (): boolean => sessionStorage.getItem('answered') === '1';
+      const started = (): { id: string; status: string; entry: string; kind: string }[] => {
+        const raw = sessionStorage.getItem('tasks');
+        return raw === null ? [] : JSON.parse(raw);
+      };
+      w['UglyNative'] = {
+        platform: 'desktop',
+        subscribe: (channel: string, cb: (d: unknown) => void) => {
+          subs.set(channel, [...(subs.get(channel) ?? []), cb]);
+          return () => {
+            subs.set(channel, (subs.get(channel) ?? []).filter((x) => x !== cb));
+          };
+        },
+        invoke: (channel: string, payload: { id?: string; method?: string; payload?: { approvalId?: string } }) => {
+          calls.push({ channel, payload });
+          if (channel === 'permissions.query') return Promise.resolve({ granted: { fs: 'granted', process: 'granted', terminal: 'granted' } });
+          if (channel === 'fs.stat') return Promise.resolve({ size: 1, isDirectory: false, isFile: true, mtimeMs: 1 });
+          if (channel === 'task.enum') return Promise.resolve({ tasks: started() });
+          if (channel === 'task.start') {
+            const p = payload as unknown as { id: string; entry: string; kind: string };
+            const all = started().filter((t) => t.id !== p.id);
+            all.push({ id: p.id, status: 'running', entry: p.entry, kind: p.kind });
+            sessionStorage.setItem('tasks', JSON.stringify(all));
+            return Promise.resolve({ id: p.id });
+          }
+          if (channel === 'task.call' && payload.id === taskId) {
+            if (payload.method === 'status') return Promise.resolve({ state: answered() ? 'running' : 'needs_you', pending: answered() ? 0 : 1 });
+            if (payload.method === 'attach') {
+              // A late event lands right after the snapshot, like a live stream.
+              setTimeout(() => {
+                emit({ type: 'items', items: [{ kind: 'assistant', id: 'a2', turn: 2, text: 'Streamed after attach.' }] });
+              }, 300);
+              const snap = { ...(snapshot as object), ...(answered() ? { pending: [], state: 'running' } : {}) };
+              return Promise.resolve(snap);
+            }
+            if (payload.method === 'answer') {
+              sessionStorage.setItem('answered', '1');
+              setTimeout(() => {
+                emit({ type: 'pending', pending: [] });
+                emit({ type: 'state', state: 'running' });
+              }, 50);
+              return Promise.resolve({ ok: true });
+            }
+          }
+          if (channel === 'task.call' && payload.id === 'harness-index') {
+            if (payload.method === 'list') return Promise.resolve([watchRow]);
+            if (payload.method === 'history') {
+              return Promise.resolve({ items: [{ kind: 'user', id: 'h1', turn: 1, text: 'History from the terminal.' }], turn: 1 });
+            }
+          }
+          if (channel === 'task.call' && payload.id === 'harness-index') return Promise.resolve([]);
+          void sid;
+          return Promise.resolve(undefined);
+        },
+      };
+    },
+    [SNAPSHOT, TASK, SID, WATCH_ROW] as const,
+  );
+}
+
+function callsOf(page: Page): Promise<{ channel: string; payload: { method?: string; payload?: { approvalId?: string; decision?: unknown } } }[]> {
+  return page.evaluate(() => (window as unknown as { __nativeCalls: never[] }).__nativeCalls);
+}
+
+test('approval card renders, Allow answers by id, and a reload re-attaches', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !/\[socket\]|fetching the script/.test(m.text())) errors.push(m.text());
+  });
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+
+  const card = page.locator('[data-id="approval-card-ap1"]');
+  await expect(card).toBeVisible();
+  await expect(card.locator('[data-id="approval-target"]')).toHaveText('pnpm run test:e2e -- tests/leads.spec.ts');
+  await expect(page.locator('[data-id="user-u1"]')).toContainText('Dedupe Meta leads');
+  await expect(page.locator('[data-id="tool-t1"]')).toContainText('dedupe.ts');
+  await expect(page.locator('[data-id="turn-end-1"]')).toContainText('Review 2 files');
+  await expect(page.locator('[data-id="assistant-a2"]')).toHaveText('Streamed after attach.');
+  await expect(page.locator('[data-id="usage-badge"]')).toContainText('78% of week');
+
+  // Desktop and phone layouts are clean (no overlaps, no safe-area violations).
+  await expectClean(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setDevice(page, 'ios');
+  await expect(page.locator('[data-id="approval-card-ap1"]')).toBeVisible();
+  await expectClean(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await setDevice(page, 'desktop');
+
+  // Reload: same card, rebuilt from attach().
+  await page.reload();
+  await expect(page.locator('[data-id="approval-card-ap1"]')).toBeVisible();
+  const attaches = (await callsOf(page)).filter((c) => c.channel === 'task.call' && c.payload.method === 'attach');
+  expect(attaches.length).toBeGreaterThan(0);
+
+  await page.locator('[data-id="approval-allow"]').click();
+  await expect(page.locator('[data-id="approval-card-ap1"]')).toHaveCount(0);
+  const answers = (await callsOf(page)).filter((c) => c.channel === 'task.call' && c.payload.method === 'answer');
+  expect(answers).toHaveLength(1);
+  expect(answers[0].payload.payload).toMatchObject({ approvalId: 'ap1', decision: { behavior: 'allow' } });
+  expect(errors).toEqual([]);
+});
+
+test('Review opens the Changes view scoped to that turn', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await page.locator('[data-id="review-turn-1"]').click();
+  await expect(page.locator('[data-id="coming-next-changes"]')).toHaveAttribute('data-scope-turn', '1');
+});
+
+test('a watch-only session shows the transcript and no composer', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/term-3?cwd=${encodeURIComponent('/w/ugly-studio')}`);
+  await expect(page.locator('[data-id="user-h1"]')).toHaveText('History from the terminal.');
+  await expect(page.locator('[data-id="composer-watch-only"]')).toHaveText('Running in a terminal. Watching only.');
+  await expect(page.locator('[data-id="composer-input"]')).toHaveCount(0);
+  const proxies = (await callsOf(page)).filter((c) => c.channel === 'task.start' && JSON.stringify(c.payload).includes('harness:'));
+  expect(proxies).toHaveLength(0);
+});
+
+test('a link without a cwd shows a clear error and a Back button', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}`);
+  await expect(page.locator('[data-id="session-bad-params"]')).toContainText('project folder');
+  await expect(page.locator('[data-id="session-error-back"]')).toBeVisible();
+});

@@ -1,0 +1,120 @@
+// Header: back, title, Chat / Code / Changes, usage badge and the "..." menu.
+import React from 'react';
+import { HeaderTabPicker, Pressable } from 'ugly-app/client';
+import type { ProxySnapshot, UsageInfo } from '../../../shared/harness/types';
+import type { ProxyHandle } from '../proxy/proxyClient';
+import { useRouter } from '../../router';
+import type { TerminalResult } from './openInTerminal';
+import { SessionMenu } from './SessionMenu';
+import { v } from './theme';
+
+export type SessionTab = 'chat' | 'code' | 'changes';
+const TABS: SessionTab[] = ['chat', 'code', 'changes'];
+
+export function usageLabel(u: UsageInfo): string | null {
+  const parts: string[] = [];
+  if (u.weekPct !== undefined) parts.push(`${Math.round(u.weekPct)}% of week`);
+  if (u.contextPct !== undefined) parts.push(`${Math.round(u.contextPct)}% context`);
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+const round = { width: 36, height: 36, borderRadius: 18, border: `1px solid ${v('line')}`, background: v('surface'), color: v('text'), display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 } as const;
+
+export function SessionHeader({
+  title,
+  subtitle,
+  tab,
+  onTab,
+  changesCount,
+  snap,
+  handle,
+  readOnly,
+  onBack,
+  onOpenTerminal,
+}: {
+  title: string;
+  subtitle: string;
+  tab: SessionTab;
+  onTab: (t: SessionTab) => void;
+  changesCount: number;
+  snap: ProxySnapshot | null;
+  handle: ProxyHandle | null;
+  readOnly: boolean;
+  onBack: () => void;
+  onOpenTerminal: () => Promise<TerminalResult>;
+}): React.ReactElement {
+  const router = useRouter();
+  const usage = snap ? usageLabel(snap.usage) : null;
+  const week = snap?.usage.weekPct;
+
+  const openMenu = (): void => {
+    if (handle === null || snap === null) return;
+    const menu = router.openPopup(
+      <SessionMenu
+        handle={handle}
+        model={snap.model}
+        running={snap.state === 'running' || snap.state === 'needs_you'}
+        onClose={() => {
+          menu.hide();
+        }}
+        onOpenTerminal={onOpenTerminal}
+      />,
+      { mode: 'transient' },
+    );
+  };
+
+  return (
+    <header data-id="session-header" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '14px 24px' }}>
+      <div style={{ flex: '1 1 240px', display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+        <Pressable data-id="session-back" aria-label="All sessions" onPress={onBack} style={round}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d="M15 6l-6 6 6 6" />
+          </svg>
+        </Pressable>
+        <div style={{ minWidth: 0 }}>
+          <div data-id="session-title" style={{ fontWeight: 600, fontSize: 14.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {title}
+          </div>
+          <div style={{ color: v('muted'), fontSize: 12.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{subtitle}</div>
+        </div>
+      </div>
+      <div style={{ flex: '1 1 260px', maxWidth: 360 }}>
+        <HeaderTabPicker
+          tabs={TABS}
+          selectedTab={tab}
+          setSelectedTab={onTab}
+          tabDictionary={{
+            chat: { text: 'Chat', content: null },
+            code: { text: 'Code', content: null },
+            changes: { text: changesCount > 0 ? `Changes ${changesCount}` : 'Changes', content: null },
+          }}
+        />
+      </div>
+      <div style={{ flex: '1 1 160px', display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8 }}>
+        {usage !== null && (
+          <span
+            data-id="usage-badge"
+            style={{ height: 36, padding: '0 14px', borderRadius: 18, border: `1px solid ${v('line')}`, background: v('surface'), color: v('muted'), fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}
+          >
+            {week !== undefined && (
+              <svg width="16" height="16" viewBox="0 0 36 36" aria-hidden="true">
+                <circle cx="18" cy="18" r="14" fill="none" stroke="var(--h-line)" strokeWidth="5" />
+                <circle cx="18" cy="18" r="14" fill="none" stroke="var(--h-warn)" strokeWidth="5" strokeDasharray={`${Math.min(100, Math.max(0, week)) * 0.88} 88`} transform="rotate(-90 18 18)" />
+              </svg>
+            )}
+            {usage}
+          </span>
+        )}
+        {!readOnly && handle !== null && (
+          <Pressable data-id="session-menu-open" aria-label="More: model, interrupt, open in terminal" onPress={openMenu} style={round}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <circle cx="5" cy="12" r="1.8" />
+              <circle cx="12" cy="12" r="1.8" />
+              <circle cx="19" cy="12" r="1.8" />
+            </svg>
+          </Pressable>
+        )}
+      </div>
+    </header>
+  );
+}

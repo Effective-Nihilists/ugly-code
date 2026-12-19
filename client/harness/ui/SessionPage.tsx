@@ -1,0 +1,281 @@
+// The session page: composes header, chat, composer and the Code / Changes
+// placeholders. Route params are parsed with zod; the mode (live proxy vs
+// watch-only transcript) is resolved once on load.
+import React from 'react';
+import { Button } from 'ugly-app/client';
+import { z } from 'zod';
+import { useRouter } from '../../router';
+import { listSessionRowsFromTask } from '../index/indexClient';
+import { liveProxyStatuses } from '../proxy/proxyClient';
+import { ChatList } from './ChatList';
+import { ComingNext } from './ComingNext';
+import { Composer } from './Composer';
+import { openInTerminal } from './openInTerminal';
+import { SessionHeader, type SessionTab } from './SessionHeader';
+import { resolveSessionMode } from './sessionMode';
+import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
+import { UndoConfirm } from './UndoConfirm';
+import { prefillComposer, useProxySession } from './useProxySession';
+
+const ParamsSchema = z.object({
+  sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
+  cwd: z.string().min(1).refine((s) => !s.includes('\0')),
+  new: z.string().optional(),
+});
+
+function repoName(cwd: string): string {
+  return cwd.split('/').filter(Boolean).pop() ?? cwd;
+}
+
+function Shell({ children }: { children: React.ReactNode }): React.ReactElement {
+  const mode = useHarnessMode();
+  return (
+    <div
+      data-id="session-page"
+      style={{
+        ...themeVars(mode),
+        height: '100%',
+        background: v('bg'),
+        color: v('text'),
+        fontFamily: SANS,
+        boxSizing: 'border-box',
+        paddingTop: 'var(--safe-area-inset-top)',
+        paddingLeft: 'var(--safe-area-inset-left)',
+        paddingRight: 'var(--safe-area-inset-right)',
+        paddingBottom: 'var(--safe-area-inset-bottom)',
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function Notice({ id, text, children }: { id: string; text: string; children?: React.ReactNode }): React.ReactElement {
+  return (
+    <Shell>
+      <div style={{ padding: 32, display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'flex-start', maxWidth: 560 }}>
+        <div data-id={id} style={{ fontSize: 15, lineHeight: 1.5 }}>
+          {text}
+        </div>
+        {children}
+      </div>
+    </Shell>
+  );
+}
+
+function BackButton(): React.ReactElement {
+  const router = useRouter();
+  return (
+    <Button
+      data-id="session-error-back"
+      variant="ghost"
+      onClick={() => {
+        router.push('', {});
+      }}
+    >
+      Back
+    </Button>
+  );
+}
+
+function Loaded({
+  sessionId,
+  cwd,
+  mode,
+  resume,
+  onReload,
+}: {
+  sessionId: string;
+  cwd: string;
+  mode: 'live' | 'watch';
+  resume: boolean;
+  onReload: () => void;
+}): React.ReactElement {
+  const router = useRouter();
+  const view = useProxySession(sessionId, cwd, mode, resume);
+  const [tab, setTab] = React.useState<SessionTab>('chat');
+  const [scopeTurn, setScopeTurn] = React.useState<number | undefined>(undefined);
+  const [handedOff, setHandedOff] = React.useState(false);
+  const { snap, handle, readOnly } = view;
+
+  const changed = React.useMemo(() => {
+    const s = new Set<string>();
+    for (const it of snap?.items ?? []) if (it.kind === 'turnEnd') for (const p of it.paths) s.add(p);
+    return s.size;
+  }, [snap?.items]);
+
+  const firstUser = snap?.items.find((i) => i.kind === 'user');
+  const title = firstUser?.kind === 'user' ? firstUser.text.replace(/\s+/g, ' ').slice(0, 80) : 'New session';
+
+  const askUndo = (turn: number): void => {
+    if (handle === null) return;
+    const popup = router.openPopup(
+      <UndoConfirm
+        turn={turn}
+        onCancel={() => {
+          popup.hide();
+        }}
+        onConfirm={async () => {
+          try {
+            await handle.undoTurn(turn);
+            popup.hide();
+            prefillComposer(sessionId, `I reverted turn ${turn}. Files are back to how they were before it.`);
+            return null;
+          } catch (e) {
+            return e instanceof Error ? e.message : String(e);
+          }
+        }}
+      />,
+      { mode: 'transient' },
+    );
+  };
+
+  const terminal = async (): ReturnType<typeof openInTerminal> => {
+    const r = await openInTerminal(sessionId, cwd);
+    if (r.ok) setHandedOff(true);
+    return r;
+  };
+
+  if (handedOff) {
+    return (
+      <Notice id="handed-off" text="Opened in a terminal. This session now runs there.">
+        <div style={{ display: 'flex', gap: 8 }}>
+          <Button data-id="handed-off-watch" variant="ghost" onClick={onReload}>
+            Watch it here
+          </Button>
+          <BackButton />
+        </div>
+      </Notice>
+    );
+  }
+
+  return (
+    <Shell>
+      <SessionHeader
+        title={title}
+        subtitle={`${repoName(cwd)} · Claude${readOnly ? ' · watching' : ''}`}
+        tab={tab}
+        onTab={(t) => {
+          setTab(t);
+          if (t !== 'changes') setScopeTurn(undefined);
+        }}
+        changesCount={changed}
+        snap={snap}
+        handle={handle}
+        readOnly={readOnly}
+        onBack={() => {
+          router.push('', {});
+        }}
+        onOpenTerminal={terminal}
+      />
+      <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        {view.error !== undefined && snap === null && (
+          <div data-id="session-load-error" style={{ padding: '16px 32px', color: v('del'), fontSize: 14, fontFamily: MONO }}>
+            {view.error}
+          </div>
+        )}
+        {snap === null && view.error === undefined && (
+          <div data-id="session-loading" style={{ padding: '16px 32px', color: v('muted') }}>
+            Opening session...
+          </div>
+        )}
+        {snap !== null && tab === 'chat' && (
+          <>
+            <div style={{ flex: 1, minHeight: 0, width: '100%', maxWidth: 760, margin: '0 auto', padding: '0 32px', boxSizing: 'border-box' }}>
+              <ChatList
+                snap={snap}
+                readOnly={readOnly}
+                onAnswer={async (id, d) => {
+                  if (handle === null) return { ok: false };
+                  return handle.answer(id, d);
+                }}
+                onReview={(turn) => {
+                  setScopeTurn(turn);
+                  setTab('changes');
+                }}
+                onUndo={askUndo}
+              />
+            </div>
+            <Composer sessionId={sessionId} snap={snap} handle={handle} readOnly={readOnly} />
+          </>
+        )}
+        {tab === 'code' && <ComingNext view="code" />}
+        {tab === 'changes' && <ComingNext view="changes" {...(scopeTurn !== undefined ? { scopeTurn } : {})} />}
+      </div>
+    </Shell>
+  );
+}
+
+function Resolving({ sessionId, cwd, isNew }: { sessionId: string; cwd: string; isNew: boolean }): React.ReactElement {
+  const [mode, setMode] = React.useState<'live' | 'watch' | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [nonce, setNonce] = React.useState(0);
+
+  React.useEffect(() => {
+    let alive = true;
+    setMode(null);
+    // Always resolve, even for ?new=1: a reload of a new session must re-attach
+    // to its running proxy rather than start a second one.
+    resolveSessionMode(sessionId, {
+      liveSessionIds: async () => (await liveProxyStatuses()).map((s) => s.sessionId),
+      listRows: listSessionRowsFromTask,
+    })
+      .then((m) => {
+        if (alive) setMode(m);
+      })
+      .catch((e: unknown) => {
+        if (alive) setError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [sessionId, nonce]);
+
+  if (error !== null) {
+    return (
+      <Notice id="session-resolve-error" text={`Could not open this session: ${error}`}>
+        <BackButton />
+      </Notice>
+    );
+  }
+  if (mode === null) {
+    return (
+      <Shell>
+        <div data-id="session-loading" style={{ padding: 32, color: v('muted') }}>
+          Opening session...
+        </div>
+      </Shell>
+    );
+  }
+  return (
+    <Loaded
+      key={`${sessionId}:${mode}:${nonce}`}
+      sessionId={sessionId}
+      cwd={cwd}
+      mode={mode}
+      resume={!isNew}
+      onReload={() => {
+        setNonce((n) => n + 1);
+      }}
+    />
+  );
+}
+
+export default function SessionPage(): React.ReactElement {
+  const { current } = useRouter();
+  const parsed = ParamsSchema.safeParse(current.params);
+  if (!parsed.success) {
+    return (
+      <Notice
+        id="session-bad-params"
+        text="This session link is missing its project folder, so it cannot be opened. Go back and open it from the list."
+      >
+        <BackButton />
+      </Notice>
+    );
+  }
+  const { sessionId, cwd, new: isNew } = parsed.data;
+  return <Resolving sessionId={sessionId} cwd={cwd} isNew={isNew === '1'} />;
+}

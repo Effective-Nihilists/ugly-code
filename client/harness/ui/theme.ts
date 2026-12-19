@@ -96,7 +96,7 @@ export function useHarnessMode(): HarnessMode {
 /** CSS custom properties for a mode, to spread on a root element's style. */
 export function themeVars(mode: HarnessMode): React.CSSProperties {
   const c = harnessColors[mode];
-  const vars: Record<string, string> = { '--h-shadow': SHADOW[mode] };
+  const vars: Record<string, string> = { '--h-shadow': SHADOW[mode], '--app-primary': c.accent, '--app-foreground': c.text };
   for (const [k, v] of Object.entries(c)) vars[`--h-${k}`] = v;
   return vars;
 }

@@ -1,0 +1,131 @@
+// The conversation: user bubbles, assistant text, compact tool rows, turn-end rows,
+// streaming text and any pending approvals pinned at the bottom.
+import React from 'react';
+import { FlatList, type FlatListHandle } from 'ugly-app/client';
+import type { ApprovalDecision, ChatItem, ProxySnapshot } from '../../../shared/harness/types';
+import { ApprovalCard } from './ApprovalCard';
+import { MONO, v } from './theme';
+import { toolTarget, toolVerb } from './toolText';
+import { TurnEndRow } from './TurnEndRow';
+
+type Tool = Extract<ChatItem, { kind: 'tool' }>;
+
+function ToolRow({ item }: { item: Tool }): React.ReactElement {
+  const color = item.status === 'error' ? v('del') : v('muted');
+  return (
+    <div
+      data-id={`tool-${item.id}`}
+      style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0', fontSize: 13.5, color, minWidth: 0 }}
+    >
+      <span style={{ flexShrink: 0 }}>{toolVerb(item.name)}</span>
+      <span style={{ fontFamily: MONO, fontSize: 12.5, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+        {toolTarget(item.input)}
+      </span>
+      <span style={{ flexGrow: 1 }} />
+      {item.status === 'running' && <span style={{ flexShrink: 0 }}>running</span>}
+      {item.status === 'error' && <span style={{ flexShrink: 0 }}>failed</span>}
+    </div>
+  );
+}
+
+function ItemRow({
+  item,
+  canUndo,
+  onReview,
+  onUndo,
+}: {
+  item: ChatItem;
+  canUndo: boolean;
+  onReview: (turn: number) => void;
+  onUndo: (turn: number) => void;
+}): React.ReactElement {
+  switch (item.kind) {
+    case 'user':
+      return (
+        <div
+          data-id={`user-${item.id}`}
+          style={{ alignSelf: 'flex-end', maxWidth: '78%', padding: '12px 16px', borderRadius: '20px 20px 6px 20px', background: v('surface'), boxShadow: 'var(--h-shadow)', fontSize: 15, lineHeight: 1.55, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+        >
+          {item.text}
+        </div>
+      );
+    case 'assistant':
+      return (
+        <div data-id={`assistant-${item.id}`} style={{ fontSize: 15, lineHeight: 1.65, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+          {item.text}
+        </div>
+      );
+    case 'tool':
+      return <ToolRow item={item} />;
+    case 'turnEnd':
+      return <TurnEndRow item={item} canUndo={canUndo} onReview={onReview} onUndo={onUndo} />;
+  }
+}
+
+export function ChatList({
+  snap,
+  readOnly,
+  onAnswer,
+  onReview,
+  onUndo,
+}: {
+  snap: ProxySnapshot;
+  readOnly: boolean;
+  onAnswer: (approvalId: string, d: ApprovalDecision) => Promise<{ ok: boolean }>;
+  onReview: (turn: number) => void;
+  onUndo: (turn: number) => void;
+}): React.ReactElement {
+  const listRef = React.useRef<FlatListHandle>(null);
+  const stick = React.useRef(true);
+  const layoutH = React.useRef(0);
+  const sizeRef = React.useRef(0);
+  const canUndo = !readOnly && snap.state !== 'running' && snap.state !== 'needs_you';
+
+  const bottom = (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 22, paddingTop: 22 }}>
+      {snap.streamingText !== '' && (
+        <div data-id="streaming-text" style={{ fontSize: 15, lineHeight: 1.65, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+          {snap.streamingText}
+        </div>
+      )}
+      {snap.state === 'running' && snap.streamingText === '' && snap.pending.length === 0 && (
+        <div data-id="working-indicator" style={{ fontSize: 13.5, color: v('muted') }}>
+          Working...
+        </div>
+      )}
+      {snap.pending.map((p) => (
+        <ApprovalCard key={p.id} approval={p} onAnswer={onAnswer} />
+      ))}
+      {snap.error !== undefined && (
+        <div data-id="session-error" style={{ fontSize: 13.5, color: v('del') }}>
+          {snap.error}
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <FlatList
+      data-id="chat-list"
+      listRef={listRef}
+      data={snap.items}
+      keyExtractor={(it) => it.id}
+      bottom={bottom}
+      onLayout={(l) => {
+        layoutH.current = l.height;
+      }}
+      onScroll={(offset) => {
+        stick.current = offset + layoutH.current >= sizeRef.current - 80;
+      }}
+      onContentSizeChange={(size) => {
+        sizeRef.current = size;
+        if (stick.current) listRef.current?.scrollTo(size);
+      }}
+      renderItem={({ item }) => (
+        <div style={{ paddingTop: 22 }}>
+          <ItemRow item={item} canUndo={canUndo} onReview={onReview} onUndo={onUndo} />
+        </div>
+      )}
+    />
+  );
+}

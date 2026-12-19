@@ -1,0 +1,54 @@
+// End-of-turn summary with Review (to the Changes view for that turn) and Undo.
+import React from 'react';
+import { Button } from 'ugly-app/client';
+import type { ChatItem } from '../../../shared/harness/types';
+import { v } from './theme';
+
+type TurnEnd = Extract<ChatItem, { kind: 'turnEnd' }>;
+
+export function TurnEndRow({
+  item,
+  canUndo,
+  onReview,
+  onUndo,
+}: {
+  item: TurnEnd;
+  canUndo: boolean;
+  onReview: (turn: number) => void;
+  onUndo: (turn: number) => void;
+}): React.ReactElement {
+  const n = item.paths.length;
+  return (
+    <div
+      data-id={`turn-end-${item.turn}`}
+      style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px 14px', padding: '14px 18px', borderRadius: 16, background: v('raised'), fontSize: 14, lineHeight: 1.5 }}
+    >
+      <span style={{ flex: '999 1 240px', minWidth: 0 }}>
+        <b style={{ fontWeight: 600 }}>This turn in plain words:</b> {item.summary}
+      </span>
+      {n > 0 && (
+        <Button
+          data-id={`review-turn-${item.turn}`}
+          variant="ghost"
+          onClick={() => {
+            onReview(item.turn);
+          }}
+          style={{ fontWeight: 500, color: v('accent'), padding: 0 }}
+        >
+          Review {n} {n === 1 ? 'file' : 'files'}
+        </Button>
+      )}
+      <Button
+        data-id={`undo-turn-${item.turn}`}
+        variant="ghost"
+        disabled={!canUndo}
+        style={{ height: 34, padding: '0 14px', borderRadius: 17, border: `1px solid ${v('line')}`, background: v('surface'), color: v('text'), fontSize: 13 }}
+        onClick={() => {
+          onUndo(item.turn);
+        }}
+      >
+        Undo this turn
+      </Button>
+    </div>
+  );
+}
