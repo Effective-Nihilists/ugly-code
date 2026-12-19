@@ -112,4 +112,35 @@ describe('Changes view against a real repo', () => {
     expect(sh(dir, 'show', '--name-only', '--format=', 'HEAD').trim()).toBe('x[1].txt');
     expect(sh(dir, 'status', '--porcelain').trim()).toBe('?? x1.txt');
   });
+
+  it('commits as the user\'s own git identity in both modes', async () => {
+    const dir = mkRepo();
+    writeFileSync(join(dir, 'a.txt'), 'a2\n');
+    expect((await commitFiles(dir, ['a.txt'], 'mine', { exact: true })).ok).toBe(true);
+    expect(sh(dir, 'log', '-1', '--format=%an <%ae>|%cn <%ce>').trim()).toBe('T <t@example.com>|T <t@example.com>');
+    writeFileSync(join(dir, 'a.txt'), 'a3\n');
+    expect((await commitFiles(dir, ['a.txt'], 'mine too')).ok).toBe(true);
+    expect(sh(dir, 'log', '-1', '--format=%an <%ae>').trim()).toBe('T <t@example.com>');
+  });
+
+  it('falls back to the Studio identity only when the user has none', async () => {
+    const dir = mkRepo();
+    sh(dir, 'config', '--unset', 'user.name');
+    sh(dir, 'config', '--unset', 'user.email');
+    const saved = { g: process.env.GIT_CONFIG_GLOBAL, s: process.env.GIT_CONFIG_NOSYSTEM };
+    process.env.GIT_CONFIG_GLOBAL = '/dev/null';
+    process.env.GIT_CONFIG_NOSYSTEM = '1';
+    try {
+      writeFileSync(join(dir, 'a.txt'), 'a2\n');
+      const r = await commitFiles(dir, ['a.txt'], 'fallback', { exact: true });
+      expect(r.out).not.toMatch(/fatal/);
+      expect(r.ok).toBe(true);
+    } finally {
+      if (saved.g === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = saved.g;
+      if (saved.s === undefined) delete process.env.GIT_CONFIG_NOSYSTEM;
+      else process.env.GIT_CONFIG_NOSYSTEM = saved.s;
+    }
+    expect(sh(dir, 'log', '-1', '--format=%an <%ae>').trim()).toBe('Ugly Studio <studio@ugly.bot>');
+  });
 });

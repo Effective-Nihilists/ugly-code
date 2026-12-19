@@ -37,10 +37,26 @@ export function git(
   });
 }
 
-const IDENTITY = ['-c', 'user.name=Ugly Studio', '-c', 'user.email=studio@ugly.bot'];
+const STUDIO_NAME = 'Ugly Studio';
+const STUDIO_EMAIL = 'studio@ugly.bot';
 
 /**
- * Force-add `paths` and commit them with the Studio identity.
+ * `-c` overrides for the commit identity: the user's own git config (user.name /
+ * user.email) wins; the Studio identity only fills in what is not set.
+ */
+export async function identityArgs(cwd: string): Promise<string[]> {
+  const [name, email] = await Promise.all([
+    git(['config', 'user.name'], cwd),
+    git(['config', 'user.email'], cwd),
+  ]);
+  const args: string[] = [];
+  if (!name.ok || name.out.trim() === '') args.push('-c', `user.name=${STUDIO_NAME}`);
+  if (!email.ok || email.out.trim() === '') args.push('-c', `user.email=${STUDIO_EMAIL}`);
+  return args;
+}
+
+/**
+ * Force-add `paths` and commit them as the user (Studio identity only when unset).
  *
  * Default (GitPanel): commits the whole index, so what the user staged is included.
  * `exact: true` (Changes view): paths are repo-root-relative and taken literally (no
@@ -56,7 +72,7 @@ export async function commitFiles(
   if (opts.exact !== true) {
     const add = await git(['add', '-f', '--', ...paths], cwd);
     if (!add.ok) return add;
-    return git([...IDENTITY, 'commit', '-m', message.trim()], cwd);
+    return git([...(await identityArgs(cwd)), 'commit', '-m', message.trim()], cwd);
   }
   const top = await git(['rev-parse', '--show-toplevel'], cwd);
   if (!top.ok) return top;
@@ -64,7 +80,7 @@ export async function commitFiles(
   const add = await git(['--literal-pathspecs', 'add', '-f', '--', ...paths], root);
   if (!add.ok) return add;
   return git(
-    ['--literal-pathspecs', ...IDENTITY, 'commit', '-m', message.trim(), '--', ...paths],
+    ['--literal-pathspecs', ...(await identityArgs(root)), 'commit', '-m', message.trim(), '--', ...paths],
     root,
   );
 }
