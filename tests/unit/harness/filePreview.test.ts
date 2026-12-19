@@ -70,6 +70,12 @@ describe('loadPreview', () => {
     expect(fsMock.readFileBytes).not.toHaveBeenCalled();
   });
 
+  it('refuses an image over a caller-provided cap (thumbnails: 2 MB)', async () => {
+    fsMock.stat.mockResolvedValue(stat(3 * 1024 * 1024));
+    expect(await loadPreview('/r/p.png', 'image', 0, 2 * 1024 * 1024)).toEqual({ type: 'none', reason: 'too large' });
+    expect(fsMock.readFileBytes).not.toHaveBeenCalled();
+  });
+
   it('returns none when the file cannot be read', async () => {
     fsMock.stat.mockRejectedValue(new Error('ENOENT'));
     expect(await loadPreview('/r/gone.ts', 'code')).toEqual({ type: 'none', reason: 'unreadable' });

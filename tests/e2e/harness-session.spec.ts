@@ -19,6 +19,7 @@ const SNAPSHOT = {
     { kind: 'user', id: 'u1', turn: 1, text: 'Dedupe Meta leads by phone number.' },
     { kind: 'assistant', id: 'a1', turn: 1, text: 'I added a check in dedupe.ts and call it from metaWebhook.ts.' },
     { kind: 'tool', id: 't1', turn: 1, name: 'Edit', input: { file_path: 'server/leads/dedupe.ts' }, status: 'done', paths: ['server/leads/dedupe.ts'] },
+    { kind: 'assistant', id: 'a3', turn: 1, text: 'Never touch /etc/passwd, ../x.ts or ~/.ssh/id_rsa.' },
     { kind: 'turnEnd', id: 'e1', turn: 1, summary: 'new leads are matched by phone before saving.', paths: ['server/leads/dedupe.ts', 'server/leads/metaWebhook.ts'] },
   ],
   pending: [{ id: 'ap1', toolName: 'Bash', input: { command: 'pnpm run test:e2e -- tests/leads.spec.ts' }, askedAt: Date.now() - 4 * 60_000, canAlwaysAllow: true }],
@@ -209,7 +210,29 @@ test('file links render in chat and the assets rail lists the asset (desktop and
   await expect(rail.locator(`[data-id="asset-${abs}"]`)).toBeVisible();
   await expectClean(page);
 
-  // Click opens the popup with a preview.
+  // Outside-repo and home paths in prose are never linked (fs.stat says yes to everything here).
+  await expect(page.locator('[data-id="assistant-a3"]')).toContainText('/etc/passwd');
+  await expect(page.locator('[data-id="assistant-a3"] [data-id^="file-link-"]')).toHaveCount(0);
+
+  // Hover a tool-row link (inside an overflow:hidden row): the card shows and stays on screen.
+  await page.locator(`[data-id="tool-t1"] [data-id="file-link-open-${abs}"]`).hover();
+  const card = page.locator('[data-id="file-hover-preview"]');
+  await expect(card).toBeVisible();
+  const box = await card.boundingBox();
+  const vp = page.viewportSize();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(vp!.width);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(vp!.height);
+  await page.mouse.move(5, 5);
+  await expect(card).toHaveCount(0);
+
+  // Click opens the popup with a preview. Settle the chat at its bottom first: the chat
+  // list re-sticks to the bottom on the next render, which would move the row under the pointer.
+  await page.locator('[data-id="chat-list"]').evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
   await page.locator(`[data-id="tool-t1"] [data-id="file-link-open-${abs}"]`).click();
   await expect(page.locator('[data-id="file-preview-popup"]')).toBeVisible();
   await page.keyboard.press('Escape');

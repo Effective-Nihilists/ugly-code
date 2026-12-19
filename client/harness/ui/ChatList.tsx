@@ -5,6 +5,7 @@ import { FlatList, type FlatListHandle } from 'ugly-app/client';
 import type { ApprovalDecision, ChatItem, ProxySnapshot } from '../../../shared/harness/types';
 import { ApprovalCard } from './ApprovalCard';
 import { FileLink } from './FileLink';
+import { expireMissing } from '../native/fileExists';
 import { LinkedText } from './LinkedText';
 import { MONO, v } from './theme';
 import { toolTarget, toolVerb } from './toolText';
@@ -35,12 +36,17 @@ function ToolRow({ item, cwd }: { item: Tool; cwd: string }): React.ReactElement
 function ItemRow({
   item,
   cwd,
+  inFlight,
+  epoch,
   canUndo,
   onReview,
   onUndo,
 }: {
   item: ChatItem;
   cwd: string;
+  /** The turn is still running: do not linkify its text yet. */
+  inFlight: boolean;
+  epoch: number;
   canUndo: boolean;
   onReview: (turn: number) => void;
   onUndo: (turn: number) => void;
@@ -58,7 +64,7 @@ function ItemRow({
     case 'assistant':
       return (
         <div data-id={`assistant-${item.id}`} style={{ fontSize: 15, lineHeight: 1.65, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-          <LinkedText text={item.text} cwd={cwd} />
+          {inFlight ? item.text : <LinkedText text={item.text} cwd={cwd} epoch={epoch} />}
         </div>
       );
     case 'tool':
@@ -85,6 +91,14 @@ export function ChatList({
   const stick = React.useRef(true);
   const layoutH = React.useRef(0);
   const sizeRef = React.useRef(0);
+  const epoch = snap.items.reduce((n, i) => (i.kind === 'turnEnd' ? n + 1 : n), 0);
+  const lastTurn = snap.items.reduce((n, i) => Math.max(n, i.turn), 0);
+  const lastTurnEnded = snap.items.some((i) => i.kind === 'turnEnd' && i.turn === lastTurn);
+  const runningTurn = snap.state === 'running' && !lastTurnEnded ? lastTurn : -1;
+  // Negative stat results expire when a turn ends (Claude may have created the file).
+  React.useMemo(() => {
+    expireMissing();
+  }, [epoch]);
   const canUndo = !readOnly && snap.state !== 'running' && snap.state !== 'needs_you';
 
   const bottom = (
@@ -129,7 +143,7 @@ export function ChatList({
       }}
       renderItem={({ item }) => (
         <div style={{ paddingTop: 22 }}>
-          <ItemRow item={item} cwd={snap.cwd} canUndo={canUndo} onReview={onReview} onUndo={onUndo} />
+          <ItemRow item={item} cwd={snap.cwd} inFlight={item.turn === runningTurn} epoch={epoch} canUndo={canUndo} onReview={onReview} onUndo={onUndo} />
         </div>
       )}
     />

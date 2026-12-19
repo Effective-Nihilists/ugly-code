@@ -5,16 +5,64 @@ import React from 'react';
 import { Button, Modal, Pressable } from 'ugly-app/client';
 import type { Asset } from '../assets/sessionAssets';
 import { FileLink, useOpenFile } from './FileLink';
-import { usePreview } from './FilePreview';
+import { loadPreview } from '../native/loadPreview';
+import { createLimiter } from '../native/limiter';
 import { useRouter } from '../../router';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
+export const THUMB_MAX_BYTES = 2 * 1024 * 1024;
+const thumbSlot = createLimiter(2);
+
+/** Load a thumbnail only once visible, two reads at a time, images up to 2 MB. */
+function useThumb(path: string): { url: string | null; ready: boolean; ref: React.RefObject<HTMLElement | null> } {
+  const ref = React.useRef<HTMLElement | null>(null);
+  const [visible, setVisible] = React.useState(false);
+  const [state, setState] = React.useState<{ url: string | null; ready: boolean }>({ url: null, ready: false });
+  React.useEffect(() => {
+    const el = ref.current;
+    if (el === null) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+    const io = new IntersectionObserver((es) => {
+      if (es.some((e) => e.isIntersecting)) {
+        setVisible(true);
+        io.disconnect();
+      }
+    });
+    io.observe(el);
+    return () => {
+      io.disconnect();
+    };
+  }, []);
+  React.useEffect(() => {
+    if (!visible) return;
+    let alive = true;
+    const isAlive = (): boolean => alive;
+    let url: string | null = null;
+    void thumbSlot(async () => {
+      if (!isAlive()) return;
+      const r = await loadPreview(path, 'image', 0, THUMB_MAX_BYTES);
+      if (r.type === 'image') url = r.url;
+      if (isAlive()) setState({ url, ready: true });
+      else if (url !== null) URL.revokeObjectURL(url);
+    });
+    return () => {
+      alive = false;
+      if (url !== null) URL.revokeObjectURL(url);
+    };
+  }, [visible, path]);
+  return { ...state, ref };
+}
+
 function Thumb({ asset, cwd }: { asset: Asset; cwd: string }): React.ReactElement {
   const open = useOpenFile(cwd);
-  const pv = usePreview(asset.path, 'image', 0);
+  const { url, ready, ref: tileRef } = useThumb(asset.path);
   const ref = React.useRef(false);
   return (
     <span
+      ref={tileRef}
       style={{ display: 'block' }}
       onClickCapture={(e) => {
         ref.current = e.metaKey || e.ctrlKey;
@@ -30,11 +78,11 @@ function Thumb({ asset, cwd }: { asset: Asset; cwd: string }): React.ReactElemen
         }}
         style={{ borderRadius: 10, overflow: 'hidden', background: v('raised'), aspectRatio: '1 / 1', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}
       >
-        {pv?.type === 'image' ? (
-          <img alt="" src={pv.url} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        {url !== null ? (
+          <img alt="" src={url} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
         ) : (
           <span style={{ fontSize: 11, color: v('muted'), padding: 6, textAlign: 'center', overflowWrap: 'anywhere' }}>
-            {pv === null ? '' : asset.path.slice(asset.path.lastIndexOf('/') + 1)}
+            {!ready ? '' : asset.path.slice(asset.path.lastIndexOf('/') + 1)}
           </span>
         )}
         <span style={{ position: 'absolute', left: 6, bottom: 6, fontSize: 10.5, padding: '1px 6px', borderRadius: 6, background: v('surface'), color: v('muted') }}>
