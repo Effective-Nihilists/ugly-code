@@ -2,12 +2,29 @@
 // exactly the files undo will touch; nothing else in the repo changes.
 import React from 'react';
 import { Button, Modal, ScrollView } from 'ugly-app/client';
-import type { UndoPreview } from '../../../shared/harness/types';
+import type { SkippedPath, UndoPreview } from '../../../shared/harness/types';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
+const SKIP_WHY: Record<SkippedPath['reason'], string> = {
+  'nested-repo': 'a nested repository',
+  'directory-in-the-way': 'a folder with files in it stands there now',
+  'file-in-the-way': 'a file stands where its folder goes',
+  'symlink-in-path': 'it is reached through a symlinked folder',
+};
+
+/** One plain line per path undo leaves alone. */
+export function skipLine(s: SkippedPath): string {
+  return `${s.path}: ${SKIP_WHY[s.reason]}`;
+}
+
 /** One plain line per file for the confirm list. */
-export function undoLine(f: UndoPreview['files'][number]): string {
-  const what = f.action === 'delete' ? 'removed (Claude created it in this turn)' : 'put back to before this turn';
+export function undoLine(f: UndoPreview['files'][number], turn: number): string {
+  const what =
+    f.action === 'restore'
+      ? 'put back to before this turn'
+      : f.byTurn
+        ? 'removed (Claude created it in this turn)'
+        : `removed (added since turn ${turn})`;
   return f.changedLater ? `${what}; it changed again after the turn, and that change is replaced too` : what;
 }
 
@@ -58,7 +75,7 @@ export function UndoConfirm({
               {files.map((f) => (
                 <div key={f.path} data-id={`undo-file-${f.path}`} style={{ padding: '6px 12px', display: 'flex', flexDirection: 'column', gap: 2 }}>
                   <span style={{ fontFamily: MONO, fontSize: 12.5, overflowWrap: 'anywhere' }}>{f.path}</span>
-                  <span style={{ fontSize: 12.5, color: v('muted') }}>{undoLine(f)}</span>
+                  <span style={{ fontSize: 12.5, color: v('muted') }}>{undoLine(f, turn)}</span>
                 </div>
               ))}
             </ScrollView>
@@ -66,7 +83,12 @@ export function UndoConfirm({
         )}
         {preview !== null && preview.skipped.length > 0 && (
           <div data-id="undo-turn-skipped" style={{ fontSize: 13, color: v('muted') }}>
-            {`Left alone (nested repositories): ${preview.skipped.join(', ')}`}
+            <div>Left alone, not changed or removed:</div>
+            {preview.skipped.map((s) => (
+              <div key={s.path} style={{ fontFamily: MONO, fontSize: 12.5, overflowWrap: 'anywhere' }}>
+                {skipLine(s)}
+              </div>
+            ))}
           </div>
         )}
         {files.length > 0 && (

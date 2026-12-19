@@ -126,19 +126,29 @@ export const SessionRowSchema = z.object({
   maybeTerminal: z.boolean().optional(),
 });
 
+const SkippedPathSchema = z.object({
+  path: z.string(),
+  reason: z.enum(['nested-repo', 'directory-in-the-way', 'file-in-the-way', 'symlink-in-path']),
+});
+
 export const UndoPreviewSchema = z.object({
   turn: z.number(),
   files: z.array(
-    z.object({ path: z.string(), action: z.enum(['restore', 'delete']), changedLater: z.boolean() }),
+    z.object({
+      path: z.string(),
+      action: z.enum(['restore', 'delete']),
+      changedLater: z.boolean(),
+      byTurn: z.boolean(),
+    }),
   ),
-  skipped: z.array(z.string()),
+  skipped: z.array(SkippedPathSchema),
 });
 
 export const UndoResultSchema = z.object({
   recoveryRef: z.string(),
   restored: z.array(z.string()),
   deleted: z.array(z.string()),
-  skipped: z.array(z.string()),
+  skipped: z.array(SkippedPathSchema),
 });
 
 export const RecoveryPointSchema = z.object({

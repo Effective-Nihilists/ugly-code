@@ -105,19 +105,29 @@ export interface UndoPreviewFile {
   path: string;
   action: 'restore' | 'delete';
   changedLater: boolean;
+  /** For a delete: the turn is known to have created it (else "added since turn N"). */
+  byTurn: boolean;
+}
+
+/** Why undo leaves a path alone. */
+export type SkipReason = 'nested-repo' | 'directory-in-the-way' | 'file-in-the-way' | 'symlink-in-path';
+
+export interface SkippedPath {
+  path: string;
+  reason: SkipReason;
 }
 
 export interface UndoPreview {
   turn: number;
   files: UndoPreviewFile[];
-  skipped: string[];
+  skipped: SkippedPath[];
 }
 
 export interface UndoResult {
   recoveryRef: string;
   restored: string[];
   deleted: string[];
-  skipped: string[];
+  skipped: SkippedPath[];
 }
 
 export interface RecoveryPoint {

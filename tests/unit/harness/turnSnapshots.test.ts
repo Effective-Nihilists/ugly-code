@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -296,7 +297,7 @@ describe('turn-scoped undo and refs', () => {
     expect(sh(repo, 'show', `${r.recoveryRef}:t2.txt`)).toBe('two\n');
     // A nested repository the turn created is never deleted by undo.
     const r3 = await restoreTurn(repo, 's1', 3, 1235);
-    expect(r3.skipped).toEqual(['nested']);
+    expect(r3.skipped).toEqual([{ path: 'nested', reason: 'nested-repo' }]);
     expect(existsSync(join(repo, 'nested', 'n.txt'))).toBe(true);
     expect(existsSync(join(repo, 'later'))).toBe(false);
   });
@@ -322,7 +323,7 @@ describe('turn-scoped undo and refs', () => {
     await turn(2, () => writeFileSync(join(repo, 'b.txt'), 'b\n'));
     writeFileSync(join(repo, 'b.txt'), 'user changed it\n');
     const p2 = await undoPreview(repo, 's1', 2);
-    expect(p2.files).toEqual([{ path: 'b.txt', action: 'delete', changedLater: true }]);
+    expect(p2.files).toEqual([{ path: 'b.txt', action: 'delete', changedLater: true, byTurn: true }]);
     await restoreTurn(repo, 's1', 1);
     expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('one\n');
     await expect(restoreTurn(repo, 's1', 9)).rejects.toThrow(/turn 9/);
@@ -337,6 +338,76 @@ describe('turn-scoped undo and refs', () => {
     });
     await restoreTurn(repo, 's1', 1);
     expect(readFileSync(join(repo, 'foo'), 'utf8')).toBe('file\n');
+  });
+
+  it('undo never wipes a folder standing where a restored file goes (nested repo + ignored file)', async () => {
+    writeFileSync(join(repo, '.gitignore'), 'ignored.txt\nbuild.log\n');
+    writeFileSync(join(repo, 'foo'), 'file\n');
+    await turn(1, () => {
+      rmSync(join(repo, 'foo'));
+      mkdirSync(join(repo, 'foo', 'nested'), { recursive: true });
+      sh(join(repo, 'foo', 'nested'), 'init', '-q');
+      writeFileSync(join(repo, 'foo', 'nested', 'n.txt'), 'n\n');
+      sh(join(repo, 'foo', 'nested'), 'add', '.');
+      sh(join(repo, 'foo', 'nested'), '-c', 'user.name=t', '-c', 'user.email=t@e', 'commit', '-q', '-m', 'n');
+      writeFileSync(join(repo, 'foo', 'build.log'), 'log\n');
+    });
+    const preview = await undoPreview(repo, 's1', 1);
+    expect(preview.skipped).toContainEqual({ path: 'foo/nested', reason: 'nested-repo' });
+    expect(preview.skipped).toContainEqual({ path: 'foo', reason: 'directory-in-the-way' });
+    expect(preview.files.map((f) => f.path)).not.toContain('foo');
+    const r = await restoreTurn(repo, 's1', 1, 777);
+    expect(r.skipped).toContainEqual({ path: 'foo', reason: 'directory-in-the-way' });
+    expect(r.restored).not.toContain('foo');
+    expect(existsSync(join(repo, 'foo', 'nested', '.git'))).toBe(true);
+    expect(readFileSync(join(repo, 'foo', 'nested', 'n.txt'), 'utf8')).toBe('n\n');
+    expect(readFileSync(join(repo, 'foo', 'build.log'), 'utf8')).toBe('log\n');
+  });
+
+  it('restoring a recovery never wipes a folder that now stands where a file goes', async () => {
+    await turn(1, () => writeFileSync(join(repo, 'a.txt'), 'claude\n'));
+    const r1 = await restoreTurn(repo, 's1', 1, 5000);
+    rmSync(join(repo, 'a.txt'));
+    mkdirSync(join(repo, 'a.txt'));
+    writeFileSync(join(repo, 'a.txt', 'keep.txt'), 'mine\n');
+    const r2 = await restoreRecovery(repo, 's1', r1.recoveryRef, 6000);
+    expect(r2.skipped).toEqual([{ path: 'a.txt', reason: 'directory-in-the-way' }]);
+    expect(readFileSync(join(repo, 'a.txt', 'keep.txt'), 'utf8')).toBe('mine\n');
+  });
+
+  it('undo never deletes through a symlinked folder', async () => {
+    const outside = mkdtempSync(join(tmpdir(), 'ugly-code-outside-'));
+    dirs.push(outside);
+    writeFileSync(join(outside, 'x.txt'), 'outside\n');
+    await turn(1, () => {
+      mkdirSync(join(repo, 'link'));
+      writeFileSync(join(repo, 'link', 'x.txt'), 'x\n');
+    });
+    rmSync(join(repo, 'link'), { recursive: true });
+    symlinkSync(outside, join(repo, 'link'));
+    const preview = await undoPreview(repo, 's1', 1);
+    expect(preview.skipped).toEqual([{ path: 'link/x.txt', reason: 'symlink-in-path' }]);
+    const r = await restoreTurn(repo, 's1', 1);
+    expect(r.deleted).toEqual([]);
+    expect(r.skipped).toEqual([{ path: 'link/x.txt', reason: 'symlink-in-path' }]);
+    expect(readFileSync(join(outside, 'x.txt'), 'utf8')).toBe('outside\n');
+  });
+
+  it('preview says "added since" when the turn may not have created the file', async () => {
+    // Un-ignored by the turn's .gitignore change: it may have been on disk before.
+    writeFileSync(join(repo, 'ignored.txt'), 'old ignored file\n');
+    await turn(1, () => {
+      writeFileSync(join(repo, '.gitignore'), '');
+      writeFileSync(join(repo, 'made.txt'), 'm\n');
+    });
+    const p1 = await undoPreview(repo, 's1', 1);
+    const by = Object.fromEntries(p1.files.map((f) => [f.path, f.byTurn]));
+    expect(by).toEqual({ '.gitignore': true, 'ignored.txt': false, 'made.txt': true });
+    // No end snapshot: the end point is the working tree, so the user may have made it.
+    await takeTurnSnapshot(repo, 's1', 2);
+    writeFileSync(join(repo, 'later.txt'), 'l\n');
+    const p2 = await undoPreview(repo, 's1', 2);
+    expect(p2.files).toEqual([{ path: 'later.txt', action: 'delete', changedLater: false, byTurn: false }]);
   });
 
   it('changedSince lists files new or edited since the first snapshot, not older dirt', async () => {

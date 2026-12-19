@@ -127,10 +127,10 @@ async function installScriptedNative(page: Page): Promise<void> {
               return Promise.resolve(snap);
             }
             if (payload.method === 'undoPreview') {
-              return Promise.resolve({ turn: 1, files: [{ path: 'server/leads/dedupe.ts', action: 'restore', changedLater: true }, { path: 'notes.md', action: 'delete', changedLater: false }], skipped: [] });
+              return Promise.resolve({ turn: 1, files: [{ path: 'server/leads/dedupe.ts', action: 'restore', changedLater: true, byTurn: true }, { path: 'notes.md', action: 'delete', changedLater: false, byTurn: false }], skipped: [{ path: 'foo', reason: 'directory-in-the-way' }] });
             }
             if (payload.method === 'undoTurn') {
-              return Promise.resolve({ recoveryRef: 'refs/ugly-code/x/recovery-1', restored: ['server/leads/dedupe.ts'], deleted: ['notes.md'], skipped: [] });
+              return Promise.resolve({ recoveryRef: 'refs/ugly-code/x/recovery-1', restored: ['server/leads/dedupe.ts'], deleted: ['notes.md'], skipped: [{ path: 'foo', reason: 'directory-in-the-way' }] });
             }
             if (payload.method === 'recoveries') return Promise.resolve([]);
             if (payload.method === 'answer') {
@@ -308,6 +308,8 @@ test('Undo lists the files it will touch, then tells Claude which ones', async (
   await expect(modal).toContainText('server/leads/dedupe.ts');
   await expect(modal).toContainText('changed again after the turn');
   await expect(modal).toContainText('notes.md');
+  await expect(modal).toContainText('removed (added since turn 1)');
+  await expect(page.locator('[data-id="undo-turn-skipped"]')).toContainText('foo: a folder with files in it stands there now');
   await page.locator('[data-id="undo-turn-confirm"]').click();
   await expect(page.locator('[data-id="composer-input"]')).toHaveValue(/I reverted turn 1\..*server\/leads\/dedupe\.ts, notes\.md/);
 });

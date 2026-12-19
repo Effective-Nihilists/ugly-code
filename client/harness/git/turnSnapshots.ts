@@ -10,11 +10,12 @@
  * so "Restore what Undo replaced" can put those paths back.
  */
 import { randomBytes } from 'node:crypto';
-import { lstatSync, rmSync, rmdirSync, unlinkSync } from 'node:fs';
+import { lstatSync, readdirSync, realpathSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
 import { z } from 'zod';
+import type { SkipReason, SkippedPath } from '../../../shared/harness/types';
 import { git, gitEnv } from '../../studio/agent/finish/gitExec';
 
 const IDENTITY: Record<string, string> = {
@@ -387,13 +388,19 @@ export interface UndoPreviewFile {
   action: 'restore' | 'delete';
   /** The file changed again after the turn ended (later turns or your own edits); undo replaces that too. */
   changedLater: boolean;
+  /**
+   * For a delete: true when the turn is known to have created the file. False
+   * when it may have been there already (un-ignored by a .gitignore change) or
+   * made later (the turn has no end snapshot).
+   */
+  byTurn: boolean;
 }
 
 export interface UndoPreview {
   turn: number;
   files: UndoPreviewFile[];
-  /** Nested repositories the turn touched; undo leaves them alone. */
-  skipped: string[];
+  /** Paths undo leaves alone, with why (nested repos, a folder where a file goes, ...). */
+  skipped: SkippedPath[];
 }
 
 /** Blob (mode + sha) per path in a tree-ish. */
@@ -409,6 +416,50 @@ async function treeEntries(top: string, treeish: string): Promise<Map<string, st
   return m;
 }
 
+/**
+ * Of `added` (repo-root relative, new in the turn), those that may have been
+ * on disk, ignored, before it: the turn changed a .gitignore that governs
+ * them. The root .gitignore is checked exactly against its turn-n content; a
+ * changed nested .gitignore counts every added path below it.
+ */
+async function unIgnoredByTurn(
+  top: string,
+  start: Map<string, string>,
+  changed: string[],
+  added: string[],
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (added.length === 0) return out;
+  for (const g of changed) {
+    if (!g.endsWith('/.gitignore') || g === '.gitignore') continue;
+    const dir = g.slice(0, -'.gitignore'.length);
+    for (const p of added) if (p.startsWith(dir)) out.add(p);
+  }
+  if (!changed.includes('.gitignore') || !start.has('.gitignore')) return out;
+  const before = await run(top, ['cat-file', 'blob', (start.get('.gitignore') ?? '').split(' ')[1]], {});
+  const file = join(tmpdir(), `ugly-code-ignore-${randomBytes(8).toString('hex')}`);
+  try {
+    writeFileSync(file, before);
+    for (let i = 0; i < added.length; i += ARG_CHUNK) {
+      const r = await git(top, [
+        '-c',
+        `core.excludesFile=${file}`,
+        '-c',
+        'core.quotePath=false',
+        'check-ignore',
+        '--no-index',
+        '--',
+        ...added.slice(i, i + ARG_CHUNK),
+      ]);
+      // (-z needs --stdin, which this runner lacks; a quoted odd name just keeps the plain label.)
+      for (const p of r.stdout.split('\n')) if (p) out.add(p);
+    }
+  } finally {
+    rmSync(file, { force: true });
+  }
+  return out;
+}
+
 /** What "Undo this turn" would touch, without touching anything. */
 export async function undoPreview(
   repo: string,
@@ -417,19 +468,27 @@ export async function undoPreview(
 ): Promise<UndoPreview> {
   const top = await assertTurn(repo, sessionId, turn);
   const { paths, skipped } = await turnEntries(top, sessionId, turn);
-  const [start, end, now] = await Promise.all([
+  const [start, end, now, hasEnd] = await Promise.all([
     treeEntries(top, turnRef(sessionId, turn)),
     turnEndPoint(top, sessionId, turn).then((e) => treeEntries(top, e)),
     workingTreeSha(top).then((t) => treeEntries(top, t)),
+    refExists(top, turnEndRef(sessionId, turn)),
   ]);
+  const plan = planApply(top, start, paths);
+  // A file the turn's .gitignore change un-ignored may have been on disk before it.
+  const unIgnored = await unIgnoredByTurn(top, start, paths, plan.remove);
   return {
     turn,
-    skipped,
-    files: paths.map((p) => ({
-      path: p,
-      action: start.has(p) ? ('restore' as const) : ('delete' as const),
-      changedLater: end.get(p) !== now.get(p),
-    })),
+    skipped: [...skipped.map((path) => ({ path, reason: 'nested-repo' as const })), ...plan.skipped],
+    files: [...plan.restore, ...plan.remove].map((p) => {
+      const action = start.has(p) ? ('restore' as const) : ('delete' as const);
+      return {
+        path: p,
+        action,
+        changedLater: end.get(p) !== now.get(p),
+        byTurn: action === 'restore' || (hasEnd && !unIgnored.has(p)),
+      };
+    }),
   };
 }
 
@@ -475,43 +534,149 @@ function pruneParents(top: string, abs: string): void {
 }
 
 /**
+ * The first thing on disk that stops `rel` being touched safely: a symlink
+ * among its parents or a parent outside the repo (so a delete or write would
+ * land elsewhere), or a file standing where a parent folder goes and is not
+ * itself being removed.
+ */
+function parentBlocker(top: string, rel: string, removing: Set<string>): SkipReason | null {
+  const parts = rel.split('/');
+  let cur = top;
+  for (let i = 0; i < parts.length - 1; i++) {
+    cur = join(cur, parts[i]);
+    let st;
+    try {
+      st = lstatSync(cur);
+    } catch {
+      return null; // missing: nothing further down exists either
+    }
+    if (st.isSymbolicLink()) return 'symlink-in-path';
+    if (!st.isDirectory()) return removing.has(parts.slice(0, i + 1).join('/')) ? null : 'file-in-the-way';
+  }
+  try {
+    const realTop = realpathSync(top);
+    const realParent = realpathSync(dirname(join(top, rel)));
+    if (realParent !== realTop && !realParent.startsWith(realTop + sep)) return 'symlink-in-path';
+  } catch {
+    // parent missing: nothing to escape through
+  }
+  return null;
+}
+
+/** True when directory `abs` holds anything besides paths in `removing` (early exit). */
+function holdsOtherThan(top: string, abs: string, removing: Set<string>): boolean {
+  let names: string[];
+  try {
+    names = readdirSync(abs);
+  } catch {
+    return false;
+  }
+  for (const name of names) {
+    const child = join(abs, name);
+    const rel = child.slice(top.length + 1).split(sep).join('/');
+    if (removing.has(rel)) continue;
+    let st;
+    try {
+      st = lstatSync(child);
+    } catch {
+      continue;
+    }
+    if (!st.isDirectory() || st.isSymbolicLink()) return true;
+    if (holdsOtherThan(top, child, removing)) return true;
+  }
+  return false;
+}
+
+interface ApplyPlan {
+  restore: string[];
+  remove: string[];
+  skipped: SkippedPath[];
+}
+
+/**
+ * Sort paths into restore / remove / skipped against what is on disk now.
+ * Nothing that is not a file or symlink the turn wrote is ever in `remove`,
+ * and a restore never lands on a folder that holds anything (a nested
+ * repository, ignored build output) other than the turn's own removals.
+ */
+function planApply(top: string, src: Map<string, string>, paths: string[]): ApplyPlan {
+  const removing = new Set<string>();
+  for (const rel of paths) {
+    if (src.has(rel)) continue;
+    try {
+      if (!lstatSync(join(top, rel)).isDirectory()) removing.add(rel);
+    } catch {
+      // already gone
+    }
+  }
+  const plan: ApplyPlan = { restore: [], remove: [], skipped: [] };
+  const skip = (path: string, reason: SkipReason): void => {
+    plan.skipped.push({ path, reason });
+  };
+  for (const rel of paths) {
+    const entry = src.get(rel);
+    if (entry?.startsWith(GITLINK) === true) {
+      skip(rel, 'nested-repo');
+      continue;
+    }
+    const blocker = parentBlocker(top, rel, removing);
+    if (blocker !== null) {
+      skip(rel, blocker);
+      continue;
+    }
+    const abs = join(top, rel);
+    let st;
+    try {
+      st = lstatSync(abs);
+    } catch {
+      st = null;
+    }
+    if (entry !== undefined) {
+      if (st?.isDirectory() === true && holdsOtherThan(top, abs, removing)) skip(rel, 'directory-in-the-way');
+      else plan.restore.push(rel);
+      continue;
+    }
+    if (st === null) continue; // already gone
+    if (st.isDirectory()) skip(rel, 'directory-in-the-way');
+    else plan.remove.push(rel);
+  }
+  return plan;
+}
+
+/**
  * Make each path match `source`: written from it when it is there, removed
- * when it is not. Only files and symlinks are ever removed; a directory (a
- * nested repository, or files added since) is left alone and reported.
+ * when it is not. Only files and symlinks are ever removed, never through a
+ * symlinked folder; a folder with anything in it (a nested repository,
+ * ignored files, files added since) is left alone and reported.
  */
 async function applyFromSource(
   top: string,
   source: string,
   paths: string[],
-): Promise<{ restored: string[]; deleted: string[]; skipped: string[] }> {
+): Promise<{ restored: string[]; deleted: string[]; skipped: SkippedPath[] }> {
   const src = await treeEntries(top, source);
-  const restore: string[] = [];
+  const plan = planApply(top, src, paths);
   const deleted: string[] = [];
-  const skipped: string[] = [];
-  for (const rel of paths) {
-    const entry = src.get(rel);
-    if (entry?.startsWith(GITLINK) === true) {
-      skipped.push(rel);
-      continue;
-    }
-    if (entry !== undefined) {
-      restore.push(rel);
-      continue;
-    }
+  for (const rel of plan.remove) {
     const abs = join(top, rel);
-    let isDir = false;
-    try {
-      isDir = lstatSync(abs).isDirectory();
-    } catch {
-      continue; // already gone
-    }
-    if (isDir) {
-      skipped.push(rel);
-      continue;
-    }
     unlinkSync(abs);
     deleted.push(rel);
     pruneParents(top, abs);
+  }
+  // Re-check after the removals: only now-empty folders may give way to a file.
+  const restore: string[] = [];
+  for (const rel of plan.restore) {
+    const abs = join(top, rel);
+    const blocker = parentBlocker(top, rel, new Set<string>());
+    let dirInWay = false;
+    try {
+      dirInWay = lstatSync(abs).isDirectory() && readdirSync(abs).length > 0;
+    } catch {
+      // missing: fine
+    }
+    if (blocker !== null) plan.skipped.push({ path: rel, reason: blocker });
+    else if (dirInWay) plan.skipped.push({ path: rel, reason: 'directory-in-the-way' });
+    else restore.push(rel);
   }
   if (restore.length > 0) {
     await withTempIndex(async (env) => {
@@ -521,14 +686,14 @@ async function applyFromSource(
       }
     });
   }
-  return { restored: restore, deleted, skipped };
+  return { restored: restore, deleted, skipped: plan.skipped };
 }
 
 export interface UndoResult {
   recoveryRef: string;
   restored: string[];
   deleted: string[];
-  skipped: string[];
+  skipped: SkippedPath[];
 }
 
 function partway(e: unknown, recoveryRef: string): Error {
@@ -555,7 +720,7 @@ export async function restoreTurn(
   const recoveryRef = await recordRecovery(top, sessionId, { kind: 'undo', turn, paths, at: now });
   try {
     const r = await applyFromSource(top, turnRef(sessionId, turn), paths);
-    return { recoveryRef, ...r, skipped: [...skipped, ...r.skipped] };
+    return { recoveryRef, ...r, skipped: [...skipped.map((path) => ({ path, reason: 'nested-repo' as const })), ...r.skipped] };
   } catch (e) {
     throw partway(e, recoveryRef);
   }
