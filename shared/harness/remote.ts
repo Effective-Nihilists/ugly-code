@@ -5,7 +5,7 @@
 // with these schemas on the server, on the desktop and on the phone.
 import { z } from 'zod';
 import { ApprovalDecisionSchema, ProxyEventSchema, ProxySnapshotSchema } from './schemas';
-import type { ChatItem, ProxySnapshot } from './types';
+import type { ChatItem, PendingApproval, ProxySnapshot } from './types';
 
 export const RELAY_TAG = 'ugly-code/1';
 
@@ -26,11 +26,25 @@ export const SessionIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/);
 /** callId / viewerId: random UUIDs minted by the phone. */
 export const RelayIdSchema = z.string().regex(/^[A-Za-z0-9-]{8,64}$/);
 export const ComputerNameSchema = z.string().trim().min(1).max(60);
+/** What a phone the desktop has not allowed is told, for every call. */
+export const PAIR_NEEDED = 'Approve this phone on your computer.';
+
+/** One run of the computer link: sequence numbers restart with a new run. */
+export const RunIdSchema = z.string().regex(/^[A-Za-z0-9-]{4,64}$/);
+
+/** The phone (browser) a call comes from. Its id is random, minted and kept by the
+ *  phone; the desktop serves only ids it has paired (allowed). */
+export const DeviceSchema = z.object({
+  id: RelayIdSchema,
+  label: z.string().trim().min(1).max(80),
+});
+export type Device = z.infer<typeof DeviceSchema>;
 
 export const RemoteCallInputSchema = z.object({
   computerId: ComputerIdSchema,
   callId: RelayIdSchema,
   viewerId: RelayIdSchema,
+  device: DeviceSchema,
   sessionId: SessionIdSchema.optional(),
   method: z.enum([...COMPUTER_METHODS, ...SESSION_METHODS]),
   payload: z.unknown().optional(),
@@ -50,6 +64,7 @@ export type RemoteReplyInput = z.infer<typeof RemoteReplyInputSchema>;
 export const RemoteEventInputSchema = z.object({
   computerId: ComputerIdSchema,
   sessionId: SessionIdSchema,
+  run: RunIdSchema,
   seq: z.number().int().nonnegative(),
   event: ProxyEventSchema,
 });
@@ -96,6 +111,7 @@ export type RemoteListResult = z.infer<typeof RemoteListResultSchema>;
 export const RemoteSnapshotSchema = z.object({
   snap: ProxySnapshotSchema,
   seq: z.number().int().nonnegative(),
+  run: RunIdSchema,
   trimmed: z.boolean(),
 });
 export type RemoteSnapshot = z.infer<typeof RemoteSnapshotSchema>;
@@ -138,7 +154,79 @@ function cut(s: string | undefined, max: number): string | undefined {
   return `${s.slice(0, max)}...`;
 }
 
-/** Keep a snapshot small enough for a phone: the newest items, long tool output cut. */
+/** Keys whose value says what a tool acts on; kept longer than other strings. */
+const KEY_FIELDS = new Set(['file_path', 'path', 'notebook_path', 'command', 'url', 'pattern']);
+
+function trimAny(v: unknown, maxText: number, depth: number, key?: string): unknown {
+  if (typeof v === 'string') {
+    const max = key !== undefined && KEY_FIELDS.has(key) ? Math.max(maxText, 4000) : maxText;
+    return v.length <= max ? v : `${v.slice(0, max)}... (${v.length - max} more characters)`;
+  }
+  if (v === null || typeof v !== 'object') return v;
+  if (depth >= 6) return '...';
+  if (Array.isArray(v)) {
+    const out = v.slice(0, 50).map((x) => trimAny(x, maxText, depth + 1));
+    if (v.length > 50) out.push(`... (${v.length - 50} more)`);
+    return out;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v)) out[k] = trimAny(x, maxText, depth + 1, k);
+  return out;
+}
+
+/**
+ * A tool input as the phone sees it: long strings cut to a preview (the path and
+ * command kept). The desktop never takes the phone's copy back: an answer only
+ * names the approval, and the proxy resolves it with its own full input.
+ */
+export function trimInput(input: Record<string, unknown>, maxText = 2000): Record<string, unknown> {
+  const t = trimAny(input, maxText, 0);
+  return typeof t === 'object' && t !== null && !Array.isArray(t) ? (t as Record<string, unknown>) : {};
+}
+
+function inputIsLong(input: Record<string, unknown>, maxText: number): boolean {
+  return jsonBytes(input) > maxText;
+}
+
+/** One chat item for the phone: long tool output and input cut. */
+export function trimItem(it: ChatItem, maxText = 2000, maxProse = 20_000): { item: ChatItem; trimmed: boolean } {
+  if (it.kind === 'tool') {
+    const longResult = it.resultText !== undefined && it.resultText.length > maxText;
+    const longInput = inputIsLong(it.input, maxText);
+    if (!longResult && !longInput) return { item: it, trimmed: false };
+    return {
+      item: {
+        ...it,
+        ...(longResult ? { resultText: cut(it.resultText, maxText) ?? '' } : {}),
+        ...(longInput ? { input: trimInput(it.input, maxText) } : {}),
+      },
+      trimmed: true,
+    };
+  }
+  if ((it.kind === 'assistant' || it.kind === 'user') && it.text.length > maxProse) {
+    return { item: { ...it, text: cut(it.text, maxProse) ?? '' }, trimmed: true };
+  }
+  if (it.kind === 'subagent' && (it.prompt.length > maxProse || (it.report?.length ?? 0) > maxProse)) {
+    return {
+      item: { ...it, prompt: cut(it.prompt, maxProse) ?? '', ...(it.report !== undefined ? { report: cut(it.report, maxProse) ?? '' } : {}) },
+      trimmed: true,
+    };
+  }
+  return { item: it, trimmed: false };
+}
+
+/** Pending approvals for the phone: their inputs cut like tool inputs. */
+export function trimPending(p: PendingApproval[], maxText = 2000): { pending: PendingApproval[]; trimmed: boolean } {
+  let trimmed = false;
+  const pending = p.map((a) => {
+    if (!inputIsLong(a.input, maxText)) return a;
+    trimmed = true;
+    return { ...a, input: trimInput(a.input, maxText) };
+  });
+  return { pending, trimmed };
+}
+
+/** Keep a snapshot small enough for a phone: the newest items, long tool output and inputs cut. */
 export function trimSnapshot(
   s: ProxySnapshot,
   maxItems = 150,
@@ -146,15 +234,37 @@ export function trimSnapshot(
 ): { snap: ProxySnapshot; trimmed: boolean } {
   let trimmed = s.items.length > maxItems;
   const items: ChatItem[] = s.items.slice(-maxItems).map((it) => {
-    if (it.kind !== 'tool' || it.resultText === undefined || it.resultText.length <= maxText) return it;
-    trimmed = true;
-    return { ...it, resultText: cut(it.resultText, maxText) ?? '' };
+    const r = trimItem(it, maxText);
+    if (r.trimmed) trimmed = true;
+    return r.item;
   });
+  const p = trimPending(s.pending, maxText);
+  if (p.trimmed) trimmed = true;
+  const streamingText = s.streamingText.length > 20_000 ? s.streamingText.slice(-20_000) : s.streamingText;
+  if (streamingText !== s.streamingText) trimmed = true;
   if (!trimmed) return { snap: s, trimmed: false };
-  return { snap: { ...s, items }, trimmed: true };
+  return { snap: { ...s, items, pending: p.pending, streamingText }, trimmed: true };
 }
 
 /** Bytes of a value as JSON (UTF-8). */
 export function jsonBytes(v: unknown): number {
   return new TextEncoder().encode(JSON.stringify(v === undefined ? null : v)).length;
+}
+
+/** The production relay: where every production build's computer link connects. */
+export const PROD_ORIGIN = 'https://code.ugly.bot';
+
+/**
+ * Which server a computer link may connect to: production, or a local dev server
+ * (a dev build of the page passes its own origin). Anything else is refused, so a
+ * page served from somewhere else cannot point this computer's link at itself.
+ */
+export function relayOriginAllowed(origin: string): boolean {
+  if (origin === PROD_ORIGIN) return true;
+  try {
+    const u = new URL(origin);
+    return u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1') && u.pathname === '/' && origin === u.origin;
+  } catch {
+    return false;
+  }
 }

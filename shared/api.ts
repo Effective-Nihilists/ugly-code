@@ -91,20 +91,6 @@ export const requests = defineRequests({
     output: z.object({ ok: z.boolean() }),
   }),
 
-  // Push notification test — send a push via ugly.bot
-  sendPush: authReq({
-    input: z.object({
-      targetUserId: z.string(),
-      title: z.string().min(1).max(200),
-      body: z.string().max(500),
-      page: z.string(),
-      query: z.record(z.string(), z.string()).optional(),
-      imageUrl: z.string().optional(),
-    }),
-    output: z.object({ sent: z.boolean() }),
-    rateLimit: { max: 10, window: 60 },
-  }),
-
   // Email test — send an email via the app's email sender
   sendTestEmail: authReq({
     input: z.object({
@@ -437,8 +423,17 @@ export const requests = defineRequests({
     output: z.object({ ok: z.boolean() }),
     rateLimit: { max: 900, window: 60 },
   }),
+  remoteWhoAmI: authReq({
+    input: z.object({}),
+    output: z.object({ userId: z.string() }),
+    rateLimit: { max: 30, window: 60 },
+  }),
   remoteNotify: authReq({
-    input: z.object({ computerId: ComputerIdSchema, sessionId: SessionIdSchema }),
+    input: z.object({
+      computerId: ComputerIdSchema,
+      sessionId: SessionIdSchema.optional(),
+      kind: z.enum(['needs_you', 'pair']).optional(),
+    }),
     output: z.object({ sent: z.boolean() }),
     rateLimit: { max: 10, window: 60 },
   }),

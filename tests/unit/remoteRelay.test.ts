@@ -5,6 +5,7 @@ import type { RelayFrame } from '../../shared/harness/remote';
 class Forbidden extends Error {}
 
 function setup() {
+  const clock = { now: 1000 };
   const rows = new Map<string, ComputerRow>();
   const delivered: { userId: string; frame: RelayFrame }[] = [];
   const pushes: { userId: string; text: PushText }[] = [];
@@ -28,9 +29,9 @@ function setup() {
       return Promise.resolve(true);
     },
     forbidden: (m) => new Forbidden(m),
-    now: () => 1000,
+    now: () => clock.now,
   });
-  return { h, rows, delivered, pushes };
+  return { h, rows, delivered, pushes, clock };
 }
 
 const CALL = { computerId: 'mbp-abcd1234', callId: 'call-1234-abcd', viewerId: 'view-1234-abcd' };
@@ -109,5 +110,45 @@ describe('remote relay', () => {
     await h.remoteRegisterComputer('alice', { computerId: 'mbp-abcd1234', name: 'MacBook' });
     await h.remoteForgetComputer('alice', { computerId: 'mbp-abcd1234' });
     expect(rows.size).toBe(0);
+  });
+
+  it('whoami names the caller (the computer link checks its token with it)', async () => {
+    const { h } = setup();
+    expect(await h.remoteWhoAmI('alice')).toEqual({ userId: 'alice' });
+  });
+
+  it('a pairing request pushes a generic prompt to the caller', async () => {
+    const { h, pushes } = setup();
+    await h.remoteRegisterComputer('alice', { computerId: 'mbp-abcd1234', name: 'MacBook' });
+    await h.remoteNotify('alice', { computerId: 'mbp-abcd1234', kind: 'pair' });
+    expect(pushes).toEqual([
+      { userId: 'alice', text: { title: 'A phone wants to connect', body: 'Allow or deny it on MacBook.', computerId: 'mbp-abcd1234' } },
+    ]);
+  });
+
+  it('computers not seen for 30 days expire', async () => {
+    const { h, rows, clock } = setup();
+    await h.remoteRegisterComputer('alice', { computerId: 'old-mac-abcd1234', name: 'Old' });
+    clock.now += 31 * 24 * 3600_000;
+    await h.remoteRegisterComputer('alice', { computerId: 'new-mac-abcd1234', name: 'New' });
+    expect((await h.remoteComputers('alice')).computers.map((c) => c.computerId)).toEqual(['new-mac-abcd1234']);
+    expect(rows.has('old-mac-abcd1234')).toBe(false);
+  });
+
+  it('a user keeps at most 20 computers: a new one replaces the least recently seen', async () => {
+    const { h, rows, clock } = setup();
+    for (let i = 0; i < 20; i++) {
+      clock.now += 1000;
+      await h.remoteRegisterComputer('alice', { computerId: `mac-${String(i).padStart(2, '0')}-abcd1234`, name: `Mac ${i}` });
+    }
+    clock.now += 1000;
+    await h.remoteRegisterComputer('alice', { computerId: 'mac-new-abcd1234', name: 'New' });
+    const ids = (await h.remoteComputers('alice')).computers.map((c) => c.computerId);
+    expect(ids).toHaveLength(20);
+    expect(ids).toContain('mac-new-abcd1234');
+    expect(rows.has('mac-00-abcd1234')).toBe(false);
+    // Re-registering an existing computer never evicts another.
+    await h.remoteRegisterComputer('alice', { computerId: 'mac-05-abcd1234', name: 'Renamed' });
+    expect((await h.remoteComputers('alice')).computers).toHaveLength(20);
   });
 });

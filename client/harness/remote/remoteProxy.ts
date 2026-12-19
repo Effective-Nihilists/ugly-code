@@ -25,21 +25,31 @@ export function openRemoteProxy(o: {
     relay.call(computerId, method, { sessionId, ...(payload !== undefined ? { payload } : {}) }, schema);
 
   let lastSeq: number | null = null; // null until the first snapshot
-  let held: { seq: number; e: ProxyEvent }[] = [];
+  let run: string | null = null; // the link run the snapshot's seq belongs to
+  let held: { seq: number; e: ProxyEvent; run: string }[] = [];
   const cbs = new Set<(e: ProxyEvent) => void>();
   let gapped = false;
 
-  const deliver = (seq: number, e: ProxyEvent): void => {
+  const gap = (): void => {
+    if (!gapped) {
+      gapped = true;
+      o.onGap();
+    }
+  };
+
+  const deliver = (seq: number, e: ProxyEvent, from: string): void => {
     if (lastSeq === null) {
-      held.push({ seq, e });
+      held.push({ seq, e, run: from });
+      return;
+    }
+    // The computer link restarted: its numbers start over, so nothing lines up.
+    if (from !== run) {
+      gap();
       return;
     }
     if (seq <= lastSeq) return; // already in the snapshot
     if (seq !== lastSeq + 1) {
-      if (!gapped) {
-        gapped = true;
-        o.onGap();
-      }
+      gap();
       return;
     }
     lastSeq = seq;
@@ -55,12 +65,14 @@ export function openRemoteProxy(o: {
     async attach(): Promise<ProxySnapshot> {
       const r = await call('attach', RemoteSnapshotSchema);
       lastSeq = r.seq;
+      run = r.run;
       gapped = false;
       const early = held;
       held = [];
       // After the caller has installed the snapshot: events newer than it, in order.
       setTimeout(() => {
-        for (const h of early.sort((a, b) => a.seq - b.seq)) deliver(h.seq, h.e);
+        // Early events of an older run are already inside the snapshot.
+        for (const h of early.filter((x) => x.run === run).sort((a, b) => a.seq - b.seq)) deliver(h.seq, h.e, h.run);
       }, 0);
       return r.snap;
     },

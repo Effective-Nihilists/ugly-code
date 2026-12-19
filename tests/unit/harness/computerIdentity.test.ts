@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { loadOrCreateComputer, renameComputer, type ComputerFs } from '../../../client/harness/remote/computerIdentity';
+import { loadOrCreateComputer, renameComputer, renewComputerId, type ComputerFs } from '../../../client/harness/remote/computerIdentity';
 
 vi.mock('ugly-app/native', () => ({ native: {} }));
 
@@ -46,5 +46,15 @@ describe('computer identity', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const c = await loadOrCreateComputer(fs, '/home/u', 'box', () => 'abcdefgh');
     expect(c.id).toBe('box-abcdefgh');
+  });
+
+  it('renewing keeps the name and makes a new id', async () => {
+    const fs = memFs();
+    let n = 0;
+    const random = () => ['aaaaaaaa', 'bbbbbbbb'][Math.min(n++, 1)] ?? 'cccccccc';
+    const a = await loadOrCreateComputer(fs, '/home/u', 'Studio-Mac.local', random);
+    const b = await renewComputerId(fs, '/home/u', 'Studio-Mac.local', random);
+    expect(b).toEqual({ id: 'studio-mac-bbbbbbbb', name: a.name });
+    expect(await loadOrCreateComputer(fs, '/home/u', 'Studio-Mac.local', random)).toEqual(b);
   });
 });

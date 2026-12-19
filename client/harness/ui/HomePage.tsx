@@ -5,7 +5,7 @@ import { repoName } from '../../../shared/harness/paths';
 import { Button, Input, Modal, Pressable, ScrollView } from 'ugly-app/client';
 import type { SessionRow } from '../../../shared/harness/types';
 import { useRouter } from '../../router';
-import { PhoneAccessRow } from '../remote/PhoneAccessRow';
+import { PhoneAccessRow, PhoneRequests } from '../remote/PhoneAccessRow';
 import { deleteSessionViaTask } from '../index/indexClient';
 import { sessionIdFromNew } from '../proxy/proxyClient';
 import { formatActive, formatBytes, GB, homeGroups, type HomeFilter } from './homeModel';
@@ -369,6 +369,8 @@ export default function HarnessHome(): React.ReactElement {
                 Could not load sessions: {error}
               </div>
             )}
+
+            <PhoneRequests />
 
             {model.inbox.length > 0 && (
               <section aria-label="Waiting on you" data-id="inbox" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

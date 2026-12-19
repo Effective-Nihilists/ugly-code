@@ -40,7 +40,21 @@ async function installScriptedNative(page: Page, deleteOk: boolean): Promise<voi
             if (payload.method === 'deleteSession') return Promise.resolve({ ok });
             // Phone access: this computer and its link to code.ugly.bot.
             if (payload.method === 'computer') return Promise.resolve({ id: 'e2e-mac-abcd2345', name: 'E2E Mac' });
-            if (payload.method === 'remoteStatus') return Promise.resolve({ enabled: true, connected: true, registered: true, watching: 0 });
+            // One phone is waiting to be allowed; deciding clears it.
+            const phoneStatus = () => ({
+              enabled: true,
+              connected: true,
+              registered: true,
+              watching: 0,
+              requests: localStorage.getItem('phoneDecided') === null ? [{ id: 'dev-1111-aaaa', label: 'Safari on iPhone', at: Date.now() - 120_000 }] : [],
+              phones: localStorage.getItem('phoneDecided') === 'allow' ? [{ id: 'dev-1111-aaaa', label: 'Safari on iPhone', addedAt: Date.now() }] : [],
+            });
+            if (payload.method === 'remoteStatus') return Promise.resolve(phoneStatus());
+            if (payload.method === 'decidePhone') {
+              const p = (payload as unknown as { payload: { deviceId: string; allow: boolean } }).payload;
+              localStorage.setItem('phoneDecided', p.allow ? 'allow' : 'deny');
+              return Promise.resolve(phoneStatus());
+            }
             // Favorites persist in localStorage, standing in for ~/.ugly-code/favorites.json.
             const favs = (): string[] => JSON.parse(localStorage.getItem('favs') ?? '[]') as string[];
             if (payload.method === 'listFavorites') return Promise.resolve({ ids: favs() });
@@ -61,7 +75,7 @@ async function installScriptedNative(page: Page, deleteOk: boolean): Promise<voi
   );
 }
 
-test('Home shows the live inbox and the session table', async ({ page }) => {
+test('Home shows the live inbox and the session table', async ({ page }, info) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -83,7 +97,22 @@ test('Home shows the live inbox and the session table', async ({ page }) => {
   await expect(page.locator('[data-id="home-footer"]')).toContainText('Claude keeps');
   await expect(page.locator('[data-id="home-footer"]')).toContainText('3 sessions are over 50 MB');
   await expect(page.locator('[data-id="phone-access-status"]')).toContainText('E2E Mac');
-  await expect(page.locator('[data-id="phone-access-status"]')).toContainText('Phone access: connected');
+  await expect(page.locator('[data-id="phone-access-status"]')).toContainText('Phone access is on');
+  await expect(page.locator('[data-id="phone-access-toggle"]')).toHaveText('Phone access: On');
+
+  // A phone asked to connect: a needs-you card; Allow adds it to the Phones list.
+  const ask = page.locator('[data-id="phone-request-dev-1111-aaaa"]');
+  await expect(ask).toContainText('Allow this phone?');
+  await expect(ask).toContainText('Safari on iPhone');
+  await ask.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('desktop-phone-request.png') });
+  await ask.locator('[data-id="phone-request-allow"]').click();
+  await expect(ask).toHaveCount(0);
+  await expect(page.locator('[data-id="phone-dev-1111-aaaa"]')).toContainText('Safari on iPhone');
+  const decided = await page.evaluate(() =>
+    (window as unknown as { __nativeCalls: { channel: string; payload?: { method?: string; payload?: unknown } }[] }).__nativeCalls.filter((c) => c.payload?.method === 'decidePhone').map((c) => c.payload?.payload),
+  );
+  expect(decided).toEqual([{ deviceId: 'dev-1111-aaaa', allow: true }]);
 
   await expectClean(page);
   expect(errors).toEqual([]);

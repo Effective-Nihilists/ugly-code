@@ -3,6 +3,7 @@
 import { native, taskEntryUrl } from 'ugly-app/native';
 import { z } from 'zod';
 import { buildId } from '../../../shared/Build';
+import { DeviceSchema, PROD_ORIGIN } from '../../../shared/harness/remote';
 import {
   ChangedSinceReplySchema,
   ChangesCommitsReplySchema,
@@ -44,7 +45,9 @@ export function ensureIndexTask(): Promise<void> {
       kind: 'harness-index',
       // With an origin, Studio gives the task the user's session token, which
       // the computer link (phone access) uses. Not secret; no token in params.
-      params: { origin: window.location.origin },
+      // Production builds always link to production; only a dev build (Vite dev
+      // server) links to the server it is served from.
+      params: { origin: import.meta.env.DEV ? window.location.origin : PROD_ORIGIN },
     });
     await waitForTaskRunning(INDEX_TASK_ID, () => native.task.enum());
   })().catch((e: unknown) => {
@@ -175,10 +178,15 @@ export type ComputerInfo = z.infer<typeof ComputerSchema>;
 const RemoteStatusSchema = z.object({
   enabled: z.boolean(),
   reason: z.string().optional(),
+  signedOut: z.boolean().optional(),
+  origin: z.string().optional(),
   connected: z.boolean(),
   registered: z.boolean(),
   error: z.string().optional(),
   watching: z.number(),
+  // Absent from an index task of an older build.
+  requests: z.array(DeviceSchema.extend({ at: z.number() })).default([]),
+  phones: z.array(DeviceSchema.extend({ addedAt: z.number() })).default([]),
 });
 export type RemoteLinkStatus = z.infer<typeof RemoteStatusSchema>;
 
@@ -206,4 +214,36 @@ export async function renameThisComputer(name: string): Promise<ComputerInfo> {
 
 export async function remoteLinkStatus(): Promise<RemoteLinkStatus> {
   return parseReply(RemoteStatusSchema, await callFresh('remoteStatus'), 'remote status');
+}
+
+/** Switch phone access on or off on this computer. */
+export async function setPhoneAccess(enabled: boolean): Promise<RemoteLinkStatus> {
+  return parseReply(RemoteStatusSchema, await callFresh('setPhoneAccess', { enabled }), 'phone access');
+}
+
+/** Allow or deny a phone that asked to use this computer. */
+export async function decidePhone(deviceId: string, allow: boolean): Promise<RemoteLinkStatus> {
+  return parseReply(RemoteStatusSchema, await callFresh('decidePhone', { deviceId, allow }), 'decide phone');
+}
+
+export async function removePhone(deviceId: string): Promise<RemoteLinkStatus> {
+  return parseReply(RemoteStatusSchema, await callFresh('removePhone', { deviceId }), 'remove phone');
+}
+
+/** The index task's sign-in ended: start it again so Studio hands it the current token. */
+export async function restartIndexTask(): Promise<void> {
+  await native.task.stop(INDEX_TASK_ID);
+  ready = null;
+  await ensureIndexTask();
+}
+
+/** This computer's id without ever restarting the index task (for redirects from a URL). */
+export async function thisComputerIfRunning(): Promise<ComputerInfo | null> {
+  const running = (await native.task.enum()).some((t) => t.id === INDEX_TASK_ID && t.status === 'running');
+  if (!running) return null;
+  try {
+    return parseReply(ComputerSchema, await native.task.call(INDEX_TASK_ID, 'computer'), 'computer');
+  } catch {
+    return null;
+  }
 }

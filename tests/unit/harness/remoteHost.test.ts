@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRemoteHost, LEASE_MS, type HostTasks } from '../../../client/harness/remote/remoteHost';
+import { createRemoteHost, LEASE_MS, PAIR_NEEDED, type HostTasks, type PairingGate } from '../../../client/harness/remote/remoteHost';
 import type { LinkTransport } from '../../../client/harness/remote/relayLink';
 import type { RelayFrame } from '../../../shared/harness/remote';
 import type { ProxyEvent, ProxySnapshot } from '../../../shared/harness/types';
@@ -14,7 +14,9 @@ function snap(over: Partial<ProxySnapshot> = {}): ProxySnapshot {
   };
 }
 
-function setup(opts: { live?: string[]; status?: unknown } = {}) {
+const PHONE = { id: 'dev-1234-abcd', label: 'Safari on iPhone' };
+
+function setup(opts: { live?: string[]; status?: unknown; gate?: PairingGate; rows?: () => Promise<unknown[]>; attach?: () => ProxySnapshot } = {}) {
   let clock = 1_000_000;
   const frameCbs: ((f: RelayFrame) => void)[] = [];
   const openCbs: (() => void)[] = [];
@@ -35,7 +37,7 @@ function setup(opts: { live?: string[]; status?: unknown } = {}) {
     liveSessions: vi.fn(async () => opts.live ?? ['s1']),
     call: vi.fn(async (sessionId: string, method: string, payload?: unknown) => {
       calls.push({ sessionId, method, payload });
-      if (method === 'attach') return snap();
+      if (method === 'attach') return opts.attach ? opts.attach() : snap();
       if (method === 'status') return opts.status ?? { state: 'idle', pending: 0 };
       if (method === 'answer') return { ok: true };
       if (method === 'send') return { ok: true, queued: false };
@@ -48,12 +50,15 @@ function setup(opts: { live?: string[]; status?: unknown } = {}) {
     link,
     computer: () => ({ id: ME, name: 'Work Mac' }),
     tasks,
-    listRows: async () => [{ sessionId: 's1', title: 'Fix leads', repo: 'overhaul', lastActive: 1, status: 'needs_you', pending: 1 }],
+    listRows: async () =>
+      (opts.rows ? await opts.rows() : [{ sessionId: 's1', title: 'Fix leads', repo: 'overhaul', lastActive: 1, status: 'needs_you', pending: 1 }]) as never,
+    pairing: opts.gate ?? { check: () => 'allowed' },
+    run: 'run-0001',
     now: () => clock,
     log: () => undefined,
   });
   const call = async (over: Partial<Extract<RelayFrame, { kind: 'call' }>>) => {
-    for (const cb of frameCbs) cb({ r: 'ugly-code/1', kind: 'call', computerId: ME, callId: 'call-1234-abcd', viewerId: 'view-1234-abcd', method: 'list', ...over });
+    for (const cb of frameCbs) cb({ r: 'ugly-code/1', kind: 'call', computerId: ME, callId: 'call-1234-abcd', viewerId: 'view-1234-abcd', device: PHONE, method: 'list', ...over });
     await vi.advanceTimersByTimeAsync(0);
   };
   const replies = () => posts.filter((p) => p.name === 'remoteReply').map((p) => p.input);
@@ -88,13 +93,13 @@ describe('remote host (computer link)', () => {
     const h = setup();
     expect(h.tasks.listen).not.toHaveBeenCalled();
     await h.call({ method: 'attach', sessionId: 's1' });
-    expect(h.replies()[0]).toMatchObject({ ok: true, result: { seq: 0, trimmed: false, snap: { sessionId: 's1', pending: [{ id: 'ap1' }] } } });
+    expect(h.replies()[0]).toMatchObject({ ok: true, result: { seq: 0, run: 'run-0001', trimmed: false, snap: { sessionId: 's1', pending: [{ id: 'ap1' }] } } });
     h.listeners.get('s1')?.({ type: 'state', state: 'running' });
     h.listeners.get('s1')?.({ type: 'pending', pending: [] });
     await vi.advanceTimersByTimeAsync(0);
     expect(h.events()).toEqual([
-      { computerId: ME, sessionId: 's1', seq: 1, event: { type: 'state', state: 'running' } },
-      { computerId: ME, sessionId: 's1', seq: 2, event: { type: 'pending', pending: [] } },
+      { computerId: ME, sessionId: 's1', run: 'run-0001', seq: 1, event: { type: 'state', state: 'running' } },
+      { computerId: ME, sessionId: 's1', run: 'run-0001', seq: 2, event: { type: 'pending', pending: [] } },
     ]);
   });
 
@@ -125,13 +130,15 @@ describe('remote host (computer link)', () => {
     expect(g.calls).toEqual([]);
   });
 
-  it('coalesces streaming text to a few frames a second', async () => {
+  it('coalesces streaming text to at most two frames a second', async () => {
     const h = setup();
     await h.call({ method: 'attach', sessionId: 's1' });
     const emit = h.listeners.get('s1')!;
     for (let i = 1; i <= 20; i++) emit({ type: 'streaming', text: 'x'.repeat(i) });
     await vi.advanceTimersByTimeAsync(0);
     expect(h.events().map((e) => (e.event as { text: string }).text.length)).toEqual([1]);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(h.events()).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(250);
     expect(h.events().map((e) => (e.event as { text: string }).text.length)).toEqual([1, 20]);
     emit({ type: 'streaming', text: 'y' });
@@ -165,6 +172,64 @@ describe('remote host (computer link)', () => {
     await h.call({ method: 'start', payload: { sessionId: 's9' } });
     expect(h.tasks.start).toHaveBeenCalledWith('s9');
     expect(h.replies()[0]).toMatchObject({ ok: true });
+  });
+});
+
+describe('remote host: pairing, runs and size', () => {
+  it('an unpaired phone is refused and the desktop is asked once', async () => {
+    const seen: string[] = [];
+    const gate: PairingGate = {
+      check: (d) => {
+        const first = !seen.includes(d.id);
+        seen.push(d.id);
+        return first ? 'new' : 'waiting';
+      },
+    };
+    const h = setup({ gate });
+    await h.call({ method: 'list' });
+    await h.call({ method: 'attach', sessionId: 's1' });
+    expect(h.replies().map((r) => [r.ok, r.error])).toEqual([
+      [false, PAIR_NEEDED],
+      [false, PAIR_NEEDED],
+    ]);
+    expect(h.calls).toEqual([]);
+    expect(h.tasks.listen).not.toHaveBeenCalled();
+    expect(h.posts.filter((p) => p.name === 'remoteNotify')).toEqual([{ name: 'remoteNotify', input: { computerId: ME, kind: 'pair' } }]);
+  });
+
+  it('a denied phone gets the same answer and no new prompt', async () => {
+    const h = setup({ gate: { check: () => 'denied' } });
+    await h.call({ method: 'send', sessionId: 's1', payload: { text: 'rm -rf' } });
+    expect(h.replies()[0]).toMatchObject({ ok: false, error: PAIR_NEEDED });
+    expect(h.calls).toEqual([]);
+    expect(h.posts.filter((p) => p.name === 'remoteNotify')).toEqual([]);
+  });
+
+  it('a 120 KB Write approval reaches the phone trimmed, in the snapshot and in events', async () => {
+    const big = 'z'.repeat(120 * 1024);
+    const pending = [{ id: 'w1', toolName: 'Write', input: { file_path: '/w/big.ts', content: big }, askedAt: 1, canAlwaysAllow: false }];
+    const h = setup({ attach: () => snap({ pending }) });
+    await h.call({ method: 'attach', sessionId: 's1' });
+    const r = h.replies()[0];
+    expect(r.ok).toBe(true);
+    expect(JSON.stringify(r).length).toBeLessThan(20_000);
+    expect(r).toMatchObject({ result: { trimmed: true, snap: { pending: [{ id: 'w1', input: { file_path: '/w/big.ts' } }] } } });
+    h.listeners.get('s1')?.({ type: 'pending', pending });
+    h.listeners.get('s1')?.({ type: 'items', items: [{ kind: 'tool', id: 'w1', turn: 1, name: 'Write', input: { file_path: '/w/big.ts', content: big }, status: 'running', paths: [] }] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.events()).toHaveLength(2);
+    for (const e of h.events()) expect(JSON.stringify(e).length).toBeLessThan(10_000);
+    // The answer names only the approval; the proxy resolves it with its own full input.
+    await h.call({ method: 'answer', sessionId: 's1', payload: { approvalId: 'w1', decision: { behavior: 'allow' } } });
+    expect(h.calls.at(-1)).toEqual({ sessionId: 's1', method: 'answer', payload: { approvalId: 'w1', decision: { behavior: 'allow' } } });
+  });
+
+  it('a reply still too large to relay is refused with a message, not dropped', async () => {
+    const rows = Array.from({ length: 60 }, (_, i) => ({ sessionId: `s${i}`, title: 't'.repeat(2000), repo: 'r', lastActive: 1, status: 'idle', pending: 0 }));
+    const h = setup({ rows: async () => rows });
+    await h.call({ method: 'list' });
+    expect(h.replies()).toHaveLength(1);
+    expect(h.replies()[0]).toMatchObject({ ok: false, error: expect.stringMatching(/too large/) as unknown });
   });
 });
 

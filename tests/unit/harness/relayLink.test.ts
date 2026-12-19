@@ -51,7 +51,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const frame: RelayFrame = { r: 'ugly-code/1', kind: 'call', computerId: 'mbp-abcd1234', callId: 'call-1234-abcd', viewerId: 'view-1234-abcd', method: 'list' };
+const frame: RelayFrame = { r: 'ugly-code/1', kind: 'call', computerId: 'mbp-abcd1234', callId: 'call-1234-abcd', viewerId: 'view-1234-abcd', device: { id: 'dev-1234-abcd', label: 'Safari on iPhone' }, method: 'list' };
 
 describe('relay link', () => {
   it('sends the token only as a Cookie header and in the auth frame, never in the URL', async () => {

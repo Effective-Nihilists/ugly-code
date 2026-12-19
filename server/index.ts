@@ -9,9 +9,8 @@ import {
   type InboundEmail,
   type RequestHandlers,
   type TypedDB,
-  type TypedPushSendInput,
 } from 'ugly-app';
-import { RouterAuthError, natsPublish, type PushSendResult } from 'ugly-app/server';
+import { natsPublish, type PushSendResult } from 'ugly-app/server';
 import { nanoid } from 'nanoid';
 import { makeRemoteRelayHandlers } from './remoteRelay';
 import { computerDbDeps } from './remoteRelayDb';
@@ -41,11 +40,12 @@ import es from '../shared/lang/es';
 import { pages } from '../shared/pages';
 import { stringsDef } from '../shared/strings';
 
-/** A refused relay caller: a RouterAuthError, so the Node router answers 401. */
-class ForbiddenError extends RouterAuthError {
+/** A refused relay caller. A plain Error, so its message reaches the client (Node
+ *  answers 500, Workers 400; ugly-app has no 403 yet). A RouterAuthError would be
+ *  401 "Unauthorized", which the phone could not tell apart from a signed-out user. */
+class ForbiddenError extends Error {
   constructor(message: string) {
-    super('remote');
-    this.message = message;
+    super(message);
     this.name = 'ForbiddenError';
   }
 }
@@ -171,26 +171,6 @@ const app = createApp(
       return { ok: true };
     },
 
-    sendPush: async (
-      _userId,
-      { targetUserId, title, body, page, query, imageUrl },
-    ): Promise<{ sent: boolean }> => {
-      try {
-        const result = await app.pushSend({
-          targetUserId,
-          title,
-          body,
-          page,
-          query: query ?? {},
-          ...(imageUrl ? { imageUrl } : {}),
-        } as TypedPushSendInput<typeof pages, keyof typeof pages>);
-        return { sent: result.sent };
-      } catch (e) {
-        console.error(e);
-        return { sent: false };
-      }
-    },
-
     triggerTestError: (_userId, { message }) => {
       const msg = message ?? 'Test server error triggered intentionally';
       throw new Error(msg);
@@ -288,8 +268,10 @@ const app = createApp(
             targetUserId: userId,
             title: t.title,
             body: t.body,
-            page: ':computerId/:sessionId',
-            query: { computerId: t.computerId, sessionId: t.sessionId },
+            // A pairing prompt opens Home; a waiting session opens that session.
+            ...(t.sessionId === undefined
+              ? { page: '' as const, query: {} }
+              : { page: ':computerId/:sessionId' as const, query: { computerId: t.computerId, sessionId: t.sessionId } }),
             requireAuth: true,
           });
           return r.sent;

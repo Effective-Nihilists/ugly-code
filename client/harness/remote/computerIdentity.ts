@@ -70,3 +70,14 @@ export async function renameComputer(fs: ComputerFs, home: string, hostname: str
   await write(fs, home, next);
   return next;
 }
+
+/** A fresh id, same name: when the old id belongs to another account, or this
+ *  computer is linked to a different account (its old phone URLs stop working). */
+export async function renewComputerId(fs: ComputerFs, home: string, hostname: string, random: () => string): Promise<Computer> {
+  const c = await loadOrCreateComputer(fs, home, hostname, random);
+  let id = makeComputerId(hostname, random);
+  for (let i = 0; id === c.id && i < 5; i++) id = makeComputerId(hostname, random);
+  const next = { ...c, id };
+  await write(fs, home, next);
+  return next;
+}

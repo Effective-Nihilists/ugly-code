@@ -3,10 +3,11 @@
 import React from 'react';
 import { Button, Pressable, ScrollView } from 'ugly-app/client';
 import { z } from 'zod';
-import { RemoteComputerSchema, type RemoteComputer, type RemoteSessionRow } from '../../../shared/harness/remote';
+import { PAIR_NEEDED, RemoteComputerSchema, type RemoteComputer, type RemoteSessionRow } from '../../../shared/harness/remote';
 import { useRouter } from '../../router';
 import { initPush, requestPushPermission } from '../../push';
 import { formatActive } from '../ui/homeModel';
+import { ConfirmPopup } from '../ui/ConfirmPopup';
 import { v } from '../ui/theme';
 import { browserRelayIo, pageRelay } from './remoteClient';
 import { listRemoteSessions } from './remoteProxy';
@@ -113,17 +114,53 @@ function SessionRowView({ c, s }: { c: RemoteComputer; s: RemoteSessionRow }): R
   );
 }
 
-function ComputerCard({ c }: { c: ComputerView }): React.ReactElement {
+function ComputerCard({ c, onForgotten }: { c: ComputerView; onForgotten: () => void }): React.ReactElement {
+  const router = useRouter();
+  const [error, setError] = React.useState<string | null>(null);
+  const forget = (): void => {
+    const popup = router.openPopup(
+      <ConfirmPopup
+        title={`Forget ${c.name}?`}
+        body="It leaves this list. It comes back when phone access is on there again."
+        confirmLabel="Forget"
+        onCancel={() => {
+          popup.hide();
+        }}
+        onConfirm={() => {
+          popup.hide();
+          browserRelayIo()
+            .post('remoteForgetComputer', { computerId: c.computerId })
+            .then(onForgotten)
+            .catch((e: unknown) => {
+              setError(e instanceof Error ? e.message : String(e));
+            });
+        }}
+      />,
+      { mode: 'transient' },
+    );
+  };
   const order: Record<RemoteSessionRow['status'], number> = { needs_you: 0, working: 1, idle: 2, not_running: 3 };
   const sessions = c.sessions === null ? null : [...c.sessions].sort((a, b) => order[a.status] - order[b.status] || b.lastActive - a.lastActive);
   return (
     <div data-id={`remote-computer-${c.computerId}`} style={{ background: v('surface'), borderRadius: 18, overflow: 'hidden', boxShadow: 'var(--h-shadow)' }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, padding: '14px 16px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 8px 10px 16px' }}>
         <div data-id="remote-computer-name" style={{ fontSize: 17, fontWeight: 650, flex: 1, minWidth: 0 }}>
           {c.name}
         </div>
-        <div style={{ fontSize: 13, color: c.sessions === null ? v('muted') : v('ok') }}>{c.sessions === null ? 'Offline' : 'Online'}</div>
+        <div data-id="remote-computer-state" style={{ fontSize: 13, color: c.sessions === null ? v('muted') : v('ok') }}>
+          {c.sessions !== null ? 'Online' : c.error === PAIR_NEEDED ? 'Waiting for approval' : 'Offline'}
+        </div>
+        <Button data-id="remote-computer-forget" aria-label={`Forget ${c.name}`} variant="ghost" style={{ minHeight: 36 }} onClick={forget}>
+          Forget
+        </Button>
       </div>
+      {error !== null && (
+        <div style={{ padding: '0 16px 10px' }}>
+          <Note id="remote-computer-forget-error" tone="del">
+            {error}
+          </Note>
+        </div>
+      )}
       {sessions === null && (
         <div style={{ padding: '0 16px 14px' }}>
           <Note id="remote-computer-offline">{c.error ?? 'Not connected.'}</Note>
@@ -191,7 +228,7 @@ export default function RemoteHomePage(): React.ReactElement {
                 No computers yet. Open ugly-code in Ugly Studio on your computer and it links itself to your account. Your sessions keep running there; this page lets you answer and chat from here.
               </Note>
             )}
-            {computers?.map((c) => <ComputerCard key={c.computerId} c={c} />)}
+            {computers?.map((c) => <ComputerCard key={c.computerId} c={c} onForgotten={refresh} />)}
             <NotifyButton />
           </div>
         </ScrollView>

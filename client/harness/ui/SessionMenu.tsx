@@ -4,6 +4,7 @@ import React from 'react';
 import { Button, Modal } from 'ugly-app/client';
 import type { RecoveryPoint } from '../../../shared/harness/types';
 import type { ProxyHandle } from '../proxy/proxyClient';
+import { PhoneAccessMenuItem } from '../remote/PhoneAccessRow';
 import type { TerminalResult } from './openInTerminal';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
@@ -192,6 +193,7 @@ export function SessionMenu({
             Stop session
           </Button>
         )}
+        <PhoneAccessMenuItem />
         {recoveries !== null && recoveries.length > 0 && (
           <div data-id="menu-recoveries" style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 6 }}>
             <span style={{ fontSize: 12.5, color: v('muted') }}>Restore what Undo replaced</span>

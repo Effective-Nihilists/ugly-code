@@ -27,8 +27,14 @@ export interface PushText {
   title: string;
   body: string;
   computerId: string;
-  sessionId: string;
+  /** The session to open; absent for a pairing prompt (opens Home). */
+  sessionId?: string;
 }
+
+/** A computer not seen for this long is dropped. */
+export const COMPUTER_TTL_MS = 30 * 24 * 3600_000;
+/** At most this many computers per user; a new one replaces the least recently seen. */
+export const MAX_COMPUTERS = 20;
 
 export interface RelayDeps {
   getComputer(id: string): Promise<ComputerRow | null>;
@@ -39,12 +45,14 @@ export interface RelayDeps {
   deliver(userId: string, frame: RelayFrame): Promise<number | null>;
   /** Out-of-band push to this user's devices. */
   push(userId: string, text: PushText): Promise<boolean>;
-  /** The error a refused caller gets (401 on Node via RouterAuthError). */
+  /** The error a refused caller gets (its message reaches the client). */
   forbidden(message: string): Error;
   now(): number;
 }
 
 export const FORBIDDEN_COMPUTER = 'Forbidden: this computer is not linked to your account';
+/** Register refused: the computer link makes itself a new id when it sees this. */
+export const FORBIDDEN_TAKEN = 'Forbidden: this computer id belongs to another account';
 
 export function makeRemoteRelayHandlers(d: RelayDeps) {
   /** The caller's own computer, or the forbidden error (also for an unknown id). */
@@ -54,6 +62,18 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
     return row;
   };
 
+  /** The caller's computers; expired ones are deleted on the way. */
+  const live = async (userId: string): Promise<ComputerRow[]> => {
+    const rows = (await d.listComputers(userId)).filter((r) => r.userId === userId);
+    const cutoff = d.now() - COMPUTER_TTL_MS;
+    const keep: ComputerRow[] = [];
+    for (const r of rows) {
+      if (r.lastSeen < cutoff) await d.deleteComputer(r._id);
+      else keep.push(r);
+    }
+    return keep;
+  };
+
   const sizeCheck = (v: unknown, max: number, what: string): void => {
     if (jsonBytes(v) > max) throw new Error(`The ${what} is too large to relay`);
   };
@@ -61,9 +81,19 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
   return {
     async remoteRegisterComputer(userId: string, input: { computerId: string; name: string }): Promise<{ ok: boolean }> {
       const row = await d.getComputer(input.computerId);
-      if (row !== null && row.userId !== userId) throw d.forbidden('Forbidden: this computer id belongs to another account');
+      if (row !== null && row.userId !== userId) throw d.forbidden(FORBIDDEN_TAKEN);
+      if (row === null) {
+        // A new computer: make room under the cap, least recently seen first.
+        const mine = (await live(userId)).sort((a, b) => a.lastSeen - b.lastSeen);
+        for (const old of mine.slice(0, Math.max(0, mine.length - (MAX_COMPUTERS - 1)))) await d.deleteComputer(old._id);
+      }
       await d.putComputer({ _id: input.computerId, userId, name: input.name, lastSeen: d.now() });
       return { ok: true };
+    },
+
+    /** Who the caller's token belongs to: the computer link checks its sign-in with it. */
+    remoteWhoAmI(userId: string): Promise<{ userId: string }> {
+      return Promise.resolve({ userId });
     },
 
     async remoteForgetComputer(userId: string, input: { computerId: string }): Promise<{ ok: boolean }> {
@@ -73,10 +103,9 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
     },
 
     async remoteComputers(userId: string): Promise<{ computers: RemoteComputer[] }> {
-      const rows = await d.listComputers(userId);
+      const rows = await live(userId);
       return {
         computers: rows
-          .filter((r) => r.userId === userId)
           .map((r) => ({ computerId: r._id, name: r.name, lastSeen: r.lastSeen }))
           .sort((a, b) => b.lastSeen - a.lastSeen),
       };
@@ -103,9 +132,21 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
       return { ok: true };
     },
 
-    async remoteNotify(userId: string, input: { computerId: string; sessionId: string }): Promise<{ sent: boolean }> {
+    async remoteNotify(
+      userId: string,
+      input: { computerId: string; sessionId?: string; kind?: 'needs_you' | 'pair' },
+    ): Promise<{ sent: boolean }> {
       const row = await owned(userId, input.computerId);
       // No session content: the push provider and the short link keep what they are given.
+      if (input.kind === 'pair') {
+        const sent = await d.push(userId, {
+          title: 'A phone wants to connect',
+          body: `Allow or deny it on ${row.name}.`,
+          computerId: input.computerId,
+        });
+        return { sent };
+      }
+      if (input.sessionId === undefined) throw new Error('remoteNotify needs a session');
       const sent = await d.push(userId, {
         title: 'Claude is waiting for you',
         body: `A session on ${row.name} needs your answer.`,

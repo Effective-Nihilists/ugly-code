@@ -4,6 +4,7 @@
 import { defineTask, createNodeUglyNative, taskContext } from 'ugly-app/native';
 import { z } from 'zod';
 import { startComputerLink } from '../remote/computerLink';
+import { RelayIdSchema } from '../../../shared/harness/remote';
 import { deleteSession, listSessions } from '@anthropic-ai/claude-agent-sdk';
 import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -72,6 +73,9 @@ const link = startComputerLink({
   listSessionRows: (live) => listSessionRows(deps, live),
 });
 const RenamePayloadSchema = z.object({ name: z.string().trim().min(1).max(60) });
+const PhoneAccessPayloadSchema = z.object({ enabled: z.boolean() });
+const DecidePhonePayloadSchema = z.object({ deviceId: RelayIdSchema, allow: z.boolean() });
+const RemovePhonePayloadSchema = z.object({ deviceId: RelayIdSchema });
 
 function liveOf(p: unknown): string[] {
   const r = IndexLivePayloadSchema.safeParse(p);
@@ -159,6 +163,21 @@ defineTask({
       return link.rename(r.data.name);
     },
     remoteStatus: () => link.status(),
+    setPhoneAccess: async (p: unknown) => {
+      const r = PhoneAccessPayloadSchema.safeParse(p);
+      if (!r.success) throw new Error('harness-index: bad setPhoneAccess payload');
+      return link.setEnabled(r.data.enabled);
+    },
+    decidePhone: async (p: unknown) => {
+      const r = DecidePhonePayloadSchema.safeParse(p);
+      if (!r.success) throw new Error('harness-index: bad decidePhone payload');
+      return link.decidePhone(r.data.deviceId, r.data.allow);
+    },
+    removePhone: async (p: unknown) => {
+      const r = RemovePhonePayloadSchema.safeParse(p);
+      if (!r.success) throw new Error('harness-index: bad removePhone payload');
+      return link.removePhone(r.data.deviceId);
+    },
     setFavorite: async (p: unknown) => {
       const r = SetFavoritePayloadSchema.safeParse(p);
       if (!r.success) {

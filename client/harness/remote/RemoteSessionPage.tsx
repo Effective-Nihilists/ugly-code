@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { ComputerIdSchema, SessionIdSchema, type RemoteSessionRow } from '../../../shared/harness/remote';
 import type { ProxySnapshot } from '../../../shared/harness/types';
 import { useRouter } from '../../router';
-import { listSessionRowsFromTask, thisComputer } from '../index/indexClient';
+import { listSessionRowsFromTask, thisComputerIfRunning } from '../index/indexClient';
 import { ChatList } from '../ui/ChatList';
 import { Composer } from '../ui/Composer';
 import { createSessionController, type SessionView } from '../ui/sessionController';
@@ -136,8 +136,10 @@ function Session({ computerId, sessionId }: { computerId: string; sessionId: str
     // An object, so control-flow analysis does not freeze the flag across awaits.
     const st = { alive: true };
     (async () => {
-      const me = await thisComputer();
-      if (me.id !== computerId) return false;
+      // Never starts or restarts the index task: a link from a URL only redirects
+      // when this computer's running task says the id is ours.
+      const me = await thisComputerIfRunning();
+      if (me?.id !== computerId) return false;
       const row = (await listSessionRowsFromTask([])).find((r) => r.sessionId === sessionId);
       if (row === undefined || !st.alive) return false;
       router.replace('s/:sessionId', { sessionId, cwd: row.cwd });

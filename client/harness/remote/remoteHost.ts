@@ -6,11 +6,15 @@
 import {
   AnswerPayloadSchema,
   MAX_FRAME_BYTES,
+  PAIR_NEEDED,
   PingPayloadSchema,
   SendPayloadSchema,
   StartPayloadSchema,
   jsonBytes,
+  trimItem,
+  trimPending,
   trimSnapshot,
+  type Device,
   type RelayFrame,
   type RemoteSessionRow,
   type RemoteSnapshot,
@@ -31,10 +35,21 @@ export interface HostTasks {
   start(sessionId: string): Promise<void>;
 }
 
+/** Decides whether a phone (browser) may use this computer. Only allowed phones are
+ *  served; any other call records a request the desktop user allows or denies. */
+export interface PairingGate {
+  /** 'new': first time asked (the desktop gets a push); 'waiting': already asked. */
+  check(device: Device, now: number): 'allowed' | 'new' | 'waiting' | 'denied';
+}
+
+export { PAIR_NEEDED };
+export const TOO_LARGE = 'This is too large to show on the phone. Open it on the computer.';
+
 /** A phone that stops pinging for this long stops getting events. */
 export const LEASE_MS = 45_000;
-/** Streaming text goes out at most this often. */
-export const STREAM_EVERY_MS = 250;
+/** Streaming text goes out at most this often (two a second per session keeps a few
+ *  streaming sessions well under the relay's per-user event rate limit). */
+export const STREAM_EVERY_MS = 500;
 /** Re-register (updates lastSeen) this often while connected. */
 const REGISTER_EVERY_MS = 30 * 60_000;
 
@@ -57,17 +72,11 @@ function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** Cut long tool output inside an items event, like trimSnapshot does for a snapshot. */
-function trimEvent(e: ProxyEvent, maxText = 2000): ProxyEvent {
-  if (e.type !== 'items') return e;
-  return {
-    ...e,
-    items: e.items.map((it) =>
-      it.kind === 'tool' && it.resultText !== undefined && it.resultText.length > maxText
-        ? { ...it, resultText: `${it.resultText.slice(0, maxText)}...` }
-        : it,
-    ),
-  };
+/** Events for the phone: long tool output and inputs cut, like a snapshot. */
+function trimEvent(e: ProxyEvent): ProxyEvent {
+  if (e.type === 'items') return { ...e, items: e.items.map((it) => trimItem(it).item) };
+  if (e.type === 'pending') return { ...e, pending: trimPending(e.pending).pending };
+  return e;
 }
 
 export function createRemoteHost(o: {
@@ -75,6 +84,9 @@ export function createRemoteHost(o: {
   computer: () => Computer;
   tasks: HostTasks;
   listRows(): Promise<RemoteSessionRow[]>;
+  pairing: PairingGate;
+  /** This run's id (sequence numbers restart with each run). */
+  run?: string;
   now(): number;
   log?: (m: string) => void;
 }): RemoteHost {
@@ -86,6 +98,7 @@ export function createRemoteHost(o: {
   /** Events of one session leave in order. */
   const chains = new Map<string, Promise<void>>();
   const policy = createNotifyPolicy();
+  const run = o.run ?? globalThis.crypto.randomUUID();
   let registered = false;
   let lastRegister = 0;
   let error: string | undefined;
@@ -107,8 +120,13 @@ export function createRemoteHost(o: {
 
   const reply = async (f: Extract<RelayFrame, { kind: 'call' }>, r: { ok: true; result: unknown } | { ok: false; error: string }): Promise<void> => {
     const base = { computerId: f.computerId, callId: f.callId, viewerId: f.viewerId };
+    let input: Record<string, unknown> = r.ok ? { ...base, ok: true, result: r.result } : { ...base, ok: false, error: r.error.slice(0, 2000) };
+    if (jsonBytes(input) > MAX_FRAME_BYTES) {
+      log(`remote: the ${f.method} reply was too large to relay`);
+      input = { ...base, ok: false, error: TOO_LARGE };
+    }
     try {
-      await o.link.post('remoteReply', r.ok ? { ...base, ok: true, result: r.result } : { ...base, ok: false, error: r.error });
+      await o.link.post('remoteReply', input);
     } catch (e) {
       log(`remote: reply to ${f.method} failed: ${errText(e)}`);
     }
@@ -117,7 +135,7 @@ export function createRemoteHost(o: {
   const sendEvent = (sessionId: string, event: ProxyEvent): void => {
     const seq = (seqs.get(sessionId) ?? 0) + 1;
     seqs.set(sessionId, seq);
-    const input = { computerId: o.computer().id, sessionId, seq, event: trimEvent(event) };
+    const input = { computerId: o.computer().id, sessionId, run, seq, event: trimEvent(event) };
     const prev = chains.get(sessionId) ?? Promise.resolve();
     const next = prev.then(async () => {
       if (jsonBytes(input) > MAX_FRAME_BYTES) {
@@ -196,7 +214,7 @@ export function createRemoteHost(o: {
           max = Math.floor(max / 2);
           t = trimSnapshot(r.data, max, 500);
         }
-        const out: RemoteSnapshot = { snap: t.snap, seq: seqs.get(sessionId) ?? 0, trimmed: t.trimmed };
+        const out: RemoteSnapshot = { snap: t.snap, seq: seqs.get(sessionId) ?? 0, run, trimmed: t.trimmed };
         return out;
       }
       case 'send': {
@@ -224,6 +242,17 @@ export function createRemoteHost(o: {
   };
 
   const handleCall = async (f: Extract<RelayFrame, { kind: 'call' }>): Promise<void> => {
+    const gate = o.pairing.check(f.device, o.now());
+    if (gate !== 'allowed') {
+      if (gate === 'new') {
+        // Ask on the desktop (a needs-you card there, and a push like any needs-you).
+        void o.link.post('remoteNotify', { computerId: o.computer().id, kind: 'pair' }).catch((e: unknown) => {
+          log(`remote: pairing push failed: ${errText(e)}`);
+        });
+      }
+      await reply(f, { ok: false, error: PAIR_NEEDED });
+      return;
+    }
     try {
       let result: unknown;
       if (f.method === 'list') {

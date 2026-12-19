@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { createPageRelay, friendlyError, NO_ANSWER, NOT_CONNECTED, NOT_YOURS, type RelayIo } from '../../../client/harness/remote/remoteClient';
+import { createPageRelay, deviceLabel, friendlyError, NO_ANSWER, NOT_CONNECTED, NOT_YOURS, SIGN_IN_AGAIN, type RelayIo } from '../../../client/harness/remote/remoteClient';
 import { openRemoteProxy, PHONE_ONLY } from '../../../client/harness/remote/remoteProxy';
 import type { ProxyEvent, ProxySnapshot } from '../../../shared/harness/types';
 
@@ -22,13 +22,14 @@ function setup(delivered: number | null = 1) {
       return () => undefined;
     },
     newId: () => `id-0000-${String(++n).padStart(4, '0')}`,
+    device: { id: 'dev-0000-phone', label: 'Safari on iPhone' },
   };
   const relay = createPageRelay(io);
   const replyTo = (i: number, r: { ok: boolean; result?: unknown; error?: string }, viewerId = relay.viewerId) => {
     const call = posts[i].input;
     push({ r: 'ugly-code/1', kind: 'reply', computerId: C, callId: call.callId, viewerId, ...r });
   };
-  const event = (seq: number, e: ProxyEvent, sessionId = 's1') => push({ r: 'ugly-code/1', kind: 'event', computerId: C, sessionId, seq, event: e });
+  const event = (seq: number, e: ProxyEvent, sessionId = 's1', run = 'run-0001') => push({ r: 'ugly-code/1', kind: 'event', computerId: C, sessionId, run, seq, event: e });
   return { relay, posts, replyTo, event, push: (d: unknown) => push(d) };
 }
 
@@ -56,7 +57,7 @@ describe('page relay', () => {
     h.push({ r: 'ugly-code/1', kind: 'reply', computerId: C, callId: 'other-call-0000', viewerId: h.relay.viewerId, ok: true, result: { n: 2 } });
     h.replyTo(0, { ok: true, result: { n: 3 } });
     await expect(p).resolves.toEqual({ n: 3 });
-    expect(h.posts[0]).toMatchObject({ name: 'remoteCall', input: { computerId: C, method: 'list', viewerId: h.relay.viewerId } });
+    expect(h.posts[0]).toMatchObject({ name: 'remoteCall', input: { computerId: C, method: 'list', viewerId: h.relay.viewerId, device: { id: 'dev-0000-phone', label: 'Safari on iPhone' } } });
   });
 
   it('times out when the computer does not answer', async () => {
@@ -80,9 +81,17 @@ describe('page relay', () => {
     await expect(p).rejects.toThrow('not running on Work Mac');
   });
 
-  it('server refusals read as "not your computer"', () => {
+  it('a refusal reads as "not your computer"; a sign-in failure as "sign in again"', () => {
     expect(friendlyError('Forbidden: this computer is not linked to your account')).toBe(NOT_YOURS);
-    expect(friendlyError('Unauthorized')).toBe(NOT_YOURS);
+    expect(friendlyError('Unauthorized')).toBe(SIGN_IN_AGAIN);
+    expect(friendlyError("[Router] 'remoteCall' requires authentication")).toBe(SIGN_IN_AGAIN);
+  });
+
+  it('labels the phone by browser and device', () => {
+    expect(deviceLabel('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1')).toBe('Safari on iPhone');
+    expect(deviceLabel('Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36')).toBe('Chrome on Android');
+    expect(deviceLabel('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0 Safari/537.36')).toBe('Chrome on Mac');
+    expect(deviceLabel('')).toBe('A browser');
   });
 });
 
@@ -97,7 +106,7 @@ describe('remote proxy handle', () => {
     await flush();
     h.event(3, { type: 'streaming', text: 'old' });
     h.event(4, { type: 'streaming', text: 'new' });
-    h.replyTo(0, { ok: true, result: { snap: snap(), seq: 3, trimmed: false } });
+    h.replyTo(0, { ok: true, result: { snap: snap(), seq: 3, run: 'run-0001', trimmed: false } });
     await expect(a).resolves.toMatchObject({ sessionId: 's1' });
     expect(got).toEqual([]);
     await vi.advanceTimersByTimeAsync(0);
@@ -107,6 +116,22 @@ describe('remote proxy handle', () => {
     h.event(9, { type: 'state', state: 'idle' });
     h.event(6, { type: 'state', state: 'idle' }, 'other-session');
     expect(got).toHaveLength(2);
+    expect(onGap).toHaveBeenCalledTimes(1);
+  });
+
+  it('events from another run of the computer link mean a re-attach, not silence', async () => {
+    const h = setup();
+    const onGap = vi.fn();
+    const handle = openRemoteProxy({ relay: h.relay, computerId: C, sessionId: 's1', onGap });
+    const got: ProxyEvent[] = [];
+    handle.onEvent((e) => got.push(e));
+    const a = handle.attach();
+    await flush();
+    h.replyTo(0, { ok: true, result: { snap: snap(), seq: 50, run: 'run-0001', trimmed: false } });
+    await a;
+    // The link restarted: its counter starts again at 1 under a new run id.
+    h.event(1, { type: 'state', state: 'running' }, 's1', 'run-0002');
+    expect(got).toEqual([]);
     expect(onGap).toHaveBeenCalledTimes(1);
   });
 
