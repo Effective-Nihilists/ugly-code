@@ -163,7 +163,6 @@ export function CodeView({
         if (s.mtimeMs !== mtime) void reload(selected);
       })
       .catch(() => undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per activation, not per load
   }, [active]);
 
   // Claude edits files while this is open: a clean buffer follows the disk.
