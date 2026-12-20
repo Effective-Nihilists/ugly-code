@@ -122,10 +122,11 @@ export function AiTray({
     <div
       data-id="ai-tray-bar"
       style={{
-        position: 'relative',
         flex: 'none',
         display: 'flex',
-        justifyContent: 'flex-end',
+        flexDirection: 'column',
+        alignItems: 'flex-end',
+        gap: 6,
         padding: '4px 16px',
         fontFamily: SANS,
       }}
@@ -136,13 +137,10 @@ export function AiTray({
           role="dialog"
           aria-label="@ai comments"
           style={{
-            position: 'absolute',
-            top: '100%',
-            right: 16,
-            zIndex: 20,
-            width: 420,
-            maxWidth: 'calc(100vw - 40px)',
-            maxHeight: 'min(60vh, 520px)',
+            order: 2,
+            alignSelf: 'stretch',
+            boxSizing: 'border-box',
+            maxHeight: '40vh',
             display: 'flex',
             flexDirection: 'column',
             background: v('surface'),

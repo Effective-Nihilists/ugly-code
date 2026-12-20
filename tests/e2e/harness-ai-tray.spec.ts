@@ -146,7 +146,7 @@ for (const [name, size] of [
     await expect(composer).toBeVisible();
     const cb = (await composer.boundingBox())!;
     expect(overlap((await pill.boundingBox())!, cb)).toBe(false);
-    // Closed: no overlaps at all. Open, the panel floats over the chat by design.
+    // Closed, then open: the panel is in the page flow and pushes the chat down.
     await expectClean(page);
     await pill.click();
     const panel = page.locator('[data-id="ai-tray"]');
@@ -155,5 +155,6 @@ for (const [name, size] of [
       page.locator('[data-id="ai-row-server/rooms.ts:44"]'),
     ).toBeVisible();
     expect(overlap((await panel.boundingBox())!, cb)).toBe(false);
+    await expectClean(page);
   });
 }
