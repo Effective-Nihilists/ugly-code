@@ -1,34 +1,100 @@
 /**
- * Detect the local Claude Code CLI over the native bridge: the newest version
- * installed (claudeCliPick has the rule). The web app can't run `which`, so we
- * spawn a login shell for PATH and $HOME. Cached for the session. Returns the
- * absolute binary path, or null when unavailable (no native bridge / not installed).
+ * Detect the local Claude Code CLI. Ugly Studio knows best (it scans, installs
+ * and updates the CLIs itself), so the page asks it first over `cli.status`
+ * and, when it names a path, probes nothing. Only an older Studio without that
+ * channel (or a host that rejects it), or a Studio that found none, makes the
+ * page look for itself: the native installer's launcher, else the newest
+ * version installed (claudeCliPick has the rule). Re-detects on every call so
+ * a session started after an update runs the new copy. Returns the absolute
+ * binary path, or null when unavailable (no native bridge / not installed).
  *
- * Ugly Studio's permission gate runs only named tools (bash, git, node, ...):
- * spawning `/opt/homebrew/bin/claude --version` straight from the page is
- * refused there ("not a bundled tool"). So versions are asked through `bash`,
- * and read from where each install lives (native installer versions, editor
- * extension folders, the ~/.local/bin/claude link target) without running it.
+ * Fallback notes. Ugly Studio's permission gate runs only named tools (bash,
+ * git, node, ...): spawning `/opt/homebrew/bin/claude --version` straight
+ * from the page is refused there ("not a bundled tool"). So on macOS and Linux
+ * versions are asked through `bash`, and read from where each install lives
+ * (native installer versions, editor extension folders, the ~/.local/bin/claude
+ * link target) without running it. Windows usually has no bash, so there the
+ * page spawns nothing and reads versions from folder names only.
  */
 
 import { native } from 'ugly-app/native';
+import { z } from 'zod';
 import {
   chooseCli,
   cliCandidates,
   cliListingDirs,
+  compareVersions,
+  isNativeLauncher,
   parseCliVersion,
   versionFromPath,
   type CliFound,
+  type CliPlatform,
   type CliSeen,
 } from './claudeCliPick';
 
+/** The last answer (undefined until detectClaudeCli first resolves). */
 let cached: string | null | undefined;
+/** The CLI found last: its path and version (null until detectClaudeCli resolves). */
+let cachedInfo: CliFound | null = null;
 let inflight: Promise<string | null> | null = null;
 
-function homeFromPath(p: string | null): string | null {
+/** HOME from a project path: /Users/x, /home/x, /root, C:\Users\x. */
+function homeFromProjectPath(p: string | null): string | null {
   if (!p) return null;
-  const m = /^(\/Users\/[^/]+|\/home\/[^/]+|\/root)/.exec(p);
+  const m =
+    /^(\/Users\/[^/]+|\/home\/[^/]+|\/root)(?:\/|$)/.exec(p) ??
+    /^([A-Za-z]:[\\/]Users[\\/][^\\/]+)/i.exec(p);
   return m ? m[1] : null;
+}
+
+/** A drive letter or a backslash: a Windows path. */
+function looksWindows(p: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(p) || p.includes('\\');
+}
+
+function asPlatform(p: string | undefined): CliPlatform | null {
+  return p === 'darwin' || p === 'linux' || p === 'win32' ? p : null;
+}
+
+/** The page's own guess at the OS (navigator.platform: MacIntel, Win32, Linux x86_64). */
+function navigatorPlatform(): CliPlatform | null {
+  // Deprecated but still set in Electron and every browser; userAgentData is
+  // Chromium-only and untyped here. Only a last-resort hint.
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  const p = typeof navigator === 'undefined' ? '' : navigator.platform;
+  if (/^win/i.test(p)) return 'win32';
+  if (/mac/i.test(p)) return 'darwin';
+  if (/linux/i.test(p)) return 'linux';
+  return null;
+}
+
+/** Studio's `cli.status` answer; checked, since it crosses the bridge. */
+const StudioStatus = z.object({
+  home: z.string(),
+  platform: z.string(),
+  path: z.string().nullable(),
+  version: z.string().nullable(),
+  managed: z.boolean(),
+});
+type StudioStatus = z.infer<typeof StudioStatus>;
+
+/** Studio's view of Claude Code; null on an older Studio (NativeUnavailable) or any rejection. */
+async function askStudio(): Promise<StudioStatus | null> {
+  let raw: unknown;
+  try {
+    raw = await native.cli.status({ cli: 'claude' });
+  } catch {
+    return null;
+  }
+  const r = StudioStatus.safeParse(raw);
+  if (!r.success) {
+    console.error(
+      '[claudeCli] cli.status answered an unexpected shape',
+      r.error.message,
+    );
+    return null;
+  }
+  return r.data;
 }
 
 /** A probe that never answers (a hung binary) must not stall every session. */
@@ -92,9 +158,6 @@ async function probeVersions(
   return got;
 }
 
-/** The CLI found last: its path and version (null until detectClaudeCli resolves). */
-let cachedInfo: CliFound | null = null;
-
 async function listNames(dir: string): Promise<string[]> {
   try {
     return (await native.fs.readdir(dir)).map((d) => d.name);
@@ -118,82 +181,136 @@ async function resolveFile(path: string): Promise<string | null> {
   }
 }
 
+function remember(
+  path: string | null,
+  version: string | null,
+  log: Record<string, unknown>,
+): string | null {
+  cached = path;
+  cachedInfo = path !== null && version !== null ? { path, version } : null;
+  console.info(
+    '[claudeCli]',
+    JSON.stringify({ chosen: path, version, ...log }),
+  );
+  return path;
+}
+
 /**
- * The newest Claude Code CLI on this computer (see claudeCliPick for why the
- * newest and not the first found). Looks in the well-known install paths, the
- * native installer's versions, editor extensions that bundle it, and the login
- * shell's PATH; reads each one's version from its path and from `--version`.
+ * The page's own search: the well-known install paths, the native installer's
+ * versions, editor extensions that bundle it, and (macOS/Linux) the login
+ * shell's PATH. `studio` is Studio's answer when it found none, else null.
  */
-export async function detectClaudeCli(
+async function lookForIt(
   projectPath: string | null,
+  studio: StudioStatus | null,
 ): Promise<string | null> {
-  if (cached !== undefined) return cached;
-  if (inflight) return inflight;
-  inflight = (async () => {
-    // $HOME from the project path, else from a login shell (a Finder-launched
-    // app may hand spawned processes a minimal environment, but HOME is set).
-    const home =
-      homeFromPath(projectPath) ??
-      homeFromPath(
-        (await runCapture('bash', ['-lc', 'printf %s "$HOME"'])) || null,
-      );
-    const listing: Record<string, string[]> = {};
-    if (home !== null)
-      await Promise.all(
-        cliListingDirs(home).map(async (d) => {
-          listing[d] = await listNames(d);
-        }),
-      );
+  let platform = asPlatform(studio?.platform);
+  const nav = navigatorPlatform();
+  const windowsHint =
+    platform === 'win32' ||
+    (platform === null &&
+      ((projectPath !== null && looksWindows(projectPath)) || nav === 'win32'));
+  // HOME from Studio, else a login shell (never on Windows: no bash there),
+  // else the project path.
+  let home = studio !== null && studio.home !== '' ? studio.home : null;
+  if (home === null && !windowsHint) {
+    const sh = await runCapture('bash', ['-lc', 'printf %s "$HOME"']);
+    if (sh.startsWith('/')) home = sh;
+  }
+  home ??= homeFromProjectPath(projectPath);
+  platform ??=
+    windowsHint || (home !== null && looksWindows(home))
+      ? 'win32'
+      : (nav ?? (home?.startsWith('/Users/') ? 'darwin' : 'linux'));
+  const win = platform === 'win32';
+
+  const listing: Record<string, string[]> = {};
+  const listed = home === null ? [] : cliListingDirs(home, platform);
+  await Promise.all(
+    listed.map(async (d) => {
+      listing[d] = await listNames(d);
+    }),
+  );
+  let onPath = '';
+  if (!win) {
     const lookup =
       'PATH="$HOME/.local/bin:$PATH:/opt/homebrew/bin:/usr/local/bin" command -v claude';
-    const onPath =
-      (await runCapture('bash', ['-lc', lookup])).split('\n')[0] ?? '';
-    const paths = [
-      ...new Set([
-        ...cliCandidates(home, listing),
-        ...(onPath.startsWith('/') ? [onPath] : []),
-      ]),
-    ];
-    const real = await Promise.all(paths.map(resolveFile));
-    // Where an install lives names its version for most copies; run only the rest.
-    const named = paths.map((path, i) => {
-      const r = real[i] ?? null;
-      return versionFromPath(path) ?? (r === null ? null : versionFromPath(r));
-    });
-    const probed = await probeVersions(
-      paths.filter((_, i) => real[i] !== null && named[i] === null),
-    );
-    const seen: CliSeen[] = paths.map((path, i) => ({
-      path,
-      exists: real[i] !== null,
-      version: probed.get(path) ?? named[i] ?? null,
-    }));
-    const choice = chooseCli(seen);
-    cachedInfo =
-      choice?.version != null
-        ? { path: choice.path, version: choice.version }
-        : null;
-    cached = choice?.path ?? null;
-    console.info(
-      '[claudeCli]',
-      JSON.stringify({
-        chosen: cached,
-        version: choice?.version ?? null,
-        why: choice?.why ?? 'no Claude Code CLI found',
-        probed: probed.size,
-        found: seen
-          .filter((s) => s.exists)
-          .map((s) => `${s.path}@${s.version ?? '?'}`),
-      }),
-    );
-    return cached;
+    onPath = (await runCapture('bash', ['-lc', lookup])).split('\n')[0] ?? '';
+  }
+  const paths = [
+    ...new Set([
+      ...cliCandidates(home, listing, platform),
+      ...(onPath.startsWith('/') ? [onPath] : []),
+    ]),
+  ];
+  const real = await Promise.all(paths.map(resolveFile));
+  // Windows' launcher is a copy, so its path names no version: it is the
+  // newest the native installer keeps in its versions folder.
+  const versionsDir = listed.at(0);
+  const newestInstalled =
+    (versionsDir === undefined ? [] : (listing[versionsDir] ?? []))
+      .map(parseCliVersion)
+      .filter((v): v is string => v !== null)
+      .sort(compareVersions)
+      .at(-1) ?? null;
+  // Where an install lives names its version for most copies; run only the rest.
+  const named = paths.map((path, i) => {
+    const r = real[i] ?? null;
+    const v = versionFromPath(path) ?? (r === null ? null : versionFromPath(r));
+    if (v === null && win && r !== null && isNativeLauncher(path, r))
+      return newestInstalled;
+    return v;
+  });
+  const probed = win
+    ? new Map<string, string>()
+    : await probeVersions(
+        paths.filter((_, i) => real[i] !== null && named[i] === null),
+      );
+  const seen: CliSeen[] = paths.map((path, i) => ({
+    path,
+    exists: real[i] !== null,
+    version: probed.get(path) ?? named[i] ?? null,
+    real: real[i] ?? null,
+  }));
+  const choice = chooseCli(seen);
+  return remember(choice?.path ?? null, choice?.version ?? null, {
+    source:
+      studio === null
+        ? 'page search (Studio did not answer)'
+        : 'page search (Studio found none)',
+    why: choice?.why ?? 'no Claude Code CLI found',
+    platform,
+    probed: probed.size,
+    found: seen
+      .filter((s) => s.exists)
+      .map((s) => `${s.path}@${s.version ?? '?'}`),
+  });
+}
+
+/**
+ * The Claude Code CLI sessions should run: Studio's answer when it names one,
+ * else the page's own search. Concurrent calls share one run.
+ */
+export function detectClaudeCli(
+  projectPath: string | null,
+): Promise<string | null> {
+  if (inflight) return inflight;
+  inflight = (async () => {
+    const studio = await askStudio();
+    if (studio?.path)
+      return remember(studio.path, studio.version, {
+        source: 'Ugly Studio cli.status',
+        managed: studio.managed,
+        platform: studio.platform,
+      });
+    return lookForIt(projectPath, studio);
   })().finally(() => {
     inflight = null;
   });
   return inflight;
 }
 
-/** Synchronous cached read for render paths (null until detectClaudeCli resolves). */
+/** Synchronous read of the last answer for render paths (null until detectClaudeCli resolves). */
 export function claudeCliPathCached(): string | null {
   return cached ?? null;
 }

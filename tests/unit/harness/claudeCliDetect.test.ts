@@ -13,15 +13,35 @@ const EXT = `${VSCODE}/anthropic.claude-code-2.1.352-darwin-arm64/resources/nati
 
 type SpawnResult = { error: string } | { out: string };
 
+interface StatusAnswer {
+  home: string;
+  platform: string;
+  path: string | null;
+  version: string | null;
+  managed: boolean;
+}
+
 interface FakeHost {
   spawn: (cmd: string, args: string[]) => SpawnResult;
+  /** Studio's cli.status; absent = an older Studio without the channel. */
+  status?: () => StatusAnswer;
+  /** Counts every fs call, so a test can say the page probed nothing. */
+  fsCalls?: string[];
   dirs?: Record<string, string[]>;
   files?: string[];
   links?: Record<string, string>;
 }
 
 function fakeNative(h: FakeHost) {
+  const touch = (what: string) => h.fsCalls?.push(what);
   return {
+    cli: {
+      status: async (p: { cli: string }) => {
+        if (p.cli !== 'claude') throw new Error('bad cli');
+        if (!h.status) throw new Error('NativeUnavailable: cli.status');
+        return h.status();
+      },
+    },
     process: {
       spawn(cmd: string, args: string[]) {
         const r = h.spawn(cmd, args);
@@ -50,15 +70,18 @@ function fakeNative(h: FakeHost) {
     },
     fs: {
       readdir: async (p: string) => {
+        touch(`readdir ${p}`);
         const names = h.dirs?.[p];
         if (!names) throw new Error('ENOENT');
         return names.map((name) => ({ name, isDirectory: true }));
       },
       stat: async (p: string) => {
+        touch(`stat ${p}`);
         if (!(h.files ?? []).includes(p)) throw new Error('ENOENT');
         return { isFile: true, isDirectory: false, size: 1, mtimeMs: 0 };
       },
       realpath: async (p: string) => {
+        touch(`realpath ${p}`);
         if (h.links?.[p]) return h.links[p];
         if ((h.files ?? []).includes(p)) return p;
         throw new Error('ENOENT');
@@ -101,6 +124,7 @@ const MAC = {
 
 afterEach(() => {
   vi.doUnmock('ugly-app/native');
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.resetModules();
 });
@@ -196,5 +220,161 @@ describe('detectClaudeCli through a gated bridge', () => {
     expect(line).toContain('[claudeCli]');
     expect(line).toContain(`${HOME}/.local/bin/claude`);
     expect(line).toContain('2.1.353');
+  });
+});
+
+describe('detectClaudeCli asks Studio first', () => {
+  const launcher = `${HOME}/.local/bin/claude`;
+  const answer = (version: string): StatusAnswer => ({
+    home: HOME,
+    platform: 'darwin',
+    path: launcher,
+    version,
+    managed: true,
+  });
+
+  it("Studio's answer is used and nothing is probed", async () => {
+    const spawns: string[] = [];
+    const fsCalls: string[] = [];
+    const r = await detect({
+      ...MAC,
+      fsCalls,
+      status: () => answer('2.1.353'),
+      spawn: (cmd) => {
+        spawns.push(cmd);
+        return { out: '' };
+      },
+    });
+    expect(r.path).toBe(launcher);
+    expect(r.info).toEqual({ path: launcher, version: '2.1.353' });
+    expect(spawns).toEqual([]);
+    expect(fsCalls).toEqual([]);
+  });
+
+  it('an older Studio falls back to probing', async () => {
+    const spawns: string[] = [];
+    const r = await detect({
+      ...MAC,
+      // No status: the fake rejects with "NativeUnavailable: cli.status".
+      spawn: (cmd) => {
+        spawns.push(cmd);
+        return denied(cmd);
+      },
+    });
+    expect(spawns.length).toBeGreaterThan(0);
+    expect(r.path).toBe(launcher);
+    expect(r.info?.version).toBe('2.1.353');
+  });
+
+  it('a second session start sees an update', async () => {
+    vi.resetModules();
+    let version = '2.1.353';
+    vi.doMock('ugly-app/native', () => ({
+      native: fakeNative({
+        ...MAC,
+        status: () => answer(version),
+        spawn: (cmd) => denied(cmd),
+      }),
+    }));
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const m = await import('../../../client/studio/agent/claudeCliDetect');
+    await m.detectClaudeCli(`${HOME}/p`);
+    expect(m.claudeCliInfoCached()?.version).toBe('2.1.353');
+    version = '2.1.354';
+    expect(await m.detectClaudeCli(`${HOME}/p`)).toBe(launcher);
+    expect(m.claudeCliInfoCached()?.version).toBe('2.1.354');
+    expect(m.claudeCliPathCached()).toBe(launcher);
+  });
+
+  it('concurrent calls share one run', async () => {
+    vi.resetModules();
+    let asked = 0;
+    vi.doMock('ugly-app/native', () => ({
+      native: fakeNative({
+        ...MAC,
+        status: () => {
+          asked++;
+          return answer('2.1.353');
+        },
+        spawn: (cmd) => denied(cmd),
+      }),
+    }));
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const m = await import('../../../client/studio/agent/claudeCliDetect');
+    const [a, b] = await Promise.all([
+      m.detectClaudeCli(`${HOME}/p`),
+      m.detectClaudeCli(`${HOME}/p`),
+    ]);
+    expect(a).toBe(launcher);
+    expect(b).toBe(launcher);
+    expect(asked).toBe(1);
+  });
+
+  it('win32 fallback reads versions from folder names and never spawns bash', async () => {
+    vi.stubGlobal('navigator', { platform: 'Win32' });
+    const H = 'C:\\Users\\a';
+    const vers = `${H}\\.local\\share\\claude\\versions`;
+    const vsc = `${H}\\.vscode\\extensions`;
+    const ext = `${vsc}\\anthropic.claude-code-2.1.352-win32-x64\\resources\\native-binary\\claude.exe`;
+    const spawns: string[] = [];
+    const r = await detect(
+      {
+        dirs: {
+          [vers]: ['2.1.300.exe', '2.1.353.exe'],
+          [vsc]: ['anthropic.claude-code-2.1.352-win32-x64'],
+        },
+        files: [
+          `${H}\\.local\\bin\\claude.exe`,
+          `${vers}\\2.1.300.exe`,
+          `${vers}\\2.1.353.exe`,
+          ext,
+        ],
+        spawn: (cmd) => {
+          spawns.push(cmd);
+          return { out: '' };
+        },
+      },
+      `${H}\\code\\p`,
+    );
+    expect(spawns).toEqual([]);
+    expect(r.path).toBe(`${H}\\.local\\bin\\claude.exe`);
+    expect(r.info?.version).toBe('2.1.353');
+
+    // Without the launcher, the editor copy's folder names its version.
+    const r2 = await detect(
+      {
+        dirs: { [vsc]: ['anthropic.claude-code-2.1.352-win32-x64'] },
+        files: [ext],
+        spawn: (cmd) => {
+          spawns.push(cmd);
+          return { out: '' };
+        },
+      },
+      `${H}\\code\\p`,
+    );
+    expect(spawns).toEqual([]);
+    expect(r2.path).toBe(ext);
+    expect(r2.info?.version).toBe('2.1.352');
+  });
+
+  it('linux fallback takes HOME from the login shell even outside /home', async () => {
+    vi.stubGlobal('navigator', { platform: 'Linux x86_64' });
+    const H = '/var/lib/dev';
+    const vers = `${H}/.local/share/claude/versions`;
+    const r = await detect(
+      {
+        dirs: { [vers]: ['2.1.353'] },
+        files: [`${H}/.local/bin/claude`, `${vers}/2.1.353`],
+        links: { [`${H}/.local/bin/claude`]: `${vers}/2.1.353` },
+        spawn: (cmd, args) => {
+          if (cmd !== 'bash') return denied(cmd);
+          if ((args[1] ?? '').includes('printf %s "$HOME"')) return { out: H };
+          return { out: '' };
+        },
+      },
+      '/srv/work/p',
+    );
+    expect(r.path).toBe(`${H}/.local/bin/claude`);
+    expect(r.info?.version).toBe('2.1.353');
   });
 });
