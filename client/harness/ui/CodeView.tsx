@@ -83,6 +83,7 @@ export function CodeView({
   active,
   onAsk,
   ai,
+  openAt,
 }: {
   cwd: string;
   assets: Asset[];
@@ -93,6 +94,8 @@ export function CodeView({
   onAsk: (prompt: string) => void;
   /** The session's @ai comments; absent means no @ai actions. */
   ai?: CodeViewAi;
+  /** Open this file at this line (the @ai tray's "open"); a new `nonce` repeats the request. */
+  openAt?: { path: string; line: number; nonce: number };
 }): React.ReactElement {
   const mode = useHarnessMode();
   const router = useRouter();
@@ -229,6 +232,26 @@ export function CodeView({
     };
   }, [active, selected, checkDisk]);
 
+  // The tray asked for a file at a line: select it, then reveal once its text is in the editor.
+  const revealRef = React.useRef<{ path: string; line: number } | null>(null);
+  const chooseRef = React.useRef<(abs: string) => void>(() => undefined);
+  React.useEffect(() => {
+    if (openAt === undefined) return;
+    revealRef.current = { path: openAt.path, line: openAt.line };
+    chooseRef.current(openAt.path);
+  }, [openAt?.nonce]);
+  React.useEffect(() => {
+    const want = revealRef.current;
+    if (want?.path !== selected || loaded.kind !== 'text') return;
+    const id = setTimeout(() => {
+      revealRef.current = null;
+      editorRef.current?.revealLine(want.line);
+    }, 0);
+    return () => {
+      clearTimeout(id);
+    };
+  }, [selected, loaded, openAt?.nonce]);
+
   const choose = (abs: string): void => {
     if (!isInside(abs, cwd) || abs === selected) {
       if (compact) setListOpen(false);
@@ -259,6 +282,7 @@ export function CodeView({
       { mode: 'transient' },
     );
   };
+  chooseRef.current = choose;
 
   const write = async (path: string, text: string): Promise<void> => {
     try {

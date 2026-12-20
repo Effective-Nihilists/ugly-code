@@ -4,7 +4,7 @@ import React from 'react';
 import { Button, Pressable } from 'ugly-app/client';
 import type { ProxySnapshot } from '../../../shared/harness/types';
 import type { ProxyHandle } from '../proxy/proxyClient';
-import { subscribePrefill } from './sessionController';
+import { joinAppend, subscribePrefill } from './sessionController';
 import { MONO, v } from './theme';
 
 /** Suggestions while the text is a single leading `/word` with no space yet. */
@@ -35,8 +35,8 @@ export function Composer({
 
   React.useEffect(
     () =>
-      subscribePrefill(sessionId, (t) => {
-        setText(t);
+      subscribePrefill(sessionId, (t, mode) => {
+        setText((cur) => (mode === 'append' ? joinAppend(cur, t) : t));
         ref.current?.focus();
       }),
     [sessionId],

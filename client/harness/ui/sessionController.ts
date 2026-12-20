@@ -176,11 +176,15 @@ export function createSessionController(
 }
 
 // ---- composer prefill bus (module level; keyed by session id) ----
-const prefillListeners = new Map<string, Set<(text: string) => void>>();
+export type PrefillMode = 'replace' | 'append';
+const prefillListeners = new Map<
+  string,
+  Set<(text: string, mode: PrefillMode) => void>
+>();
 
 export function subscribePrefill(
   sessionId: string,
-  cb: (text: string) => void,
+  cb: (text: string, mode: PrefillMode) => void,
 ): () => void {
   let set = prefillListeners.get(sessionId);
   if (!set) {
@@ -194,7 +198,41 @@ export function subscribePrefill(
   };
 }
 
-/** Put text into that session's composer (no-op when no composer is mounted). */
+/** Put text into that session's composer, replacing what is there (no-op when no composer is mounted). */
 export function prefillComposer(sessionId: string, text: string): void {
-  for (const cb of prefillListeners.get(sessionId) ?? []) cb(text);
+  for (const cb of prefillListeners.get(sessionId) ?? []) cb(text, 'replace');
+}
+
+/** Add text to that session's composer after a blank line (or alone when it is empty). */
+export function appendComposer(sessionId: string, text: string): void {
+  for (const cb of prefillListeners.get(sessionId) ?? []) cb(text, 'append');
+}
+
+/** What the composer holds after an append: the current text, a blank line, the new text. */
+export function joinAppend(cur: string, text: string): string {
+  const base = cur.replace(/\n+$/, '');
+  return base.trim() === '' ? text : `${base}\n\n${text}`;
+}
+
+const DRAFT_PREFIX = 'ugly-code:draft:';
+
+/** Park a message for another session; its page appends it to the composer when it opens. */
+export function stashDraft(sessionId: string, text: string): void {
+  try {
+    sessionStorage.setItem(`${DRAFT_PREFIX}${sessionId}`, text);
+  } catch {
+    // storage unavailable or full: the draft is lost, nothing was sent either way
+  }
+}
+
+/** Read and remove the parked draft. */
+export function takeDraft(sessionId: string): string | null {
+  try {
+    const key = `${DRAFT_PREFIX}${sessionId}`;
+    const v = sessionStorage.getItem(key);
+    if (v !== null) sessionStorage.removeItem(key);
+    return v;
+  } catch {
+    return null;
+  }
 }

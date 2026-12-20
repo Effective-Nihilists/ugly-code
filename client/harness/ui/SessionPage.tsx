@@ -44,7 +44,17 @@ import { useSessionAssets } from './useSessionAssets';
 import { generatedAbsolutePaths } from './assetSpendModel';
 import { useSessionRepos } from './useSessionRepos';
 import { markRepoAssets } from '../assets/sessionAssets';
-import { prefillComposer, useProxySession } from './useProxySession';
+import {
+  appendComposer,
+  prefillComposer,
+  stashDraft,
+  takeDraft,
+  useProxySession,
+} from './useProxySession';
+import { AiTray } from './AiTray';
+import { AiSendSheet, type AiTarget } from './AiSendSheet';
+import { NewSessionPopup } from './NewSessionPopup';
+import { sessionIdFromNew } from '../proxy/proxyClient';
 
 const ParamsSchema = z.object({
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
@@ -267,6 +277,12 @@ function Loaded({
   const [pendingPrefill, setPendingPrefill] = React.useState<string | null>(
     null,
   );
+  // Text to add after what is in the composer (the @ai send sheet, a stashed draft).
+  const [pendingAppend, setPendingAppend] = React.useState<string | null>(null);
+  const [trayOpen, setTrayOpen] = React.useState(false);
+  const [openAt, setOpenAt] = React.useState<
+    { path: string; line: number; nonce: number } | undefined
+  >(undefined);
   // Set once our proxy task is stopped (terminal opened, or it failed after the stop).
   const [handedOff, setHandedOff] = React.useState<{
     command?: string;
@@ -298,7 +314,7 @@ function Loaded({
   const touchedPathsRef = React.useRef(touchedPaths);
   touchedPathsRef.current = touchedPaths;
   const aiComments = useAiComments(aiApi, {
-    open: tab === 'code' || tab === 'changes',
+    open: tab === 'code' || tab === 'changes' || trayOpen,
     turnEnds,
   });
   const noteInserted = React.useCallback((path: string, body: string): void => {
@@ -364,6 +380,77 @@ function Loaded({
     setPendingPrefill(null);
     prefillComposer(sessionId, pendingPrefill);
   }, [pendingPrefill, tab, snap, sessionId]);
+
+  React.useEffect(() => {
+    if (pendingAppend === null || tab !== 'chat' || snap === null) return;
+    setPendingAppend(null);
+    appendComposer(sessionId, pendingAppend);
+  }, [pendingAppend, tab, snap, sessionId]);
+
+  // A draft another session's send sheet left for this one.
+  React.useEffect(() => {
+    const d = takeDraft(sessionId);
+    if (d !== null) setPendingAppend(d);
+  }, [sessionId]);
+
+  const openSendSheet = (): void => {
+    const scan = aiComments.scan;
+    if (scan === null) return;
+    void listSessionRowsFromTask([])
+      .catch(() => [])
+      .then((rows) => {
+        const sessions = rows
+          .filter((r) => r.cwd === cwd && r.sessionId !== sessionId)
+          .sort((a, b) => b.lastActive - a.lastActive)
+          .slice(0, 6)
+          .map((r) => ({ sessionId: r.sessionId, cwd: r.cwd, title: r.title }));
+        const popup = router.openPopup(
+          <AiSendSheet
+            scan={scan}
+            sessionId={sessionId}
+            cwd={cwd}
+            sessions={sessions}
+            onClose={() => {
+              popup.hide();
+            }}
+            onPut={(target: AiTarget, text, rebuild) => {
+              setTrayOpen(false);
+              if (target.kind === 'this') {
+                setPendingAppend(text);
+                setTab('chat');
+              } else if (target.kind === 'session') {
+                stashDraft(target.sessionId, text);
+                router.push('s/:sessionId', {
+                  sessionId: target.sessionId,
+                  cwd: target.cwd,
+                });
+              } else {
+                const np = router.openPopup(
+                  <NewSessionPopup
+                    root={cwd}
+                    onClose={() => {
+                      np.hide();
+                    }}
+                    onStart={(newCwd) => {
+                      np.hide();
+                      const id = sessionIdFromNew();
+                      stashDraft(id, rebuild(newCwd) ?? text);
+                      router.push('s/:sessionId', {
+                        sessionId: id,
+                        cwd: newCwd,
+                        new: '1',
+                      });
+                    }}
+                  />,
+                  { mode: 'transient' },
+                );
+              }
+            }}
+          />,
+          { mode: 'transient' },
+        );
+      });
+  };
 
   const changed = React.useMemo(() => {
     const s = new Set<string>();
@@ -632,6 +719,7 @@ function Loaded({
               assets={assets}
               compact={compact}
               active={tab === 'code'}
+              {...(openAt !== undefined ? { openAt } : {})}
               ai={{
                 api: aiApi,
                 scan: aiComments.scan,
@@ -673,6 +761,25 @@ function Loaded({
           />
         )}
       </div>
+      <AiTray
+        scan={aiComments.scan}
+        api={aiApi}
+        items={snap?.items ?? []}
+        cwd={cwd}
+        open={trayOpen}
+        onToggle={() => {
+          setTrayOpen((o) => !o);
+        }}
+        onOpenFile={(path, line) => {
+          setTrayOpen(false);
+          setOpenAt((o) => ({ path, line, nonce: (o?.nonce ?? 0) + 1 }));
+          setTab('code');
+        }}
+        onSend={openSendSheet}
+        onChanged={() => {
+          aiComments.refresh();
+        }}
+      />
     </Shell>
   );
 }

@@ -13,6 +13,8 @@ export function AiCommentInput(p: {
   anchorTop: number;
   anchorLeft: number;
   askOpener: boolean;
+  /** Text to start with (editing an existing comment). */
+  initial?: string;
   onSubmit(text: string, opener?: AiOpener): void;
   onCancel(): void;
   busy?: boolean;
@@ -20,12 +22,13 @@ export function AiCommentInput(p: {
   /** Shown under the error (an "Ask in chat" action). */
   extra?: React.ReactNode;
 }): React.ReactElement {
-  const [text, setText] = React.useState('');
+  const [text, setText] = React.useState(p.initial ?? '');
   const [opener, setOpener] = React.useState<AiOpener | undefined>(undefined);
   const ref = React.useRef<HTMLTextAreaElement>(null);
   React.useEffect(() => {
     ref.current?.focus();
   }, []);
+  const addLabel = p.initial === undefined ? 'Add' : 'Save';
 
   const rows = Math.min(MAX_ROWS, Math.max(1, text.split('\n').length));
   const ready =
@@ -133,11 +136,11 @@ export function AiCommentInput(p: {
         </Button>
         <Button
           data-id="ai-input-submit"
-          aria-label="Add @ai comment"
+          aria-label={`${addLabel} @ai comment`}
           disabled={!ready}
           onClick={submit}
         >
-          Add
+          {addLabel}
         </Button>
       </div>
     </div>

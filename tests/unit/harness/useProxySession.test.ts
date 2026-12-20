@@ -4,8 +4,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createSessionController,
+  appendComposer,
+  joinAppend,
   prefillComposer,
+  stashDraft,
   subscribePrefill,
+  takeDraft,
   type SessionDeps,
   type SessionView,
 } from '../../../client/harness/ui/sessionController';
@@ -396,11 +400,51 @@ describe('prefillComposer', () => {
     const ua = subscribePrefill('s1', a);
     const ub = subscribePrefill('s2', b);
     prefillComposer('s1', 'I reverted turn 2.');
-    expect(a).toHaveBeenCalledWith('I reverted turn 2.');
+    expect(a).toHaveBeenCalledWith('I reverted turn 2.', 'replace');
     expect(b).not.toHaveBeenCalled();
     ua();
     prefillComposer('s1', 'again');
     expect(a).toHaveBeenCalledTimes(1);
     ub();
+  });
+});
+
+describe('appendComposer', () => {
+  it('append adds after a blank line', () => {
+    const cb = vi.fn();
+    const u = subscribePrefill('s1', cb);
+    appendComposer('s1', 'more');
+    expect(cb).toHaveBeenCalledWith('more', 'append');
+    u();
+    expect(joinAppend('half written', 'more')).toBe('half written\n\nmore');
+    expect(joinAppend('half written\n\n', 'more')).toBe('half written\n\nmore');
+  });
+
+  it('append into an empty composer', () => {
+    expect(joinAppend('', 'more')).toBe('more');
+  });
+
+  it('replace still replaces', () => {
+    const cb = vi.fn();
+    const u = subscribePrefill('s1', cb);
+    prefillComposer('s1', 'new');
+    expect(cb).toHaveBeenCalledWith('new', 'replace');
+    u();
+  });
+});
+
+describe('drafts', () => {
+  it('stashDraft then takeDraft returns it once', () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+      removeItem: (k: string) => void store.delete(k),
+    });
+    stashDraft('s9', 'hello');
+    expect(store.has('ugly-code:draft:s9')).toBe(true);
+    expect(takeDraft('s9')).toBe('hello');
+    expect(takeDraft('s9')).toBeNull();
+    vi.unstubAllGlobals();
   });
 });

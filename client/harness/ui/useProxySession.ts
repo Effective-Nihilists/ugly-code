@@ -10,7 +10,12 @@ import {
   type SessionView,
 } from './sessionController';
 
-export { prefillComposer } from './sessionController';
+export {
+  appendComposer,
+  prefillComposer,
+  stashDraft,
+  takeDraft,
+} from './sessionController';
 export type { SessionView } from './sessionController';
 
 const realDeps: SessionDeps = {
