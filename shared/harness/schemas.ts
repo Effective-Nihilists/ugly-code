@@ -344,6 +344,8 @@ export const IndexDeletePayloadSchema = z.object({
   sessionId: z.string(),
   cwd: z.string(),
   live: z.array(z.string()).optional(),
+  /** Absent (older pages): a Claude session. */
+  harness: z.enum(['claude', 'codex']).default('claude'),
 });
 
 // ---- Favorites (harness-index task, ~/.ugly-code/favorites.json) ----
@@ -372,6 +374,8 @@ export const MarkSeenPayloadSchema = z.object({
 
 export const IndexTotalsSchema = z.object({
   claudeBytes: z.number(),
+  /** Absent from an older index task: none counted. */
+  codexBytes: z.number().default(0),
   sessionsOver50MB: z.number(),
 });
 

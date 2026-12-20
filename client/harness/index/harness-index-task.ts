@@ -1,7 +1,7 @@
-// Singleton Studio task `harness-index`: lists every local Claude session with its
-// disk size and last message time, from local files only; of a transcript it
-// reads only the tail, for that time. Every payload
-// is safeParsed.
+// Singleton Studio task `harness-index`: lists every local Claude and Codex
+// session with its disk size and last activity, from local files only; of a
+// Claude transcript it reads only the tail, of a Codex rollout only the head.
+// Every payload is safeParsed.
 import {
   HOST_GOING_AWAY_METHOD,
   defineTask,
@@ -72,6 +72,13 @@ import {
 } from '../git/turnSnapshots';
 import type { IndexDeps } from './sessionIndex';
 import {
+  codexHomeDir,
+  codexSessionRows,
+  deleteCodexSession,
+  type CodexDeps,
+} from './codexSessions';
+import type { SessionRow } from '../../../shared/harness/types';
+import {
   forgetFavorite,
   readFavorites,
   setFavorite,
@@ -117,6 +124,35 @@ const deps: IndexDeps = {
   },
 };
 
+const codexDeps: CodexDeps = {
+  codexHome: codexHomeDir(process.env, homedir()),
+  stat: async (p) => {
+    try {
+      const s = await lstat(p);
+      return { size: s.size, mtimeMs: s.mtimeMs, isDirectory: s.isDirectory() };
+    } catch {
+      return null;
+    }
+  },
+  readdir: deps.readdir,
+  // Only a rollout's head (session_meta, first prompt) and session_index.jsonl.
+  readRange: deps.readRange,
+  rm: (p) => rm(p, { force: true }),
+  pruneRefs: deps.pruneRefs,
+};
+
+/** Claude and Codex rows; a failed Codex scan never hides the Claude list. */
+async function allRows(live: string[]): Promise<SessionRow[]> {
+  const [claude, codex] = await Promise.all([
+    listSessionRows(deps, live),
+    codexSessionRows(codexDeps, live).catch((e: unknown) => {
+      console.warn('harness-index: scanning Codex sessions failed', e);
+      return [];
+    }),
+  ]);
+  return [...claude, ...codex];
+}
+
 const favFs: FavoritesFs = {
   readFile: (p) => readFile(p, 'utf8'),
   writeFile: (p, d) => writeFile(p, d, 'utf8'),
@@ -146,6 +182,8 @@ const link = startComputerLink({
   token: (
     globalThis as { process?: { env?: Record<string, string | undefined> } }
   ).process?.env?.UGLY_AUTH_TOKEN,
+  // Claude only until the phone learns Codex sessions (plan Task 8): the link
+  // starts every session it lists as a Claude proxy.
   listSessionRows: (live) => listSessionRows(deps, live),
   folders,
 });
@@ -175,9 +213,8 @@ function liveOf(p: unknown): string[] {
 
 defineTask({
   onCall: {
-    list: async (p: unknown) => listSessionRows(deps, liveOf(p)),
-    totals: async (p: unknown) =>
-      totalsOf(await listSessionRows(deps, liveOf(p))),
+    list: async (p: unknown) => allRows(liveOf(p)),
+    totals: async (p: unknown) => totalsOf(await allRows(liveOf(p))),
     turns: (p: unknown) => handleTurns(p),
     diff: (p: unknown) => handleDiff(p),
     commits: (p: unknown) => handleCommits(p),
@@ -224,8 +261,11 @@ defineTask({
         );
         return { ok: false };
       }
-      const { sessionId, cwd, live } = r.data;
-      const res = await deleteSessionGuarded(deps, sessionId, cwd, live ?? []);
+      const { sessionId, cwd, live, harness } = r.data;
+      const res =
+        harness === 'codex'
+          ? await deleteCodexSession(codexDeps, sessionId, live ?? [])
+          : await deleteSessionGuarded(deps, sessionId, cwd, live ?? []);
       if (res.ok) {
         try {
           await forgetFavorite(favFs, deps.home, sessionId);

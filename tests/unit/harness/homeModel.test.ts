@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildHomeModel,
+  harnessKinds,
   homeGroups,
 } from '../../../client/harness/ui/homeModel';
 import type { SessionRow } from '../../../shared/harness/types';
@@ -116,5 +117,43 @@ describe('homeGroups', () => {
       favorites: new Set(['a', 'b']),
     });
     expect(big.favorites.map((r) => r.sessionId)).toEqual(['b', 'a']);
+  });
+});
+
+describe('harness filter', () => {
+  const rows = [
+    row('a', { lastActive: 3 }),
+    row('b', { harness: 'codex', lastActive: 2 }),
+    row('c', { harness: 'codex', lastActive: 1 }),
+  ];
+  const favorites = new Set(['c']);
+
+  it('keeps one harness, alongside the other filters', () => {
+    const ids = (h: 'all' | 'claude' | 'codex') => {
+      const g = homeGroups(rows, {
+        query: '',
+        filter: 'all',
+        favorites,
+        harness: h,
+      });
+      return [...g.favorites, ...g.rest].map((r) => r.sessionId);
+    };
+    expect(ids('all')).toEqual(['c', 'a', 'b']);
+    expect(ids('claude')).toEqual(['a']);
+    expect(ids('codex')).toEqual(['c', 'b']);
+    expect(
+      homeGroups(rows, {
+        query: '',
+        filter: 'favorites',
+        favorites,
+        harness: 'claude',
+      }).favorites,
+    ).toEqual([]);
+  });
+
+  it('harnessKinds says which kinds are present', () => {
+    expect(harnessKinds(rows)).toEqual({ claude: true, codex: true });
+    expect(harnessKinds([row('a')])).toEqual({ claude: true, codex: false });
+    expect(harnessKinds([])).toEqual({ claude: false, codex: false });
   });
 });

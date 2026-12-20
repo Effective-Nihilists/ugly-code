@@ -158,10 +158,14 @@ export async function listSessionRows(
 
 export function totalsOf(rows: SessionRow[]): {
   claudeBytes: number;
+  codexBytes: number;
   sessionsOver50MB: number;
 } {
+  const bytes = (h: SessionRow['harness']) =>
+    rows.reduce((a, r) => a + (r.harness === h ? r.diskBytes : 0), 0);
   return {
-    claudeBytes: rows.reduce((a, r) => a + r.diskBytes, 0),
+    claudeBytes: bytes('claude'),
+    codexBytes: bytes('codex'),
     sessionsOver50MB: rows.filter((r) => r.diskBytes > OVER).length,
   };
 }

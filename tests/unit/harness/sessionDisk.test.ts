@@ -321,8 +321,15 @@ describe('totalsOf', () => {
       totalsOf([row(10), row(50 * mb), row(50 * mb + 1), row(80 * mb)]),
     ).toEqual({
       claudeBytes: 10 + 50 * mb + 50 * mb + 1 + 80 * mb,
+      codexBytes: 0,
       sessionsOver50MB: 2,
     });
+  });
+  it('counts Codex rows apart and in the over-50 MB figure', () => {
+    const mb = 1024 * 1024;
+    expect(
+      totalsOf([row(10), { ...row(60 * mb), harness: 'codex' as const }]),
+    ).toEqual({ claudeBytes: 10, codexBytes: 60 * mb, sessionsOver50MB: 1 });
   });
 });
 

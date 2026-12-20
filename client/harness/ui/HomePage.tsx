@@ -1,5 +1,5 @@
 // The Home screen: "Waiting on you" inbox, search + filters, and a table of
-// every local Claude session with status, last active and disk size.
+// every local Claude and Codex session with status, last active and disk size.
 import React from 'react';
 import { repoName } from '../../../shared/harness/paths';
 import { Button, Input, Modal, Pressable, ScrollView } from 'ugly-app/client';
@@ -12,7 +12,9 @@ import {
   formatActive,
   formatBytes,
   GB,
+  harnessKinds,
   homeGroups,
+  type HarnessFilter,
   type HomeFilter,
 } from './homeModel';
 import { FAVORITE_ROW_CSS, FavoriteStar } from './FavoriteStar';
@@ -101,6 +103,29 @@ function commonParent(paths: string[]): string | null {
   }
   const out = first.slice(0, n).join('/');
   return out.length > 1 ? out : null;
+}
+
+/** A quiet tag on Codex rows; Claude rows carry none. */
+function CodexTag({ id }: { id: string }): React.ReactElement {
+  return (
+    <span
+      data-id={`codex-tag-${id}`}
+      style={{
+        display: 'inline-block',
+        marginLeft: 8,
+        padding: '1px 7px',
+        borderRadius: 9,
+        border: `1px solid ${v('line')}`,
+        color: v('muted'),
+        fontSize: 11,
+        fontWeight: 500,
+        lineHeight: '16px',
+        verticalAlign: 1,
+      }}
+    >
+      Codex
+    </span>
+  );
 }
 
 function Dot({ s }: { s: SessionRow['status'] }): React.ReactElement {
@@ -240,6 +265,7 @@ export default function HarnessHome(): React.ReactElement {
   const mode = useHarnessMode();
   const [query, setQuery] = React.useState('');
   const [filter, setFilter] = React.useState<HomeFilter>('all');
+  const [harness, setHarness] = React.useState<HarnessFilter>('all');
   const { rawRows, live, model, error, refresh } = useSessionList();
   const seen = useSeen();
   const unseen = React.useMemo(
@@ -255,19 +281,33 @@ export default function HarnessHome(): React.ReactElement {
   ).length;
 
   const favorites = useFavorites();
+  const kinds = harnessKinds(model.rows);
+  const bothKinds = kinds.claude && kinds.codex;
+  // The chips go when one kind is left: never filter to an empty list.
+  const harnessShown: HarnessFilter = bothKinds ? harness : 'all';
   const groups = React.useMemo(
-    () => homeGroups(model.rows, { query, filter, favorites: favorites.ids }),
-    [model.rows, query, filter, favorites.ids],
+    () =>
+      homeGroups(model.rows, {
+        query,
+        filter,
+        favorites: favorites.ids,
+        harness: harnessShown,
+      }),
+    [model.rows, query, filter, favorites.ids, harnessShown],
   );
   const visibleCount = groups.favorites.length + groups.rest.length;
   // Rows hold still under the pointer; the list re-sorts when it leaves.
   const { held, holdProps } = useHold();
-  const listKey = `${filter}\u0000${query}`;
+  const listKey = `${filter}\u0000${harnessShown}\u0000${query}`;
   const favRows = useHeldOrder(groups.favorites, held, `fav${listKey}`);
   const restRows = useHeldOrder(groups.rest, held, `rest${listKey}`);
 
   const openSession = (r: SessionRow): void => {
-    router.push('s/:sessionId', { sessionId: r.sessionId, cwd: r.cwd });
+    router.push('s/:sessionId', {
+      sessionId: r.sessionId,
+      cwd: r.cwd,
+      ...(r.harness === 'codex' ? { h: 'codex' } : {}),
+    });
   };
 
   const startNew = (): void => {
@@ -299,9 +339,12 @@ export default function HarnessHome(): React.ReactElement {
         }}
         onConfirm={async () => {
           try {
-            const res = await deleteSessionViaTask(r.sessionId, r.cwd, [
-              ...liveIds,
-            ]);
+            const res = await deleteSessionViaTask(
+              r.sessionId,
+              r.cwd,
+              [...liveIds],
+              r.harness,
+            );
             if (!res.ok)
               return "This session is running, so it can't be deleted.";
             confirm.hide();
@@ -380,6 +423,7 @@ export default function HarnessHome(): React.ReactElement {
               />
             )}
             {r.title}
+            {r.harness === 'codex' && <CodexTag id={r.sessionId} />}
           </div>
           <div
             style={{
@@ -392,7 +436,8 @@ export default function HarnessHome(): React.ReactElement {
             }}
           >
             {repoName(r.cwd)}
-            {r.branch !== undefined ? ` · ${r.branch}` : ''} · Claude
+            {r.branch !== undefined ? ` · ${r.branch}` : ''}
+            {r.harness === 'codex' ? ' · Codex' : ' · Claude'}
           </div>
         </span>
         <span
@@ -687,8 +732,15 @@ export default function HarnessHome(): React.ReactElement {
                 padding: '18px 8px 6px',
               }}
             >
-              <div style={{ display: 'flex', padding: '0 12px 16px' }}>
-                <div style={{ width: '100%', maxWidth: 480 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: 12,
+                  padding: '0 12px 16px',
+                }}
+              >
+                <div style={{ flex: '1 1 320px', maxWidth: 480 }}>
                   <GlassTabs
                     data-id="home-filters"
                     ariaLabel="Filter sessions"
@@ -710,6 +762,23 @@ export default function HarnessHome(): React.ReactElement {
                     onSelect={setFilter}
                   />
                 </div>
+                {bothKinds && (
+                  <div style={{ flex: '0 1 240px', minWidth: 200 }}>
+                    <GlassTabs
+                      data-id="home-harness-filters"
+                      ariaLabel="Filter by agent"
+                      idPrefix="harness-"
+                      height={38}
+                      tabs={[
+                        { key: 'all', label: 'All' },
+                        { key: 'claude', label: 'Claude' },
+                        { key: 'codex', label: 'Codex' },
+                      ]}
+                      selected={harnessShown}
+                      onSelect={setHarness}
+                    />
+                  </div>
+                )}
               </div>
               <div
                 role="table"
@@ -796,7 +865,11 @@ export default function HarnessHome(): React.ReactElement {
                 data-id="home-footer"
                 style={{ fontSize: 13.5, color: v('muted') }}
               >
-                Claude keeps{' '}
+                {kinds.codex
+                  ? kinds.claude
+                    ? 'Claude and Codex keep'
+                    : 'Codex keeps'
+                  : 'Claude keeps'}{' '}
                 <b style={{ color: v('text'), fontWeight: 600 }}>
                   {formatBytes(model.totalBytes)}
                 </b>{' '}

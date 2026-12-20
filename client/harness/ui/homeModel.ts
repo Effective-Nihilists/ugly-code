@@ -1,6 +1,10 @@
 // Pure model for the Home page: merges the on-disk session rows with the live
 // status of our own proxies, and derives the inbox and footer figures.
-import type { ProxyState, SessionRow } from '../../../shared/harness/types';
+import type {
+  HarnessKind,
+  ProxyState,
+  SessionRow,
+} from '../../../shared/harness/types';
 
 export interface LiveStatus {
   sessionId: string;
@@ -69,6 +73,15 @@ export function formatActive(ts: number, now: number = Date.now()): string {
 }
 
 export type HomeFilter = 'all' | 'favorites' | 'running' | 'largest';
+/** Which harness's sessions to show; Home offers it only when both are present. */
+export type HarnessFilter = 'all' | HarnessKind;
+
+export function harnessKinds(rows: SessionRow[]): Record<HarnessKind, boolean> {
+  return {
+    claude: rows.some((r) => r.harness === 'claude'),
+    codex: rows.some((r) => r.harness === 'codex'),
+  };
+}
 
 /**
  * The table's two groups after search and filter: favorites on top (newest
@@ -77,14 +90,21 @@ export type HomeFilter = 'all' | 'favorites' | 'running' | 'largest';
  */
 export function homeGroups(
   rows: SessionRow[],
-  o: { query: string; filter: HomeFilter; favorites: ReadonlySet<string> },
+  o: {
+    query: string;
+    filter: HomeFilter;
+    favorites: ReadonlySet<string>;
+    harness?: HarnessFilter;
+  },
 ): { favorites: SessionRow[]; rest: SessionRow[] } {
   const q = o.query.trim().toLowerCase();
+  const h = o.harness ?? 'all';
   let out = rows.filter(
     (r) =>
-      q === '' ||
-      r.title.toLowerCase().includes(q) ||
-      r.cwd.toLowerCase().includes(q),
+      (h === 'all' || r.harness === h) &&
+      (q === '' ||
+        r.title.toLowerCase().includes(q) ||
+        r.cwd.toLowerCase().includes(q)),
   );
   if (o.filter === 'running')
     out = out.filter((r) => r.status !== 'not_running');

@@ -21,6 +21,8 @@ export const pages = definePages({
     new?: string;
     tab?: string;
     agent?: string;
+    /** 'codex' for a Codex session; absent means Claude. */
+    h?: string;
   }>({ auth: false }),
   // The previous studio shell, kept reachable.
   'classic': definePage<{}>({ auth: false }),

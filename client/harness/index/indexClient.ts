@@ -32,7 +32,11 @@ import {
   SubagentHistoryReplySchema,
   SubagentMetaSchema,
 } from '../../../shared/harness/schemas';
-import type { ChatItem, SessionRow } from '../../../shared/harness/types';
+import type {
+  ChatItem,
+  HarnessKind,
+  SessionRow,
+} from '../../../shared/harness/types';
 import type { CommitInfo } from '../git/commitLog';
 import type { DiffScope } from '../git/turnSnapshots';
 import { waitForTaskRunning } from '../../studio/hooks/taskReady';
@@ -99,12 +103,14 @@ export async function deleteSessionViaTask(
   sessionId: string,
   cwd: string,
   live: string[],
+  harness: HarnessKind = 'claude',
 ): Promise<{ ok: boolean }> {
   await ensureIndexTask();
   const raw = await native.task.call(INDEX_TASK_ID, 'deleteSession', {
     sessionId,
     cwd,
     live,
+    harness,
   });
   const r = OkSchema.safeParse(raw);
   return { ok: r.success && r.data.ok };
