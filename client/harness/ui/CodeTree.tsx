@@ -6,6 +6,7 @@ import { Pressable } from 'ugly-app/client';
 import { resolveInside } from '../native/containment';
 import { listTree, type TreeEntry } from '../native/listTree';
 import { nativeCodeFs } from '../native/readCodeFile';
+import { AiCountChip } from './AiCountChip';
 import { MONO, v } from './theme';
 
 type Entry = TreeEntry;
@@ -16,10 +17,13 @@ export function CodeTree({
   root,
   selected,
   onPick,
+  aiCounts,
 }: {
   root: string;
   selected: string | null;
   onPick: (abs: string) => void;
+  /** Open @ai comments per absolute file path. */
+  aiCounts?: ReadonlyMap<string, number>;
 }): React.ReactElement {
   const base = root.replace(/\/+$/, '');
   const [open, setOpen] = React.useState<Record<string, Entry[] | undefined>>(
@@ -109,6 +113,16 @@ export function CodeTree({
           >
             {e.name}
           </span>
+          {!e.isDir && (aiCounts?.get(e.path) ?? 0) > 0 && (
+            <AiCountChip
+              path={
+                e.path.startsWith(`${base}/`)
+                  ? e.path.slice(base.length + 1)
+                  : e.path
+              }
+              n={aiCounts?.get(e.path) ?? 0}
+            />
+          )}
         </Pressable>
         {e.isDir && expanded.has(e.path) && render(e.path, depth + 1)}
       </React.Fragment>

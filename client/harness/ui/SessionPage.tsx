@@ -14,6 +14,9 @@ import { AssetsRail } from './AssetsRail';
 import { ChatList } from './ChatList';
 import { ChangesView } from './ChangesView';
 import { CodeView } from './CodeView';
+import { desktopAiApi } from './aiCommentsApi';
+import { useAiComments } from './useAiComments';
+import { noteAiCommentViaTask } from '../index/indexClient';
 import { Composer } from './Composer';
 import { openInTerminal } from './openInTerminal';
 import { SessionHeader, type SessionTab } from './SessionHeader';
@@ -283,6 +286,26 @@ function Loaded({
     [rawAssets],
   );
   const repos = useSessionRepos(cwd, touchedPaths, turnEnds * 1000 + reposTick);
+  const aiApi = React.useMemo(
+    () =>
+      desktopAiApi({
+        sessionId,
+        cwd,
+        agentPaths: () => touchedPathsRef.current,
+      }),
+    [sessionId, cwd],
+  );
+  const touchedPathsRef = React.useRef(touchedPaths);
+  touchedPathsRef.current = touchedPaths;
+  const aiComments = useAiComments(aiApi, {
+    open: tab === 'code',
+    turnEnds,
+  });
+  const noteInserted = React.useCallback((path: string, body: string): void => {
+    noteAiCommentViaTask({ path, body }).catch((e: unknown) => {
+      console.warn('could not record the @ai comment', e);
+    });
+  }, []);
   const assets = React.useMemo(
     () =>
       repos?.kind === 'multi'
@@ -609,6 +632,14 @@ function Loaded({
               assets={assets}
               compact={compact}
               active={tab === 'code'}
+              ai={{
+                api: aiApi,
+                scan: aiComments.scan,
+                refresh: () => {
+                  aiComments.refresh();
+                },
+                noteInserted,
+              }}
               onAsk={(prompt) => {
                 setPendingPrefill(prompt);
                 setTab('chat');

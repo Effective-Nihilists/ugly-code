@@ -242,6 +242,14 @@ async function install(page: Page): Promise<void> {
               return Promise.resolve({ ok: true });
           }
           if (channel === 'task.call' && payload.id === 'harness-index') {
+            if (payload.method === 'aiScan')
+              return Promise.resolve({
+                comments: [],
+                truncated: false,
+                timedOut: false,
+                scannedAt: 0,
+                errors: [],
+              });
             if (payload.method === 'subagentHistory') {
               const id = payload.payload?.toolUseId ?? '';
               const h = (history as Record<string, unknown>)[id];

@@ -313,6 +313,14 @@ async function installScriptedNative(page: Page): Promise<void> {
           if (channel === 'task.call' && payload.id === 'harness-index') {
             if (payload.method === 'list') return Promise.resolve([outsideRow]);
             if (payload.method === 'turns') return Promise.resolve([1]);
+            if (payload.method === 'aiScan')
+              return Promise.resolve({
+                comments: [],
+                truncated: false,
+                timedOut: false,
+                scannedAt: 0,
+                errors: [],
+              });
             if (payload.method === 'changedSince')
               return Promise.resolve({ changes: null });
             if (payload.method === 'commits')

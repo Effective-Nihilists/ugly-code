@@ -9,6 +9,8 @@ import {
   type CmEditorHandle,
   type CmSelection,
 } from '../../studio/components/CodeMirrorFileEditor';
+import type { AiOpener } from '../../../shared/harness/aiComments';
+import type { AiScan } from '../../../shared/harness/aiCommentSchemas';
 import { isInside, type Asset } from '../assets/sessionAssets';
 import { resolveInside } from '../native/containment';
 import { openInStudioTab } from '../native/openInStudio';
@@ -20,7 +22,11 @@ import {
 } from '../native/readCodeFile';
 import { LOCKED_NOTE } from '../native/textDecode';
 import { useRouter } from '../../router';
+import { AiCommentInput } from './AiCommentInput';
+import { AiCountChip } from './AiCountChip';
+import type { AiCommentsApi } from './aiCommentsApi';
 import { selectionPrompt } from './askAboutSelection';
+import { codeInsertPlan } from './codeInsertPlan';
 import { CodeTree } from './CodeTree';
 import { ConfirmPopup } from './ConfirmPopup';
 import { useOpenFilePopup } from './FileLink';
@@ -28,6 +34,23 @@ import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
 const BAR_H = 46;
 const BAR_GAP = 6;
+const INPUT_W = 380;
+
+/** What the Code view needs of the session's @ai comments (scan, refresh, and the in-memory insert record). */
+export interface CodeViewAi {
+  api: AiCommentsApi;
+  scan: AiScan | null;
+  refresh(): void;
+  noteInserted(path: string, body: string): void;
+}
+
+interface Compose {
+  startLine: number;
+  endLine: number;
+  top: number;
+  left: number;
+  askOpener: boolean;
+}
 
 type Loaded = { kind: 'loading' } | CodeFileResult;
 
@@ -59,6 +82,7 @@ export function CodeView({
   compact,
   active,
   onAsk,
+  ai,
 }: {
   cwd: string;
   assets: Asset[];
@@ -67,6 +91,8 @@ export function CodeView({
   active: boolean;
   /** Receives the finished prompt; the page switches to Chat and fills the composer. */
   onAsk: (prompt: string) => void;
+  /** The session's @ai comments; absent means no @ai actions. */
+  ai?: CodeViewAi;
 }): React.ReactElement {
   const mode = useHarnessMode();
   const router = useRouter();
@@ -81,6 +107,17 @@ export function CodeView({
   const [dismissed, setDismissed] = React.useState('');
   const [question, setQuestion] = React.useState('');
   const [saveError, setSaveError] = React.useState<string | null>(null);
+  const [compose, setCompose] = React.useState<Compose | null>(null);
+  const [composeError, setComposeError] = React.useState<string | null>(null);
+  const [saveNote, setSaveNote] = React.useState(false);
+  // An inserted comment waiting for a save: noted (and the scan refreshed) once it is on disk.
+  const pendingNote = React.useRef<{
+    path: string;
+    body: string;
+    saveNow: boolean;
+  } | null>(null);
+  const aiRef = React.useRef(ai);
+  aiRef.current = ai;
   const editorRef = React.useRef<CmEditorHandle>(null);
   const paneRef = React.useRef<HTMLDivElement>(null);
   const activeRef = React.useRef(active);
@@ -101,6 +138,22 @@ export function CodeView({
   const mtimeRef = React.useRef<number | null>(null);
   mtimeRef.current = loaded.kind === 'text' ? loaded.mtime : null;
   const [diskChanged, setDiskChanged] = React.useState(false);
+
+  const aiCounts = React.useMemo(() => {
+    const m = new Map<string, number>();
+    for (const c of ai?.scan?.comments ?? [])
+      m.set(c.absPath, (m.get(c.absPath) ?? 0) + 1);
+    return m;
+  }, [ai?.scan]);
+  // Highlights come from the saved file; while the buffer has edits the lines may have moved.
+  const markLines = React.useMemo(() => {
+    if (selected === null || hasDirty) return [];
+    const out: number[] = [];
+    for (const c of ai?.scan?.comments ?? [])
+      if (c.absPath === selected)
+        for (let n = c.line; n <= c.endLine; n++) out.push(n);
+    return out;
+  }, [ai?.scan, selected, hasDirty]);
 
   /** Stat the open file; reload it into a clean buffer, or flag a notice when the buffer has edits. */
   const checkDisk = React.useCallback(
@@ -148,6 +201,9 @@ export function CodeView({
     setSel(null);
     setSaveError(null);
     setDiskChanged(false);
+    setCompose(null);
+    setSaveNote(false);
+    pendingNote.current = null;
     void loadCodeFile(selected, cwd).then((r) => {
       if (alive) setLoaded(r);
     });
@@ -216,8 +272,20 @@ export function CodeView({
       setDirty(null);
       setDiskChanged(false);
       setSaveError(null);
+      const note = pendingNote.current;
+      if (note !== null && note.path === path) {
+        pendingNote.current = null;
+        setSaveNote(false);
+        aiRef.current?.noteInserted(path, note.body);
+        aiRef.current?.refresh();
+      }
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e));
+      // A failed save leaves the comment in the buffer; the Save button lives in Edit mode.
+      if (pendingNote.current !== null) {
+        setEdit(true);
+        setSaveNote(true);
+      }
     }
   };
 
@@ -257,6 +325,107 @@ export function CodeView({
     }
     await write(path, text);
   };
+
+  const lineTextOf = (startLine: number, endLine: number): string =>
+    (loaded.kind === 'text' ? (dirty ?? loaded.text) : '')
+      .split('\n')
+      .slice(startLine - 1, endLine)
+      .join('\n');
+
+  /** Open the input at a line range. Anchor: under the first line, inside the pane. */
+  const openCompose = (startLine: number, endLine: number): void => {
+    if (ai === undefined || selected === null || loaded.kind !== 'text') return;
+    const pane = paneRef.current?.getBoundingClientRect();
+    const box = editorRef.current?.lineBox(startLine) ?? null;
+    if (!pane || !box) return;
+    const text = dirty ?? loaded.text;
+    const askOpener =
+      loaded.editable &&
+      codeInsertPlan(selected, text, startLine, endLine, 'x').kind === 'pick';
+    const top = Math.max(
+      0,
+      Math.min(box.bottom - pane.top + BAR_GAP, pane.height - 120),
+    );
+    const left = Math.max(
+      8,
+      Math.min(box.left - pane.left, pane.width - INPUT_W - 8),
+    );
+    setComposeError(null);
+    setCompose({ startLine, endLine, top, left, askOpener });
+  };
+
+  const addAt = (line: number): void => {
+    // A selection that starts on this line brings its whole range.
+    const end = sel !== null && sel.startLine === line ? sel.endLine : line;
+    openCompose(line, end);
+  };
+
+  const submitCompose = (typed: string, opener?: AiOpener): void => {
+    if (compose === null || selected === null || loaded.kind !== 'text') return;
+    const { startLine, endLine } = compose;
+    const text = dirty ?? loaded.text;
+    // A locked file (CRLF, BOM, outside the folder) never gets an inserted comment.
+    const plan = loaded.editable
+      ? codeInsertPlan(selected, text, startLine, endLine, typed, opener)
+      : ({ kind: 'ask' } as const);
+    if (plan.kind === 'ask') {
+      onAsk(
+        selectionPrompt(
+          selected,
+          startLine,
+          endLine,
+          lineTextOf(startLine, endLine),
+          typed,
+          cwd,
+        ),
+      );
+      setCompose(null);
+      return;
+    }
+    if (plan.kind === 'pick') {
+      setCompose({ ...compose, askOpener: true });
+      return;
+    }
+    const wasDirty = hasDirtyRef.current;
+    pendingNote.current = {
+      path: selected,
+      body: plan.body,
+      saveNow: !wasDirty,
+    };
+    editorRef.current?.insertBefore(plan.beforeLine, plan.lines.join('\n'));
+    setCompose(null);
+    setSel(null);
+    if (wasDirty) setSaveNote(true);
+  };
+
+  // A comment inserted into a clean buffer is saved as soon as the buffer reports it.
+  React.useEffect(() => {
+    const p = pendingNote.current;
+    if (p === null || !p.saveNow || !hasDirty) return;
+    p.saveNow = false;
+    void save();
+  }, [hasDirty]);
+
+  // Mod-Shift-A while the read-only editor (which cannot take focus) shows a selection.
+  React.useEffect(() => {
+    if (!active || ai === undefined || sel === null) return;
+    const line = sel.startLine;
+    const onKey = (e: KeyboardEvent): void => {
+      if (
+        e.defaultPrevented ||
+        !(e.metaKey || e.ctrlKey) ||
+        !e.shiftKey ||
+        e.key.toLowerCase() !== 'a'
+      )
+        return;
+      e.preventDefault();
+      addAt(line);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [active, ai, sel]);
 
   const ask = (q: string): void => {
     if (sel === null || selected === null) return;
@@ -402,6 +571,12 @@ export function CodeView({
                 >
                   {relTo(a.path, cwd)}
                 </span>
+                {(aiCounts.get(a.path) ?? 0) > 0 && (
+                  <AiCountChip
+                    path={relTo(a.path, cwd)}
+                    n={aiCounts.get(a.path) ?? 0}
+                  />
+                )}
                 <span
                   style={{
                     fontSize: 11,
@@ -414,7 +589,12 @@ export function CodeView({
             ))
           )
         ) : (
-          <CodeTree root={cwd} selected={selected} onPick={choose} />
+          <CodeTree
+            root={cwd}
+            selected={selected}
+            onPick={choose}
+            aiCounts={aiCounts}
+          />
         )}
       </div>
     </div>
@@ -529,6 +709,14 @@ export function CodeView({
           {saveError}
         </div>
       )}
+      {saveNote && (
+        <div
+          data-id="code-ai-save-note"
+          style={{ padding: '6px 12px', color: v('muted'), fontSize: 13 }}
+        >
+          Save to include it
+        </div>
+      )}
       {diskChanged && hasDirty && (
         <div
           data-id="code-disk-changed"
@@ -626,11 +814,25 @@ export function CodeView({
             onImplementation={() => undefined}
             onReferences={() => undefined}
             hoverAt={() => Promise.resolve(null)}
+            markLines={markLines}
+            onAddAiComment={ai === undefined ? undefined : addAt}
             onSelectionChange={(next) => {
               // A hidden tab loses its layout and reports no selection; keep the last real one.
               if (activeRef.current) setSel(next);
             }}
           />
+          {compose !== null && (
+            <AiCommentInput
+              anchorTop={compose.top}
+              anchorLeft={compose.left}
+              askOpener={compose.askOpener}
+              error={composeError}
+              onSubmit={submitCompose}
+              onCancel={() => {
+                setCompose(null);
+              }}
+            />
+          )}
           {barVisible && (
             <div
               data-id="selection-bar"
@@ -670,6 +872,19 @@ export function CodeView({
               >
                 Explain
               </Button>
+              {ai !== undefined && (
+                <Button
+                  data-id="selection-ai"
+                  aria-label="Add @ai comment"
+                  variant="secondary"
+                  onClick={() => {
+                    setDismissed(selKey);
+                    openCompose(sel.startLine, sel.endLine);
+                  }}
+                >
+                  @ai
+                </Button>
+              )}
               <Button
                 data-id="selection-ask"
                 disabled={question.trim() === ''}

@@ -4,13 +4,23 @@ import React, {
   useImperativeHandle,
   useRef,
 } from 'react';
-import { EditorState, Compartment } from '@codemirror/state';
+import {
+  EditorState,
+  Compartment,
+  RangeSet,
+  StateEffect,
+  StateField,
+} from '@codemirror/state';
 import {
   EditorView,
   keymap,
   lineNumbers,
   highlightActiveLine,
   hoverTooltip,
+  Decoration,
+  gutter,
+  GutterMarker,
+  type DecorationSet,
 } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { searchKeymap } from '@codemirror/search';
@@ -21,12 +31,18 @@ import { html } from '@codemirror/lang-html';
 import { markdown } from '@codemirror/lang-markdown';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { useTheme } from '../theme/ThemeProvider';
+import { v } from '../../harness/ui/theme';
 import { languageForPath, type CmLanguage, type EditorPos } from './editorLsp';
 
 export interface CmEditorHandle {
   revealLine(line1: number): void;
   /** Select whole lines (1-indexed, inclusive) and scroll them into view. */
   selectLines(startLine1: number, endLine1: number): void;
+  /** Insert `text` (may hold several lines) as whole lines above `line1`, as one undoable
+   *  change. Programmatic, so it also works when the editor is read-only. */
+  insertBefore(line1: number, text: string): void;
+  /** Viewport box of a line (null when it is not laid out): where to anchor UI at it. */
+  lineBox(line1: number): { top: number; bottom: number; left: number } | null;
 }
 
 /** A non-empty selection: its 1-indexed inclusive line range, its text, and where it sits
@@ -52,7 +68,64 @@ interface Props {
   readOnly?: boolean;
   /** Called with the selection when it changes, scrolls or resizes; null when empty. */
   onSelectionChange?: (sel: CmSelection | null) => void;
+  /** 1-indexed lines drawn with the @ai highlight; may change while the file stays open. */
+  markLines?: number[];
+  /** Mod-Shift-A (selection's first line) and the "+" gutter (that line). Omit for no "+" gutter. */
+  onAddAiComment?: (line1: number) => void;
 }
+
+const setMarks = StateEffect.define<number[]>();
+const setHover = StateEffect.define<number>();
+
+const aiLine = Decoration.line({ class: 'cm-ai-line' });
+
+function marksFor(doc: EditorState['doc'], lines: number[]): DecorationSet {
+  const sorted = [...new Set(lines)]
+    .filter((n) => n >= 1 && n <= doc.lines)
+    .sort((a, b) => a - b);
+  return RangeSet.of(sorted.map((n) => aiLine.range(doc.line(n).from)));
+}
+
+const aiMarks = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(set, tr) {
+    let next = set.map(tr.changes);
+    for (const e of tr.effects)
+      if (e.is(setMarks)) next = marksFor(tr.state.doc, e.value);
+    return next;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+/** The line under the pointer (0 = none), so the "+" shows for the whole line. */
+const hoverLine = StateField.define<number>({
+  create: () => 0,
+  update(n, tr) {
+    for (const e of tr.effects) if (e.is(setHover)) return e.value;
+    return n;
+  },
+});
+
+class PlusMarker extends GutterMarker {
+  override toDOM(): HTMLElement {
+    const el = document.createElement('span');
+    el.className = 'cm-ai-plus';
+    el.textContent = '+';
+    el.setAttribute('aria-label', 'Add @ai comment');
+    return el;
+  }
+}
+const plus = new PlusMarker();
+
+const aiTheme = EditorView.theme({
+  '.cm-ai-line': { backgroundColor: v('accentSoft') },
+  '.cm-ai-gutter': { width: '18px' },
+  '.cm-ai-gutter .cm-gutterElement': {
+    cursor: 'pointer',
+    textAlign: 'center',
+    color: v('accent'),
+  },
+});
 
 function langExt(lang: CmLanguage | null) {
   switch (lang) {
@@ -113,6 +186,33 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, Props>(
             effects: EditorView.scrollIntoView(a.from, { y: 'nearest' }),
           });
         },
+        lineBox(line1: number) {
+          const v = viewRef.current;
+          if (!v) return null;
+          const line = v.state.doc.line(
+            Math.max(1, Math.min(line1, v.state.doc.lines)),
+          );
+          const c = v.coordsAtPos(line.from);
+          return c ? { top: c.top, bottom: c.bottom, left: c.left } : null;
+        },
+        insertBefore(line1: number, text: string) {
+          const v = viewRef.current;
+          if (!v) return;
+          const doc = v.state.doc;
+          if (line1 > doc.lines) {
+            // Past the last line: append on a new line.
+            v.dispatch({
+              changes: { from: doc.length, insert: `\n${text}` },
+              userEvent: 'input',
+            });
+            return;
+          }
+          const at = doc.line(Math.max(1, line1)).from;
+          v.dispatch({
+            changes: { from: at, insert: `${text}\n` },
+            userEvent: 'input',
+          });
+        },
       }),
       [],
     );
@@ -153,6 +253,29 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, Props>(
         doc: props.value,
         extensions: [
           lineNumbers(),
+          aiMarks,
+          hoverLine,
+          aiTheme,
+          gutter({
+            class: 'cm-ai-gutter',
+            lineMarker: (view, line) =>
+              cb.current.onAddAiComment !== undefined &&
+              view.state.field(hoverLine) ===
+                view.state.doc.lineAt(line.from).number
+                ? plus
+                : null,
+            lineMarkerChange: (u) =>
+              u.transactions.some((t) => t.effects.some((e) => e.is(setHover))),
+            initialSpacer: () => plus,
+            domEventHandlers: {
+              mousedown: (view, line) => {
+                const add = cb.current.onAddAiComment;
+                if (add === undefined) return false;
+                add(view.state.doc.lineAt(line.from).number);
+                return true;
+              },
+            },
+          }),
           highlightActiveLine(),
           history(),
           keymap.of([
@@ -161,6 +284,16 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, Props>(
               preventDefault: true,
               run: () => {
                 cb.current.onSave();
+                return true;
+              },
+            },
+            {
+              key: 'Mod-Shift-a',
+              preventDefault: true,
+              run: (v) => {
+                const add = cb.current.onAddAiComment;
+                if (add === undefined) return false;
+                add(v.state.doc.lineAt(v.state.selection.main.from).number);
                 return true;
               },
             },
@@ -225,10 +358,24 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, Props>(
               reportSelection(v);
             },
           }),
+          EditorView.domEventHandlers({
+            mousemove: (e, v) => {
+              if (cb.current.onAddAiComment === undefined) return;
+              const block = v.lineBlockAtHeight(e.clientY - v.documentTop);
+              const n = v.state.doc.lineAt(block.from).number;
+              if (v.state.field(hoverLine) !== n)
+                v.dispatch({ effects: setHover.of(n) });
+            },
+            mouseleave: (_e, v) => {
+              if (v.state.field(hoverLine) !== 0)
+                v.dispatch({ effects: setHover.of(0) });
+            },
+          }),
         ],
       });
       const view = new EditorView({ state, parent: host.current });
       viewRef.current = view;
+      view.dispatch({ effects: setMarks.of(cb.current.markLines ?? []) });
       return () => {
         view.destroy();
         viewRef.current = null;
@@ -245,6 +392,14 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, Props>(
         });
       }
     }, [props.value]);
+
+    // The @ai highlight follows the scan; a new array each scan, so compare by content.
+    const marksKey = (props.markLines ?? []).join(',');
+    useEffect(() => {
+      viewRef.current?.dispatch({
+        effects: setMarks.of(props.markLines ?? []),
+      });
+    }, [marksKey, props.path]);
 
     // Theme toggle without rebuilding the view.
     useEffect(() => {
