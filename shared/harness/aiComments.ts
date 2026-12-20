@@ -240,3 +240,5 @@ export function commentStyleFor(
   if (NONE_EXTS.has(ext)) return 'none';
   return 'unknown';
 }
+
+export * from './aiCommentsMessage';
