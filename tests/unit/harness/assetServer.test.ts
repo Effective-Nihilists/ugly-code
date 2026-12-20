@@ -12,7 +12,10 @@ import {
   isAutoAllowedAssetTool,
 } from '../../../shared/harness/assets';
 
-function ctx(progress = vi.fn()): AssetToolContext {
+function ctx(
+  progress = vi.fn(),
+  over: Partial<AssetToolContext> = {},
+): AssetToolContext {
   return {
     cwd: '/w',
     // The server only hands it to the tools; these tests never reach a tool.
@@ -27,7 +30,13 @@ function ctx(progress = vi.fn()): AssetToolContext {
     },
     beforeWrite: async () => undefined,
     progress,
+    ...over,
   };
+}
+
+function textOf(r: { content: { type: string; text?: string }[] }): string {
+  const first = r.content[0];
+  return first?.type === 'text' ? (first.text ?? '') : '';
 }
 
 describe('asset MCP server', () => {
@@ -117,5 +126,57 @@ describe('asset MCP server', () => {
     callContext(ctx(base), { sendNotification: plain }).ctx.progress('x');
     expect(plain).not.toHaveBeenCalled();
     expect(base).toHaveBeenCalledTimes(2);
+  });
+
+  it('in plan mode every paid or writing tool refuses before it touches the budget', async () => {
+    const reserve = vi.fn();
+    const request = vi.fn(async () => ({ usd: 0.04, exact: true }));
+    const c = ctx(vi.fn(), {
+      planMode: () => true,
+      budget: { reserve } as unknown as AssetBudget,
+      request,
+    });
+    const { tools } = createAssetServer(c);
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const t = tools.find((x) => x.name === name);
+      if (!t) throw new Error(`no tool ${name}`);
+      return t.handler(args as never, {});
+    };
+    const writing: [string, Record<string, unknown>][] = [
+      ['generate_image', { path: 'a.png', prompt: 'a cat' }],
+      ['edit_image', { path: 'a.png', source: 'b.png', instruction: 'red' }],
+      ['generate_sound', { path: 'a.mp3', prompt: 'a click' }],
+      ['generate_music', { path: 'a.mp3', prompt: 'a tune' }],
+      ['generate_3d_model', { path: 'a.glb', prompt: 'a ship' }],
+      ['convert_media', { input: 'a.png', output: 'a.jpg', op: 'convert' }],
+      ['blender_run', { script: 'print(1)' }],
+    ];
+    for (const [name, args] of writing) {
+      const r = await call(name, args);
+      expect(r.isError, name).toBe(true);
+      const text = textOf(r);
+      expect(text, name).toContain('plan mode');
+      expect(text, name).toContain('plan');
+      expect(text, name).not.toMatch(/\u2014/);
+    }
+    expect(reserve).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+    // quote_asset and inspect_media are free and read-only: still allowed.
+    const q = await call('quote_asset', { kind: 'image' });
+    expect(textOf(q)).not.toContain('plan mode');
+    expect(request).toHaveBeenCalled();
+    const i = await call('inspect_media', { path: 'missing.png' });
+    expect(textOf(i)).not.toContain('plan mode');
+  });
+
+  it('outside plan mode the tools run (a bad path is refused by the tool itself)', async () => {
+    const c = ctx(vi.fn(), { planMode: () => false });
+    const { tools } = createAssetServer(c);
+    const t = tools.find((x) => x.name === 'generate_image');
+    const r = await t!.handler(
+      { path: '../outside.png', prompt: 'a cat' } as never,
+      {},
+    );
+    expect(textOf(r)).not.toContain('plan mode');
   });
 });

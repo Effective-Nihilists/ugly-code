@@ -4,6 +4,7 @@ import {
   createSdkMcpServer,
   tool,
   type McpSdkServerConfigWithInstance,
+  type SdkMcpToolDefinition,
 } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import {
@@ -87,6 +88,23 @@ export function callContext(
         });
       },
     },
+  };
+}
+
+/** The refusal a paid or writing tool gives in plan mode, or undefined when it may run. */
+export function planModeRefusal(
+  ctx: AssetToolContext,
+  notDone: string,
+): CallToolResult | undefined {
+  if (ctx.planMode?.() !== true) return undefined;
+  return {
+    isError: true,
+    content: [
+      {
+        type: 'text',
+        text: `${notDone}: the session is in plan mode, where nothing is spent or written. Put this asset step in your plan; it runs after the user approves the plan.`,
+      },
+    ],
   };
 }
 
@@ -242,6 +260,8 @@ export function createAssetServer(ctx: AssetToolContext): {
   allowedTools: string[];
   /** Every registered tool's short name (blender_run included). */
   toolNames: string[];
+  /** The tool definitions, for tests that call a handler directly. */
+  tools: SdkMcpToolDefinition[];
 } {
   const imageArgs = z.object(ImageArgs);
   const editArgs = z.object(EditArgs);
@@ -253,7 +273,8 @@ export function createAssetServer(ctx: AssetToolContext): {
   const inspectArgs = z.object(InspectArgs);
   const blenderArgs = z.object(BlenderArgs);
   const tools = [
-    tool('generate_image', IMAGE_DESCRIPTION, ImageArgs, (args, extra) =>
+    tool('generate_image', IMAGE_DESCRIPTION, ImageArgs, async (args, extra) =>
+      planModeRefusal(ctx, 'Not generated') ??
       run('generate_image', async () => {
         // Parsed again so the defaults hold whatever the SDK applied.
         const a = imageArgs.parse(args);
@@ -261,35 +282,40 @@ export function createAssetServer(ctx: AssetToolContext): {
         return generateImage(c.ctx, a, c.signal);
       }),
     ),
-    tool('edit_image', EDIT_DESCRIPTION, EditArgs, (args, extra) =>
+    tool('edit_image', EDIT_DESCRIPTION, EditArgs, async (args, extra) =>
+      planModeRefusal(ctx, 'Not generated') ??
       run('edit_image', async () => {
         const a = editArgs.parse(args);
         const c = callContext(ctx, extra);
         return editImage(c.ctx, a, c.signal);
       }),
     ),
-    tool('generate_sound', SOUND_DESCRIPTION, SoundArgs, (args, extra) =>
+    tool('generate_sound', SOUND_DESCRIPTION, SoundArgs, async (args, extra) =>
+      planModeRefusal(ctx, 'Not generated') ??
       run('generate_sound', async () => {
         const a = soundArgs.parse(args);
         const c = callContext(ctx, extra);
         return generateSound(c.ctx, 'sound', a, c.signal);
       }),
     ),
-    tool('generate_music', MUSIC_DESCRIPTION, MusicArgs, (args, extra) =>
+    tool('generate_music', MUSIC_DESCRIPTION, MusicArgs, async (args, extra) =>
+      planModeRefusal(ctx, 'Not generated') ??
       run('generate_music', async () => {
         const a = musicArgs.parse(args);
         const c = callContext(ctx, extra);
         return generateSound(c.ctx, 'music', a, c.signal);
       }),
     ),
-    tool('generate_3d_model', MODEL3D_DESCRIPTION, Model3dArgs, (args, extra) =>
+    tool('generate_3d_model', MODEL3D_DESCRIPTION, Model3dArgs, async (args, extra) =>
+      planModeRefusal(ctx, 'Not generated') ??
       run('generate_3d_model', async () => {
         const a = model3dArgs.parse(args);
         const c = callContext(ctx, extra);
         return generateModel3d(c.ctx, a, c.signal);
       }),
     ),
-    tool('convert_media', CONVERT_DESCRIPTION, ConvertArgs, (args, extra) =>
+    tool('convert_media', CONVERT_DESCRIPTION, ConvertArgs, async (args, extra) =>
+      planModeRefusal(ctx, 'Not converted') ??
       run('convert_media', async () => {
         const a = convertArgs.parse(args);
         const c = callContext(ctx, extra);
@@ -303,7 +329,8 @@ export function createAssetServer(ctx: AssetToolContext): {
         return inspectMedia(c.ctx, a, c.signal);
       }),
     ),
-    tool('blender_run', BLENDER_DESCRIPTION, BlenderArgs, (args, extra) =>
+    tool('blender_run', BLENDER_DESCRIPTION, BlenderArgs, async (args, extra) =>
+      planModeRefusal(ctx, 'Blender did not run') ??
       runBlender(async () => {
         const a = blenderArgs.parse(args);
         const c = callContext(ctx, extra);
@@ -326,6 +353,7 @@ export function createAssetServer(ctx: AssetToolContext): {
   });
   return {
     server,
+    tools,
     toolNames: tools.map((t) => t.name),
     // The tools that need no prompt; the task passes them as allowedTools.
     allowedTools: tools

@@ -656,6 +656,64 @@ describe('SessionProxy', () => {
     });
   });
 
+  it('tracks the permission mode from init and status messages, and leaves plan when the plan is approved', async () => {
+    const h = harness();
+    await h.proxy.start();
+    expect(h.proxy.permissionMode()).toBeUndefined();
+    h.feed(
+      sdk({
+        type: 'system',
+        subtype: 'init',
+        model: 'm',
+        slash_commands: [],
+        cwd: '/w',
+        permissionMode: 'plan',
+      }),
+    );
+    await flush();
+    expect(h.proxy.permissionMode()).toBe('plan');
+    h.feed(
+      sdk({
+        type: 'system',
+        subtype: 'status',
+        status: null,
+        permissionMode: 'acceptEdits',
+      }),
+    );
+    await flush();
+    expect(h.proxy.permissionMode()).toBe('acceptEdits');
+    // A status message without a mode keeps the last one.
+    h.feed(sdk({ type: 'system', subtype: 'status', status: 'compacting' }));
+    await flush();
+    expect(h.proxy.permissionMode()).toBe('acceptEdits');
+    h.feed(
+      sdk({
+        type: 'system',
+        subtype: 'status',
+        status: null,
+        permissionMode: 'plan',
+      }),
+    );
+    await flush();
+    // Denying the plan stays in plan mode; approving it leaves plan mode at once.
+    const denied = h.canUse()(
+      'ExitPlanMode',
+      { plan: 'p' },
+      { signal: sig(), toolUseID: 'x1' },
+    );
+    h.proxy.answer('x1', { behavior: 'deny', message: 'no' });
+    await denied;
+    expect(h.proxy.permissionMode()).toBe('plan');
+    const approved = h.canUse()(
+      'ExitPlanMode',
+      { plan: 'p' },
+      { signal: sig(), toolUseID: 'x2' },
+    );
+    h.proxy.answer('x2', { behavior: 'allow' });
+    await approved;
+    expect(h.proxy.permissionMode()).not.toBe('plan');
+  });
+
   it('exits after the session ends, and after 15 idle minutes with no viewer', async () => {
     const h = harness();
     await h.proxy.start();

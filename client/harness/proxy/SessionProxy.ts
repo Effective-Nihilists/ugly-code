@@ -9,6 +9,7 @@ import type {
   SDKUserMessage,
   SessionMessage,
 } from '@anthropic-ai/claude-agent-sdk';
+import { z } from 'zod';
 import {
   ASSET_BUDGET_TOOL,
   isAutoAllowedAssetTool,
@@ -94,6 +95,13 @@ function pickExtraOptions(o: ExtraQueryOptions | undefined): ExtraQueryOptions {
     ...(o.systemPrompt !== undefined ? { systemPrompt: o.systemPrompt } : {}),
   };
 }
+
+/** system/init and system/status carry the session's permission mode (status only when it changed). */
+const ModeMessageSchema = z.object({
+  type: z.literal('system'),
+  subtype: z.enum(['init', 'status']),
+  permissionMode: z.string().optional().catch(undefined),
+});
 
 /** Stop the proxy after this long with nothing running, nothing pending and no viewer pinging. */
 export const IDLE_STOP_MS = 15 * 60_000;
@@ -189,6 +197,8 @@ export class SessionProxy {
   private streamingText = '';
   private slashCommands: string[] = [];
   private model: string;
+  /** The session's permission mode as Claude Code last reported it; unset until init. */
+  private mode: string | undefined;
   private lastTask = '';
   private lastTouch: number;
   /** Epoch ms the last turn ended; unset until one does. */
@@ -288,6 +298,11 @@ export class SessionProxy {
       ...(this.warning !== undefined ? { warning: this.warning } : {}),
       ...(nested.length ? { nestedAgents: structuredClone(nested) } : {}),
     };
+  }
+
+  /** The permission mode Claude Code last reported ('plan', 'default', ...); unset before init. */
+  permissionMode(): string | undefined {
+    return this.mode;
   }
 
   /** When the last turn ended (epoch ms), for "finished since you last looked". */
@@ -650,6 +665,9 @@ export class SessionProxy {
             resolve({ behavior: 'deny', message: dec.message });
             return true;
           }
+          // An approved plan leaves plan mode now; the CLI's next status names the new mode.
+          if (toolName === 'ExitPlanMode' && this.mode === 'plan')
+            this.mode = 'default';
           const answers =
             toolName === 'AskUserQuestion' && dec.answers
               ? { answers: dec.answers }
@@ -873,6 +891,9 @@ export class SessionProxy {
         // Anything heard (sub-agent messages and task events too) counts as activity.
         this.touch();
         if (this.startsOwnTurn(msg)) this.beginOwnTurn();
+        const m = ModeMessageSchema.safeParse(msg);
+        if (m.success && m.data.permissionMode !== undefined)
+          this.mode = m.data.permissionMode;
         this.reduce(msg);
         if (msg.type === 'result') {
           const ending = this.finishTurn(q, this.adapter.turn);

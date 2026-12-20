@@ -144,6 +144,8 @@ async function wireAssetTools(): Promise<void> {
     readFile: fs.readFile,
     media: nodeMediaRunner(),
     blender: nodeBlenderRunner(),
+    // Plan mode spends and writes nothing; the tools refuse and say to plan the asset.
+    planMode: () => proxy.permissionMode() === 'plan',
     ...(app !== undefined ? { app } : {}),
   });
   // Allowed by rule so no permission mode prompts or denies them (blender_run, which

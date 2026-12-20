@@ -50,6 +50,8 @@ export interface AssetToolContext {
   /** A system Blender for blender_run; absent where none can run. */
   blender?: BlenderRunner;
   app?: AppLink;
+  /** True while the session is in plan mode: nothing may be spent or written then. */
+  planMode?(): boolean;
 }
 
 /**
