@@ -602,14 +602,9 @@ function LiveTabs({
             active={tab === 'code'}
             files={fileSource}
             readOnly
-            // Read-only: "Ask about selection" goes straight to Claude.
-            onAsk={(prompt) => {
-              setTab('chat');
-              // Not sent (the computer did not answer): keep it in the composer.
-              void handle?.send(prompt).catch(() => {
-                setPendingPrefill(prompt);
-              });
-            }}
+            // Like the desktop: the question goes into the composer for the user to
+            // review and send. Nothing reaches Claude unseen.
+            onAsk={toChat}
           />
         </div>
       )}

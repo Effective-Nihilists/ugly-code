@@ -74,7 +74,7 @@ import type {
 // plus the desktop switch is the gate. A second user is refused everywhere.
 //
 // Needs: the dev server started with NATS_URL (see PLAYWRIGHT_BASE_URL), e.g.
-//   nats-server -p 4257 & PORT=4657 NATS_URL=nats://127.0.0.1:4257 npx ugly-app dev
+//   nats-server -js -p 4257 & PORT=4657 NATS_URL=nats://127.0.0.1:4257 npx ugly-app dev
 //   PLAYWRIGHT_BASE_URL=http://localhost:4657 npx playwright test remote-phone --project=chromium
 // Without NATS the relay cannot reach sockets on Node, so the spec skips.
 
@@ -719,6 +719,26 @@ test.describe('phone access', () => {
     await expect(page.locator('[data-id="code-mode-edit"]')).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('phone-tab-code.png') });
     await expectClean(page);
+
+    // Ask about a selection: the prompt goes into the composer for the user to
+    // review and send. Nothing reaches Claude unseen.
+    const line = page.locator('[data-id="code-editor"] .cm-line').first();
+    const lb = await line.boundingBox();
+    if (lb === null) throw new Error('code line has no box');
+    await page.mouse.move(lb.x + 2, lb.y + lb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(lb.x + lb.width - 2, lb.y + lb.height / 2, {
+      steps: 5,
+    });
+    await page.mouse.up();
+    const sentBefore = desktop.newCalls.filter((m) => m === 'send').length;
+    await page.locator('[data-id="selection-explain"]').click();
+    const composer = page.locator('[data-id="composer-input"]');
+    await expect(composer).toHaveValue(/^About a\.ts line 1:/);
+    expect(desktop.newCalls.filter((m) => m === 'send')).toHaveLength(
+      sentBefore,
+    );
+    await composer.fill('');
 
     // Undo: the confirm shows the preview, and the proxy gets undoTurn.
     await page.locator('[data-id="phone-tab-chat"]').click();
