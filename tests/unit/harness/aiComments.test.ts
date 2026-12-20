@@ -255,6 +255,121 @@ describe('commentStyleFor', () => {
     });
   });
 
+  const SL = { kind: 'line', open: '//' };
+  const BR = { kind: 'block', open: '{/*', close: '*/}' };
+  it.each([
+    [
+      'markup after )}',
+      [
+        '    <div>',
+        '      {open && (',
+        '        <Panel />',
+        '      )}',
+        '      <Footer />',
+        '    </div>',
+      ],
+      5,
+      BR,
+    ],
+    [
+      'markup after {expr}',
+      ['    <div>', '      {children}', '      <Footer />', '    </div>'],
+      3,
+      BR,
+    ],
+    [
+      'markup after a line of text',
+      ['    <p>', '      Hello there', '      <b>x</b>', '    </p>'],
+      3,
+      BR,
+    ],
+    [
+      'text after an open tag',
+      ['  return (', '    <div>', '      text', '    </div>', '  );'],
+      3,
+      BR,
+    ],
+    [
+      'an expression child after an open tag',
+      [
+        '    <ul>',
+        '      {items.map((i) => (',
+        '        <li/>',
+        '      ))}',
+        '    </ul>',
+      ],
+      2,
+      BR,
+    ],
+    [
+      'markup right after a map arrow paren',
+      [
+        '    <ul>',
+        '      {items.map((i) => (',
+        '        <li/>',
+        '      ))}',
+        '    </ul>',
+      ],
+      3,
+      SL,
+    ],
+    ['markup after &&', ['      {open &&', '        <Panel />}'], 2, SL],
+    ['markup after ?', ['  const x = ok ?', '    <A /> : null;'], 2, SL],
+    ['markup after =', ['  const el =', '    <A />;'], 2, SL],
+    ['markup after return', ['  return', '    <A />;'], 2, SL],
+    [
+      'a type member after a generic',
+      ['interface A {', '  m: Map<string, number>', '  b: string', '}'],
+      3,
+      SL,
+    ],
+    ['a generic call', ['const x = useState<number>', '  (0)'], 2, SL],
+    [
+      'class member after a generic',
+      ['class A extends React.Component<Props> {', '  render() {}', '}'],
+      2,
+      SL,
+    ],
+    [
+      'an attribute inside an open tag',
+      ['<Button', '  onClick={x}', '>'],
+      2,
+      SL,
+    ],
+    [
+      'code after a closed tag line',
+      ['  const a = <b>x</b>', '  const c = 1;'],
+      2,
+      SL,
+    ],
+  ] as const)('jsx: %s', (_n, lines, at, want) => {
+    expect(commentStyleFor('a.tsx', [...lines], at)).toEqual(want);
+  });
+
+  it('a line inside a multi-line template literal cannot take a comment', () => {
+    const tpl = ['const q = `', '  SELECT *', '  FROM t', '`;', 'run(q);'];
+    expect(commentStyleFor('a.ts', tpl, 3)).toBe('none');
+    expect(commentStyleFor('a.ts', tpl, 4)).toBe('none');
+    expect(commentStyleFor('a.ts', tpl, 5)).toEqual(SL);
+    expect(commentStyleFor('a.tsx', tpl, 2)).toBe('none');
+    // An escaped backtick does not open a string; two on one line close it.
+    expect(commentStyleFor('a.js', ['const a = `x`;', 'f();'], 2)).toEqual(SL);
+    expect(commentStyleFor('a.ts', ['const a = "\\`";', 'f();'], 2)).toEqual(
+      SL,
+    );
+    // Other languages are not checked.
+    expect(commentStyleFor('a.py', ['x = `', 'y'], 2)).toEqual({
+      kind: 'line',
+      open: '#',
+    });
+  });
+
+  it('.m is unknown (Objective-C or MATLAB)', () => {
+    expect(commentStyleFor('Foo.m', ['@implementation Foo'], 1)).toBe(
+      'unknown',
+    );
+  });
+
   it('.foo is unknown', () => {
     expect(commentStyleFor('a.foo', [], 1)).toBe('unknown');
     expect(commentStyleFor('README', [], 1)).toBe('unknown');

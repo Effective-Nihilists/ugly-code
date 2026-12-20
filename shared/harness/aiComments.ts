@@ -150,7 +150,8 @@ const HASH_EXTS = new Set(
 const DASH_EXTS = new Set('sql lua hs'.split(' '));
 const HTML_EXTS = new Set('md mdx html htm xml svg'.split(' '));
 const SEMI_EXTS = new Set('clj lisp el asm'.split(' '));
-const PCT_EXTS = new Set('tex erl m'.split(' '));
+// `.m` is Objective-C as often as MATLAB: unknown, so the UI asks.
+const PCT_EXTS = new Set('tex erl'.split(' '));
 const NONE_EXTS = new Set(
   (
     'csv tsv png jpg jpeg gif webp avif heic bmp ico tif tiff psd pdf zip gz tgz tar bz2 xz 7z rar ' +
@@ -180,15 +181,61 @@ function vueSection(lines: string[], beforeLine: number): CommentStyle {
   return HTML;
 }
 
+/** The line ends a JS expression slot, so markup that follows is an expression, not a child. */
+const EXPR_END = /(\(|\[|\{|=>|\?|:|&&|\|\||=|,|;|\breturn)$/;
+/** Markup: `<` then a letter, `/` (a closing tag) or `>` (a fragment). */
+const MARKUP = /^<[A-Za-z/>]/;
+/** An attribute line that closes its tag: `onClick={x}>`, `disabled />`. */
+const ATTR_CLOSE = /^[A-Za-z_$][\w$.:-]*(=(\{.*\}|"[^"]*"|'[^']*'))?\s*\/?>$/;
+/** Looks like a statement or a type member rather than JSX text. */
+const CODE_LIKE = /[=;]|^[\w$.]+\??\s*:|^[\w$.]+\s*\(/;
+
+/** The previous line leaves us between JSX children. */
+function closesJsx(prev: string): boolean {
+  if (prev.endsWith('=>')) return false;
+  if (MARKUP.test(prev) && prev.endsWith('>')) return true;
+  if (prev === '>' || prev === '/>') return true;
+  if (ATTR_CLOSE.test(prev)) return true;
+  // `)}` closing a `{cond && (...)}` child, or a `{expr}` child line.
+  return prev.endsWith(')}') || /^\{.*\}$/.test(prev);
+}
+
 function jsxStyle(lines: string[], beforeLine: number): CommentStyle {
   const target = (lines[beforeLine - 1] ?? '').trim();
   if (target.startsWith('</')) return JSX;
+  let prev = '';
   for (let i = Math.min(beforeLine - 2, lines.length - 1); i >= 0; i--) {
-    const prev = (lines[i] ?? '').trim();
-    if (prev === '') continue;
-    return prev.endsWith('>') && !prev.endsWith('=>') ? JSX : SLASH;
+    prev = (lines[i] ?? '').trim();
+    if (prev !== '') break;
   }
-  return SLASH;
+  if (prev === '') return SLASH;
+  if (MARKUP.test(target)) {
+    // Markup right after `(`, `=>`, `?`, `&&`, `return`... is an expression: `//` is valid there.
+    return EXPR_END.test(prev) ? SLASH : JSX;
+  }
+  if (!closesJsx(prev)) return SLASH;
+  // Between children: an expression child or text takes the brace form; anything that looks
+  // like code stays `//` (prefer a visible comment over a syntax error).
+  return target.startsWith('{') || !CODE_LIKE.test(target) ? JSX : SLASH;
+}
+
+const TEMPLATE_EXTS = new Set('ts tsx js jsx mjs cjs mts cts'.split(' '));
+
+/** True when an odd number of unescaped backticks come before `beforeLine`: the line is inside
+ *  a template literal, and a comment there would become part of the string. A heuristic: it
+ *  does not skip backticks inside quotes or comments. */
+function insideTemplate(lines: string[], beforeLine: number): boolean {
+  let open = false;
+  const upto = Math.min(Math.max(beforeLine - 1, 0), lines.length);
+  for (let i = 0; i < upto; i++) {
+    const l = lines[i] ?? '';
+    for (let j = l.indexOf('`'); j >= 0; j = l.indexOf('`', j + 1)) {
+      let k = j - 1;
+      while (k >= 0 && l.charAt(k) === '\\') k--;
+      if ((j - 1 - k) % 2 === 0) open = !open;
+    }
+  }
+  return open;
 }
 
 export function commentStyleFor(
@@ -228,6 +275,8 @@ export function commentStyleFor(
     }
     return 'none';
   }
+  if (TEMPLATE_EXTS.has(ext) && insideTemplate(lines, beforeLine))
+    return 'none';
   if (ext === 'tsx' || ext === 'jsx') return jsxStyle(lines, beforeLine);
   if (ext === 'vue' || ext === 'svelte') return vueSection(lines, beforeLine);
   if (ext === 'css') return CSS;
