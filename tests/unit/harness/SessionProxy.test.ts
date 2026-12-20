@@ -1577,6 +1577,42 @@ describe('SessionProxy choices', () => {
     expect(h.order).toContain('snapshot:1');
   });
 
+  it('turnSnapshotReady: an MCP call that arrives before the Claude-started turn is consumed still waits for its snapshot', async () => {
+    let release: (() => void) | undefined;
+    const h = harness({
+      snapshot: () => new Promise<void>((r) => (release = r)),
+    });
+    await h.proxy.start();
+    // The tool call reaches the server first; the assistant message is consumed after.
+    const order: string[] = [];
+    const write = h.proxy.turnSnapshotReady(sig()).then(() => {
+      order.push('write');
+    });
+    h.feed(
+      sdk({
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: { content: [{ type: 'text', text: 'converting' }] },
+      }),
+    );
+    await flush();
+    expect(h.deps.snapshot).toHaveBeenCalledWith(1);
+    expect(order).toEqual([]);
+    release?.();
+    await write;
+    expect(order).toEqual(['write']);
+    expect(h.order).toContain('snapshot:1');
+  });
+
+  it('turnSnapshotReady: an early call with an abort returns at once', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const ac = new AbortController();
+    const p = h.proxy.turnSnapshotReady(ac.signal);
+    ac.abort();
+    await p;
+  });
+
   it('turnSnapshotReady never starts a turn: an idle sub-agent asset call leaves the session idle and a send dispatches at once', async () => {
     const h = harness();
     await h.proxy.start();

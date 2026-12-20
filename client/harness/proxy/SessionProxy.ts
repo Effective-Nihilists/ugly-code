@@ -119,6 +119,8 @@ export interface Presence {
 
 /** After the session ends, stay up this long so attached viewers see why. */
 export const ERROR_EXIT_MS = 3000;
+/** How long an asset write waits, while idle, for a Claude-started turn to be consumed. */
+export const TURN_START_GRACE_MS = 150;
 
 /** A tool approval or a choice card: both are "needs you" and share the pending map. */
 interface PendingEntry {
@@ -175,6 +177,8 @@ export class SessionProxy {
   private noSnapshot = new Set<number>();
   /** Start snapshots of turns Claude began by itself; the turn end waits for them. */
   private ownTurnSnapshots = new Map<number, Promise<void>>();
+  /** turnSnapshotReady calls waiting for a Claude-started turn to be consumed; run by beginOwnTurn. */
+  private turnStartWaiters: (() => void)[] = [];
   /** finishTurn of the turn that just ended, while it still records its end. */
   private ending: Promise<void> | null = null;
   private errorText: string | undefined;
@@ -420,8 +424,41 @@ export class SessionProxy {
    * canUseTool), and returns at once when `signal` aborts (Stop).
    */
   turnSnapshotReady(signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return Promise.resolve();
     const snap = this.ownTurnSnapshots.get(this.adapter.turn);
-    if (snap === undefined || signal.aborted) return Promise.resolve();
+    if (snap !== undefined) return this.waitFor(snap, signal);
+    // Nothing in flight. If the session is idle, the CLI may have started a turn whose
+    // main assistant message this proxy has not consumed yet (the MCP call can outrun it),
+    // so the snapshot has not been kicked off. Give that message a short grace to arrive;
+    // an idle sub-agent call just waits it out. Never starts a turn itself.
+    if (!this.ownTurnStarting()) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const cleanup = (): void => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', finish);
+        const i = this.turnStartWaiters.indexOf(onStart);
+        if (i >= 0) this.turnStartWaiters.splice(i, 1);
+      };
+      const finish = (): void => {
+        cleanup();
+        resolve();
+      };
+      const onStart = (): void => {
+        // The snapshot is now in flight: wait for it like any other call.
+        const s = this.ownTurnSnapshots.get(this.adapter.turn);
+        cleanup();
+        if (s === undefined) resolve();
+        else void this.waitFor(s, signal).then(resolve);
+      };
+      const timer = setTimeout(finish, TURN_START_GRACE_MS);
+      this.turnStartWaiters.push(onStart);
+      signal.addEventListener('abort', finish, { once: true });
+    });
+  }
+
+  /** Resolves when `snap` settles or `signal` aborts. */
+  private waitFor(snap: Promise<void>, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return Promise.resolve();
     return new Promise<void>((resolve) => {
       const done = (): void => {
         signal.removeEventListener('abort', done);
@@ -890,6 +927,7 @@ export class SessionProxy {
           },
         ),
     );
+    for (const w of this.turnStartWaiters.splice(0)) w();
     this.publishState();
   }
 
