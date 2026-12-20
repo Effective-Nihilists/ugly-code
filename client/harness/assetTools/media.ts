@@ -315,13 +315,25 @@ function missing(): ToolOutcome {
   return { ok: false, message: `Not converted: ${MEDIA_MISSING}` };
 }
 
+/** A write-path refusal reworded for a file that is only read. */
+function asReadRefusal(message: string): string {
+  return withoutNotWritten(message).replace(/ Write inside it\.$/, '');
+}
+
+/** The message without writeTarget's own "Not written: " prefix, for a tool that adds its own. */
+function withoutNotWritten(message: string): string {
+  return message.replace(/^Not written: /, '');
+}
+
 /** A project file the agent names, contained by real path and existing. */
 export async function resolveInput(
   ctx: AssetToolContext,
   requested: string,
 ): Promise<{ ok: true; real: string } | { ok: false; message: string }> {
   const checked = checkRequestedPath(requested, ctx.cwd);
-  if (!checked.ok) return { ok: false, message: checked.message };
+  // The path check speaks of writing; an input is only read.
+  if (!checked.ok)
+    return { ok: false, message: asReadRefusal(checked.message) };
   if (!(await ctx.target.exists(checked.abs)))
     return { ok: false, message: `${requested} does not exist.` };
   const real = await resolveInside(checked.abs, ctx.cwd, ctx.target.realpath);
@@ -371,7 +383,7 @@ export async function convertMedia(
 ): Promise<ToolOutcome> {
   const fail = (message: string): ToolOutcome => ({
     ok: false,
-    message: `Not converted: ${message}`,
+    message: `Not converted: ${withoutNotWritten(message)}`,
   });
   const media = ctx.media;
   if (media === undefined) return missing();

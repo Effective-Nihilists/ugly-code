@@ -107,17 +107,25 @@ export function planModeRefusal(
   };
 }
 
+/** How a crash is reported: a paid tool must not be replaced by a hand-made asset; a free one just failed. */
+type CrashCopy = 'paid' | 'convert';
+
 async function run(
   name: string,
   fn: () => Promise<ToolOutcome>,
+  copy: CrashCopy = 'paid',
 ): Promise<CallToolResult> {
   try {
     return toCallToolResult(await fn());
   } catch (e) {
     console.error(`asset tools: ${name} crashed`, e);
+    const why = `${name} failed unexpectedly: ${e instanceof Error ? e.message : String(e)}.`;
     return toCallToolResult({
       ok: false,
-      message: `Not generated: ${name} failed unexpectedly: ${e instanceof Error ? e.message : String(e)}. Tell the user; do not make the asset by hand instead.`,
+      message:
+        copy === 'convert'
+          ? `Not converted: ${why} Tell the user.`
+          : `Not generated: ${why} Tell the user; do not make the asset by hand instead.`,
     });
   }
 }
@@ -278,54 +286,82 @@ export function createAssetServer(ctx: AssetToolContext): {
   const inspectArgs = z.object(InspectArgs);
   const blenderArgs = z.object(BlenderArgs);
   const tools = [
-    tool('generate_image', IMAGE_DESCRIPTION, ImageArgs, async (args, extra) =>
-      planModeRefusal(ctx, 'Not generated') ??
-      run('generate_image', async () => {
-        // Parsed again so the defaults hold whatever the SDK applied.
-        const a = imageArgs.parse(args);
-        const c = callContext(ctx, extra);
-        return generateImage(c.ctx, a, c.signal);
-      }),
+    tool(
+      'generate_image',
+      IMAGE_DESCRIPTION,
+      ImageArgs,
+      async (args, extra) =>
+        planModeRefusal(ctx, 'Not generated') ??
+        run('generate_image', async () => {
+          // Parsed again so the defaults hold whatever the SDK applied.
+          const a = imageArgs.parse(args);
+          const c = callContext(ctx, extra);
+          return generateImage(c.ctx, a, c.signal);
+        }),
     ),
-    tool('edit_image', EDIT_DESCRIPTION, EditArgs, async (args, extra) =>
-      planModeRefusal(ctx, 'Not generated') ??
-      run('edit_image', async () => {
-        const a = editArgs.parse(args);
-        const c = callContext(ctx, extra);
-        return editImage(c.ctx, a, c.signal);
-      }),
+    tool(
+      'edit_image',
+      EDIT_DESCRIPTION,
+      EditArgs,
+      async (args, extra) =>
+        planModeRefusal(ctx, 'Not generated') ??
+        run('edit_image', async () => {
+          const a = editArgs.parse(args);
+          const c = callContext(ctx, extra);
+          return editImage(c.ctx, a, c.signal);
+        }),
     ),
-    tool('generate_sound', SOUND_DESCRIPTION, SoundArgs, async (args, extra) =>
-      planModeRefusal(ctx, 'Not generated') ??
-      run('generate_sound', async () => {
-        const a = soundArgs.parse(args);
-        const c = callContext(ctx, extra);
-        return generateSound(c.ctx, 'sound', a, c.signal);
-      }),
+    tool(
+      'generate_sound',
+      SOUND_DESCRIPTION,
+      SoundArgs,
+      async (args, extra) =>
+        planModeRefusal(ctx, 'Not generated') ??
+        run('generate_sound', async () => {
+          const a = soundArgs.parse(args);
+          const c = callContext(ctx, extra);
+          return generateSound(c.ctx, 'sound', a, c.signal);
+        }),
     ),
-    tool('generate_music', MUSIC_DESCRIPTION, MusicArgs, async (args, extra) =>
-      planModeRefusal(ctx, 'Not generated') ??
-      run('generate_music', async () => {
-        const a = musicArgs.parse(args);
-        const c = callContext(ctx, extra);
-        return generateSound(c.ctx, 'music', a, c.signal);
-      }),
+    tool(
+      'generate_music',
+      MUSIC_DESCRIPTION,
+      MusicArgs,
+      async (args, extra) =>
+        planModeRefusal(ctx, 'Not generated') ??
+        run('generate_music', async () => {
+          const a = musicArgs.parse(args);
+          const c = callContext(ctx, extra);
+          return generateSound(c.ctx, 'music', a, c.signal);
+        }),
     ),
-    tool('generate_3d_model', MODEL3D_DESCRIPTION, Model3dArgs, async (args, extra) =>
-      planModeRefusal(ctx, 'Not generated') ??
-      run('generate_3d_model', async () => {
-        const a = model3dArgs.parse(args);
-        const c = callContext(ctx, extra);
-        return generateModel3d(c.ctx, a, c.signal);
-      }),
+    tool(
+      'generate_3d_model',
+      MODEL3D_DESCRIPTION,
+      Model3dArgs,
+      async (args, extra) =>
+        planModeRefusal(ctx, 'Not generated') ??
+        run('generate_3d_model', async () => {
+          const a = model3dArgs.parse(args);
+          const c = callContext(ctx, extra);
+          return generateModel3d(c.ctx, a, c.signal);
+        }),
     ),
-    tool('convert_media', CONVERT_DESCRIPTION, ConvertArgs, async (args, extra) =>
-      planModeRefusal(ctx, 'Not converted') ??
-      run('convert_media', async () => {
-        const a = convertArgs.parse(args);
-        const c = callContext(ctx, extra);
-        return convertMedia(c.ctx, a, c.signal);
-      }),
+    tool(
+      'convert_media',
+      CONVERT_DESCRIPTION,
+      ConvertArgs,
+      async (args, extra) =>
+        planModeRefusal(ctx, 'Not converted') ??
+        run(
+          'convert_media',
+          async () => {
+            const a = convertArgs.parse(args);
+            const c = callContext(ctx, extra);
+            return convertMedia(c.ctx, a, c.signal);
+          },
+          'convert',
+        ),
     ),
     tool('inspect_media', INSPECT_DESCRIPTION, InspectArgs, (args, extra) =>
       runInspect(async () => {
@@ -334,13 +370,17 @@ export function createAssetServer(ctx: AssetToolContext): {
         return inspectMedia(c.ctx, a, c.signal);
       }),
     ),
-    tool('blender_run', BLENDER_DESCRIPTION, BlenderArgs, async (args, extra) =>
-      planModeRefusal(ctx, 'Blender did not run') ??
-      runBlender(async () => {
-        const a = blenderArgs.parse(args);
-        const c = callContext(ctx, extra);
-        return blenderRun(c.ctx, a, c.signal);
-      }),
+    tool(
+      'blender_run',
+      BLENDER_DESCRIPTION,
+      BlenderArgs,
+      async (args, extra) =>
+        planModeRefusal(ctx, 'Blender did not run') ??
+        runBlender(async () => {
+          const a = blenderArgs.parse(args);
+          const c = callContext(ctx, extra);
+          return blenderRun(c.ctx, a, c.signal);
+        }),
     ),
     tool('quote_asset', QUOTE_DESCRIPTION, QuoteArgs, (args, extra) =>
       runQuote(async () => {

@@ -179,4 +179,35 @@ describe('asset MCP server', () => {
     );
     expect(textOf(r)).not.toContain('plan mode');
   });
+
+  it('a crash in a free tool does not say "Not generated" or forbid making it by hand', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const c = ctx(vi.fn(), {
+      target: {
+        exists: async () => {
+          throw new Error('disk gone');
+        },
+        realpath: async (p) => p,
+        mkdirp: async () => undefined,
+      },
+      media: {
+        find: () => '/bin/magick',
+        run: async () => ({ code: 0, stdout: '', stderr: '' }),
+      },
+    });
+    const { tools } = createAssetServer(c);
+    const t = tools.find((x) => x.name === 'convert_media');
+    const r = await t!.handler(
+      { input: 'a.png', output: 'b.jpg', op: 'convert' } as never,
+      {},
+    );
+    err.mockRestore();
+    expect(r.isError).toBe(true);
+    const text = textOf(r);
+    expect(text).toMatch(
+      /^Not converted: convert_media failed unexpectedly: disk gone/,
+    );
+    expect(text).not.toContain('Not generated');
+    expect(text).not.toContain('by hand');
+  });
 });

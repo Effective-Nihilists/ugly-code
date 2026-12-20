@@ -416,6 +416,14 @@ describe('convertMedia', () => {
       sig(),
     );
     expect(c.ok).toBe(false);
+    // One prefix, in words that fit: an input is read, not written.
+    for (const r of [a, b, c]) {
+      if (r.ok) continue;
+      expect(r.message).toMatch(/^Not converted: /);
+      expect(r.message).not.toContain('Not written');
+    }
+    if (!a.ok) expect(a.message).not.toContain('Write inside it');
+    if (!b.ok) expect(b.message).toContain('outside the project folder');
   });
 
   it('missing tool returns MEDIA_MISSING', async () => {
@@ -671,9 +679,13 @@ describe('inspectMedia', () => {
   it('refuses paths outside the repo and reports a missing tool', async () => {
     await writeFile(join(base, 's.mp4'), 'x');
     const { ctx } = await setup(runnerWith({ missing: true }));
-    expect(await inspectMedia(ctx, { path: '../s.mp4' }, sig())).toMatchObject({
-      ok: false,
-    });
+    const out = await inspectMedia(ctx, { path: '../s.mp4' }, sig());
+    expect(out).toMatchObject({ ok: false });
+    if (!out.ok) {
+      expect(out.message).toContain('outside the project folder');
+      expect(out.message).not.toContain('Not written');
+      expect(out.message).not.toContain('Write inside it');
+    }
     await writeFile(join(repo, 'a.mp4'), 'x');
     expect(await inspectMedia(ctx, { path: 'a.mp4' }, sig())).toEqual({
       ok: false,
