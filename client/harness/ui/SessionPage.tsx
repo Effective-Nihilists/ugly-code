@@ -3,7 +3,7 @@
 // (started, or reused when it already runs), resuming whenever a transcript exists;
 // that includes sessions started outside ugly-code (a terminal, an IDE).
 import React from 'react';
-import { repoName, resolveInCwd } from '../../../shared/harness/paths';
+import { repoName } from '../../../shared/harness/paths';
 import { titleFromUserTexts } from '../../../shared/harness/title';
 import { Button } from 'ugly-app/client';
 import { z } from 'zod';
@@ -37,7 +37,7 @@ import {
 } from './sessionFrame';
 import { useMarkSeenWhileLooking } from './useSeen';
 import { useSessionAssets } from './useSessionAssets';
-import { generatedPaths } from './assetSpendModel';
+import { generatedAbsolutePaths } from './assetSpendModel';
 import { useSessionRepos } from './useSessionRepos';
 import { markRepoAssets } from '../assets/sessionAssets';
 import { prefillComposer, useProxySession } from './useProxySession';
@@ -293,12 +293,7 @@ function Loaded({
     [rawAssets, repos],
   );
   const generated = React.useMemo(
-    () =>
-      new Set(
-        [...generatedPaths(snap?.usage.assets)].map((p) =>
-          resolveInCwd(p, cwd),
-        ),
-      ),
+    () => generatedAbsolutePaths(snap?.usage.assets, cwd),
     [snap?.usage.assets, cwd],
   );
   const compact = useIsPhone();

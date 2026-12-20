@@ -3,7 +3,9 @@ import {
   assetBadgeLine,
   assetDetailRows,
   assetSummaryRows,
+  generatedAbsolutePaths,
   generatedPaths,
+  isGeneratedPath,
   runningLine,
 } from '../../../client/harness/ui/assetSpendModel';
 import type {
@@ -105,5 +107,44 @@ describe('assetSpendModel', () => {
     expect(assetSummaryRows(view({ cap: { kind: 'off' } }))[0]?.value).toBe(
       'Off',
     );
+  });
+
+  describe('matching generated files to rail paths', () => {
+    const gen = (paths: string[], cwd: string): Set<string> =>
+      generatedAbsolutePaths(
+        view({ entries: paths.map((p, i) => entry({ id: `e${i}`, path: p })) }),
+        cwd,
+      );
+    it('a relative entry matches the absolute rail path', () => {
+      const g = gen(['assets/chest.jpg'], '/w/pixel');
+      expect(isGeneratedPath(g, '/w/pixel/assets/chest.jpg')).toBe(true);
+    });
+    it('an absolute entry matches, with ./ and .. and double slashes normalised', () => {
+      const g = gen(['/w/pixel/./assets//x/../chest.jpg'], '/w/pixel');
+      expect(isGeneratedPath(g, '/w/pixel/assets/chest.jpg')).toBe(true);
+    });
+    it('/private/tmp and /tmp spell the same file', () => {
+      expect(
+        isGeneratedPath(gen(['a.jpg'], '/private/tmp/p'), '/tmp/p/a.jpg'),
+      ).toBe(true);
+      expect(
+        isGeneratedPath(
+          gen(['/tmp/p/a.jpg'], '/tmp/p'),
+          '/private/tmp/p/a.jpg',
+        ),
+      ).toBe(true);
+    });
+    it('multi-repo: rail paths rooted at each repo match only their own file', () => {
+      const g = gen(['/w/mono/web/img/a.jpg', 'app/img/b.jpg'], '/w/mono');
+      expect(isGeneratedPath(g, '/w/mono/web/img/a.jpg')).toBe(true);
+      expect(isGeneratedPath(g, '/w/mono/app/img/b.jpg')).toBe(true);
+      expect(isGeneratedPath(g, '/w/mono/app/img/a.jpg')).toBe(false);
+    });
+    it('a path that only shares a suffix does not match', () => {
+      const g = gen(['assets/chest.jpg'], '/w/pixel');
+      expect(isGeneratedPath(g, '/w/other/assets/chest.jpg')).toBe(false);
+      expect(isGeneratedPath(g, '/w/pixel/old/assets/chest.jpg')).toBe(false);
+      expect(isGeneratedPath(g, '/w/pixel/assets/chest.jpg.bak')).toBe(false);
+    });
   });
 });

@@ -336,9 +336,22 @@ test('usage badge shows Assets $0.40 of $5 and the popover lists the file', asyn
   });
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/popover-dark.png` });
   await row.click();
-  await expect(
-    page.locator('[data-id="file-editor-popup"], [data-id^="file-"]').first(),
-  ).toBeVisible();
+  const opened = page.locator('[data-id="file-preview-popup"]');
+  await expect(opened).toBeVisible();
+  await expect(opened).toContainText('chest.jpg');
+  await expect
+    .poll(async () =>
+      page.evaluate(() =>
+        (
+          window as unknown as { __nativeCalls: { payload?: unknown }[] }
+        ).__nativeCalls.some((c) =>
+          (JSON.stringify(c.payload) ?? '').includes(
+            '/w/pixel/assets/chest.jpg',
+          ),
+        ),
+      ),
+    )
+    .toBe(true);
   expect(errors).toEqual([]);
 });
 

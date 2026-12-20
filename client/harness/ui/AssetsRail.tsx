@@ -4,6 +4,7 @@
 import React from 'react';
 import { Button, Modal, Pressable } from 'ugly-app/client';
 import type { Asset } from '../assets/sessionAssets';
+import { isGeneratedPath } from './assetSpendModel';
 import { FileLink, useOpenFile } from './FileLink';
 import { loadPreview } from '../native/loadPreview';
 import { createLimiter } from '../native/limiter';
@@ -223,7 +224,9 @@ export function AssetsList({
               key={a.path}
               asset={a}
               cwd={cwd}
-              generated={generated?.has(a.path) ?? false}
+              generated={
+                generated !== undefined && isGeneratedPath(generated, a.path)
+              }
             />
           ))}
         </div>
@@ -243,7 +246,9 @@ export function AssetsList({
               key={a.path}
               asset={a}
               cwd={cwd}
-              generated={generated?.has(a.path) ?? false}
+              generated={
+                generated !== undefined && isGeneratedPath(generated, a.path)
+              }
             />
           ))}
         </div>

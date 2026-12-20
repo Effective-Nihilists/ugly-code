@@ -1,4 +1,5 @@
 // Text for paid asset spend: the header badge, the usage popover and the "generated" tag.
+import { normalize, resolveInCwd } from '../../../shared/harness/paths';
 import type {
   AssetSpendEntry,
   AssetSpendView,
@@ -73,4 +74,34 @@ export function runningLine(a: AssetSpendView | undefined): string | null {
   return j.progress !== undefined
     ? `${base}, ${String(Math.round(j.progress * 100))}%`
     : base;
+}
+
+/** One spelling per file: normalised, and macOS's /private/{tmp,var,etc} folded to /{tmp,var,etc}. */
+function canonicalPath(p: string): string {
+  const n = normalize(p);
+  return /^\/private\/(tmp|var|etc)(\/|$)/.test(n)
+    ? n.slice('/private'.length)
+    : n;
+}
+
+/**
+ * The files the session generated, as comparable absolute paths. The tools write relative to
+ * the session cwd and may report either a relative or an absolute path.
+ */
+export function generatedAbsolutePaths(
+  a: AssetSpendView | undefined,
+  cwd: string,
+): Set<string> {
+  const out = new Set<string>();
+  for (const p of generatedPaths(a))
+    out.add(canonicalPath(resolveInCwd(p, cwd)));
+  return out;
+}
+
+/** Whether the rail's path (absolute, rooted at the repo or the cwd) is one of the generated files. */
+export function isGeneratedPath(
+  generated: ReadonlySet<string>,
+  assetPath: string,
+): boolean {
+  return generated.has(canonicalPath(assetPath));
 }
