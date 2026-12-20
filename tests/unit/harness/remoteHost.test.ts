@@ -997,6 +997,34 @@ describe('remote host: @ai comments', () => {
     expect(scan).toHaveBeenCalledTimes(1);
   });
 
+  it('one 200 KB comment among small ones is clipped and the cursor passes it', async () => {
+    const big = aiComment(1, 200_000);
+    const all = [aiComment(0), big, aiComment(2)];
+    const h = setup({
+      workspace: {
+        ai: {
+          agentPaths: vi.fn(async () => []),
+          scan: vi.fn(async () => scanOf(all)),
+          insert: vi.fn(),
+          edit: vi.fn(),
+          remove: vi.fn(),
+        },
+      },
+    });
+    await h.call({ method: 'aiComments.list', sessionId: 's1', payload: {} });
+    const page = result(h) as {
+      comments: { clipped?: boolean; body: string }[];
+      next: number | null;
+    };
+    expect(last(h)).toMatchObject({ ok: true });
+    expect(page.next).toBeNull();
+    expect(page.comments).toHaveLength(3);
+    expect(page.comments[1].clipped).toBe(true);
+    expect(page.comments[1].body.length).toBe(4000);
+    expect(page.comments[0].clipped).toBeUndefined();
+    expect(jsonBytes(last(h))).toBeLessThan(MAX_FRAME_BYTES);
+  });
+
   it('an expired or unknown scanId rescans and starts from cursor 0', async () => {
     const scan = vi.fn(async () => scanOf([aiComment(0), aiComment(1)]));
     const h = setup({

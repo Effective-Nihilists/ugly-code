@@ -148,6 +148,9 @@ const WORKSPACE_METHODS = new Set<string>([
 export const AI_SCAN_TTL_MS = 60_000;
 /** Room left in a relayed frame for the reply's envelope around one page. */
 const AI_PAGE_BUDGET = MAX_FRAME_BYTES - 4096;
+/** A comment's body and raw lines are cut to this for the phone. */
+const AI_BODY_MAX = 4000;
+const AI_RAW_BYTES = 8 * 1024;
 const OUTSIDE_FILE = 'That file is outside this session.';
 
 export const FOREIGN_REPO = 'That repository is not part of this session.';
@@ -201,6 +204,27 @@ function trimEvent(e: ProxyEvent): ProxyEvent {
 /** A phone can allow once, never "always": permanent rules are set at the desk. */
 function oneTimeOnly(p: PendingApproval[]): PendingApproval[] {
   return p.map((a) => (a.canAlwaysAllow ? { ...a, canAlwaysAllow: false } : a));
+}
+
+/** One comment for the phone: bounded, so no single comment can exceed a frame. */
+function clampComment(c: AiComment): AiComment & { clipped?: boolean } {
+  const rawBytes = jsonBytes(c.rawLines);
+  if (c.body.length <= AI_BODY_MAX && rawBytes <= AI_RAW_BYTES) return c;
+  const rawLines: string[] = [];
+  let used = 2;
+  for (const l of c.rawLines) {
+    const line = l.length > 1000 ? l.slice(0, 1000) : l;
+    const b = jsonBytes(line) + 1;
+    if (used + b > AI_RAW_BYTES) break;
+    rawLines.push(line);
+    used += b;
+  }
+  return {
+    ...c,
+    body: c.body.slice(0, AI_BODY_MAX),
+    rawLines,
+    clipped: true,
+  };
 }
 
 export function createRemoteHost(o: {
@@ -377,16 +401,24 @@ export function createRemoteHost(o: {
     return scanId === undefined || scanId === c.scanId ? c : null;
   };
 
+  const pruneScans = (): void => {
+    const now = o.now();
+    for (const [id, c] of aiScans)
+      if (now - c.at >= AI_SCAN_TTL_MS) aiScans.delete(id);
+  };
+
   const scanSession = async (sessionId: string, cwd: string) => {
     const scan = await ws.ai.scan({
       cwd,
       sessionId,
       agentPaths: await ws.ai.agentPaths(sessionId),
     });
-    const now = o.now();
-    for (const [id, c] of aiScans)
-      if (now - c.at >= AI_SCAN_TTL_MS) aiScans.delete(id);
-    const entry = { scanId: globalThis.crypto.randomUUID(), at: now, scan };
+    pruneScans();
+    const entry = {
+      scanId: globalThis.crypto.randomUUID(),
+      at: o.now(),
+      scan,
+    };
     aiScans.set(sessionId, entry);
     return entry;
   };
@@ -412,9 +444,10 @@ export function createRemoteHost(o: {
         let bytes = 0;
         let i = start;
         for (; i < all.length; i++) {
-          const b = jsonBytes(all[i]) + 1;
+          const c = clampComment(all[i]);
+          const b = jsonBytes(c) + 1;
           if (page.length > 0 && bytes + b > AI_PAGE_BUDGET) break;
-          page.push(all[i]);
+          page.push(c);
           bytes += b;
         }
         return {
@@ -690,6 +723,7 @@ export function createRemoteHost(o: {
     async tick() {
       if (stopped) return;
       const now = o.now();
+      pruneScans();
       for (const [sid, l] of leases) {
         for (const [vid, until] of l.viewers)
           if (until <= now) l.viewers.delete(vid);

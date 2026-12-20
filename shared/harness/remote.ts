@@ -170,16 +170,31 @@ export const AiListPayloadSchema = z.object({
 });
 export const AiListResultSchema = z.object({
   scanId: z.string(),
-  comments: z.array(AiCommentSchema),
+  /** `clipped`: body or raw lines were cut to fit a frame, so edit and remove are not offered. */
+  comments: z.array(
+    AiCommentSchema.extend({ clipped: z.boolean().optional() }),
+  ),
   /** Index of the next page's first comment, null on the last page. */
   next: z.number().int().nullable(),
   truncated: z.boolean(),
   timedOut: z.boolean(),
 });
 export type AiListResult = z.infer<typeof AiListResultSchema>;
-export const AiPhoneInsertSchema = AiInsertRequestSchema.omit({ cwd: true });
-export const AiPhoneEditSchema = AiEditRequestSchema.omit({ cwd: true });
-export const AiPhoneRemoveSchema = AiRemoveRequestSchema.omit({ cwd: true });
+export const AiPhoneInsertSchema = AiInsertRequestSchema.omit({
+  cwd: true,
+}).extend({
+  path: PathSchema,
+});
+export const AiPhoneEditSchema = AiEditRequestSchema.omit({ cwd: true }).extend(
+  {
+    path: PathSchema,
+  },
+);
+export const AiPhoneRemoveSchema = AiRemoveRequestSchema.omit({
+  cwd: true,
+}).extend({
+  path: PathSchema,
+});
 export const AiMessagePayloadSchema = z.object({
   keys: z
     .array(z.object({ absPath: PathSchema, line: z.number().int().min(1) }))
