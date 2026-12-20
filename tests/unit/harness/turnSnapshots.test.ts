@@ -24,6 +24,7 @@ import {
   changedSinceFirstSnapshot,
   diffForScope,
   listRecoveries,
+  listTurnEnds,
   listTurnSnapshots,
   pruneSessionRefs,
   RefExistsError,
@@ -231,6 +232,20 @@ describe('turn-scoped undo and refs', () => {
     edit();
     await takeTurnEndSnapshot(repo, 's1', n);
   }
+
+  it('listTurnEnds lists only turns with an end ref, with absolute paths', async () => {
+    await turn(1, () => writeFileSync(join(repo, 'one.txt'), 'one\n'));
+    await takeTurnSnapshot(repo, 's1', 2);
+    await turn(3, () => writeFileSync(join(repo, 'three.txt'), 'three\n'));
+    const ends = await listTurnEnds(repo, 's1');
+    expect(ends.map((e) => e.turn)).toEqual([1, 3]);
+    for (const e of ends)
+      for (const p of e.paths) expect(p.startsWith('/')).toBe(true);
+    expect(ends[0]?.paths.map((p) => p.slice(p.lastIndexOf('/') + 1))).toEqual([
+      'one.txt',
+    ]);
+    expect(await listTurnEnds(repo, 'other')).toEqual([]);
+  });
 
   it('refuses to overwrite an existing turn ref', async () => {
     await takeTurnSnapshot(repo, 's1', 1);

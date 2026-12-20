@@ -33,6 +33,7 @@ import type {
 import {
   initialAdapterState,
   itemsFromHistory,
+  turnEndsFromHistory,
   pruneSubAdapters,
   reduceSdkMessage,
   stopRunningCards,
@@ -63,6 +64,8 @@ export interface ProxyDeps {
   loadHistory(sessionId: string, cwd: string): Promise<SessionMessage[]>;
   /** Highest turn-<n> snapshot that already exists; new turns are numbered above it. */
   maxSnapshotTurn(): Promise<number>;
+  /** Turns with a turn-<n>-end snapshot and the paths each changed; rebuilds turn rows on reopen. */
+  historyTurnEnds?(): Promise<{ turn: number; paths: string[] }[]>;
   /** Snapshot before turn n. false: no snapshot (not a repo, too slow), so the turn cannot be undone. */
   snapshot(turn: number): Promise<boolean>;
   /** Snapshot at the end of turn n; the absolute paths the turn changed, or null when unknown. */
@@ -230,8 +233,15 @@ export class SessionProxy {
           await this.d.loadHistory(this.p.sessionId, this.p.cwd),
           this.p.cwd,
         );
+        let items = h.items;
+        try {
+          const ends = (await this.d.historyTurnEnds?.()) ?? [];
+          items = turnEndsFromHistory(items, ends);
+        } catch (e) {
+          console.warn('SessionProxy: rebuilding turn rows failed', e);
+        }
         const next = initialAdapterState(h.turn);
-        for (const it of h.items) next.items.set(it.id, it);
+        for (const it of items) next.items.set(it.id, it);
         next.cwd = this.p.cwd;
         this.adapter = next;
         historyTurn = h.turn;

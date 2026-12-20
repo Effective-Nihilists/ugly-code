@@ -57,6 +57,7 @@ function harness(
     resume?: boolean;
     history?: SessionMessage[] | (() => Promise<SessionMessage[]>);
     maxSnap?: number;
+    historyTurnEnds?: () => Promise<{ turn: number; paths: string[] }[]>;
     ctx?: () => Promise<unknown>;
   } = {},
 ) {
@@ -106,6 +107,7 @@ function harness(
         : (opts.history ?? []),
     ),
     maxSnapshotTurn: vi.fn(async () => opts.maxSnap ?? 0),
+    ...(opts.historyTurnEnds ? { historyTurnEnds: opts.historyTurnEnds } : {}),
     snapshot: vi.fn(async (t: number) => {
       const r = await opts.snapshot?.(t);
       order.push(`snapshot:${t}`);
@@ -774,6 +776,59 @@ describe('SessionProxy', () => {
     );
     await flush();
     expect(h.proxy.attach().usage.fiveHourPct).toBe(30);
+  });
+});
+
+describe('history turn rows', () => {
+  const rec = (type: 'user' | 'assistant', uuid: string, content: unknown) =>
+    ({
+      type,
+      uuid,
+      session_id: 's',
+      parent_tool_use_id: null,
+      parent_agent_id: null,
+      message: { role: type, content },
+    }) as unknown as SessionMessage;
+  const history = [
+    rec('user', 'h1', 'question'),
+    rec('assistant', 'h2', [{ type: 'text', text: 'All done. Extra.' }]),
+  ];
+
+  it('resume adds turn rows from historyTurnEnds and they appear in attach()', async () => {
+    const h = harness({
+      resume: true,
+      history,
+      historyTurnEnds: async () => [{ turn: 1, paths: ['/w/a.txt'] }],
+    });
+    await h.proxy.start();
+    expect(h.proxy.attach().items.map((i) => i.kind)).toEqual([
+      'user',
+      'assistant',
+      'turnEnd',
+    ]);
+    expect(h.proxy.attach().items[2]).toMatchObject({
+      id: 'turnEnd-1',
+      summary: 'All done. Extra.',
+      paths: ['/w/a.txt'],
+    });
+  });
+
+  it('a failing historyTurnEnds keeps history and warns', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const h = harness({
+      resume: true,
+      history,
+      historyTurnEnds: async () => {
+        throw new Error('git broke');
+      },
+    });
+    await h.proxy.start();
+    expect(h.proxy.attach().items.map((i) => i.kind)).toEqual([
+      'user',
+      'assistant',
+    ]);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 });
 

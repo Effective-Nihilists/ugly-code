@@ -275,6 +275,30 @@ export async function listTurnSnapshots(
   return turns.sort((a, b) => a - b);
 }
 
+/** Turns that have a turn-<n>-end ref, with the absolute paths each changed. */
+export async function listTurnEnds(
+  repo: string,
+  sessionId: string,
+): Promise<{ turn: number; paths: string[] }[]> {
+  if (!(await isGitRepo(repo))) return [];
+  const prefix = sessionPrefix(sessionId);
+  const r = await git(repo, ['for-each-ref', '--format=%(refname)', prefix]);
+  if (r.code !== 0) return [];
+  const turns: number[] = [];
+  for (const line of r.stdout.split('\n')) {
+    const m = /^turn-(\d+)-end$/.exec(line.slice(prefix.length));
+    if (line.startsWith(prefix) && m?.[1]) turns.push(Number(m[1]));
+  }
+  turns.sort((a, b) => a - b);
+  const out: { turn: number; paths: string[] }[] = [];
+  for (const turn of turns)
+    out.push({
+      turn,
+      paths: (await turnChangedPaths(repo, sessionId, turn)) ?? [],
+    });
+  return out;
+}
+
 async function diffBetween(
   repo: string,
   from: string,

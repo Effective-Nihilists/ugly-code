@@ -891,6 +891,46 @@ export function itemsFromHistory(
   return { items: [...s.items.values()], turn: s.turn };
 }
 
+/**
+ * A transcript has no result records, so reopened history has no turn rows. Adds a
+ * turnEnd row right after the last item of each turn in `ends` (turns that have a
+ * snapshot end ref); a turn with no items or with a row already is left alone.
+ */
+export function turnEndsFromHistory(
+  items: ChatItem[],
+  ends: { turn: number; paths: string[] }[],
+): ChatItem[] {
+  const lastIndex = new Map<number, number>();
+  const lastText = new Map<number, string>();
+  const hasRow = new Set<number>();
+  items.forEach((it, i) => {
+    if (it.kind === 'turnEnd') hasRow.add(it.turn);
+    else {
+      lastIndex.set(it.turn, i);
+      if (it.kind === 'assistant') lastText.set(it.turn, it.text);
+    }
+  });
+  const after = new Map<number, ChatItem>();
+  for (const e of ends) {
+    const at = lastIndex.get(e.turn);
+    if (at === undefined || hasRow.has(e.turn)) continue;
+    after.set(at, {
+      kind: 'turnEnd',
+      id: `turnEnd-${e.turn}`,
+      turn: e.turn,
+      summary: summarize(lastText.get(e.turn) ?? ''),
+      paths: e.paths,
+    });
+  }
+  const out: ChatItem[] = [];
+  items.forEach((it, i) => {
+    out.push(it);
+    const row = after.get(i);
+    if (row) out.push(row);
+  });
+  return out;
+}
+
 const historyRecord = z.object({
   type: z.string(),
   parent_tool_use_id: z.string().nullish(),

@@ -9,6 +9,7 @@ import {
   initialAdapterState,
   itemsFromHistory,
   pathsFromToolInput,
+  turnEndsFromHistory,
   reduceSdkMessage,
   type AdapterState,
 } from '../../../client/harness/claude/adapter';
@@ -953,5 +954,57 @@ describe('injected user records', () => {
       'check feedback',
     ]);
     expect(turn).toBe(1);
+  });
+});
+
+describe('turnEndsFromHistory', () => {
+  const u = (id: string, turn: number): ChatItem => ({
+    kind: 'user',
+    id,
+    turn,
+    text: 'q',
+  });
+  const a = (id: string, turn: number, text: string): ChatItem => ({
+    kind: 'assistant',
+    id,
+    turn,
+    text,
+  });
+
+  it("adds a row after the turn's last item with its summary", () => {
+    const items = [
+      u('u1', 1),
+      a('a1', 1, 'First. Second. Third.'),
+      u('u2', 2),
+      a('a2', 2, 'Other.'),
+    ];
+    const out = turnEndsFromHistory(items, [{ turn: 1, paths: ['/w/x'] }]);
+    expect(out.map((i) => i.id)).toEqual(['u1', 'a1', 'turnEnd-1', 'u2', 'a2']);
+    expect(out[2]).toEqual({
+      kind: 'turnEnd',
+      id: 'turnEnd-1',
+      turn: 1,
+      summary: 'First. Second.',
+      paths: ['/w/x'],
+    });
+  });
+
+  it('skips a turn with no items and a turn that already has a row', () => {
+    const items: ChatItem[] = [
+      u('u1', 1),
+      a('a1', 1, 'Done.'),
+      {
+        kind: 'turnEnd',
+        id: 'turnEnd-1',
+        turn: 1,
+        summary: 'Done.',
+        paths: [],
+      },
+    ];
+    const out = turnEndsFromHistory(items, [
+      { turn: 1, paths: ['/w/x'] },
+      { turn: 7, paths: [] },
+    ]);
+    expect(out).toEqual(items);
   });
 });

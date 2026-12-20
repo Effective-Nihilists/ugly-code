@@ -29,6 +29,7 @@ import {
 import { ViewerPingSchema } from '../../../shared/harness/remote';
 import {
   listRecoveries,
+  listTurnEnds,
   listTurnSnapshots,
   RefExistsError,
   restoreRecovery,
@@ -63,6 +64,7 @@ const deps: ProxyDeps = {
   loadHistory: (sessionId, cwd) => getSessionMessages(sessionId, { dir: cwd }),
   maxSnapshotTurn: async () =>
     Math.max(0, ...(await listTurnSnapshots(params.cwd, params.sessionId))),
+  historyTurnEnds: () => listTurnEnds(params.cwd, params.sessionId),
   snapshot: async (turn) => {
     try {
       return (
