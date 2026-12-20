@@ -568,6 +568,23 @@ describe('remote host: new session, Changes, Code and undo', () => {
     expect(h.calls).toEqual([]);
   });
 
+  it('repos drops phone paths outside the session before any git command', async () => {
+    const h = setup({ links: { '/w/link': '/etc/hosts' } });
+    await h.call({
+      method: 'repos',
+      sessionId: 's1',
+      payload: {
+        paths: ['/w/a.ts', '/etc', '/w/../x', '/w/link', '/w/src/b.ts'],
+      },
+    });
+    expect(lastReply(h)).toMatchObject({ ok: true });
+    expect(h.workspace.repos).toHaveBeenCalledTimes(1);
+    expect(h.workspace.repos).toHaveBeenCalledWith('/w', [
+      '/w/a.ts',
+      '/w/src/b.ts',
+    ]);
+  });
+
   it('a session this computer does not know is refused', async () => {
     const h = setup();
     await h.call({ method: 'turns', sessionId: 'other' });

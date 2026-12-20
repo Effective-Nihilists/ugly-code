@@ -358,7 +358,13 @@ export function createRemoteHost(o: {
       case 'repos': {
         const p = ReposPayloadSchema.safeParse(f.payload);
         if (!p.success) throw new Error('Bad repos request');
-        return ws.repos(cwd, p.data.paths);
+        // Only paths inside the session reach git: no command runs elsewhere, and
+        // no root comes back that diff or commit would refuse.
+        const real = await Promise.all(p.data.paths.map((x) => inside(x, cwd)));
+        return ws.repos(
+          cwd,
+          p.data.paths.filter((_, i) => real[i] !== null),
+        );
       }
       case 'commit': {
         const p = CommitPayloadSchema.safeParse(f.payload);
