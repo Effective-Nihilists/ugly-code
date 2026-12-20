@@ -4,7 +4,6 @@ import {
   createSdkMcpServer,
   tool,
   type McpSdkServerConfigWithInstance,
-  type SdkMcpToolDefinition,
 } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import {
@@ -255,13 +254,19 @@ const BLENDER_DESCRIPTION = [
 const QUOTE_DESCRIPTION =
   'Ask what a generated asset would cost, without generating it. Free, and needs no spending limit. exact false means an upper bound. Use it before proposing several paid assets.';
 
+/** A registered tool, as tests see it (any argument shape). */
+export interface AssetToolDefinition {
+  name: string;
+  handler: (args: never, extra: unknown) => Promise<CallToolResult>;
+}
+
 export function createAssetServer(ctx: AssetToolContext): {
   server: McpSdkServerConfigWithInstance;
   allowedTools: string[];
   /** Every registered tool's short name (blender_run included). */
   toolNames: string[];
   /** The tool definitions, for tests that call a handler directly. */
-  tools: SdkMcpToolDefinition[];
+  tools: AssetToolDefinition[];
 } {
   const imageArgs = z.object(ImageArgs);
   const editArgs = z.object(EditArgs);
