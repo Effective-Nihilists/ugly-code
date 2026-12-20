@@ -222,6 +222,58 @@ describe('generate_image', () => {
     ).toBe(5);
   });
 
+  it('Stop during imageGen records an estimated charge instead of releasing', async () => {
+    const ac = new AbortController();
+    const { ctx, budget } = await setup(async (op) => {
+      if (op !== 'imageGen') throw new Error('no quote');
+      ac.abort();
+      throw new DOMException('The operation was aborted', 'AbortError');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const out = await generateImage(ctx, args(), ac.signal);
+    warn.mockRestore();
+    expect(out.ok).toBe(false);
+    if (!out.ok) {
+      expect(out.message).toContain('may have been charged');
+      expect(out.message).not.toMatch(/\u2014/);
+    }
+    expect(budget.view().entries).toEqual([
+      expect.objectContaining({
+        kind: 'image',
+        costUsd: FIXED_PRICE_USD.image,
+        estimated: true,
+        ok: false,
+      }),
+    ]);
+    expect(budget.view().running).toEqual([]);
+  });
+
+  it('a turn stopped before imageGen was sent releases and sends nothing', async () => {
+    const ac = new AbortController();
+    const request = vi.fn(async (op: string) => {
+      if (op !== 'imageGen') throw new Error('no quote');
+      return { base64: '', mime: 'image/png' };
+    });
+    const { ctx, budget } = await setup(request);
+    // Stop lands between the reservation and the request.
+    ctx.progress = (m) => {
+      if (m === 'Generating the picture') ac.abort();
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const out = await generateImage(ctx, args(), ac.signal);
+    warn.mockRestore();
+    expect(out.ok).toBe(false);
+    expect(request).not.toHaveBeenCalledWith(
+      'imageGen',
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(budget.view().entries).toEqual([]);
+    expect(
+      budget.maxCostUsd({ ok: true, id: 'x', kind: 'image', priceUsd: 0 }),
+    ).toBe(5);
+  });
+
   it('bad response shape is an error, not a crash, and is recorded as charged', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { ctx, budget } = await setup(async () => ({

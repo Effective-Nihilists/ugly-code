@@ -131,6 +131,7 @@ export const AssetSpendEntrySchema = z.object({
   provider: z.string(),
   at: z.number(),
   ok: z.boolean(),
+  key: z.string().optional(),
 });
 
 export const AssetJobSchema = z.object({

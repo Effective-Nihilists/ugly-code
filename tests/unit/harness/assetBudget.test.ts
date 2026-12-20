@@ -332,4 +332,44 @@ describe('AssetBudget', () => {
     await b.markWritten('/x/y.png');
     expect(await readFile(path, 'utf8')).toBe(text);
   });
+
+  it('a keyed settle replaces the entry with the same key instead of adding one', async () => {
+    const { b } = await withCap('unlimited');
+    const r1 = (await b.reserve(req(0.6), sig())) as Reservation;
+    await b.settle(r1, {
+      costUsd: 0.6,
+      estimated: true,
+      ok: false,
+      provider: 'p',
+      key: 'meshy:abc',
+    });
+    const r2 = (await b.reserve(req(0.6), sig())) as Reservation;
+    await b.settle(r2, {
+      costUsd: 0.4,
+      estimated: false,
+      ok: true,
+      provider: 'p',
+      path: '/w/a.glb',
+      key: 'meshy:abc',
+    });
+    const v = b.view();
+    expect(v.entries).toHaveLength(1);
+    expect(v.entries[0]).toMatchObject({
+      costUsd: 0.4,
+      estimated: false,
+      ok: true,
+      key: 'meshy:abc',
+    });
+    expect(v.spentUsd).toBeCloseTo(0.4);
+    // A different key adds.
+    const r3 = (await b.reserve(req(0.6), sig())) as Reservation;
+    await b.settle(r3, {
+      costUsd: 0.6,
+      estimated: true,
+      ok: false,
+      provider: 'p',
+      key: 'meshy:def',
+    });
+    expect(b.view().entries).toHaveLength(2);
+  });
 });

@@ -273,21 +273,104 @@ describe('generate_3d_model', () => {
     expect(out).toEqual({ ok: true, quote: { usd: 0.1, exact: true } });
   });
 
-  it('an aborted round says nothing was recorded, not that nothing was charged', async () => {
+  it('a round cut by Stop records an estimated charge keyed on the Meshy ids', async () => {
     const ac = new AbortController();
+    let round = 0;
     const request = ops({
       meshQuote: quoteOp,
       meshyTextTo3d: () => {
+        round++;
+        if (round === 1)
+          return pending({ stage: 'refine', previewId: 'p1', refineId: 'r1' });
         ac.abort();
         throw new Error('aborted');
       },
     });
-    const { ctx } = await setup(request);
+    const { ctx, budget } = await setup(request);
     const out = await generateModel3d(ctx, args(), ac.signal, fast);
     if (out.ok) throw new Error('expected failure');
-    expect(out.message).toContain('Nothing was recorded');
     expect(out.message).toContain('may have been charged');
+    expect(out.message).toContain('previewId p1');
     expect(out.message).not.toContain('Nothing was charged');
+    expect(out.message).not.toMatch(/\u2014/);
+    expect(budget.view().entries).toEqual([
+      expect.objectContaining({
+        kind: 'model3d',
+        costUsd: 0.6,
+        estimated: true,
+        ok: false,
+        key: 'meshy:p1',
+      }),
+    ]);
+  });
+
+  it('a resume after an uncertain round replaces its estimate with the real charge', async () => {
+    const ac = new AbortController();
+    let round = 0;
+    const request = ops({
+      meshQuote: quoteOp,
+      meshyTextTo3d: () => {
+        round++;
+        if (round === 1) return pending({ stage: 'refine', previewId: 'p1' });
+        if (round === 2) {
+          ac.abort();
+          throw new Error('aborted');
+        }
+        return { ...DELIVERED, previewId: 'p1', refineId: 'r1', costUsd: 0.5 };
+      },
+    });
+    const { ctx, budget } = await setup(request);
+    await generateModel3d(ctx, args(), ac.signal, fast);
+    expect(budget.view().entries).toHaveLength(1);
+    const out = await generateModel3d(
+      ctx,
+      args({ previewId: 'p1', refineId: 'r1' }),
+      sig(),
+      fast,
+    );
+    expect(out.ok).toBe(true);
+    const v = budget.view();
+    expect(v.entries).toHaveLength(1);
+    expect(v.entries[0]).toMatchObject({
+      costUsd: 0.5,
+      estimated: false,
+      ok: true,
+      key: 'meshy:p1',
+    });
+    expect(v.spentUsd).toBeCloseTo(0.5);
+  });
+
+  it('resuming a delivery that was already recorded does not add a second entry', async () => {
+    const request = ops({
+      meshQuote: quoteOp,
+      meshyTextTo3d: () => ({ ...DELIVERED, previewId: 'p1', refineId: 'r1' }),
+    });
+    const { ctx, budget } = await setup(request);
+    await generateModel3d(ctx, args(), sig(), fast);
+    await generateModel3d(
+      ctx,
+      args({ previewId: 'p1', refineId: 'r1' }),
+      sig(),
+      fast,
+    );
+    expect(budget.view().entries).toHaveLength(1);
+    expect(budget.view().spentUsd).toBeCloseTo(0.6);
+  });
+
+  it('a request ugly.bot refused records nothing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const request = ops({
+      meshQuote: quoteOp,
+      meshyTextTo3d: () => {
+        throw new Error('Insufficient balance');
+      },
+    });
+    const { ctx, budget } = await setup(request);
+    const out = await generateModel3d(ctx, args(), sig(), fast);
+    warn.mockRestore();
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.message).toContain('Nothing was charged');
+    expect(budget.view().entries).toEqual([]);
   });
 
   it('every round pending keeps "Nothing was charged"', async () => {
@@ -400,6 +483,27 @@ describe('generate_3d_model from an image', () => {
     z
       .object(Model3dArgs)
       .parse({ path: 'models/ship.glb', image: 'art/ship.png', ...o });
+
+  it('an image task cut by Stop is keyed on its taskId', async () => {
+    const ac = new AbortController();
+    let round = 0;
+    const request = ops({
+      meshQuote: quoteOp,
+      meshyImageTo3d: () => {
+        round++;
+        if (round === 1) return pending({ taskId: 't9' });
+        ac.abort();
+        throw new Error('aborted');
+      },
+    });
+    const { ctx, budget } = await imageSetup(request);
+    const out = await generateModel3d(ctx, imgArgs(), ac.signal, fast);
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.message).toContain('taskId t9');
+    expect(budget.view().entries).toEqual([
+      expect.objectContaining({ estimated: true, key: 'meshy:t9' }),
+    ]);
+  });
 
   it('image-to-3D resumes on taskId', async () => {
     const seen: unknown[] = [];

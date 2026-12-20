@@ -173,19 +173,28 @@ export async function generateModel3d(
   const want = asGlb(a.path);
 
   return runJob(ctx, r, label, async (progress) => {
+    // A Meshy job is billed once whatever the number of calls: key its entry on the job's
+    // first id, so a resume replaces the entry instead of adding a second charge.
+    const jobKey = (): string | undefined => {
+      const id = fromImage ? taskId : previewId;
+      return id !== undefined ? `meshy:${id}` : undefined;
+    };
     const settleSpent = (
       costUsd: number,
       estimated: boolean,
       ok: boolean,
       p?: string,
-    ): Promise<void> =>
-      ctx.budget.settle(r, {
+    ): Promise<void> => {
+      const key = jobKey();
+      return ctx.budget.settle(r, {
         costUsd,
         estimated,
         ok,
         provider,
         ...(p !== undefined ? { path: p } : {}),
+        ...(key !== undefined ? { key } : {}),
       });
+    };
 
     // --- loop until delivered ---
     const pollMs = opts.pollMs ?? MODEL3D_POLL_MS;
@@ -194,7 +203,8 @@ export async function generateModel3d(
     let refineId = a.refineId;
     let taskId = a.taskId;
     let bad = 0;
-    // A round that threw may have been billed without us seeing the answer.
+    // A round cut off in flight (Stop, its timeout) or answered unreadably may have been the
+    // delivery, billed without us seeing it. A round ugly.bot answered with an error was not.
     let uncertain = false;
     let giveUp = '';
     let last = '';
@@ -244,7 +254,11 @@ export async function generateModel3d(
         last = res.stage ?? last;
         progress(`3D model: ${res.stage ?? 'working'}`, fraction(res.progress));
       } catch (e) {
-        uncertain = true;
+        if (
+          call.signal.aborted ||
+          (e instanceof AssetOpError && e.kind === 'shape')
+        )
+          uncertain = true;
         if (stopped()) continue;
         bad++;
         console.warn(`asset tools: ${op} failed`, e);
@@ -266,8 +280,10 @@ export async function generateModel3d(
       await sleep(pollMs, signal);
     }
     if (result === undefined) {
-      // Pending bills nothing: free the reservation, and hand back the ids to resume.
-      ctx.budget.release(r);
+      // Pending bills nothing: free the reservation, and hand back the ids to resume. A
+      // round that may have been the delivery is recorded at the quote, as an estimate.
+      if (uncertain) await settleSpent(q.usd, true, false);
+      else ctx.budget.release(r);
       const ids = (
         fromImage
           ? [taskId !== undefined ? `taskId ${taskId}` : undefined]
@@ -277,17 +293,18 @@ export async function generateModel3d(
             ]
       ).filter((x): x is string => x !== undefined);
       const none = uncertain
-        ? ' Nothing was recorded; a round in flight may have been charged.'
+        ? ` A round in flight may have been charged, so about ${formatUsd(q.usd)} is recorded as an estimate.`
         : ' Nothing was charged.';
       const resume =
         ids.length > 0
-          ? `${none} Meshy may still be working (${last === '' ? 'stage unknown' : last}); call generate_3d_model again with the same ${fromImage ? 'image' : 'prompt'} and ${ids.join(' and ')} to resume it (resuming with these ids will not charge again).`
+          ? `${none} Meshy may still be working (${last === '' ? 'stage unknown' : last}); call generate_3d_model again with the same ${fromImage ? 'image' : 'prompt'} and ${ids.join(' and ')} to resume it (resuming with these ids will not charge again${uncertain ? ', and its real charge replaces the estimate' : ''}).`
           : none;
       const base = fail(giveUp);
       return base.ok ? base : { ok: false, message: base.message + resume };
     }
 
     // --- delivered: from here the model was charged ---
+    if (fromImage) taskId = result.taskId;
     const costUsd = result.costUsd ?? q.usd;
     const estimated = result.costUsd === undefined;
     const { glbUrl } = result;

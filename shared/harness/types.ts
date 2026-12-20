@@ -103,6 +103,8 @@ export interface AssetSpendEntry {
   /** Epoch ms. */
   at: number;
   ok: boolean;
+  /** The provider's job (e.g. `meshy:<previewId>`): a later entry with the same key replaces this one. */
+  key?: string;
 }
 
 /** A paid call still running. */

@@ -179,10 +179,12 @@ export class AssetBudget {
       ok: boolean;
       provider: string;
       path?: string;
+      /** The provider's job id: an entry already recorded for it is replaced, not added to. */
+      key?: string;
     },
   ): Promise<void> {
     this.reserved.delete(r.id);
-    this.file.entries.push({
+    const entry = {
       id: r.id,
       kind: r.kind,
       ...(out.path !== undefined ? { path: out.path } : {}),
@@ -191,7 +193,14 @@ export class AssetBudget {
       provider: out.provider,
       at: this.d.now(),
       ok: out.ok,
-    });
+      ...(out.key !== undefined ? { key: out.key } : {}),
+    };
+    const same =
+      out.key === undefined
+        ? -1
+        : this.file.entries.findIndex((e) => e.key === out.key);
+    if (same === -1) this.file.entries.push(entry);
+    else this.file.entries.splice(same, 1, entry);
     this.changed();
     await this.persist();
   }

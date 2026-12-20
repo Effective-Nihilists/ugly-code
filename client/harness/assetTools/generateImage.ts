@@ -10,6 +10,7 @@ import {
   MEDIA_MISSING,
   sniffRaster,
 } from './mediaBin';
+import { formatUsd } from './prices';
 import { quoteImage } from './quote';
 import { uploadReferences } from './references';
 import { AssetOpError, callOp } from './uglybot';
@@ -201,6 +202,17 @@ export async function renderImage(
 
   return runJob(ctx, r, args.label, async (progress) => {
     progress('Generating the picture');
+    // Read through a call: the awaits below can change it after this first check.
+    const stopped = (): boolean => signal.aborted;
+    // Stopped before the request left: nothing reached ugly.bot.
+    if (stopped()) {
+      ctx.budget.release(r);
+      return {
+        ok: false,
+        message:
+          'Not generated: the turn was stopped before the picture was requested. Nothing was charged.',
+      };
+    }
     let result: z.infer<typeof ImageResultSchema>;
     try {
       result = await callOp(
@@ -225,7 +237,21 @@ export async function renderImage(
           true,
           "ugly.bot's response could not be read",
         );
-      // A rejected request: imageGen charges only for a delivered picture.
+      // Stopped while ugly.bot was working: the local wait ends, but ugly.bot still
+      // finishes the picture and bills it. Record the reserved price as an estimate.
+      if (stopped()) {
+        await ctx.budget.settle(r, {
+          costUsd: price,
+          estimated: true,
+          ok: false,
+          provider,
+        });
+        return {
+          ok: false,
+          message: `Not saved: the turn was stopped while the picture was being generated. It may have been charged, so about ${formatUsd(price)} is recorded as an estimate.`,
+        };
+      }
+      // ugly.bot answered with an error: imageGen charges only for a delivered picture.
       ctx.budget.release(r);
       return failed(e instanceof Error ? e.message : String(e));
     }
@@ -283,7 +309,7 @@ export async function renderImage(
     progress('Saving the picture', 0.9);
     // A turn Claude started by itself is snapshotted before any of its files change.
     await ctx.beforeWrite(signal);
-    if (signal.aborted)
+    if (stopped())
       return charged('the turn was stopped before it was saved');
     let path: string | undefined;
     // A name taken between the check and the write (a parallel call) moves to the next suffix.
