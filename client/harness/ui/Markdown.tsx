@@ -51,6 +51,7 @@ function MdImage({
   React.useEffect(() => {
     let alive = true;
     let made: string | null = null;
+    setUrl(null);
     void loadPreview(abs, 'image').then((r) => {
       if (r.type !== 'image') return;
       made = r.url;
