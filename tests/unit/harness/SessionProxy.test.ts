@@ -851,7 +851,6 @@ describe('history turn rows', () => {
     ]);
     expect(h.proxy.attach().items[2]).toMatchObject({
       id: 'turnEnd-1',
-      summary: 'All done. Extra.',
       paths: ['/w/a.txt'],
     });
   });

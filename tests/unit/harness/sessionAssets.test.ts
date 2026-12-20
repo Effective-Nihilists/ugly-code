@@ -147,7 +147,7 @@ describe('collectAssets', () => {
 
   it('turnEnd paths are included', () => {
     const items: ChatItem[] = [
-      { kind: 'turnEnd', id: 't', turn: 2, summary: '', paths: ['/repo/a.md'] },
+      { kind: 'turnEnd', id: 't', turn: 2, paths: ['/repo/a.md'] },
     ];
     expect(collectAssets(items, '', '/repo')[0]).toMatchObject({
       path: '/repo/a.md',

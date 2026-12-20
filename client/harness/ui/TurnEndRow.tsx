@@ -1,4 +1,4 @@
-// End-of-turn summary with Review (to the Changes view for that turn) and Undo.
+// End-of-turn row with Review (to the Changes view for that turn) and Undo.
 // The file count is the turn's own diff (turn-n to turn-n-end) once the proxy has it,
 // so files made by Bash count too.
 import React from 'react';
@@ -40,15 +40,14 @@ export function TurnEndRow({
         lineHeight: 1.5,
       }}
     >
-      <span style={{ flex: '999 1 240px', minWidth: 0 }}>
-        <b style={{ fontWeight: 600 }}>This turn in plain words:</b>{' '}
-        {item.summary}
-        {aiSummary !== undefined && aiSummary !== '' && (
-          <span data-id={`turn-ai-summary-${item.turn}`}>
-            {` · ${aiSummary}`}
-          </span>
-        )}
-      </span>
+      {aiSummary !== undefined && aiSummary !== '' && (
+        <span
+          data-id={`turn-ai-summary-${item.turn}`}
+          style={{ flex: '999 1 240px', minWidth: 0 }}
+        >
+          {aiSummary}
+        </span>
+      )}
       {n > 0 && onReview && (
         <Button
           data-id={`review-turn-${item.turn}`}

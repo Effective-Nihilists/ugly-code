@@ -176,7 +176,7 @@ export function Composer({
     <div
       data-id="composer"
       style={{
-        padding: `0 ${inset}px 28px`,
+        padding: `16px ${inset}px 28px`,
         maxWidth: 760,
         width: '100%',
         margin: '0 auto',
@@ -194,7 +194,7 @@ export function Composer({
             left: inset,
             right: inset,
             bottom: '100%',
-            marginBottom: -20,
+            marginBottom: -36,
             background: v('surface'),
             borderRadius: 16,
             boxShadow: 'var(--h-shadow)',

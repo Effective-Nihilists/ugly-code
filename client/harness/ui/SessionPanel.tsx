@@ -61,11 +61,18 @@ function PanelRow({
   row: SessionRow;
   current: boolean;
   unseen: boolean;
-  onOpen: () => void;
+  /** `newTab`: Cmd or Ctrl was held. */
+  onOpen: (newTab: boolean) => void;
 }): React.ReactElement {
   const mark = rowMark(row.status, unseen);
+  const mod = React.useRef(false);
   return (
-    <div className="h-prow">
+    <div
+      className="h-prow"
+      onClickCapture={(e) => {
+        mod.current = e.metaKey || e.ctrlKey;
+      }}
+    >
       <Pressable
         as="button"
         data-id={`panel-row-${row.sessionId}`}
@@ -73,7 +80,11 @@ function PanelRow({
           mark === null ? row.title : `${row.title}, ${MARK_LABEL[mark]}`
         }
         aria-current={current ? 'page' : undefined}
-        onPress={onOpen}
+        onPress={() => {
+          const newTab = mod.current;
+          mod.current = false;
+          onOpen(newTab);
+        }}
         activeOpacity={0.7}
       >
         <span style={{ flex: 1, minWidth: 0 }}>
@@ -127,7 +138,7 @@ export function SessionPanel({
 }: {
   currentId: string;
   favorites: ReadonlySet<string>;
-  onOpen: (row: SessionRow) => void;
+  onOpen: (row: SessionRow, newTab: boolean) => void;
   onCollapse: () => void;
 }): React.ReactElement {
   const { rawRows, live, model, error } = useSessionList();
@@ -270,8 +281,8 @@ export function SessionPanel({
                 row={r}
                 current={r.sessionId === currentId}
                 unseen={unseen.has(r.sessionId)}
-                onOpen={() => {
-                  onOpen(r);
+                onOpen={(newTab) => {
+                  onOpen(r, newTab);
                 }}
               />
             ))}

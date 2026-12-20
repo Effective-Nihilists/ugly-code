@@ -27,6 +27,7 @@ import { useSessionList } from './useSessionList';
 import { useHeldOrder, useHold } from './heldOrder';
 import { useFavorites } from './useFavorites';
 import { useMediaTools } from './useMediaTools';
+import { openSessionInNewTab } from './sessionUrl';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
 // Fixed widths for the trailing star and "..." cells, shared by the header row so
@@ -302,7 +303,12 @@ export default function HarnessHome(): React.ReactElement {
   const favRows = useHeldOrder(groups.favorites, held, `fav${listKey}`);
   const restRows = useHeldOrder(groups.rest, held, `rest${listKey}`);
 
-  const openSession = (r: SessionRow): void => {
+  const rowMod = React.useRef(false);
+  const openSession = (r: SessionRow, newTab = false): void => {
+    if (newTab) {
+      openSessionInNewTab(r.sessionId, r.cwd, r.harness);
+      return;
+    }
     router.push('s/:sessionId', {
       sessionId: r.sessionId,
       cwd: r.cwd,
@@ -384,6 +390,9 @@ export default function HarnessHome(): React.ReactElement {
       role="row"
       className="h-row"
       data-id={`session-row-${r.sessionId}`}
+      onClickCapture={(e) => {
+        rowMod.current = e.metaKey || e.ctrlKey;
+      }}
       style={{
         display: 'flex',
         alignItems: 'center',
@@ -396,7 +405,9 @@ export default function HarnessHome(): React.ReactElement {
         data-id={`open-${r.sessionId}`}
         aria-label={`Open ${r.title}`}
         onPress={() => {
-          openSession(r);
+          const newTab = rowMod.current;
+          rowMod.current = false;
+          openSession(r, newTab);
         }}
         style={{
           flex: 1,

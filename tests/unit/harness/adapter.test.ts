@@ -302,32 +302,11 @@ describe('reduceSdkMessage', () => {
       kind: 'turnEnd',
       id: 'turnEnd-1',
       turn: 1,
-      summary: 'Fixed it. Tests pass.',
       costUsd: 0.42,
       paths: ['/proj/src/a.ts', '/abs/b.ts'],
     });
   });
 
-  it('turnEnd summary is capped at 240 chars', () => {
-    const { events } = run([
-      sdk({
-        type: 'user',
-        parent_tool_use_id: null,
-        message: { role: 'user', content: 'x' },
-      }),
-      sdk({
-        type: 'assistant',
-        parent_tool_use_id: null,
-        message: {
-          role: 'assistant',
-          content: [{ type: 'text', text: 'a'.repeat(500) }],
-        },
-      }),
-      sdk({ type: 'result', subtype: 'success', total_cost_usd: 0 }),
-    ]);
-    const end = itemsOf(events).at(-1);
-    expect(end?.kind === 'turnEnd' && end.summary.length).toBe(240);
-  });
 
   it('rate_limit_event five_hour maps to fiveHourPct; seven_day to weekPct', () => {
     const rl = (
@@ -510,7 +489,6 @@ describe('expected items for a hand-written sequence', () => {
         kind: 'turnEnd',
         id: 'turnEnd-1',
         turn: 1,
-        summary: 'On it. Editing now.',
         costUsd: 0.1,
         paths: ['/r/x.ts'],
       },
@@ -1033,7 +1011,7 @@ describe('turnEndsFromHistory', () => {
     text,
   });
 
-  it("adds a row after the turn's last item with its summary", () => {
+  it("adds a row after the turn's last item", () => {
     const items = [
       u('u1', 1),
       a('a1', 1, 'First. Second. Third.'),
@@ -1046,7 +1024,6 @@ describe('turnEndsFromHistory', () => {
       kind: 'turnEnd',
       id: 'turnEnd-1',
       turn: 1,
-      summary: 'First. Second.',
       paths: ['/w/x'],
     });
   });
@@ -1059,7 +1036,6 @@ describe('turnEndsFromHistory', () => {
         kind: 'turnEnd',
         id: 'turnEnd-1',
         turn: 1,
-        summary: 'Done.',
         paths: [],
       },
     ];

@@ -30,6 +30,7 @@ import { openUndoConfirm, prefillRestored } from './undoFlow';
 import { useFavorites } from './useFavorites';
 import { useMediaTools } from './useMediaTools';
 import { SessionPanel } from './SessionPanel';
+import { openSessionInNewTab } from './sessionUrl';
 import { sessionRunningAgents, shownSubagent } from './subagentModel';
 import { SubagentView } from './SubagentView';
 import {
@@ -191,7 +192,11 @@ function Frame({
             currentId={sessionId ?? ''}
             favorites={favorites.ids}
             onCollapse={togglePanel}
-            onOpen={(r) => {
+            onOpen={(r, newTab) => {
+              if (newTab) {
+                openSessionInNewTab(r.sessionId, r.cwd, r.harness);
+                return;
+              }
               if (r.sessionId === sessionId) return;
               router.replace('s/:sessionId', {
                 sessionId: r.sessionId,

@@ -82,7 +82,6 @@ export const ChatItemSchema = z.discriminatedUnion('kind', [
     kind: z.literal('turnEnd'),
     id: z.string(),
     turn: z.number(),
-    summary: z.string(),
     costUsd: z.number().optional(),
     paths: z.array(z.string()),
     undoable: z.boolean().optional(),

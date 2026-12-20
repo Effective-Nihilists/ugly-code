@@ -52,7 +52,6 @@ export type ChatItem =
       kind: 'turnEnd';
       id: string;
       turn: number;
-      summary: string;
       costUsd?: number;
       /** Files the turn changed: from the turn's snapshots when known, else from write/edit tools. */
       paths: string[];

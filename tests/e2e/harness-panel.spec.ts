@@ -369,6 +369,28 @@ test('switching sessions from the panel keeps the tab, and the keyboard moves th
   );
 });
 
+test('Cmd or Ctrl click on a panel row opens the session in a new tab', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await installScriptedNative(page);
+  await open(page, 'cur-1', '/w/overhaul');
+  await expect(page.locator('[data-id="assistant-a-cur-1"]')).toBeVisible();
+
+  const popup = context.waitForEvent('page');
+  await page
+    .locator('[data-id="panel-row-work-3"]')
+    .click({ modifiers: ['ControlOrMeta'] });
+  const tab = await popup;
+  await expect(tab).toHaveURL(/\/s\/work-3\?cwd=%2Fw%2Fall-mine-sky/);
+  // The current tab stays on its own session.
+  await expect(page.locator('[data-id="panel-row-cur-1"]')).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+});
+
 test('a finished session you have not opened shows New until you open it', async ({
   page,
 }) => {

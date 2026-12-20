@@ -61,7 +61,6 @@ const RESULT_TEXT_CAP = 2000;
 const PROMPT_CAP = 4000;
 const ACTIVITY_CAP = 160;
 const AGENT_TOOLS = new Set(['Agent', 'Task']);
-const SUMMARY_CAP = 240;
 
 // ---------- schemas ----------
 
@@ -246,14 +245,6 @@ function assetResultPaths(
 function pct(u: number): number {
   const v = u <= 1 ? u * 100 : u;
   return Math.round(v * 100) / 100;
-}
-
-function summarize(text: string): string {
-  const sentences = text
-    .trim()
-    .split(/(?<=[.!?])\s+/)
-    .slice(0, 2);
-  return sentences.join(' ').slice(0, SUMMARY_CAP);
 }
 
 interface Out {
@@ -650,18 +641,15 @@ function onStream(s: AdapterState, raw: unknown): Out {
 function onResult(s: AdapterState, raw: unknown): Out {
   const p = resultMsg.safeParse(raw);
   const costUsd = p.success ? p.data.total_cost_usd : undefined;
-  let lastText = '';
   const paths = new Set<string>();
   for (const it of s.items.values()) {
     if (it.turn !== s.turn) continue;
-    if (it.kind === 'assistant') lastText = it.text;
     if (it.kind === 'tool') for (const x of it.paths) paths.add(x);
   }
   const end: ChatItem = {
     kind: 'turnEnd',
     id: `turnEnd-${s.turn}`,
     turn: s.turn,
-    summary: summarize(lastText),
     ...(costUsd !== undefined ? { costUsd } : {}),
     paths: [...paths],
   };
@@ -952,14 +940,10 @@ export function turnEndsFromHistory(
   ends: { turn: number; paths: string[] }[],
 ): ChatItem[] {
   const lastIndex = new Map<number, number>();
-  const lastText = new Map<number, string>();
   const hasRow = new Set<number>();
   items.forEach((it, i) => {
     if (it.kind === 'turnEnd') hasRow.add(it.turn);
-    else {
-      lastIndex.set(it.turn, i);
-      if (it.kind === 'assistant') lastText.set(it.turn, it.text);
-    }
+    else lastIndex.set(it.turn, i);
   });
   const after = new Map<number, ChatItem>();
   for (const e of ends) {
@@ -969,7 +953,6 @@ export function turnEndsFromHistory(
       kind: 'turnEnd',
       id: `turnEnd-${e.turn}`,
       turn: e.turn,
-      summary: summarize(lastText.get(e.turn) ?? ''),
       paths: e.paths,
     });
   }

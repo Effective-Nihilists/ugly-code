@@ -67,9 +67,8 @@ const turnEnd: ChatItem = {
   kind: 'turnEnd',
   id: 'turnEnd-1',
   turn: 1,
-  summary: 'Did things',
   paths: [],
-} as ChatItem;
+};
 const reply = (text: string): ChatItem => ({
   kind: 'assistant',
   id: 'a1',
