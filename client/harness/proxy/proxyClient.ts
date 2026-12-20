@@ -349,14 +349,19 @@ export function applyProxyEvent(
       return { ...s, warning: e.text };
     case 'usage':
       return { ...s, usage: { ...s.usage, ...e.usage } };
-    case 'meta':
-      return {
+    case 'meta': {
+      const next: ProxySnapshot = {
         ...s,
         slashCommands: e.slashCommands,
         // A pick that went back to the default may not know its name yet ('').
         model: e.choice !== undefined ? e.model : e.model || s.model,
         ...(e.choice !== undefined ? { choice: e.choice } : {}),
+        ...(e.cliVersion !== undefined ? { cliVersion: e.cliVersion } : {}),
       };
+      if (e.modelPending === null) delete next.modelPending;
+      else if (e.modelPending !== undefined) next.modelPending = e.modelPending;
+      return next;
+    }
     case 'subItems': {
       // A sub-agent's own messages are for its history view; only the cards of agents it
       // started matter here (the header's running count).

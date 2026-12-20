@@ -53,6 +53,25 @@ beforeEach(() => {
 });
 
 describe('applyProxyEvent', () => {
+  it('keeps, replaces and clears the not-applied model note from meta', () => {
+    let s = snap();
+    s = applyProxyEvent(s, {
+      type: 'meta',
+      slashCommands: [],
+      model: 'claude-opus-4-7',
+      modelPending: 'Restart the session to use it.',
+    });
+    expect(s.modelPending).toBe('Restart the session to use it.');
+    s = applyProxyEvent(s, { type: 'meta', slashCommands: [], model: 'x' });
+    expect(s.modelPending).toBe('Restart the session to use it.');
+    s = applyProxyEvent(s, {
+      type: 'meta',
+      slashCommands: [],
+      model: 'claude-opus-5-5',
+      modelPending: null,
+    });
+    expect(s.modelPending).toBeUndefined();
+  });
   it('upserts items by id keeping order', () => {
     let s = snap();
     s = applyProxyEvent(s, {

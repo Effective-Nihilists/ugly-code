@@ -195,6 +195,8 @@ export const ProxySnapshotSchema = z.object({
   warning: z.string().optional(),
   nestedAgents: z.array(SubagentItemSchema).optional(),
   choice: SessionChoiceSchema.optional(),
+  modelPending: z.string().optional(),
+  cliVersion: z.string().optional(),
 });
 
 export const ProxyEventSchema = z.discriminatedUnion('type', [
@@ -217,6 +219,8 @@ export const ProxyEventSchema = z.discriminatedUnion('type', [
     slashCommands: z.array(z.string()),
     model: z.string(),
     choice: SessionChoiceSchema.optional(),
+    modelPending: z.string().nullable().optional(),
+    cliVersion: z.string().optional(),
   }),
   z.object({
     type: z.literal('subItems'),

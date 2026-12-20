@@ -75,6 +75,7 @@ const initMsg = z.object({
   model: z.string().catch(''),
   slash_commands: z.array(z.string()).catch([]),
   cwd: z.string().optional().catch(undefined),
+  claude_code_version: z.string().optional().catch(undefined),
 });
 
 const textBlock = z.object({ type: z.literal('text'), text: z.string() });
@@ -767,6 +768,9 @@ function onSystem(s: AdapterState, raw: unknown): Out {
         type: 'meta',
         slashCommands: p.data.slash_commands,
         model: p.data.model,
+        ...(p.data.claude_code_version !== undefined
+          ? { cliVersion: p.data.claude_code_version }
+          : {}),
       },
     ],
   };

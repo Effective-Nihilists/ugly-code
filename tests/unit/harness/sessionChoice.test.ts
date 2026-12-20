@@ -3,6 +3,8 @@ import {
   choiceSuffix,
   fitChoice,
   flagSettings,
+  modelPendingNote,
+  pickerModel,
   resolveChoice,
   startOptions,
 } from '../../../shared/harness/sessionChoice';
@@ -143,5 +145,105 @@ describe('choice store', () => {
   it('refuses an id that is not a session id', async () => {
     const fs = memFs();
     await expect(saveChoice(fs, HOME, '../x', {})).rejects.toThrow();
+  });
+});
+
+describe('modelPendingNote (the pick vs the model the CLI reports)', () => {
+  const old = [
+    {
+      value: 'default',
+      displayName: 'Default',
+      resolvedModel: 'claude-opus-4-7',
+      effortLevels: [],
+    },
+    { value: 'haiku', displayName: 'Haiku', effortLevels: [] },
+  ];
+  it('says the running CLI lacks the picked model, and that a restart applies it', () => {
+    expect(
+      modelPendingNote(
+        { model: 'claude-opus-5-5' },
+        'claude-opus-4-7',
+        '2.1.119',
+        old,
+      ),
+    ).toBe(
+      "This session runs Claude Code 2.1.119, which doesn't have Opus 5.5. Restart the session to use it.",
+    );
+  });
+  it('says the pick was not applied when the CLI offers it but runs another', () => {
+    expect(
+      modelPendingNote({ model: 'opus' }, 'claude-opus-4-7', '2.1.353', [
+        {
+          value: 'opus',
+          displayName: 'Opus',
+          resolvedModel: 'claude-opus-5-5',
+          effortLevels: [],
+        },
+      ]),
+    ).toBe(
+      'This session still runs claude-opus-4-7, not Opus. Restart the session to use it.',
+    );
+  });
+  it('is null when the CLI runs the pick, by id, variant or alias', () => {
+    expect(
+      modelPendingNote(
+        { model: 'claude-opus-5-5' },
+        'claude-opus-5-5',
+        '2',
+        [],
+      ),
+    ).toBeNull();
+    expect(
+      modelPendingNote(
+        { model: 'claude-opus-5-5' },
+        'claude-opus-5-5[1m]',
+        '2',
+        [],
+      ),
+    ).toBeNull();
+    expect(
+      modelPendingNote({ model: 'opus' }, 'claude-opus-5-5', '2', [
+        {
+          value: 'opus',
+          displayName: 'Opus',
+          resolvedModel: 'claude-opus-5-5',
+          effortLevels: [],
+        },
+      ]),
+    ).toBeNull();
+  });
+  it('is null with no pick or before the CLI reports a model', () => {
+    expect(modelPendingNote({}, 'claude-opus-4-7', '2', old)).toBeNull();
+    expect(
+      modelPendingNote({ model: 'claude-opus-5-5' }, '', '2', old),
+    ).toBeNull();
+  });
+});
+
+describe('pickerModel (the row the picker marks)', () => {
+  const opts = [
+    {
+      value: 'default',
+      displayName: 'Default',
+      resolvedModel: 'claude-opus-4-7',
+      effortLevels: [],
+    },
+    {
+      value: 'haiku',
+      displayName: 'Haiku',
+      resolvedModel: 'claude-haiku-4-5',
+      effortLevels: [],
+    },
+  ];
+  it('marks the model the CLI runs while the pick is not applied', () => {
+    expect(
+      pickerModel({ model: 'claude-opus-5-5' }, 'claude-opus-4-7', true, opts),
+    ).toBe('default');
+  });
+  it('marks the pick when it is applied', () => {
+    expect(
+      pickerModel({ model: 'haiku' }, 'claude-haiku-4-5', false, opts),
+    ).toBe('haiku');
+    expect(pickerModel({}, 'claude-opus-4-7', false, opts)).toBe('default');
   });
 });

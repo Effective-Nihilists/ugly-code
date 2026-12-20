@@ -1926,6 +1926,61 @@ describe('SessionProxy choices', () => {
 });
 
 describe('SessionProxy model, effort and ultracode', () => {
+  const init = (model: string, v = '2.1.119') =>
+    sdk({
+      type: 'system',
+      subtype: 'init',
+      model,
+      claude_code_version: v,
+      slash_commands: [],
+      cwd: '/w',
+    });
+  it('shows the model the CLI reports and the stored pick as not applied', async () => {
+    const h = harness({ resume: true, choice: { model: 'claude-sonnet-5-5' } });
+    await h.proxy.start();
+    h.feed(init('claude-opus-4-7'));
+    await flush();
+    const a = h.proxy.attach();
+    expect(a.model).toBe('claude-opus-4-7');
+    expect(a.modelPending).toBe(
+      "This session runs Claude Code 2.1.119, which doesn't have Sonnet 5.5. Restart the session to use it.",
+    );
+    expect(
+      h.events.some(
+        (e) => e.type === 'meta' && e.modelPending === a.modelPending,
+      ),
+    ).toBe(true);
+  });
+  it('has nothing pending when the CLI runs the pick', async () => {
+    const h = harness({ choice: { model: 'claude-opus-5-5' } });
+    await h.proxy.start();
+    h.feed(init('claude-opus-5-5', '2.1.353'));
+    await flush();
+    expect(h.proxy.attach().modelPending).toBeUndefined();
+  });
+  it('a pick the CLI accepts clears what was pending', async () => {
+    const h = harness({ choice: { model: 'claude-sonnet-5-5' } });
+    await h.proxy.start();
+    h.feed(init('claude-opus-4-7'));
+    await flush();
+    await h.proxy.setChoice({ model: 'haiku' });
+    expect(h.proxy.attach().modelPending).toBeUndefined();
+    expect(h.proxy.attach().model).toBe('haiku');
+  });
+  it('a model change the CLI refuses is not stored and is said', async () => {
+    const h = harness({ choice: { model: 'claude-opus-4-7' } });
+    await h.proxy.start();
+    (h.query.setModel as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error('model not available'),
+    );
+    await expect(
+      h.proxy.setChoice({ model: 'claude-opus-5-5' }),
+    ).rejects.toThrow('model not available');
+    expect(h.proxy.attach().choice).toEqual({ model: 'claude-opus-4-7' });
+    expect(h.deps.saveChoice).not.toHaveBeenCalledWith({
+      model: 'claude-opus-5-5',
+    });
+  });
   it('starts (or resumes) with the stored pick', async () => {
     const h = harness({
       resume: true,

@@ -89,3 +89,60 @@ export function choiceSuffix(c: SessionChoice | undefined): string[] {
     ...(c.ultracode === true ? ['Ultracode'] : []),
   ];
 }
+
+/** "claude-opus-5-5" -> "Opus 5.5"; other names as they are. */
+export function modelName(model: string): string {
+  const m = /^claude-([a-z]+)-(\d+)-(\d+)(?:$|[^\d])/.exec(model);
+  if (!m) return model;
+  return `${m[1].charAt(0).toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}`;
+}
+
+/**
+ * Why the session does not run the picked model, in plain words; null when it
+ * does (or nothing is picked, or the CLI has not said what it runs yet).
+ * `reported` is the model the CLI itself reports (its init message or a
+ * successful setModel), the truth the chip shows; `options` its supportedModels.
+ */
+export function modelPendingNote(
+  c: SessionChoice,
+  reported: string,
+  cliVersion: string | undefined,
+  options: readonly ModelOption[],
+): string | null {
+  const want = c.model;
+  if (want === undefined || reported === '') return null;
+  const option = options.find(
+    (o) => o.value === want || o.resolvedModel === want,
+  );
+  const runs = (id: string): boolean =>
+    reported === id || reported.startsWith(`${id}[`);
+  if (runs(want)) return null;
+  if (option?.resolvedModel !== undefined && runs(option.resolvedModel))
+    return null;
+  if (option === undefined)
+    return `This session runs Claude Code${cliVersion !== undefined ? ` ${cliVersion}` : ''}, which doesn't have ${modelName(want)}. Restart the session to use it.`;
+  return `This session still runs ${reported}, not ${option.displayName}. Restart the session to use it.`;
+}
+
+/**
+ * The picker row to mark: the pick's row (unset: Claude Code's default), but
+ * while the pick is not applied, the row of the model the CLI actually runs, so
+ * the picker and the composer chip tell the same truth.
+ */
+export function pickerModel(
+  c: SessionChoice,
+  reported: string,
+  pending: boolean,
+  options: readonly ModelOption[],
+): string {
+  const rowFor = (id: string): string =>
+    options.find(
+      (o) =>
+        o.value === id ||
+        (o.resolvedModel !== undefined &&
+          (id === o.resolvedModel || id.startsWith(`${o.resolvedModel}[`))),
+    )?.value ?? id;
+  if (pending && reported !== '') return rowFor(reported);
+  if (c.model === undefined) return 'default';
+  return rowFor(c.model);
+}

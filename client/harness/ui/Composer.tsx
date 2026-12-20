@@ -306,9 +306,12 @@ export function Composer({
           }}
         >
           {(() => {
+            // The model the CLI reports it runs; a pick it did not take is
+            // flagged here and explained in the picker.
             const label = [
               snap.model !== '' ? snap.model : 'Default model',
               ...choiceSuffix(snap.choice),
+              ...(snap.modelPending !== undefined ? ['pick not applied'] : []),
             ].join(' · ');
             const chip = {
               padding: '6px 12px',
@@ -326,6 +329,13 @@ export function Composer({
                     <ModelPicker
                       handle={handle}
                       choice={snap.choice ?? {}}
+                      model={snap.model}
+                      {...(snap.modelPending !== undefined
+                        ? { modelPending: snap.modelPending }
+                        : {})}
+                      {...(snap.cliVersion !== undefined
+                        ? { cliVersion: snap.cliVersion }
+                        : {})}
                       onClose={() => {
                         pop.hide();
                       }}

@@ -8,6 +8,7 @@ import { Modal, Pressable } from 'ugly-app/client';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import {
   fitChoice,
+  pickerModel,
   type EffortLevel,
   type ModelOption,
   type SessionChoice,
@@ -16,18 +17,6 @@ import { claudeCliInfoCached } from '../../studio/agent/claudeCliDetect';
 import { SANS, themeVars, useHarnessMode, v } from './theme';
 
 const DEFAULT = 'default';
-
-/** The row a pick shows as selected: its model, or Claude Code's default. */
-export function selectedValue(
-  c: SessionChoice,
-  options: ModelOption[],
-): string {
-  if (c.model === undefined) return DEFAULT;
-  const hit = options.find(
-    (o) => o.value === c.model || o.resolvedModel === c.model,
-  );
-  return hit?.value ?? c.model;
-}
 
 /** The pick after choosing a model row: the default row clears the model. */
 export function withModel(
@@ -73,15 +62,27 @@ function Chip({
 export function ModelPicker({
   handle,
   choice,
+  model,
+  modelPending,
+  cliVersion,
   onClose,
 }: {
   handle: ProxyHandle;
   choice: SessionChoice;
+  /** The model the CLI reports it runs ('' before it says). */
+  model: string;
+  /** Why the picked model is not the running one (unset when it is). */
+  modelPending?: string;
+  /** The Claude Code version the session runs. */
+  cliVersion?: string;
   onClose: () => void;
 }): React.ReactElement {
   const mode = useHarnessMode();
   const [options, setOptions] = React.useState<ModelOption[] | null>(null);
   const [current, setCurrent] = React.useState<SessionChoice>(choice);
+  const [pending, setPending] = React.useState<string | undefined>(
+    modelPending,
+  );
   const [note, setNote] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
 
@@ -108,6 +109,8 @@ export function ModelPicker({
     handle
       .setChoice(next)
       .then((r) => {
+        // The CLI took a new model: it runs the pick now.
+        if (r.choice.model !== current.model) setPending(undefined);
         setCurrent(r.choice);
         if (r.refused !== undefined) setNote(r.refused);
       })
@@ -119,10 +122,13 @@ export function ModelPicker({
       });
   };
 
-  const selected = options ? selectedValue(current, options) : null;
+  const selected = options
+    ? pickerModel(current, model, pending !== undefined, options)
+    : null;
   const option = options?.find((o) => o.value === selected);
   const levels: EffortLevel[] = option?.effortLevels ?? [];
-  const cli = claudeCliInfoCached();
+  // The version this session runs, else the one new sessions would start.
+  const version = cliVersion ?? claudeCliInfoCached()?.version;
 
   return (
     <Modal title="Model" onClose={onClose} width={380} data-id="model-picker">
@@ -257,6 +263,14 @@ export function ModelPicker({
             </span>
           </Pressable>
         )}
+        {pending !== undefined && (
+          <div
+            data-id="model-picker-pending"
+            style={{ fontSize: 13, color: v('muted'), lineHeight: 1.4 }}
+          >
+            {pending}
+          </div>
+        )}
         {note !== null && (
           <div
             data-id="model-picker-note"
@@ -267,7 +281,7 @@ export function ModelPicker({
         )}
         <div style={{ fontSize: 12, color: v('muted') }}>
           Kept for this session and used for new ones.
-          {cli !== null ? ` Claude Code ${cli.version}.` : ''}
+          {version !== undefined ? ` Claude Code ${version}.` : ''}
         </div>
       </div>
     </Modal>

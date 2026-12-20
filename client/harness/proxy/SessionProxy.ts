@@ -42,6 +42,7 @@ import {
 import {
   EffortLevelSchema,
   flagSettings,
+  modelPendingNote,
   startOptions,
   type ModelOption,
   type SessionChoice,
@@ -259,6 +260,11 @@ export class SessionProxy {
   /** Last time any view said it was visible and focused. */
   private lastLookedAt: number | undefined;
 
+  /** Why the picked model is not the running one; unset when it is (modelPendingNote). */
+  private modelPending: string | undefined;
+  /** The Claude Code version this session runs, from its init message. */
+  private cliVersion: string | undefined;
+
   constructor(
     private readonly p: ProxyParams,
     private readonly d: ProxyDeps,
@@ -373,6 +379,10 @@ export class SessionProxy {
       ...(this.warning !== undefined ? { warning: this.warning } : {}),
       ...(nested.length ? { nestedAgents: structuredClone(nested) } : {}),
       choice: { ...this.choice },
+      ...(this.modelPending !== undefined
+        ? { modelPending: this.modelPending }
+        : {}),
+      ...(this.cliVersion !== undefined ? { cliVersion: this.cliVersion } : {}),
     };
   }
 
@@ -645,7 +655,11 @@ export class SessionProxy {
     let failure: Error | undefined;
     const q = this.query;
     try {
-      if (q && next.model !== prev.model) await q.setModel(next.model);
+      if (q && next.model !== prev.model) {
+        await q.setModel(next.model);
+        // The CLI took it: it runs the pick now, so nothing is pending.
+        this.modelPending = undefined;
+      }
       applied = withField(applied, 'model', next.model);
       const flagsChange =
         next.effort !== prev.effort ||
@@ -699,6 +713,7 @@ export class SessionProxy {
       slashCommands: this.slashCommands,
       model: this.model,
       choice: { ...applied },
+      modelPending: this.modelPending ?? null,
     });
     try {
       await this.d.saveChoice?.(applied);
@@ -1065,8 +1080,35 @@ export class SessionProxy {
     else if (e.type === 'meta') {
       this.slashCommands = e.slashCommands;
       if (e.model) this.model = e.model;
+      if (e.cliVersion !== undefined) this.cliVersion = e.cliVersion;
     }
     this.d.emit(e);
+    // The CLI said which model it runs: does the pick match it?
+    if (e.type === 'meta' && e.model) void this.checkModelPending();
+  }
+
+  /** Compare the pick with the model the CLI reports; say so when it differs. */
+  private async checkModelPending(): Promise<void> {
+    const reported = this.model;
+    const options = await this.models().catch(() => []);
+    if (reported !== this.model) return; // a newer report or pick took over
+    const note =
+      modelPendingNote(this.choice, reported, this.cliVersion, options) ??
+      undefined;
+    if (note === this.modelPending) return;
+    this.modelPending = note;
+    if (note !== undefined)
+      console.warn('[SessionProxy] model pick not applied', {
+        picked: this.choice.model,
+        running: reported,
+        cliVersion: this.cliVersion,
+      });
+    this.d.emit({
+      type: 'meta',
+      slashCommands: this.slashCommands,
+      model: this.model,
+      modelPending: note ?? null,
+    });
   }
 
   private reduce(msg: SDKMessage): void {
