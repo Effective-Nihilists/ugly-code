@@ -210,15 +210,17 @@ test.describe('Mobile landing page', () => {
   }) => {
     await page.setViewportSize(PHONE);
     await page.goto('/'); // non-native browser → landing page
-    await expect(
-      page.getByText('Three layers.', { exact: false }).first(),
-    ).toBeVisible();
+    // The redesigned landing dropped the "Three layers." copy; wait on its
+    // hero heading instead.
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     const overflow = await page.evaluate(
       () =>
         document.documentElement.scrollWidth -
         document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(1);
+    // ...and nothing is clipped by the page's own scroller either.
+    expect(await offscreenElements(page)).toEqual([]);
   });
 
   test('nav bar respects the top safe-area inset (simulated notch)', async ({
@@ -227,9 +229,9 @@ test.describe('Mobile landing page', () => {
     const TOP = 44;
     await page.setViewportSize(PHONE);
     await page.goto('/');
-    await expect(
-      page.getByText('Three layers.', { exact: false }).first(),
-    ).toBeVisible();
+    // The redesigned landing dropped the "Three layers." copy; wait on its
+    // hero heading instead.
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await page.addStyleTag({
       content: `:root { --safe-area-inset-top: ${TOP}px; }`,
     });

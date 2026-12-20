@@ -220,7 +220,7 @@ export default function StudioLandingPage(): React.ReactElement {
       }}
     >
       <ScrollView showScrollArrow>
-        <NavBar />
+        <NavBar isDesktop={isDesktop} />
         <HeroInstall
           isDesktop={isDesktop}
           release={release}
@@ -299,7 +299,7 @@ function MacArchToggle({
 // NAV BAR
 // ===========================================================================
 
-function NavBar() {
+function NavBar({ isDesktop }: { isDesktop: boolean }) {
   return (
     <div
       style={{
@@ -317,11 +317,15 @@ function NavBar() {
       <Shell>
         <div
           style={{
-            padding: '18px 0',
+            // Below desktop the Shell is full-width, so without side padding
+            // the logo and the last link sit flush against the screen edge.
+            // Desktop keeps 0 to stay aligned with the 1240px layers below.
+            padding: isDesktop ? '18px 0' : '18px 24px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 32,
+            rowGap: 12,
             flexWrap: 'wrap',
           }}
         >
@@ -355,7 +359,11 @@ function NavBar() {
           <div
             style={{
               display: 'flex',
-              gap: 28,
+              // Five links do not fit one 390px row: wrap them instead of
+              // pushing the last ones off-screen (the scroller clips x).
+              flexWrap: 'wrap',
+              columnGap: 28,
+              rowGap: 10,
               fontFamily: FONT_MONO,
               fontSize: 12,
               letterSpacing: '0.18em',
@@ -1250,6 +1258,7 @@ function ToolList() {
     { name: 'database', gap: true },
     { name: 'database_sql_query', gap: true },
   ];
+  const cols = isDesktop ? 3 : 2;
   return (
     <div
       style={{
@@ -1290,7 +1299,10 @@ function ToolList() {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: isDesktop ? 'repeat(3, 1fr)' : 'repeat(2, 1fr)',
+          // minmax(0, 1fr): a plain 1fr track never shrinks below its longest
+          // name (dev_server_screenshot), which pushed the card ~40px past a
+          // phone screen. Long names wrap inside their cell instead.
+          gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
           border: `1px solid ${BORDER}`,
         }}
       >
@@ -1299,9 +1311,11 @@ function ToolList() {
             key={t.name}
             style={{
               padding: '14px 12px',
-              borderRight: (i + 1) % 3 === 0 ? 'none' : `1px solid ${BORDER}`,
+              borderRight:
+                (i + 1) % cols === 0 ? 'none' : `1px solid ${BORDER}`,
               borderBottom:
-                i >= tools.length - 3 ? 'none' : `1px solid ${BORDER}`,
+                i >= tools.length - cols ? 'none' : `1px solid ${BORDER}`,
+              overflowWrap: 'anywhere',
               fontFamily: FONT_MONO,
               fontSize: 12,
               fontWeight: 700,
@@ -1310,7 +1324,17 @@ function ToolList() {
               background: t.gap ? 'rgba(255, 85, 0, 0.10)' : 'transparent',
             }}
           >
-            {t.name}
+            {/* Let long names break after an underscore, not mid-word. */}
+            {t.name.split('_').map((part, j, all) => (
+              <React.Fragment key={j}>
+                {part}
+                {j < all.length - 1 ? (
+                  <>
+                    _<wbr />
+                  </>
+                ) : null}
+              </React.Fragment>
+            ))}
           </div>
         ))}
       </div>
@@ -1819,13 +1843,14 @@ function BetSection({ isDesktop }: { isDesktop: boolean }) {
         style={{
           border: `1px solid ${BORDER}`,
           background: BG_ELEV,
-          padding: isDesktop ? '32px 36px' : 24,
+          padding: isDesktop ? '32px 36px' : 16,
           maxWidth: 760,
           marginTop: 56,
         }}
       >
         <BetRow
           head
+          isDesktop={isDesktop}
           model="Model"
           scoreSlot="Score"
           score="%"
@@ -1834,6 +1859,7 @@ function BetSection({ isDesktop }: { isDesktop: boolean }) {
         {rows.map((r) => (
           <BetRow
             key={r.model}
+            isDesktop={isDesktop}
             model={r.model}
             scoreFill={r.w}
             score={r.score}
@@ -1865,6 +1891,7 @@ function BetSection({ isDesktop }: { isDesktop: boolean }) {
 
 function BetRow({
   head,
+  isDesktop,
   model,
   scoreFill,
   scoreSlot,
@@ -1873,6 +1900,7 @@ function BetRow({
   us,
 }: {
   head?: boolean;
+  isDesktop: boolean;
   model: string;
   scoreFill?: number;
   scoreSlot?: string;
@@ -1884,8 +1912,12 @@ function BetRow({
     <div
       style={{
         display: 'grid',
-        gridTemplateColumns: '130px 1fr 90px 90px',
-        gap: 18,
+        // The desktop columns need ~400px; a phone card has ~290px, so the
+        // model name wraps and the number columns tighten instead.
+        gridTemplateColumns: isDesktop
+          ? '130px 1fr 90px 90px'
+          : 'minmax(0, 1.4fr) minmax(40px, 1fr) 44px 56px',
+        gap: isDesktop ? 18 : 10,
         alignItems: 'center',
         padding: '16px 0',
         borderBottom: head ? `1px solid ${BORDER}` : `1px solid ${BORDER}`,
@@ -2515,7 +2547,17 @@ function LayerWrap({
             >
               {num}
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column' }}>
+            {/* minWidth/maxWidth: a flex item defaults to min-width:auto, so
+                a wide child (the bet table, the tool chart) would stretch
+                this column past the viewport, where the scroller clips it. */}
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                minWidth: 0,
+                maxWidth: '100%',
+              }}
+            >
               <div
                 style={{
                   fontFamily: FONT_MONO,
