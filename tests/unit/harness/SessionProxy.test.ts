@@ -2046,6 +2046,45 @@ describe('SessionProxy model, effort and ultracode', () => {
     expect(r.choice.ultracode).toBe(false);
     expect(r.refused).toBeDefined();
   });
+  it('overlapping picks apply one after the other, each on top of the last', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await Promise.all([
+      h.proxy.setChoice({ model: 'claude-opus-5-5' }),
+      h.proxy.setChoice({ model: 'claude-opus-5-5', effort: 'high' }),
+    ]);
+    expect(h.query.setModel).toHaveBeenCalledTimes(1);
+    expect(h.proxy.attach().choice).toEqual({
+      model: 'claude-opus-5-5',
+      effort: 'high',
+    });
+  });
+  it('a failed effort change still records the model that did change, then throws', async () => {
+    const h = harness({
+      applyFlagSettings: async () => {
+        throw new Error('bad effort');
+      },
+    });
+    await h.proxy.start();
+    await expect(
+      h.proxy.setChoice({ model: 'claude-haiku-5-5', effort: 'max' }),
+    ).rejects.toThrow('bad effort');
+    expect(h.proxy.attach().choice).toEqual({ model: 'claude-haiku-5-5' });
+    expect(h.deps.saveChoice).toHaveBeenLastCalledWith({
+      model: 'claude-haiku-5-5',
+    });
+  });
+  it('a pick that cannot be saved still applies and says it was not kept', async () => {
+    const h = harness();
+    h.deps.saveChoice = async () => {
+      throw new Error('disk full');
+    };
+    await h.proxy.start();
+    const r = await h.proxy.setChoice({ effort: 'low' });
+    expect(r.choice).toEqual({ effort: 'low' });
+    expect(h.proxy.attach().choice).toEqual({ effort: 'low' });
+    expect(h.proxy.attach().warning).toMatch(/not be saved/);
+  });
   it('lists the models Claude Code offers with their effort levels', async () => {
     const h = harness();
     await h.proxy.start();

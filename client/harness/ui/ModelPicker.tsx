@@ -47,9 +47,9 @@ function Chip({
   onPress,
 }: {
   'data-id': string;
-  label: string;
-  on: boolean;
-  onPress: () => void;
+  'label': string;
+  'on': boolean;
+  'onPress': () => void;
 }): React.ReactElement {
   return (
     <Pressable
@@ -101,6 +101,8 @@ export function ModelPicker({
   }, [handle]);
 
   const apply = (next: SessionChoice): void => {
+    // One pick at a time: the next one builds on what this one returns.
+    if (busy) return;
     setBusy(true);
     setNote(null);
     handle

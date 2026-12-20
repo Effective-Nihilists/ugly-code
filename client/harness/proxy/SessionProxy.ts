@@ -193,6 +193,19 @@ class PromptQueue implements AsyncIterable<SDKUserMessage> {
   }
 }
 
+/** `c` with one field set, or left out when the value is undefined. */
+function withField<K extends keyof SessionChoice>(
+  c: SessionChoice,
+  key: K,
+  value: SessionChoice[K],
+): SessionChoice {
+  const out: SessionChoice = {};
+  for (const k of ['model', 'effort', 'ultracode'] as const)
+    if (k !== key && c[k] !== undefined) Object.assign(out, { [k]: c[k] });
+  if (value !== undefined) Object.assign(out, { [key]: value });
+  return out;
+}
+
 function newId(): string {
   return globalThis.crypto.randomUUID();
 }
@@ -228,6 +241,8 @@ export class SessionProxy {
   private slashCommands: string[] = [];
   private model: string;
   private choice: SessionChoice;
+  /** setChoice calls run one at a time. */
+  private choiceChain: Promise<unknown> = Promise.resolve();
   /** The session's permission mode as Claude Code last reported it; unset until init. */
   private mode: string | undefined;
   private lastTask = '';
@@ -291,7 +306,11 @@ export class SessionProxy {
     };
     if (this.d.loadChoice) {
       try {
-        this.choice = await this.d.loadChoice();
+        // An explicit model in the params still wins over the stored pick.
+        this.choice = {
+          ...(await this.d.loadChoice()),
+          ...(this.p.model !== undefined ? { model: this.p.model } : {}),
+        };
         if (this.choice.model !== undefined) this.model = this.choice.model;
       } catch (e) {
         console.warn('SessionProxy: reading the model pick failed', e);
@@ -609,49 +628,87 @@ export class SessionProxy {
   async setChoice(
     next: SessionChoice,
   ): Promise<{ choice: SessionChoice; refused?: string }> {
+    // One at a time, each against the pick the one before it left.
+    const run = this.choiceChain.then(() => this.applyChoice(next));
+    this.choiceChain = run.catch(() => undefined);
+    return run;
+  }
+
+  private async applyChoice(
+    next: SessionChoice,
+  ): Promise<{ choice: SessionChoice; refused?: string }> {
     this.touch();
     const prev = this.choice;
-    let applied: SessionChoice = { ...next };
+    // What the live session actually has; recorded even when a later step fails.
+    let applied: SessionChoice = { ...prev };
     let refused: string | undefined;
+    let failure: Error | undefined;
     const q = this.query;
-    if (q && next.model !== prev.model) await q.setModel(next.model);
-    if (
-      q?.applyFlagSettings &&
-      (next.effort !== prev.effort ||
-        (next.ultracode === true) !== (prev.ultracode === true))
-    ) {
-      try {
-        await q.applyFlagSettings(flagSettings(next));
-      } catch (e) {
-        if (next.ultracode !== true) throw e;
-        // Keep the effort; only ultracode was refused.
-        await q.applyFlagSettings({ ...flagSettings(next), ultracode: false });
-        applied = { ...applied, ultracode: false };
-        refused = ULTRACODE_REFUSED;
+    try {
+      if (q && next.model !== prev.model) await q.setModel(next.model);
+      applied = withField(applied, 'model', next.model);
+      const flagsChange =
+        next.effort !== prev.effort ||
+        (next.ultracode === true) !== (prev.ultracode === true);
+      if (q?.applyFlagSettings && flagsChange) {
+        try {
+          await q.applyFlagSettings(flagSettings(next));
+        } catch (e) {
+          if (next.ultracode !== true) throw e;
+          // Perhaps only ultracode was refused: the same effort without it.
+          try {
+            await q.applyFlagSettings({
+              ...flagSettings(next),
+              ultracode: false,
+            });
+          } catch {
+            throw e;
+          }
+          next = { ...next, ultracode: false };
+          refused = ULTRACODE_REFUSED;
+        }
       }
-    }
-    if (applied.ultracode === true && q?.getSettings) {
-      const r = UltracodeSettingsSchema.safeParse(
-        await q.getSettings().catch(() => undefined),
-      );
       if (
-        r.success &&
-        (r.data.ultracode === false || r.data.ultracodeAvailable === false)
+        q === undefined ||
+        q.applyFlagSettings !== undefined ||
+        !flagsChange
       ) {
-        applied = { ...applied, ultracode: false };
-        refused = ULTRACODE_REFUSED;
+        applied = withField(applied, 'effort', next.effort);
+        applied = withField(applied, 'ultracode', next.ultracode);
       }
+      if (applied.ultracode === true && q?.getSettings) {
+        const r = UltracodeSettingsSchema.safeParse(
+          await q.getSettings().catch(() => undefined),
+        );
+        if (
+          r.success &&
+          (r.data.ultracode === false || r.data.ultracodeAvailable === false)
+        ) {
+          applied = { ...applied, ultracode: false };
+          refused = ULTRACODE_REFUSED;
+        }
+      }
+    } catch (e) {
+      failure = e instanceof Error ? e : new Error(String(e));
     }
     this.choice = applied;
     if (applied.model !== prev.model)
       this.model = applied.model ?? (await this.defaultModelName());
-    await this.d.saveChoice?.(applied);
     this.d.emit({
       type: 'meta',
       slashCommands: this.slashCommands,
       model: this.model,
       choice: { ...applied },
     });
+    try {
+      await this.d.saveChoice?.(applied);
+    } catch (e) {
+      console.error('SessionProxy: saving the model pick failed', e);
+      this.setWarning(
+        'The model pick applies to this session now but could not be saved, so it will not survive a restart.',
+      );
+    }
+    if (failure !== undefined) throw failure;
     return { choice: applied, ...(refused !== undefined ? { refused } : {}) };
   }
 
