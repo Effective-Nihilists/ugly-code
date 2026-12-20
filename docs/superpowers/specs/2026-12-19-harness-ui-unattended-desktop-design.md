@@ -150,6 +150,56 @@ Chosen by me (1); the user asked for the phase directly.
 5. Phone parity covers new session, changes and commit, code read, undo; file
    editing from the phone waits for the full-editor phase.
 
+6. **Task code at a headless start.** Studio keeps the last task bundle it
+   loaded for each boot task (per origin) on disk and starts that one when no
+   page is open; when it can reach the origin it checks for a newer bundle and
+   swaps it in on the next restart. So ugly-code ships task updates by
+   deploying, never needs a Studio release for them, and a reboot while
+   offline still starts the last good bundle.
+7. **Token renewal is a sliding session.** The refresh call authenticates with
+   the current cookie and returns a new 30-day cookie; Studio calls it when the
+   cookie has under 7 days left (and at every headless start). No separate
+   long-lived credential. Cookies come from Studio's own session store in the
+   main process, which is readable at a headless launch. Renewal restarts the
+   boot tasks with the new token. If the cookie has already expired (Studio off
+   for over 30 days), nothing starts and the user gets a "sign in on your Mac"
+   notice; it never fails silently. This fits the decision that phone access is
+   exactly as strong as the ugly.bot sign-in.
+8. **Offline notices from the server.** A scheduled job (the app already has
+   cron triggers) checks last-seen times every 5 minutes; a computer silent for
+   10 minutes gets one notice, and one "back online" when it returns. Push
+   first, email when the user has no push device. Notices go out for every
+   cause (quit, sleep, sign-out, crash), because any of them blocks phone-only
+   coding; the reason is shown when known.
+9. **Reasons from a last heartbeat.** On Studio quit, update relaunch, system
+   sleep and sign-out, the task sends a final "going away: <reason>" heartbeat
+   when it can; otherwise the phone shows "Offline since <time>".
+10. **Headless after an update.** Studio persists a "was headless" flag before
+    an update relaunch and starts headless when it is set, independent of what
+    args the updater passes.
+11. **Who runs the checks.** The index task runs the read-only macOS checks
+    (`pmset -g`, `defaults read`, `fdesetup status`) through the native process
+    facade. Studio's login-item and background-mode state come from a new
+    ugly-app native API implemented in Studio.
+12. **Turning Phone access on asks once.** It shows "Phone access needs Studio
+    to open at login and keep running without a window. Turn these on?" and
+    flips both only on Yes. Turning Phone access off leaves them on and says so
+    in the checklist.
+13. **Several Macs, several accounts.** The phone lists every computer of the
+    account. A boot task belongs to the account that registered it and starts
+    with that account's cookie; if that account is signed out, that task does
+    not start and the owner gets the sign-in notice. A second account on the
+    same Mac registers its own.
+14. **Phone file and folder access matches the desktop.** Browsing and reading
+    from the phone cover the same scope as the desktop (the home folder). A
+    narrower phone scope would be cosmetic: the phone already drives Claude,
+    which can read any file the user can. Hidden folders stay hidden in the
+    picker, as on the desktop.
+15. **Acceptance.** Automated tests use injected fakes (login item, `pmset`
+    output, update relaunch, cookie expiry), like `AutostartDeps`. Then one
+    manual run on the user's Mac: quit Studio, update Studio, reboot, sleep,
+    pull power (FileVault noted), each checked from the phone only.
+
 ## Left to the builder
 
 - Exact boot-task persistence format and API names in ugly-app/Studio.
