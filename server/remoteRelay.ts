@@ -5,6 +5,7 @@
 // a frame is only ever delivered to the caller's own sockets. Frames are never
 // logged or stored.
 import { buildId } from '../shared/Build';
+import { computerStatus } from './remoteOffline';
 import {
   MAX_CALL_BYTES,
   MAX_FRAME_BYTES,
@@ -160,6 +161,8 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
             computerId: r._id,
             name: r.name,
             lastSeen: r.lastSeen,
+            ...computerStatus(r, d.now()),
+            ...(r.health ? { tz: r.health.tz } : {}),
           }))
           .sort((a, b) => b.lastSeen - a.lastSeen),
       };

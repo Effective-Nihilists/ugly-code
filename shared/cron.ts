@@ -5,4 +5,9 @@ export const cronTasks = defineWorkers({
     schedule: '0 3 * * *', // 3 AM UTC daily
     description: 'Delete completed todos older than 30 days',
   }),
+  remoteOfflineSweep: defineWorker({
+    schedule: '*/5 * * * *',
+    description:
+      'Tell users when a computer has been unreachable for 10 minutes',
+  }),
 });

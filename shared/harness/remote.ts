@@ -264,6 +264,12 @@ export const RemoteComputerSchema = z.object({
   computerId: ComputerIdSchema,
   name: z.string(),
   lastSeen: z.number(),
+  status: z.enum(['online', 'offline']),
+  reason: z
+    .enum(['asleep', 'signed_out', 'claude_signin', 'restarting', 'quit'])
+    .optional(),
+  /** The computer's time zone, for "since 03:12" on the phone. */
+  tz: z.string().optional(),
 });
 export type RemoteComputer = z.infer<typeof RemoteComputerSchema>;
 

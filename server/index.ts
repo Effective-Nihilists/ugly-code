@@ -17,8 +17,14 @@ import {
 } from 'ugly-app/server';
 import { nanoid } from 'nanoid';
 import { makeRemoteRelayHandlers } from './remoteRelay';
-import { computerDbDeps } from './remoteRelayDb';
-import { makeRemoteNotice } from './remoteNotice';
+import { computerDbDeps, sweepDbDeps } from './remoteRelayDb';
+import {
+  OFFLINE_MAIL,
+  makeRemoteNotice,
+  sendRemoteNotice,
+  type NoticeDeps,
+} from './remoteNotice';
+import { sweepOffline } from './remoteOffline';
 import { enableConversations } from 'ugly-app/conversation/server';
 import { enableCollab } from 'ugly-app/collab/server';
 import type { WorkerHandlers } from 'ugly-app/shared';
@@ -63,7 +69,34 @@ const getDb = (): TypedDB => {
   return typedDbRef;
 };
 
+// Push to the user's devices opening Phone access; email when no push went out.
+function noticeDeps(): NoticeDeps {
+  return {
+    push: (userId, t): Promise<PushSendResult> =>
+      app.pushSend({
+        targetUserId: userId,
+        title: t.title,
+        body: t.body,
+        page: 'remote' as const,
+        query: {},
+        requireAuth: true,
+      }),
+    email: (userId, mail) => sendEmailToUser(userId, mail),
+  };
+}
+
 const cronHandlers: WorkerHandlers<typeof cronTasks> = {
+  remoteOfflineSweep: async () => {
+    const n = await sweepOffline(
+      {
+        ...sweepDbDeps(getDb),
+        notify: (userId, t) =>
+          sendRemoteNotice(noticeDeps(), userId, t, OFFLINE_MAIL),
+      },
+      Date.now(),
+    );
+    if (n > 0) console.log(`[Cron] remoteOfflineSweep: told ${n} user(s)`);
+  },
   dailyCleanup: async () => {
     // Portable delete via TypedDB (works on D1 AND Neon) — replaces a raw
     // Postgres `pgQuery` DELETE. `updated` is the framework-maintained system
@@ -291,18 +324,7 @@ const app = createApp(
         }
       },
       // Phone access notices open the Phone access page; email when no push went out.
-      notify: makeRemoteNotice({
-        push: (userId, t): Promise<PushSendResult> =>
-          app.pushSend({
-            targetUserId: userId,
-            title: t.title,
-            body: t.body,
-            page: 'remote' as const,
-            query: {},
-            requireAuth: true,
-          }),
-        email: (userId, mail) => sendEmailToUser(userId, mail),
-      }),
+      notify: makeRemoteNotice(noticeDeps()),
       forbidden: (m) => new ForbiddenError(m),
       now: () => Date.now(),
     }),

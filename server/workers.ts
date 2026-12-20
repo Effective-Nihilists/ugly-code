@@ -25,8 +25,14 @@ import {
 } from 'ugly-app/server/adapter/workers';
 import { pages } from '../shared/pages';
 import { makeRemoteRelayHandlers } from './remoteRelay';
-import { computerDbDeps } from './remoteRelayDb';
-import { makeRemoteNotice } from './remoteNotice';
+import { computerDbDeps, sweepDbDeps } from './remoteRelayDb';
+import {
+  OFFLINE_MAIL,
+  makeRemoteNotice,
+  sendRemoteNotice,
+  type NoticeDeps,
+} from './remoteNotice';
+import { sweepOffline } from './remoteOffline';
 import type { RequestHandlers } from 'ugly-app';
 import type { TypedDB } from 'ugly-app/server';
 import type { WorkerHandlers } from 'ugly-app/shared';
@@ -184,18 +190,7 @@ const requestHandlers: Partial<RequestHandlers<typeof requests>> = {
       }
     },
     // Phone access notices open the Phone access page; email when no push went out.
-    notify: makeRemoteNotice({
-      push: (userId, t) =>
-        app.pushSend({
-          targetUserId: userId,
-          title: t.title,
-          body: t.body,
-          page: 'remote' as const,
-          query: {},
-          requireAuth: true,
-        }),
-      email: (userId, mail) => sendEmailToUser(userId, mail),
-    }),
+    notify: makeRemoteNotice(noticeDeps()),
     forbidden: (m) => new Error(m),
     now: () => Date.now(),
   }),
@@ -218,7 +213,33 @@ const cronDb = createTypedDB(collections);
 
 // Cron handlers run on Cloudflare Cron Triggers (matches the schedule
 // declared in `shared/cron.ts`).
+// Push to the user's devices opening Phone access; email when no push went out.
+function noticeDeps(): NoticeDeps {
+  return {
+    push: (userId, t) =>
+      app.pushSend({
+        targetUserId: userId,
+        title: t.title,
+        body: t.body,
+        page: 'remote' as const,
+        query: {},
+        requireAuth: true,
+      }),
+    email: (userId, mail) => sendEmailToUser(userId, mail),
+  };
+}
+
 const cronHandlers: WorkerHandlers<typeof cronTasks> = {
+  remoteOfflineSweep: async () => {
+    await sweepOffline(
+      {
+        ...sweepDbDeps(() => cronDb),
+        notify: (userId, t) =>
+          sendRemoteNotice(noticeDeps(), userId, t, OFFLINE_MAIL),
+      },
+      Date.now(),
+    );
+  },
   dailyCleanup: async () => {
     // Portable sweep of old completed todos (works on D1 AND Neon). Matches the
     // Node entry (server/index.ts). `updated` is the system column; an epoch

@@ -70,7 +70,12 @@ describe('remote relay', () => {
     });
     expect(await h.remoteComputers('alice')).toEqual({
       computers: [
-        { computerId: 'mbp-abcd1234', name: 'Work Mac', lastSeen: 1000 },
+        {
+          computerId: 'mbp-abcd1234',
+          name: 'Work Mac',
+          lastSeen: 1000,
+          status: 'online',
+        },
       ],
     });
   });
