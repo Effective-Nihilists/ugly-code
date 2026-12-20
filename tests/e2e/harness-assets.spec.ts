@@ -1,5 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { expectClean } from 'ugly-app/playwright';
+import {
+  ASSET_PROMPT,
+  ENABLE_3D_GENERATION,
+} from '../../shared/harness/assets';
 
 // The spending-limit card, the spend in the usage badge and the "generated" tag, against
 // a scripted UglyNative: the proxy's snapshot carries a choice approval, or usage.assets.
@@ -478,9 +482,11 @@ test('menu item opens the popup with the prompt text', async ({ page }) => {
   await page.locator('[data-id="menu-what-we-add"]').click();
   const pop = page.locator('[data-id="what-we-add-popup"]');
   await expect(pop).toBeVisible();
-  await expect(pop.locator('[data-id="what-we-add-prompt"]')).toContainText(
-    'Images, 3D models, sound effects and music for this project come from the ugly_assets tools.',
-  );
+  // The text the sessions get, whichever way the 3D flag is set.
+  const prompt = pop.locator('[data-id="what-we-add-prompt"]');
+  await expect(prompt).toContainText(ASSET_PROMPT.split('\n')[0] ?? '');
+  if (ENABLE_3D_GENERATION) await expect(prompt).toContainText('3D models');
+  else await expect(prompt).not.toContainText('3D');
   await expect(pop.locator('[data-id="what-we-add-prompt"]')).toContainText(
     'tell the user instead of faking the asset.',
   );
