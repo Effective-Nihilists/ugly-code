@@ -11,7 +11,11 @@ import { join } from 'node:path';
 import { createNodeUglyNative } from 'ugly-app/native';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { handleDiff } from '../../../client/harness/git/changesQueries';
-import { commitPaths } from '../../../client/harness/ui/ChangesView';
+import { aiCountFor } from '../../../client/harness/ui/changesAnchor';
+import {
+  aiWarningText,
+  commitPaths,
+} from '../../../client/harness/ui/ChangesView';
 import { parseUnifiedDiff } from '../../../client/harness/ui/diffModel';
 import { commitFiles } from '../../../client/studio/panels/gitCommit';
 
@@ -195,5 +199,22 @@ describe('Changes view against a real repo', () => {
     expect(sh(dir, 'log', '-1', '--format=%an <%ae>').trim()).toBe(
       'Ugly Studio <studio@ugly.bot>',
     );
+  });
+});
+
+describe('the @ai commit warning', () => {
+  it('counts comments in the committed paths only, with the exact wording', () => {
+    const c = (absPath: string) => ({ absPath }) as never;
+    const scan = {
+      comments: [c('/r/a.ts'), c('/r/dir/b.ts'), c('/r/other.ts')],
+      truncated: false,
+      timedOut: false,
+      scannedAt: 0,
+      errors: [],
+    };
+    const n = aiCountFor(['a.ts', 'dir/b.ts'], '/r', scan);
+    expect(n).toBe(2);
+    expect(aiWarningText(n)).toBe('2 @ai comments will be committed');
+    expect(aiWarningText(1)).toBe('1 @ai comment will be committed');
   });
 });

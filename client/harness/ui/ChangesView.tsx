@@ -12,6 +12,9 @@ import {
   ScrollView,
 } from 'ugly-app/client';
 import { useRouter } from '../../router';
+import type { AiScan } from '../../../shared/harness/aiCommentSchemas';
+import type { AiOpener } from '../../../shared/harness/aiComments';
+import { loadEditableFile } from '../native/editableFile';
 import { commitFiles } from '../../studio/panels/gitCommit';
 import type { CommitInfo } from '../git/commitLog';
 import type { DiffScope } from '../git/turnSnapshots';
@@ -20,6 +23,10 @@ import {
   listSessionTurns,
   readScopeDiff,
 } from '../index/indexClient';
+import { AiCommentInput } from './AiCommentInput';
+import type { AiCommentsApi } from './aiCommentsApi';
+import { selectionPrompt } from './askAboutSelection';
+import { aiCountFor, anchorInWorking } from './changesAnchor';
 import { parseUnifiedDiff, type DiffFile } from './diffModel';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
@@ -122,8 +129,154 @@ function lineBg(kind: 'ctx' | 'add' | 'del'): string {
   return 'transparent';
 }
 
-function FileBody({ file }: { file: DiffFile }): React.ReactElement {
+/** What the Changes view needs of the session's @ai comments. */
+export interface ChangesAi {
+  api: AiCommentsApi;
+  scan: AiScan | null;
+  refresh(): void;
+}
+
+/** Everything a diff row needs to add an @ai comment. */
+interface DiffAiCtx {
+  ai: ChangesAi;
+  /** The repo's top folder: diff paths are relative to it. */
+  repoRoot: string;
+  onPrefill: (text: string) => void;
+}
+
+const PLUS_W = 20;
+const ASK_STYLE = 'How do comments start in this file?';
+
+export function aiWarningText(n: number): string {
+  return `${n} @ai comment${n === 1 ? '' : 's'} will be committed`;
+}
+
+interface Pick {
+  hunk: number;
+  anchor: number;
+  to: number;
+}
+const span = (p: Pick): { from: number; to: number } => ({
+  from: Math.min(p.anchor, p.to),
+  to: Math.max(p.anchor, p.to),
+});
+
+function FileBody({
+  file,
+  aiCtx,
+}: {
+  file: DiffFile;
+  aiCtx?: DiffAiCtx;
+}): React.ReactElement {
   const [shown, setShown] = React.useState(LINES_PER_CHUNK);
+  const [hover, setHover] = React.useState<string | null>(null);
+  const [drag, setDrag] = React.useState<Pick | null>(null);
+  const [last, setLast] = React.useState<Pick | null>(null);
+  const [compose, setCompose] = React.useState<{
+    pick: Pick;
+    top: number;
+  } | null>(null);
+  const [askOpener, setAskOpener] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [aiError, setAiError] = React.useState<string | null>(null);
+  const rows = React.useRef(new Map<string, HTMLDivElement>());
+  const dragRef = React.useRef<Pick | null>(null);
+  dragRef.current = drag;
+
+  const open = (p: Pick): void => {
+    const el = rows.current.get(`${p.hunk}-${span(p).to}`);
+    setLast(p);
+    setAskOpener(false);
+    setAiError(null);
+    setCompose({
+      pick: p,
+      top: el === undefined ? 0 : el.offsetTop + el.offsetHeight + 4,
+    });
+  };
+  // A drag ends wherever the pointer is released.
+  React.useEffect(() => {
+    if (drag === null) return;
+    const up = (): void => {
+      const d = dragRef.current;
+      setDrag(null);
+      if (d !== null) open(d);
+    };
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    return () => {
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+  }, [drag === null]);
+
+  const submit = async (text: string, opener?: AiOpener): Promise<void> => {
+    if (aiCtx === undefined || compose === null) return;
+    const { from, to } = span(compose.pick);
+    const hunkLines = file.hunks[compose.pick.hunk]?.lines ?? [];
+    const picked = hunkLines.slice(from, to + 1);
+    const nums = picked
+      .map((l) => l.newNo ?? l.oldNo ?? 0)
+      .filter((n) => n > 0);
+    const newNums = picked.flatMap((l) =>
+      l.newNo === undefined ? [] : [l.newNo],
+    );
+    const useNums = newNums.length > 0 ? newNums : nums;
+    const abs = `${aiCtx.repoRoot.replace(/\/+$/, '')}/${file.path}`;
+    const askChat = (): void => {
+      aiCtx.onPrefill(
+        selectionPrompt(
+          abs,
+          useNums[0] ?? 1,
+          useNums[useNums.length - 1] ?? 1,
+          picked.map((l) => l.text).join('\n'),
+          '',
+          aiCtx.repoRoot,
+        ),
+      );
+      setCompose(null);
+    };
+    setBusy(true);
+    setAiError(null);
+    try {
+      const loaded = await loadEditableFile(abs, aiCtx.repoRoot);
+      if (loaded.kind === 'blocked') {
+        if (file.status === 'deleted') askChat();
+        else setAiError(loaded.reason);
+        return;
+      }
+      const a = anchorInWorking(
+        { file, hunk: compose.pick.hunk, from, to },
+        loaded.text.split(/\r?\n/),
+      );
+      if (a.kind === 'gone') {
+        askChat();
+        return;
+      }
+      const r = await aiCtx.ai.api.insert({
+        path: abs,
+        beforeLine: a.beforeLine,
+        expectLine: a.expectLine,
+        text,
+        rangeLines: a.rangeLines,
+        ...(a.removedQuote !== undefined
+          ? { removedQuote: a.removedQuote }
+          : {}),
+        ...(opener !== undefined ? { opener } : {}),
+      });
+      if (r.ok) {
+        setCompose(null);
+        aiCtx.ai.refresh();
+      } else if (r.askInChat === true) askChat();
+      else if (r.error === ASK_STYLE) {
+        setAskOpener(true);
+        setAiError(null);
+      } else setAiError(r.error);
+    } catch (e) {
+      setAiError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   if (file.binary) {
     return (
       <div
@@ -146,104 +299,180 @@ function FileBody({ file }: { file: DiffFile }): React.ReactElement {
   let budget = shown;
   const total = file.hunks.reduce((n, h) => n + h.lines.length, 0);
   return (
-    <div
-      style={{
-        fontFamily: MONO,
-        fontSize: 12.5,
-        lineHeight: 1.6,
-        overflowX: 'auto',
-      }}
-    >
-      {file.hunks.map((h, hi) => {
-        if (budget <= 0) return null;
-        const lines = h.lines.slice(0, budget);
-        budget -= lines.length;
-        return (
-          <div key={hi}>
-            <div
-              style={{
-                padding: '2px 16px',
-                color: v('muted'),
-                background: v('raised'),
-              }}
-            >
-              {h.header}
-            </div>
-            {lines.map((l, i) => (
+    <div style={{ position: 'relative' }}>
+      <div
+        style={{
+          fontFamily: MONO,
+          fontSize: 12.5,
+          lineHeight: 1.6,
+          overflowX: 'auto',
+        }}
+      >
+        {file.hunks.map((h, hi) => {
+          if (budget <= 0) return null;
+          const lines = h.lines.slice(0, budget);
+          budget -= lines.length;
+          return (
+            <div key={hi}>
               <div
-                key={i}
-                data-id={`diff-line-${l.kind}`}
                 style={{
-                  display: 'flex',
-                  background: lineBg(l.kind),
-                  minWidth: 'max-content',
+                  padding: '2px 16px',
+                  color: v('muted'),
+                  background: v('raised'),
                 }}
               >
-                <span
-                  style={{
-                    width: 44,
-                    textAlign: 'right',
-                    paddingRight: 8,
-                    color: v('muted'),
-                    flexShrink: 0,
-                    userSelect: 'none',
-                  }}
-                >
-                  {l.oldNo ?? ''}
-                </span>
-                <span
-                  style={{
-                    width: 44,
-                    textAlign: 'right',
-                    paddingRight: 8,
-                    color: v('muted'),
-                    flexShrink: 0,
-                    userSelect: 'none',
-                  }}
-                >
-                  {l.newNo ?? ''}
-                </span>
-                <span
-                  style={{
-                    width: 16,
-                    flexShrink: 0,
-                    color:
-                      l.kind === 'add'
-                        ? v('ok')
-                        : l.kind === 'del'
-                          ? v('del')
-                          : v('muted'),
-                    userSelect: 'none',
-                  }}
-                >
-                  {l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '}
-                </span>
-                <span style={{ whiteSpace: 'pre', paddingRight: 16 }}>
-                  {l.text}
-                  {l.noNewline === true && (
-                    <span style={{ color: v('muted') }}>
-                      {' '}
-                      (no newline at end of file)
-                    </span>
-                  )}
-                </span>
+                {h.header}
               </div>
-            ))}
+              {lines.map((l, i) => {
+                const key = `${hi}-${i}`;
+                const sel =
+                  drag !== null && drag.hunk === hi
+                    ? span(drag)
+                    : compose !== null && compose.pick.hunk === hi
+                      ? span(compose.pick)
+                      : null;
+                const picked = sel !== null && i >= sel.from && i <= sel.to;
+                return (
+                  <div
+                    key={i}
+                    ref={(el) => {
+                      if (el === null) rows.current.delete(key);
+                      else rows.current.set(key, el);
+                    }}
+                    data-id={`diff-line-${l.kind}`}
+                    onPointerEnter={() => {
+                      setHover(key);
+                      if (drag !== null && drag.hunk === hi)
+                        setDrag({ ...drag, to: i });
+                    }}
+                    onPointerLeave={() => {
+                      setHover((h) => (h === key ? null : h));
+                    }}
+                    style={{
+                      display: 'flex',
+                      background: picked ? v('accentSoft') : lineBg(l.kind),
+                      minWidth: 'max-content',
+                    }}
+                  >
+                    {aiCtx !== undefined && (
+                      // A raw element: Pressable only reports a completed press, and a
+                      // range needs pointerdown, pointerenter on other rows and pointerup.
+                      <div
+                        data-id="diff-ai-add"
+                        role="button"
+                        tabIndex={0}
+                        aria-label="Add @ai comment"
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          (e.target as Element).releasePointerCapture(
+                            e.pointerId,
+                          );
+                          if (e.shiftKey && last !== null && last.hunk === hi)
+                            setDrag({ hunk: hi, anchor: last.anchor, to: i });
+                          else setDrag({ hunk: hi, anchor: i, to: i });
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            open({ hunk: hi, anchor: i, to: i });
+                          }
+                        }}
+                        style={{
+                          width: PLUS_W,
+                          flexShrink: 0,
+                          textAlign: 'center',
+                          cursor: 'pointer',
+                          userSelect: 'none',
+                          touchAction: 'none',
+                          color: v('accent'),
+                          opacity: hover === key || picked ? 1 : 0,
+                        }}
+                      >
+                        +
+                      </div>
+                    )}
+                    <span
+                      style={{
+                        width: 44,
+                        textAlign: 'right',
+                        paddingRight: 8,
+                        color: v('muted'),
+                        flexShrink: 0,
+                        userSelect: 'none',
+                      }}
+                    >
+                      {l.oldNo ?? ''}
+                    </span>
+                    <span
+                      style={{
+                        width: 44,
+                        textAlign: 'right',
+                        paddingRight: 8,
+                        color: v('muted'),
+                        flexShrink: 0,
+                        userSelect: 'none',
+                      }}
+                    >
+                      {l.newNo ?? ''}
+                    </span>
+                    <span
+                      style={{
+                        width: 16,
+                        flexShrink: 0,
+                        color:
+                          l.kind === 'add'
+                            ? v('ok')
+                            : l.kind === 'del'
+                              ? v('del')
+                              : v('muted'),
+                        userSelect: 'none',
+                      }}
+                    >
+                      {l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ' '}
+                    </span>
+                    <span style={{ whiteSpace: 'pre', paddingRight: 16 }}>
+                      {l.text}
+                      {l.noNewline === true && (
+                        <span style={{ color: v('muted') }}>
+                          {' '}
+                          (no newline at end of file)
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+        {total > shown && (
+          <div style={{ padding: 10 }}>
+            <Button
+              data-id={`diff-more-${file.path}`}
+              variant="ghost"
+              onClick={() => {
+                setShown((n) => n + LINES_PER_CHUNK);
+              }}
+            >
+              {`Show ${Math.min(LINES_PER_CHUNK, total - shown)} more lines`}
+            </Button>
           </div>
-        );
-      })}
-      {total > shown && (
-        <div style={{ padding: 10 }}>
-          <Button
-            data-id={`diff-more-${file.path}`}
-            variant="ghost"
-            onClick={() => {
-              setShown((n) => n + LINES_PER_CHUNK);
-            }}
-          >
-            {`Show ${Math.min(LINES_PER_CHUNK, total - shown)} more lines`}
-          </Button>
-        </div>
+        )}
+      </div>
+      {compose !== null && aiCtx !== undefined && (
+        <AiCommentInput
+          anchorTop={compose.top}
+          anchorLeft={PLUS_W + 8}
+          askOpener={askOpener}
+          busy={busy}
+          error={aiError}
+          onSubmit={(text, opener) => {
+            void submit(text, opener);
+          }}
+          onCancel={() => {
+            setCompose(null);
+          }}
+        />
       )}
     </div>
   );
@@ -255,12 +484,14 @@ function FileBlock({
   reviewed,
   onToggleOpen,
   onToggleReviewed,
+  aiCtx,
 }: {
   file: DiffFile;
   open: boolean;
   reviewed: boolean;
   onToggleOpen: () => void;
   onToggleReviewed: () => void;
+  aiCtx?: DiffAiCtx;
 }): React.ReactElement {
   return (
     <div
@@ -382,7 +613,7 @@ function FileBlock({
       </div>
       {open && (
         <div style={{ borderTop: `1px solid ${v('line')}` }}>
-          <FileBody file={file} />
+          <FileBody file={file} {...(aiCtx !== undefined ? { aiCtx } : {})} />
         </div>
       )}
     </div>
@@ -392,11 +623,14 @@ function FileBlock({
 function CommitModal({
   paths,
   cwd,
+  aiCount,
   onClose,
   onDone,
 }: {
   paths: string[];
   cwd: string;
+  /** Open @ai comments in the files being committed. */
+  aiCount: number;
   onClose: () => void;
   onDone: () => void;
 }): React.ReactElement {
@@ -424,6 +658,14 @@ function CommitModal({
         <div
           style={{ fontSize: 13.5, color: v('muted') }}
         >{`${paths.length} file${paths.length === 1 ? '' : 's'} will be committed.`}</div>
+        {aiCount > 0 && (
+          <div
+            data-id="commit-ai-warning"
+            style={{ fontSize: 13.5, color: v('muted') }}
+          >
+            {aiWarningText(aiCount)}
+          </div>
+        )}
         <Input
           data-id="commit-message"
           placeholder="Commit message"
@@ -460,7 +702,7 @@ function CommitModal({
               });
             }}
           >
-            Commit
+            {aiCount > 0 ? 'Commit anyway' : 'Commit'}
           </Button>
         </div>
       </div>
@@ -476,10 +718,17 @@ function RepoChanges({
   turnsEnabled,
   picker,
   onAskClaudeToCommit,
+  repoRoot,
+  ai,
+  onPrefill,
 }: {
   sessionId: string;
   /** The repo (or the session cwd inside it) the diffs and commits run in. */
   cwd: string;
+  /** The repo's top folder; diff paths are relative to it. */
+  repoRoot: string;
+  ai?: ChangesAi;
+  onPrefill: (text: string) => void;
   scopeTurn?: number;
   running: boolean;
   /** False for a folder of repos: no turn snapshots exist there, only Uncommitted and commits. */
@@ -596,6 +845,7 @@ function RepoChanges({
       <CommitModal
         paths={commitPaths(files)}
         cwd={cwd}
+        aiCount={aiCountFor(commitPaths(files), repoRoot, ai?.scan ?? null)}
         onClose={() => {
           popup.hide();
         }}
@@ -744,6 +994,9 @@ function RepoChanges({
             onToggleOpen={() => {
               setOpenOverride((m) => new Map(m).set(item.path, !isOpen(item)));
             }}
+            {...(ai !== undefined
+              ? { aiCtx: { ai, repoRoot, onPrefill } }
+              : {})}
             onToggleReviewed={() => {
               setReviewed((s) => {
                 const n = new Set(s);
@@ -932,9 +1185,15 @@ export function ChangesView({
   scopeTurn,
   running,
   onAskClaudeToCommit,
+  ai,
+  onPrefill,
 }: {
   sessionId: string;
   cwd: string;
+  /** The session's @ai comments; absent means no @ai actions. */
+  ai?: ChangesAi;
+  /** Fill the composer (and switch to Chat) with this text. */
+  onPrefill: (text: string) => void;
   /** null while the repos are being looked up. */
   repos: ChangesRepos | null;
   scopeTurn?: number;
@@ -974,6 +1233,9 @@ export function ChangesView({
       <RepoChanges
         sessionId={sessionId}
         cwd={cwd}
+        repoRoot={repos.root}
+        {...(ai !== undefined ? { ai } : {})}
+        onPrefill={onPrefill}
         running={running}
         turnsEnabled
         {...(scopeTurn !== undefined ? { scopeTurn } : {})}
@@ -1062,6 +1324,9 @@ export function ChangesView({
       key={root}
       sessionId={sessionId}
       cwd={root}
+      repoRoot={root}
+      {...(ai !== undefined ? { ai } : {})}
+      onPrefill={onPrefill}
       running={running}
       turnsEnabled={false}
       picker={picker}

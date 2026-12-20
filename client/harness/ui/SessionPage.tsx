@@ -298,7 +298,7 @@ function Loaded({
   const touchedPathsRef = React.useRef(touchedPaths);
   touchedPathsRef.current = touchedPaths;
   const aiComments = useAiComments(aiApi, {
-    open: tab === 'code',
+    open: tab === 'code' || tab === 'changes',
     turnEnds,
   });
   const noteInserted = React.useCallback((path: string, body: string): void => {
@@ -653,6 +653,17 @@ function Loaded({
             cwd={cwd}
             repos={repos}
             running={running}
+            ai={{
+              api: aiApi,
+              scan: aiComments.scan,
+              refresh: () => {
+                aiComments.refresh();
+              },
+            }}
+            onPrefill={(text) => {
+              setPendingPrefill(text);
+              setTab('chat');
+            }}
             {...(scopeTurn !== undefined ? { scopeTurn } : {})}
             onAskClaudeToCommit={(text) => {
               setPendingPrefill(text);
