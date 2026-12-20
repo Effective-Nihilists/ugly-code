@@ -155,6 +155,8 @@ export function buildConvertArgv(
   >,
   inNames: string[],
   outName: string,
+  /** A spritesheet's cell: the largest frame (probed by the caller). */
+  cell?: { w: number; h: number },
 ): { tool: MediaTool; argv: string[] } | { error: string } {
   const outKind = kindOf(outName);
   if (outKind === null)
@@ -176,18 +178,37 @@ export function buildConvertArgv(
       return { error: 'A spritesheet must be saved as a picture.' };
     if (inNames.some((p) => kindOf(p) !== 'image'))
       return { error: 'Every frame of a spritesheet must be a picture.' };
+    if (cell === undefined)
+      return { error: 'The frame sizes could not be read.' };
     const cols = a.columns ?? Math.min(inNames.length, 8);
+    // Rows of `cols` frames, each centred in a cell the size of the largest frame (as
+    // montage -geometry +0+0 lays them out). Not montage itself: it loads a font even
+    // with no labels, and the bundled ImageMagick has none, so it exits 1.
+    const argv: string[] = [];
+    for (let i = 0; i < inNames.length; i += cols) {
+      argv.push(
+        '(',
+        ...inNames.slice(i, i + cols).map((p) => `${coder(p) ?? ''}:${p}`),
+        '-background',
+        'none',
+        '-gravity',
+        'center',
+        '-extent',
+        `${n(cell.w)}x${n(cell.h)}`,
+        '+append',
+        ')',
+      );
+    }
     return {
       tool: 'magick',
       argv: [
-        'montage',
-        ...inNames.map((p) => `${coder(p) ?? ''}:${p}`),
+        ...argv,
         '-background',
         'none',
-        '-geometry',
-        '+0+0',
-        '-tile',
-        `${n(cols)}x`,
+        '-gravity',
+        'northwest',
+        '-append',
+        '+repage',
         imgOut,
       ],
     };
@@ -312,6 +333,37 @@ export async function resolveInput(
   return { ok: true, real };
 }
 
+/** The largest frame's width and height, read with magick (decoders pinned as in the sheet). */
+async function probeCell(
+  media: MediaRunner,
+  inNames: string[],
+  dir: string,
+  signal: AbortSignal,
+): Promise<{ w: number; h: number } | null> {
+  const bin = media.find('magick');
+  if (bin === null || inNames.some((p) => coder(p) === null)) return null;
+  const r = await media.run(
+    bin,
+    [
+      ...inNames.map((p) => `${coder(p) ?? ''}:${p}`),
+      '-format',
+      '%w %h\n',
+      'info:',
+    ],
+    { cwd: dir, timeoutMs: MAGICK_RUN_TIMEOUT_MS, signal },
+  );
+  if (r.code !== 0) return null;
+  let w = 0;
+  let h = 0;
+  for (const line of r.stdout.trim().split('\n')) {
+    const m = /^(\d+) (\d+)$/.exec(line.trim());
+    if (m === null) return null;
+    w = Math.max(w, Number(m[1]));
+    h = Math.max(h, Number(m[2]));
+  }
+  return w > 0 && h > 0 ? { w, h } : null;
+}
+
 export async function convertMedia(
   ctx: AssetToolContext,
   a: ConvertArgsT,
@@ -341,7 +393,13 @@ export async function convertMedia(
     const outName = `out.${outExt}`;
     const tmpOut = join(dir, outName);
     const inNames = await linkInputs(dir, ins);
-    const built = buildConvertArgv(a, inNames, outName);
+    let cell: { w: number; h: number } | undefined;
+    if (a.op === 'spritesheet') {
+      const probed = await probeCell(media, inNames, dir, signal);
+      if (probed === null) return fail('the frame sizes could not be read.');
+      cell = probed;
+    }
+    const built = buildConvertArgv(a, inNames, outName, cell);
     if ('error' in built) return fail(built.error);
     const bin = media.find(built.tool);
     if (bin === null) return missing();

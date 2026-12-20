@@ -19,6 +19,7 @@ import {
   parseFfmpegInfo,
 } from '../../../client/harness/assetTools/media';
 import {
+  magickIsOpaque,
   MEDIA_MISSING,
   runTool,
   type MediaRunner,
@@ -153,30 +154,56 @@ describe('buildConvertArgv', () => {
     });
   });
 
-  it('spritesheet uses magick montage -tile <columns>x', () => {
+  it('spritesheet joins rows with +append/-append, never montage (it needs a font the bundled magick lacks)', () => {
     expect(
       buildConvertArgv(
-        { op: 'spritesheet', columns: 4 },
-        ['in-0.png', 'in-1.jpg'],
+        { op: 'spritesheet', columns: 2 },
+        ['in-0.png', 'in-1.jpg', 'in-2.png'],
         'out.png',
+        { w: 64, h: 48 },
       ),
     ).toEqual({
       tool: 'magick',
       argv: [
-        'montage',
+        '(',
         'png:in-0.png',
         'jpeg:in-1.jpg',
         '-background',
         'none',
-        '-geometry',
-        '+0+0',
-        '-tile',
-        '4x',
+        '-gravity',
+        'center',
+        '-extent',
+        '64x48',
+        '+append',
+        ')',
+        '(',
+        'png:in-2.png',
+        '-background',
+        'none',
+        '-gravity',
+        'center',
+        '-extent',
+        '64x48',
+        '+append',
+        ')',
+        '-background',
+        'none',
+        '-gravity',
+        'northwest',
+        '-append',
+        '+repage',
         'png:out.png',
       ],
     });
+    // The cell size comes from the frames; without it there is no sheet.
     expect(
-      buildConvertArgv({ op: 'spritesheet' }, ['in-0.wav'], 'out.png'),
+      buildConvertArgv({ op: 'spritesheet' }, ['in-0.png'], 'out.png'),
+    ).toHaveProperty('error');
+    expect(
+      buildConvertArgv({ op: 'spritesheet' }, ['in-0.wav'], 'out.png', {
+        w: 1,
+        h: 1,
+      }),
     ).toHaveProperty('error');
   });
 
@@ -216,6 +243,16 @@ function runnerWith(
     run: vi.fn(async (bin: string, argv: string[], opts) => {
       calls.push({ bin, argv });
       const last = argv[argv.length - 1] ?? '';
+      // The spritesheet's size probe: one "w h" line per frame.
+      if (last === 'info:' && o.stdout === undefined)
+        return {
+          code: o.code ?? 0,
+          stdout: argv
+            .filter((x) => x.includes(':in-'))
+            .map(() => '8 8\n')
+            .join(''),
+          stderr: '',
+        };
       const out = join(opts.cwd, last.slice(last.indexOf(':') + 1));
       if (
         last.startsWith('/') === false &&
@@ -493,6 +530,55 @@ describe.skipIf(!haveReal)(
       expect(
         await inspectMedia(ctx, { path: 'icon@2x.png' }, sig()),
       ).toMatchObject({ ok: true, info: { width: 8, height: 8 } });
+    });
+
+    it('a spritesheet of mixed frame sizes is built without montage', async () => {
+      const bin = realBin('magick') ?? '';
+      const mk = (spec: string, size: string, name: string) =>
+        runTool(bin, ['-size', size, spec, `png:${join(repo, name)}`], {
+          cwd: repo,
+          timeoutMs: 30_000,
+          signal: sig(),
+        });
+      await mk('xc:red', '64x64', 'a.png');
+      await mk('xc:blue', '40x30', 'b.png');
+      await mk('xc:green', '64x64', 'c.png');
+      const { ctx } = await setup(REAL);
+      const out = await convertMedia(
+        ctx,
+        cargs({
+          op: 'spritesheet',
+          input: 'sheet.png',
+          output: 'sheet.png',
+          frames: ['a.png', 'b.png', 'c.png'],
+          columns: 2,
+          width: undefined,
+        }),
+        sig(),
+      );
+      expect(out).toMatchObject({ ok: true });
+      expect(
+        await inspectMedia(ctx, { path: 'assets/sheet.png' }, sig()),
+      ).toMatchObject({ ok: true, info: { width: 128, height: 128 } });
+    });
+
+    it('magickIsOpaque tells an opaque PNG from one with transparency', async () => {
+      const bin = realBin('magick') ?? '';
+      const make = async (spec: string): Promise<Uint8Array> => {
+        const f = join(base, `${String(Math.random())}.png`);
+        await runTool(bin, ['-size', '8x8', spec, `png32:${f}`], {
+          cwd: base,
+          timeoutMs: 30_000,
+          signal: sig(),
+        });
+        return new Uint8Array(await readFile(f));
+      };
+      expect(
+        await magickIsOpaque(REAL, bin, await make('xc:#f14170'), sig()),
+      ).toBe(true);
+      expect(
+        await magickIsOpaque(REAL, bin, await make('xc:none'), sig()),
+      ).toBe(false);
     });
   },
 );
