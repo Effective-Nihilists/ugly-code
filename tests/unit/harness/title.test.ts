@@ -38,6 +38,28 @@ describe('session titles', () => {
     expect(isInjectedUserText('fix the build')).toBe(false);
   });
 
+  it('treats local slash-command records as injected, not prompts', () => {
+    expect(
+      isInjectedUserText(
+        '<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args></command-args>',
+      ),
+    ).toBe(true);
+    expect(
+      isInjectedUserText(
+        '<local-command-stdout>Set model to opus</local-command-stdout>',
+      ),
+    ).toBe(true);
+    expect(
+      isInjectedUserText('<local-command-stderr>oops</local-command-stderr>'),
+    ).toBe(true);
+    // A prompt command (a skill) runs a real turn.
+    expect(
+      isInjectedUserText(
+        '<command-message>review is running…</command-message>\n<command-name>/review</command-name>',
+      ),
+    ).toBe(false);
+  });
+
   it('skips the compaction summary and falls back to the next real prompt', () => {
     expect(
       titleFromUserTexts([

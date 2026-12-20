@@ -920,6 +920,68 @@ describe('records that are not the user typing', () => {
   });
 });
 
+describe('slash-command records', () => {
+  const MODEL_CMD =
+    '<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args></command-args>';
+  const STDOUT =
+    '<local-command-stdout>Set model to opus</local-command-stdout>';
+  const rec = (uuid: string, text: string) =>
+    ({
+      type: 'user',
+      uuid,
+      session_id: 's',
+      parent_tool_use_id: null,
+      parent_agent_id: null,
+      message: { role: 'user', content: text },
+    }) as unknown as SessionMessage;
+
+  // Live, the app sent "/model opus" as its own turn (with a snapshot); the transcript
+  // keeps only the CLI's tag records. Reopen must number turns the same way.
+  it('on reopen a /model record is the one turn it was live, shown as typed; its output is hidden', () => {
+    const h = itemsFromHistory([
+      rec('u1', 'first'),
+      rec(
+        'c1',
+        '<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args>opus</command-args>',
+      ),
+      rec('c2', STDOUT),
+      rec('u2', 'second'),
+    ]);
+    expect(
+      h.items
+        .filter((i) => i.kind === 'user')
+        .map((i) => (i.kind === 'user' ? [i.id, i.turn, i.text] : [])),
+    ).toEqual([
+      ['u1', 1, 'first'],
+      ['c1', 2, '/model opus'],
+      ['u2', 3, 'second'],
+    ]);
+    expect(h.turn).toBe(3);
+  });
+
+  it('a live /model record and its output are neither turns nor bubbles', () => {
+    const { state, events } = run([
+      sdk({
+        type: 'user',
+        message: { role: 'user', content: 'first' },
+        parent_tool_use_id: null,
+      }),
+      sdk({
+        type: 'user',
+        message: { role: 'user', content: MODEL_CMD },
+        parent_tool_use_id: null,
+      }),
+      sdk({
+        type: 'user',
+        message: { role: 'user', content: STDOUT },
+        parent_tool_use_id: null,
+      }),
+    ]);
+    expect(itemsOf(events).filter((i) => i.kind === 'user')).toHaveLength(1);
+    expect(state.turn).toBe(1);
+  });
+});
+
 describe('injected user records', () => {
   it('skips a compaction summary even without its flags, and is_meta history records', () => {
     const msgs = [

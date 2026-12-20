@@ -28,8 +28,32 @@ export function stripLeadingMarkup(text: string): string {
   }
 }
 
-/** True for user-record text written by the CLI: a compaction summary, a skill body, an image caption. */
+// A local slash command (/model, /compact, ...) the CLI recorded with its output: no turn,
+// no bubble. A prompt command (a skill) says "is running…" and runs a real turn.
+const LOCAL_COMMAND =
+  /^<(?:command-name|command-message|command-args|local-command-[\w-]+)>/;
+const PROMPT_COMMAND = /is running…<\/command-message>/;
+
+/**
+ * The command a person typed ("/model opus") from the CLI's record of a local slash
+ * command, or null when the text is not one.
+ */
+export function localCommandText(text: string): string | null {
+  const raw = text.trim();
+  if (PROMPT_COMMAND.test(raw)) return null;
+  const name = /^<command-name>\s*(\/?[^<\s]+)\s*<\/command-name>/.exec(raw);
+  if (name === null) return null;
+  const args = /<command-args>([\s\S]*?)<\/command-args>/
+    .exec(raw)?.[1]
+    ?.trim();
+  const cmd = name[1].startsWith('/') ? name[1] : `/${name[1]}`;
+  return args ? `${cmd} ${args}` : cmd;
+}
+
+/** True for user-record text written by the CLI: a compaction summary, a skill body, an image caption, a local command. */
 export function isInjectedUserText(text: string): boolean {
+  const raw = text.trim();
+  if (LOCAL_COMMAND.test(raw) && !PROMPT_COMMAND.test(raw)) return true;
   const t = stripLeadingMarkup(text).toLowerCase();
   return INJECTED_PREFIXES.some((p) => t.startsWith(p));
 }

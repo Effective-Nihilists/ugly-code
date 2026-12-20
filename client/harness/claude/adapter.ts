@@ -12,7 +12,10 @@ import {
   assetToolName,
 } from '../../../shared/harness/assets';
 import { resolveInCwd } from '../../../shared/harness/paths';
-import { isInjectedUserText } from '../../../shared/harness/title';
+import {
+  isInjectedUserText,
+  localCommandText,
+} from '../../../shared/harness/title';
 import type {
   ChatItem,
   ProxyEvent,
@@ -883,12 +886,33 @@ export function itemsFromHistory(
 ): { items: ChatItem[]; turn: number } {
   let s: AdapterState = { ...initialAdapterState(), ...(cwd ? { cwd } : {}) };
   const turns = ownTurnCounter();
-  for (const m of msgs) {
-    if (m.type !== 'user' && m.type !== 'assistant') continue;
+  for (const raw of msgs) {
+    if (raw.type !== 'user' && raw.type !== 'assistant') continue;
+    const m = typedCommand(raw);
     if (turns(m)) s = { ...s, turn: s.turn + 1 };
     s = reduceUnknown(s, m).state;
   }
   return { items: [...s.items.values()], turn: s.turn };
+}
+
+/**
+ * A local slash command the app sent ("/model opus") was its own turn live, but the
+ * transcript keeps only the CLI's `<command-name>` record: read it back as the text
+ * that was typed so reopened turns are numbered as they were live.
+ */
+function typedCommand(m: SessionMessage): SessionMessage {
+  if (m.type !== 'user') return m;
+  const msg = m.message as { content?: unknown } | null | undefined;
+  const content = msg?.content;
+  const text =
+    typeof content === 'string'
+      ? content
+      : Array.isArray(content) && content.length === 1
+        ? (textBlock.safeParse(content[0]).data?.text ?? '')
+        : '';
+  const typed = localCommandText(text);
+  if (typed === null) return m;
+  return { ...m, message: { ...(msg as object), content: typed } };
 }
 
 /**
