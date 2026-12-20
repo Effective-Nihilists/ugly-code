@@ -1,5 +1,5 @@
 // The popup a file opens in: an editor (the Code tab's CodeMirror) with Save, plus a
-// rendered Preview for HTML and a Tree for JSON. Safety rules match the Code tab:
+// rendered Preview for HTML and markdown and a Tree for JSON. Safety rules match the Code tab:
 // writes only inside the session folder (real path, re-checked on save), read-only for
 // bytes the editor would change (invalid UTF-8, BOM, CRLF), and a confirm before
 // overwriting a file that changed on disk. Images, PDFs and videos keep the preview.
@@ -20,6 +20,7 @@ import { ConfirmPopup } from './ConfirmPopup';
 import { FilePreview } from './FilePreview';
 import {
   fileViews,
+  isMarkdownPath,
   parseJson,
   VIEW_LABEL,
   type FileView,
@@ -27,6 +28,7 @@ import {
 } from './fileViewMode';
 import { HtmlPreview } from './HtmlPreview';
 import { JsonTree, jsonTreeVars } from './JsonTree';
+import { Markdown } from './Markdown';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
 const BODY_H = 'min(70vh, 820px)';
@@ -253,6 +255,10 @@ function TextFile({
   }
   const text = f.dirty ?? f.loaded.text;
   const json = view === 'tree' ? parseJson(text) : null;
+  const md = isMarkdownPath(abs);
+  // Markdown reads rendered; Save lives with Source (or wherever edits are waiting).
+  const showSave =
+    f.loaded.editable && (!md || view === 'source' || f.hasDirty);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div
@@ -285,7 +291,7 @@ function TextFile({
             Unsaved changes
           </span>
         )}
-        {f.loaded.editable && (
+        {showSave && (
           <Button
             data-id="file-editor-save"
             disabled={!f.hasDirty}
@@ -327,7 +333,24 @@ function TextFile({
           fontSize: 13,
         }}
       >
-        {view === 'preview' && <HtmlPreview path={abs} html={text} />}
+        {view === 'preview' && md && (
+          <div
+            data-id="file-markdown-preview"
+            style={{
+              flex: 1,
+              minHeight: 0,
+              overflow: 'auto',
+              padding: '16px 20px',
+            }}
+          >
+            <Markdown
+              text={text}
+              cwd={cwd}
+              base={abs.slice(0, abs.lastIndexOf('/'))}
+            />
+          </div>
+        )}
+        {view === 'preview' && !md && <HtmlPreview path={abs} html={text} />}
         {view === 'tree' && json !== null && (
           <div
             style={{

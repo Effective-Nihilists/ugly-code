@@ -12,7 +12,9 @@ const SHOTS = process.env['HARNESS_SHOTS'] ?? '';
 
 const LONG = `${CWD}/lib/src/a-very-long-file-name-that-would-wrap-across-lines-in-the-rail.ts`;
 const OUTSIDE = '/private/tmp/scratch/canvas/project/AiMoments.dc.html';
+const SPEC = `${CWD}/app/docs/spec.md`;
 const PATHS = [
+  SPEC,
   `${CWD}/app/server/a.ts`,
   `${CWD}/app/page.html`,
   `${CWD}/app/data.json`,
@@ -79,6 +81,11 @@ const FILES: Record<string, string> = {
   ),
   [`${CWD}/app/bad.json`]: '{ "a": 1,',
   [LONG]: 'export {};\n',
+  [SPEC]:
+    '# Spec title\n\nSome **bold** words and a [guide](./guide.md#start).\n\n![Logo](img/logo.svg)\n\n- one\n- two\n',
+  [`${CWD}/app/docs/guide.md`]: '# Guide\n',
+  [`${CWD}/app/docs/img/logo.svg`]:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#c33"/></svg>',
   [OUTSIDE]: '<!doctype html><p>outside</p>\n',
 };
 
@@ -337,6 +344,80 @@ test('HTML renders by default with its relative script, Source shows the editor'
       '[data-id="file-preview-popup"] [data-id="code-editor"] .cm-content',
     ),
   ).toContainText('Static title');
+});
+
+test('markdown hovers and opens rendered, with links and images from its folder; Source edits and saves', async ({
+  page,
+}) => {
+  const link = page.locator(
+    `[data-id="assets-rail"] [data-id="file-link-open-${SPEC}"]`,
+  );
+  await link.hover();
+  const card = page.locator('[data-id="file-hover-preview"]');
+  await expect(card.locator('[data-id="file-preview-markdown"] h1')).toHaveText(
+    'Spec title',
+  );
+  await expect(card.locator('strong')).toHaveText('bold');
+  await expect(card).not.toContainText('**');
+  await shot(page, 'markdown-hover');
+  await page.mouse.move(5, 5);
+  await expect(card).toHaveCount(0);
+
+  await openFromRail(page, SPEC);
+  const popup = page.locator('[data-id="file-preview-popup"]');
+  await expect(popup.locator('[data-id="file-view-preview"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  const view = popup.locator('[data-id="file-markdown-preview"]');
+  await expect(view.locator('h1')).toHaveText('Spec title');
+  await expect(view.locator('li')).toHaveCount(2);
+  await expect(
+    view.locator(`[data-id="file-link-open-${CWD}/app/docs/guide.md"]`),
+  ).toHaveText('guide');
+  await expect(
+    view.locator(`[data-id="md-image-${CWD}/app/docs/img/logo.svg"] img`),
+  ).toBeVisible();
+  await expect(popup.locator('[data-id="code-editor"]')).toHaveCount(0);
+  await expect(popup.locator('[data-id="file-editor-save"]')).toHaveCount(0);
+  await shot(page, 'markdown-popup');
+
+  await popup.locator('[data-id="file-view-source"]').click();
+  const editor = popup.locator('[data-id="code-editor"] .cm-content');
+  await expect(editor).toContainText('# Spec title');
+  await expect(popup.locator('[data-id="file-editor-save"]')).toBeDisabled();
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type('\nAdded line\n');
+  await popup.locator('[data-id="file-view-preview"]').click();
+  await expect(view).toContainText('Added line');
+  await popup.locator('[data-id="file-editor-save"]').click();
+  await expect(popup.locator('[data-id="file-editor-dirty"]')).toHaveCount(0);
+  expect(
+    (await callsOf(page)).filter((c) => c.channel === 'fs.writeFile').length,
+  ).toBe(1);
+});
+
+test('the Code tab shows a markdown file rendered on Preview', async ({
+  page,
+}) => {
+  await page.getByText('Code', { exact: true }).first().click();
+  await page.locator(`[data-id="code-file-${SPEC}"]`).click();
+  await expect(
+    page.locator('[data-id="code-editor-host"] [data-id="code-editor"]'),
+  ).toContainText('# Spec title');
+  await page.locator('[data-id="code-mode-preview"]').click();
+  const view = page.locator('[data-id="code-markdown-preview"]');
+  await expect(view.locator('h1')).toHaveText('Spec title');
+  await expect(
+    view.locator(`[data-id="md-image-${CWD}/app/docs/img/logo.svg"] img`),
+  ).toBeVisible();
+  await expect(page.locator('[data-id="code-editor"]')).toHaveCount(0);
+  await shot(page, 'markdown-code-tab');
+  await page.locator('[data-id="code-mode-read"]').click();
+  await expect(page.locator('[data-id="code-editor"]')).toContainText(
+    '# Spec title',
+  );
 });
 
 test('a file outside the session folder opens read-only with a reason', async ({

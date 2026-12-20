@@ -1,5 +1,5 @@
-// How a text file opens in the file popup: HTML rendered (Preview) with Source beside
-// it, JSON as a tree with Source beside it, everything else as Source (the editor).
+// How a text file opens in the file popup: HTML and markdown rendered (Preview) with
+// Source beside it, JSON as a tree with Source beside it, everything else as Source (the editor).
 // JSON that does not parse falls back to Source with a note.
 export type FileView = 'preview' | 'tree' | 'source';
 
@@ -39,7 +39,7 @@ export function isMarkdownPath(path: string): boolean {
 }
 
 export function fileViews(path: string, text: string): FileViews {
-  if (isHtmlPath(path))
+  if (isHtmlPath(path) || isMarkdownPath(path))
     return { views: ['preview', 'source'], initial: 'preview' };
   if (ext(path) === 'json') {
     const r = parseJson(text);

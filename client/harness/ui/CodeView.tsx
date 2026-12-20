@@ -26,6 +26,8 @@ import { codeInsertPlan } from './codeInsertPlan';
 import { CodeTree } from './CodeTree';
 import { ConfirmPopup } from './ConfirmPopup';
 import { useOpenFilePopup } from './FileLink';
+import { isMarkdownPath } from './fileViewMode';
+import { Markdown } from './Markdown';
 import { localFileSource, type FileSource } from './sources';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
@@ -120,6 +122,8 @@ export function CodeView({
   const [selected, setSelected] = React.useState<string | null>(null);
   const [loaded, setLoaded] = React.useState<Loaded>({ kind: 'loading' });
   const [edit, setEdit] = React.useState(false);
+  /** A markdown file shown rendered (the chat's renderer) instead of in the editor. */
+  const [preview, setPreview] = React.useState(false);
   const [dirty, setDirty] = React.useState<string | null>(null);
   const [listOpen, setListOpen] = React.useState(true);
   const [sel, setSel] = React.useState<CmSelection | null>(null);
@@ -254,6 +258,7 @@ export function CodeView({
   React.useEffect(() => {
     if (openAt === undefined) return;
     revealRef.current = { path: openAt.path, line: openAt.line };
+    setPreview(false);
     chooseRef.current(openAt.path);
   }, [openAt?.nonce]);
   React.useEffect(() => {
@@ -275,6 +280,7 @@ export function CodeView({
     }
     const go = (): void => {
       setEdit(false);
+      setPreview(false);
       setSelected(abs);
       if (compact) setListOpen(false);
     };
@@ -660,6 +666,9 @@ export function CodeView({
           ? 'It is over 2 MB.'
           : 'It could not be read.';
 
+  const canEdit = canEditFile(readOnly, loaded);
+  const md =
+    selected !== null && loaded.kind === 'text' && isMarkdownPath(selected);
   const editorPane = (
     <div
       data-id="code-editor-pane"
@@ -715,28 +724,46 @@ export function CodeView({
             </span>
           )}
         </span>
-        {selected !== null && canEditFile(readOnly, loaded) && (
+        {selected !== null && (canEdit || md) && (
           <div style={{ display: 'flex', gap: 4 }}>
+            {md && (
+              <Pressable
+                data-id="code-mode-preview"
+                aria-label="Show the markdown rendered"
+                aria-pressed={preview}
+                onPress={() => {
+                  setPreview(true);
+                  setSel(null);
+                }}
+                style={pill(preview)}
+              >
+                Preview
+              </Pressable>
+            )}
             <Pressable
               data-id="code-mode-read"
               onPress={() => {
                 setEdit(false);
+                setPreview(false);
                 setSel(null);
               }}
-              style={pill(!edit)}
+              style={pill(!edit && !preview)}
             >
               Read
             </Pressable>
-            <Pressable
-              data-id="code-mode-edit"
-              onPress={() => {
-                setEdit(true);
-                setSel(null);
-              }}
-              style={pill(edit)}
-            >
-              Edit
-            </Pressable>
+            {canEdit && (
+              <Pressable
+                data-id="code-mode-edit"
+                onPress={() => {
+                  setEdit(true);
+                  setPreview(false);
+                  setSel(null);
+                }}
+                style={pill(edit && !preview)}
+              >
+                Edit
+              </Pressable>
+            )}
           </div>
         )}
         {!readOnly && edit && hasDirty && (
@@ -837,7 +864,27 @@ export function CodeView({
           )}
         </div>
       )}
-      {selected !== null && loaded.kind === 'text' && (
+      {selected !== null && loaded.kind === 'text' && md && preview && (
+        <div
+          data-id="code-markdown-preview"
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflow: 'auto',
+            padding: '16px 20px',
+          }}
+        >
+          <Markdown
+            text={dirty ?? loaded.text}
+            cwd={cwd}
+            linkify={files === localFileSource}
+            {...(files === localFileSource
+              ? { base: selected.slice(0, selected.lastIndexOf('/')) }
+              : {})}
+          />
+        </div>
+      )}
+      {selected !== null && loaded.kind === 'text' && !(md && preview) && (
         <div
           ref={paneRef}
           data-id="code-editor-host"

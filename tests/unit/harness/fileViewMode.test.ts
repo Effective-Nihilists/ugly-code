@@ -24,6 +24,14 @@ describe('fileViews', () => {
     expect(r.initial).toBe('source');
     expect(r.note).toMatch(/^This JSON does not parse/);
   });
+  it('markdown opens rendered, with source as the other view', () => {
+    for (const p of ['/a/x.md', '/a/X.MD', '/a/x.markdown', '/a/x.mdx']) {
+      expect(fileViews(p, '# hi')).toEqual({
+        views: ['preview', 'source'],
+        initial: 'preview',
+      });
+    }
+  });
   it('anything else is source only', () => {
     expect(fileViews('/a/x.ts', 'const a = 1')).toEqual({
       views: ['source'],
