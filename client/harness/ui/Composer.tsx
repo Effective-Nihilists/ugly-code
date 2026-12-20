@@ -136,6 +136,12 @@ export function Composer({
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.nativeEvent.isComposing) return;
+    // Cmd/Ctrl+Enter sends what is typed, even with the slash menu open.
+    if (isSendKey(e)) {
+      e.preventDefault();
+      send();
+      return;
+    }
     if (matches.length > 0) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
@@ -161,10 +167,6 @@ export function Composer({
       return;
     }
     // Plain Enter falls through to the textarea: a new line.
-    if (isSendKey(e)) {
-      e.preventDefault();
-      send();
-    }
   };
 
   return (
