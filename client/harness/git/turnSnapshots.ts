@@ -82,7 +82,7 @@ async function hasHead(repo: string): Promise<boolean> {
   );
 }
 
-async function refExists(repo: string, ref: string): Promise<boolean> {
+export async function refExists(repo: string, ref: string): Promise<boolean> {
   return (
     (await git(repo, ['rev-parse', '--verify', '-q', `${ref}^{commit}`]))
       .code === 0
@@ -112,7 +112,7 @@ async function run(
   return r.stdout;
 }
 
-async function topLevel(repo: string): Promise<string> {
+export async function topLevel(repo: string): Promise<string> {
   return (await run(repo, ['rev-parse', '--show-toplevel'], {})).trim();
 }
 
@@ -152,7 +152,7 @@ async function largeUntracked(top: string, max: number): Promise<string[]> {
 }
 
 /** Tree SHA of HEAD + the whole non-ignored working tree, via a temp index. */
-async function workingTreeSha(
+export async function workingTreeSha(
   repo: string,
   maxUntrackedBytes: number = MAX_UNTRACKED_BYTES,
 ): Promise<string> {
@@ -166,7 +166,7 @@ async function workingTreeSha(
   });
 }
 
-async function commitTree(
+export async function commitTree(
   repo: string,
   tree: string,
   message: string,
@@ -579,7 +579,7 @@ const RecoveryBody = z.object({
 export type RecoveryInfo = z.infer<typeof RecoveryBody> & { ref: string };
 
 /** Save the working tree as a recovery commit under recovery-<ts>; never overwrites. */
-async function recordRecovery(
+export async function recordRecovery(
   top: string,
   sessionId: string,
   body: z.infer<typeof RecoveryBody>,
@@ -754,7 +754,7 @@ function planApply(
  * symlinked folder; a folder with anything in it (a nested repository,
  * ignored files, files added since) is left alone and reported.
  */
-async function applyFromSource(
+export async function applyFromSource(
   top: string,
   source: string,
   paths: string[],
