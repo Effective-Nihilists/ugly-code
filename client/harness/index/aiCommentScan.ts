@@ -315,6 +315,16 @@ async function resolveOrigins(
   // Turn diffs.
   const turns = await listTurnSnapshots(root, c.r.sessionId);
   const hasSnapshots = turns.length > 0;
+  // A turn with no snapshot here (it timed out) has no diff: its own written files stand in.
+  const snapped = new Set(turns);
+  const unsnappedWrites = new Set<string>();
+  for (const t of c.r.turnPaths ?? [])
+    if (!snapped.has(t.turn))
+      for (const p of t.paths) {
+        // Git reports real paths; the session may hold symlinked ones.
+        unsnappedWrites.add(p);
+        unsnappedWrites.add(await realpath(p).catch(() => p));
+      }
   const turnAdded = new Map<string, Set<string>>();
   const turnFiles = new Set<string>();
   const turnFailed = new Set<string>();
@@ -487,9 +497,10 @@ async function resolveOrigins(
     // No snapshots: the agent paths are the only signal; unknown ones fail closed. With
     // snapshots they are ignored: the assets list also holds read files and the user's own edits.
     const agentFile = c.r.agentPathsUnknown === true || c.agentSet.has(m.abs);
-    const byAgent = hasSnapshots ? failed || inHunk : agentFile;
+    const unsnapped = unsnappedWrites.has(m.abs);
+    const byAgent = hasSnapshots ? failed || inHunk || unsnapped : agentFile;
     const inSessionChange = hasSnapshots
-      ? failed || turnFiles.has(m.rel)
+      ? failed || turnFiles.has(m.rel) || unsnapped
       : agentFile;
     done.push(build(c, root, m, origin, byAgent, inSessionChange));
   }

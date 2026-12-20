@@ -119,6 +119,11 @@ export interface HostWorkspace {
      *  proxy or the transcript, resolved against `cwd`, plus files changed since the first
      *  snapshot); null when they cannot be learned, so the scan fails closed. */
     agentPaths(sessionId: string, cwd: string): Promise<string[] | null>;
+    /** Files each turn wrote through its tools; the scan credits a turn with no snapshot by these. */
+    turnPaths?(
+      sessionId: string,
+      cwd: string,
+    ): Promise<{ turn: number; paths: string[] }[]>;
     scan(r: AiScanRequest): Promise<AiScan>;
     insert(r: AiInsertRequest): Promise<AiWriteResult>;
     edit(r: AiEditRequest): Promise<AiWriteResult>;
@@ -454,11 +459,13 @@ export function createRemoteHost(o: {
 
   const scanSession = async (sessionId: string, cwd: string) => {
     const agentPaths = await ws.ai.agentPaths(sessionId, cwd).catch(() => null);
+    const turnPaths = await ws.ai.turnPaths?.(sessionId, cwd).catch(() => []);
     const scan = await ws.ai.scan({
       cwd,
       sessionId,
       agentPaths: agentPaths ?? [],
       ...(agentPaths === null ? { agentPathsUnknown: true as const } : {}),
+      ...(turnPaths !== undefined && turnPaths.length > 0 ? { turnPaths } : {}),
     });
     pruneScans();
     const entry = {

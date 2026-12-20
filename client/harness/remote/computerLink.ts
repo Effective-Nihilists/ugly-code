@@ -14,6 +14,7 @@ import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
 import { native } from 'ugly-app/native';
 import { buildId as bundleBuildId } from '../../../shared/Build';
 import { repoName, resolveInCwd } from '../../../shared/harness/paths';
+import { turnWritePaths } from '../../../shared/harness/turnWrites';
 import {
   relayOriginAllowed,
   type AwayReason,
@@ -289,6 +290,21 @@ export function createHostWorkspace(o: {
     );
     return r.success ? r.data : null;
   };
+  /** The session's chat items: the live proxy's, else the transcript's; null when unknown. */
+  const sessionItems = async (
+    sessionId: string,
+    cwd: string,
+  ): Promise<ChatItem[] | null> => {
+    const snap = await liveSnapshot(sessionId);
+    if (snap !== null) return snap.items;
+    try {
+      const msgs = await loadHistory(sessionId, cwd);
+      if (msgs.length === 0) return null;
+      return itemsFromHistory(msgs, cwd).items;
+    } catch {
+      return null;
+    }
+  };
   return {
     async sessionCwd(sessionId) {
       const row = (await o.listSessionRows([])).find(
@@ -348,19 +364,9 @@ export function createHostWorkspace(o: {
       // The same list the desktop builds (useSessionAssets): tool and turn-row paths resolved
       // against the session folder, plus files changed since the first snapshot.
       async agentPaths(sessionId, cwd) {
-        let items: ChatItem[];
-        const snap = await liveSnapshot(sessionId);
-        if (snap !== null) items = snap.items;
-        else {
-          try {
-            const msgs = await loadHistory(sessionId, cwd);
-            // No transcript: nothing says which files are the agent's, so fail closed.
-            if (msgs.length === 0) return null;
-            items = itemsFromHistory(msgs, cwd).items;
-          } catch {
-            return null;
-          }
-        }
+        const items = await sessionItems(sessionId, cwd);
+        // No transcript: nothing says which files are the agent's, so fail closed.
+        if (items === null) return null;
         const absolute = items.map((it) =>
           it.kind === 'tool' || it.kind === 'turnEnd'
             ? { ...it, paths: it.paths.map((p) => resolveInCwd(p, cwd)) }
@@ -372,6 +378,11 @@ export function createHostWorkspace(o: {
           changes?.entries ?? [],
           changes?.root ?? cwd,
         ).map((a) => a.path);
+      },
+      // Each turn's own written files: the scan credits a turn with no snapshot by these.
+      async turnPaths(sessionId, cwd) {
+        const items = await sessionItems(sessionId, cwd);
+        return items === null ? [] : turnWritePaths(items, cwd);
       },
       scan: (r) => scanAiComments(r, insertedRecord),
       insert: (r) => aiInsert(writeFs(), r, insertedRecord).catch(writeErr),

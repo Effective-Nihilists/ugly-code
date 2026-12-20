@@ -55,6 +55,7 @@ import { AiTray } from './AiTray';
 import { AiSendSheet, type AiTarget } from './AiSendSheet';
 import { NewSessionPopup } from './NewSessionPopup';
 import { sessionIdFromNew } from '../proxy/proxyClient';
+import { turnWritePaths } from '../../../shared/harness/turnWrites';
 
 const ParamsSchema = z.object({
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
@@ -308,11 +309,14 @@ function Loaded({
         sessionId,
         cwd,
         agentPaths: () => touchedPathsRef.current,
+        turnPaths: () => turnWritePaths(itemsRef.current, cwd),
       }),
     [sessionId, cwd],
   );
   const touchedPathsRef = React.useRef(touchedPaths);
   touchedPathsRef.current = touchedPaths;
+  const itemsRef = React.useRef(snap?.items ?? []);
+  itemsRef.current = snap?.items ?? [];
   const aiComments = useAiComments(aiApi, {
     open: tab === 'code' || tab === 'changes' || trayOpen,
     turnEnds,

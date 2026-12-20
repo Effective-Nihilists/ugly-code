@@ -471,6 +471,41 @@ describe('scanAiComments', () => {
     expect(typed && defaultTicked(typed)).toBe(true);
   });
 
+  it("a turn with no snapshot falls back to that turn's written files, not the whole session's", async () => {
+    const d = mkRepo();
+    put(d, 'a.ts', 'x\n');
+    put(d, 'u.ts', 'y\n');
+    commit(d, ME, 'Me');
+    // Turn 1 snapshotted; turn 2's snapshot timed out (no turn-2 ref).
+    await takeTurnSnapshot(d, 's1', 1);
+    await takeTurnEndSnapshot(d, 's1', 1);
+    const a = put(d, 'a.ts', 'x\n// @ai agent wrote in turn 2\n');
+    // The user's own comment in a file the session only read (it is in agentPaths).
+    const u = put(d, 'u.ts', 'y\n// @ai user wrote\n');
+    const s = await scanAiComments(
+      {
+        ...req(d, [a, u]),
+        turnPaths: [
+          { turn: 1, paths: [] },
+          { turn: 2, paths: [a] },
+        ],
+      },
+      rec(),
+    );
+    const agent = s.comments.find((c) => c.relPath === 'a.ts');
+    const user = s.comments.find((c) => c.relPath === 'u.ts');
+    expect(agent).toMatchObject({ byAgent: true, inSessionChange: true });
+    expect(agent && defaultTicked(agent)).toBe(false);
+    expect(user).toMatchObject({ byAgent: false });
+    expect(user && defaultTicked(user)).toBe(true);
+    // A snapshotted turn's own written files do not override its diff.
+    const s2 = await scanAiComments(
+      { ...req(d, [a, u]), turnPaths: [{ turn: 1, paths: [u] }] },
+      rec(),
+    );
+    expect(s2.comments.find((c) => c.relPath === 'u.ts')?.byAgent).toBe(false);
+  });
+
   it('marks comments ugly-code must not edit: code before the opener, or a file that cannot hold comments', async () => {
     const d = mkRepo();
     put(d, 'a.ts', '// @ai fine\nx(); // @ai trailing\n');

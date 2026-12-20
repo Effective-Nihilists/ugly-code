@@ -114,6 +114,17 @@ export const AiScanRequestSchema = z.object({
   /** The host could not learn the session's agent paths (the phone, a session it cannot
    *  read): where they would decide, every comment counts as the agent's (fail closed). */
   agentPathsUnknown: z.literal(true).optional(),
+  /** Files each turn wrote through tool calls. In a repo with turn snapshots, a turn
+   *  with no snapshot (it timed out) is credited by its own written files instead. */
+  turnPaths: z
+    .array(
+      z.object({
+        turn: z.number().int().nonnegative(),
+        paths: z.array(z.string()).max(5000),
+      }),
+    )
+    .max(5000)
+    .optional(),
 });
 export type AiScanRequest = z.infer<typeof AiScanRequestSchema>;
 

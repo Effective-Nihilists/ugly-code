@@ -30,14 +30,19 @@ export function desktopAiApi(o: {
   sessionId: string;
   cwd: string;
   agentPaths: () => string[];
+  /** Files each turn wrote; a turn with no snapshot is credited by these. */
+  turnPaths?: () => { turn: number; paths: string[] }[];
 }): AiCommentsApi {
   return {
-    scan: () =>
-      scanAiCommentsViaTask({
+    scan: () => {
+      const turnPaths = o.turnPaths?.() ?? [];
+      return scanAiCommentsViaTask({
         cwd: o.cwd,
         sessionId: o.sessionId,
         agentPaths: o.agentPaths(),
-      }),
+        ...(turnPaths.length > 0 ? { turnPaths } : {}),
+      });
+    },
     insert: (r) => insertAiCommentViaTask({ ...r, cwd: o.cwd }),
     edit: (r) => editAiCommentViaTask({ ...r, cwd: o.cwd }),
     remove: (r) => removeAiCommentViaTask({ ...r, cwd: o.cwd }),

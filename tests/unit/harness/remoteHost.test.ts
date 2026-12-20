@@ -1413,9 +1413,40 @@ describe('host workspace ai (computer link)', () => {
       // Unknown: fail closed (the scan then counts those comments as the agent's).
       expect(await ws.ai.agentPaths('broken', '/w')).toBeNull();
       expect(await ws.ai.agentPaths('empty', '/w')).toBeNull();
+      // Per turn, only what the write tools wrote (no changed-since files).
+      expect(await ws.ai.turnPaths?.('live', '/w')).toEqual([
+        { turn: 1, paths: ['/w/a.ts', '/w/src/b.ts'] },
+      ]);
+      expect(await ws.ai.turnPaths?.('idle', '/w')).toEqual([
+        { turn: 0, paths: ['/w/src/old.ts'] },
+      ]);
+      expect(await ws.ai.turnPaths?.('broken', '/w')).toEqual([]);
     } finally {
       vi.resetModules();
     }
+  });
+
+  it("the host scans with each turn's written files", async () => {
+    const scan = vi.fn(async () => scanOf([]));
+    const h = setup({
+      workspace: {
+        ai: {
+          agentPaths: vi.fn(async () => ['/w/a.ts']),
+          turnPaths: vi.fn(async () => [{ turn: 2, paths: ['/w/a.ts'] }]),
+          scan,
+          insert: vi.fn(),
+          edit: vi.fn(),
+          remove: vi.fn(),
+        },
+      },
+    });
+    await h.call({ method: 'aiComments.list', sessionId: 's1', payload: {} });
+    expect(scan).toHaveBeenCalledWith({
+      cwd: '/w',
+      sessionId: 's1',
+      agentPaths: ['/w/a.ts'],
+      turnPaths: [{ turn: 2, paths: ['/w/a.ts'] }],
+    });
   });
 
   it('the host scans with agentPathsUnknown when the agent paths cannot be learned', async () => {
