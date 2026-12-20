@@ -19,6 +19,10 @@ export { soundRecipe };
 
 export const SOUND_POLL_MS = 3000;
 export const SOUND_TIMEOUT_MS = 10 * 60_000;
+/** Longest a soundAssetCancel may take; the facade has no timeout of its own. */
+export const SOUND_CANCEL_TIMEOUT_MS = 15_000;
+/** Longest one soundAssetStatus call may take (less when the job deadline is nearer). */
+export const SOUND_STATUS_TIMEOUT_MS = 30_000;
 /** ugly.bot refuses a soundAssetSubmit above this. */
 const SUBMIT_CAP_USD = 1;
 /** ugly.bot refuses a budgetLimitUsd above this. */
@@ -109,6 +113,27 @@ function withRealExtension(
   return {
     path: `${has ? p.slice(0, dot) : p}.${ext}`,
     note: `Saved as .${ext} because ugly.bot returned ${mime}${has ? `, not .${cur}` : ''}. Use the .${ext} name when you reference it.`,
+  };
+}
+
+/** A signal that aborts after `ms`, or when `parent` does; `stop` clears the timer and listener. */
+function bounded(
+  ms: number,
+  parent?: AbortSignal,
+): { signal: AbortSignal; stop: () => void } {
+  const ac = new AbortController();
+  const abort = (): void => {
+    ac.abort();
+  };
+  const t = setTimeout(abort, Math.max(1, ms));
+  if (parent?.aborted === true) ac.abort();
+  else parent?.addEventListener('abort', abort, { once: true });
+  return {
+    signal: ac.signal,
+    stop: () => {
+      clearTimeout(t);
+      parent?.removeEventListener('abort', abort);
+    },
   };
 }
 
@@ -255,14 +280,17 @@ async function runSoundJob(j: JobRun): Promise<ToolOutcome> {
       signal,
     );
   } catch (e) {
-    if (e instanceof AssetOpError && e.kind === 'shape') {
-      // The job may exist: cancel it by key, and record a charge if it reports one.
-      const c = await cancelJob(ctx, { idempotencyKey: key });
-      await settleNoFile(c);
-      return j.fail("ugly.bot's response could not be read");
-    }
-    ctx.budget.release(r);
-    return j.fail(e instanceof Error ? e.message : String(e));
+    // Any submit error (an abort, a dropped connection, an unreadable answer) may have
+    // left a job running on ugly.bot: cancel by key and record whatever it charged.
+    const c = await cancelJob(ctx, { idempotencyKey: key });
+    await settleNoFile(c);
+    return j.fail(
+      e instanceof AssetOpError && e.kind === 'shape'
+        ? "ugly.bot's response could not be read"
+        : e instanceof Error
+          ? e.message
+          : String(e),
+    );
   }
 
   // --- poll ---
@@ -283,13 +311,18 @@ async function runSoundJob(j: JobRun): Promise<ToolOutcome> {
     progress(`The ${j.noun} is ${job.status.replace('_', ' ')}`);
     await sleep(pollMs, signal);
     if (stopped()) continue;
+    // One hung call must not outlast the job deadline.
+    const call = bounded(
+      Math.min(SOUND_STATUS_TIMEOUT_MS, deadline - Date.now()),
+      signal,
+    );
     try {
       const next = await callOp(
         ctx.request,
         'soundAssetStatus',
         { jobId: job.jobId },
         SoundAssetJobSchema,
-        signal,
+        call.signal,
       );
       bad = 0;
       job = { ...next, costUsd: next.costUsd ?? job.costUsd };
@@ -301,6 +334,8 @@ async function runSoundJob(j: JobRun): Promise<ToolOutcome> {
         giveUp = 'ugly.bot stopped answering';
         break;
       }
+    } finally {
+      call.stop();
     }
   }
   if (giveUp !== '') {
@@ -410,17 +445,21 @@ async function cancelJob(
   ctx: AssetToolContext,
   ref: { jobId: string } | { idempotencyKey: string },
 ): Promise<number | undefined> {
+  // Not tied to the turn's signal (already aborted on a stop), but bounded in time.
+  const call = bounded(SOUND_CANCEL_TIMEOUT_MS);
   try {
     const out = await callOp(
       ctx.request,
       'soundAssetCancel',
       { ...ref, discard: true },
       CancelSchema,
-      // The caller's signal is already aborted on a stop: the cancel must still go out.
+      call.signal,
     );
     return out.costUsd;
   } catch (e) {
     console.warn('asset tools: soundAssetCancel failed', e);
     return undefined;
+  } finally {
+    call.stop();
   }
 }

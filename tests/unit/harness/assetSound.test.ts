@@ -7,6 +7,8 @@ import { z } from 'zod';
 import { AssetBudget } from '../../../client/harness/assetTools/budget';
 import {
   generateSound,
+  SOUND_CANCEL_TIMEOUT_MS,
+  SOUND_STATUS_TIMEOUT_MS,
   MusicArgs,
   SoundArgs,
   soundRecipe,
@@ -313,5 +315,103 @@ describe('generate_sound / generate_music', () => {
     expect(request.mock.calls.every((c) => c[0] === 'soundAssetQuote')).toBe(
       true,
     );
+  });
+
+  it('an abort during submit cancels by idempotencyKey and records the charge', async () => {
+    const ac = new AbortController();
+    const request = ops({
+      soundAssetQuote: () => quote(0.2),
+      soundAssetSubmit: () => {
+        ac.abort();
+        throw new Error('aborted');
+      },
+      soundAssetCancel: () => ({ costUsd: 0.04 }),
+    });
+    const { ctx, budget } = await setup(request);
+    const out = await generateSound(ctx, 'sound', sa(), ac.signal, fast);
+    expect(out.ok).toBe(false);
+    const cancel = request.mock.calls.find((c) => c[0] === 'soundAssetCancel');
+    expect(cancel?.[1]).toEqual({ idempotencyKey: 'id1', discard: true });
+    expect(budget.view().spentUsd).toBeCloseTo(0.04);
+    expect(budget.view().entries[0]).toMatchObject({
+      ok: false,
+      costUsd: 0.04,
+    });
+  });
+
+  describe('hung calls', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    // Like the native facade: rejects when its signal aborts, never answers otherwise.
+    const hang = (signal?: AbortSignal): Promise<never> =>
+      new Promise((_, reject) => {
+        signal?.addEventListener('abort', () => {
+          reject(new Error('aborted'));
+        });
+      });
+
+    // Real I/O (the spend file) needs real ticks between fake-time steps.
+    async function runFake(done: () => boolean): Promise<void> {
+      for (let i = 0; i < 2000 && !done(); i++) {
+        await new Promise<void>((r) => setImmediate(r));
+        await vi.advanceTimersByTimeAsync(100);
+      }
+    }
+
+    it('a hung cancel returns after SOUND_CANCEL_TIMEOUT_MS', async () => {
+      const ac = new AbortController();
+      const request = vi.fn(
+        async (op: string, _i: unknown, s?: AbortSignal) => {
+          if (op === 'soundAssetQuote') return quote(0.2);
+          if (op === 'soundAssetSubmit') {
+            ac.abort();
+            throw new Error('aborted');
+          }
+          return hang(s);
+        },
+      );
+      const { ctx, budget } = await setup(request);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const start = Date.now();
+      let end = 0;
+      const p = generateSound(ctx, 'sound', sa(), ac.signal, fast).then((o) => {
+        end = Date.now();
+        return o;
+      });
+      await runFake(() => end !== 0);
+      expect((await p).ok).toBe(false);
+      // Not before the bound, and not long after it.
+      expect(end - start).toBeGreaterThanOrEqual(SOUND_CANCEL_TIMEOUT_MS);
+      expect(end - start).toBeLessThan(SOUND_CANCEL_TIMEOUT_MS + 2000);
+      expect(budget.view().spentUsd).toBe(0);
+    });
+
+    it('a hung status does not overrun the deadline', async () => {
+      const timeoutMs = 5000;
+      const request = vi.fn(
+        async (op: string, _i: unknown, s?: AbortSignal) => {
+          if (op === 'soundAssetQuote') return quote(0.2);
+          if (op === 'soundAssetSubmit') return job('running');
+          if (op === 'soundAssetCancel') return {};
+          return hang(s);
+        },
+      );
+      const { ctx } = await setup(request);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const p = generateSound(ctx, 'sound', sa(), sig(), {
+        pollMs: 10,
+        timeoutMs,
+      });
+      const start = Date.now();
+      let end = 0;
+      void p.then(() => {
+        end = Date.now();
+      });
+      await runFake(() => end !== 0);
+      const out = await p;
+      expect(end - start).toBeLessThan(timeoutMs + 2000);
+      expect(!out.ok && out.message).toMatch(/too long/);
+    });
   });
 });
