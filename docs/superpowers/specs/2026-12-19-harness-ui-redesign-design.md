@@ -58,7 +58,7 @@ modes. Multi-session features appear naturally once several sessions run.
   the source of truth; ugly-code adds only small local files of its own.
 - Managing worktrees or contention between sessions on one repo. That is the
   harness's job.
-- A structured learning mode (see "Deferred: learning mode").
+- A structured learning mode (dropped 2026-12-20; learning stays unstructured).
 - Making the ugly-code harness better (it keeps working; it is just not the focus).
 
 ## Anti-goals (failure even if it works)
@@ -359,10 +359,3 @@ option is fine).
 
 - Full code editor: VS Code level editing for all dev file types (completion, definitions, references, rename, diagnostics via language servers) plus image, video and audio viewers. See the follow-ups plan.
 - Sub-agents: see the Sub-agents section above and `plans/2026-12-19-harness-ui-subagents.md`.
-
-## Deferred: learning mode
-
-Not built. Idea kept for later: a per-session switch for structured practice in
-which the harness stubs a function with a brief, gives hints one at a time, and a
-"Check my code" action runs tests and reviews the attempt. For now, learning is
-unstructured: ask for steps, write code, leave notes, send them.

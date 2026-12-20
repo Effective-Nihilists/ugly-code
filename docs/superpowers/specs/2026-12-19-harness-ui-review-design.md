@@ -30,7 +30,7 @@ From the original brief:
 1. Feedback is not sent when written; it can be worked on across sessions. Sending
    pre-fills the composer; the user reads exactly what will go and presses Send.
 2. Users write code themselves and ask for feedback on it, including unstructured
-   learning. Learning mode is noted, not built.
+   learning. A structured learning mode was dropped (2026-12-20).
 3. Either the user or the agent may commit. Worktree contention is the agent's job.
 4. Local state lives under `~/.ugly-code/`; nothing goes to ugly-code's server.
 5. One background proxy task per active session; any number of webviews; no
@@ -77,7 +77,7 @@ Answers to the first draft (2026-12-19):
 
 - Any stored notes outside the files (user decision 9).
 - Forks and the compare view (moved to their own phase, see "Forks").
-- Learning mode (deferred; this phase makes the unstructured version work).
+- A structured learning mode (dropped 2026-12-20; this phase makes the unstructured version work).
 - Comments on images, binaries or plain JSON (see "Files without comments").
 - A review bot: ugly-code never writes comments on its own initiative.
 - Teaching other sessions' agents to ignore `@ai` comments they come across.
@@ -513,11 +513,3 @@ the remaining choices are designer's calls listed above.
   close a comment; `expectLine` mismatch and an mtime change refuse; a comment in a turn-diff hunk starts unticked as "Added by the agent"; a queued message anchors on its real send; another author's committed comment
   starts unticked; parser fallback on missing and malformed blocks; "done" with the
   comment still present is flagged.
-
-## Deferred: learning mode
-
-Still not built. This phase makes the unstructured version work end to end: ask
-"what are the steps to build a chat app?", write code, leave `// @ai is this a good
-way to keep the socket?`, send, read the answer in the outcome card. A structured
-mode (stubs, hints, "Check my code") would build on the same comments and reply
-format.
