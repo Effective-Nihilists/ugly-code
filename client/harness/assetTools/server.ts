@@ -11,6 +11,7 @@ import {
   assetToolName,
   isAutoAllowedAssetTool,
 } from '../../../shared/harness/assets';
+import { blenderRun, BlenderArgs } from './blender';
 import { EditArgs, editImage } from './editImage';
 import { generateImage, ImageArgs } from './generateImage';
 import { generateModel3d, Model3dArgs } from './generateModel3d';
@@ -152,6 +153,36 @@ async function runInspect(
   }
 }
 
+/** blender_run's result: Blender's output, not a written file. */
+async function runBlender(
+  fn: () => ReturnType<typeof blenderRun>,
+): Promise<CallToolResult> {
+  try {
+    const r = await fn();
+    if (!r.ok)
+      return { isError: true, content: [{ type: 'text', text: r.message }] };
+    return {
+      content: [
+        {
+          type: 'text',
+          text: r.output === '' ? 'Blender finished with no output.' : r.output,
+        },
+      ],
+    };
+  } catch (e) {
+    console.error('asset tools: blender_run crashed', e);
+    return {
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: `Blender did not run: ${e instanceof Error ? e.message : String(e)}.`,
+        },
+      ],
+    };
+  }
+}
+
 const IMAGE_DESCRIPTION = [
   'Generate a picture (PNG or JPEG) with AI and save it in the project.',
   "It is paid from the user's ugly.bot account and bounded by this session's spending limit; the first call asks the user for a limit.",
@@ -197,13 +228,19 @@ const CONVERT_DESCRIPTION = [
 const INSPECT_DESCRIPTION =
   'Read the size, duration, format and streams of a project picture, audio or video file, or the mesh, material, animation and node counts of a .glb model. Free, and needs no spending limit.';
 
+const BLENDER_DESCRIPTION = [
+  "Run a Python (bpy) script in the user's installed Blender, in background mode with factory settings, to build, fix or export a 3D model. The user is asked to approve each run, like a shell command.",
+  'file: an optional project .blend (or other file Blender opens) to load first. The script runs in the project folder and may write files there (export a .glb, save a .blend); print what you want to see.',
+  "The result is the end of Blender's output. If Blender is not installed the error says so: tell the user.",
+].join(' ');
+
 const QUOTE_DESCRIPTION =
   'Ask what a generated asset would cost, without generating it. Free, and needs no spending limit. exact false means an upper bound. Use it before proposing several paid assets.';
 
 export function createAssetServer(ctx: AssetToolContext): {
   server: McpSdkServerConfigWithInstance;
   allowedTools: string[];
-  /** Every registered tool's short name (blender_run included once it exists). */
+  /** Every registered tool's short name (blender_run included). */
   toolNames: string[];
 } {
   const imageArgs = z.object(ImageArgs);
@@ -214,6 +251,7 @@ export function createAssetServer(ctx: AssetToolContext): {
   const quoteArgs = z.object(QuoteArgs);
   const convertArgs = z.object(ConvertArgs);
   const inspectArgs = z.object(InspectArgs);
+  const blenderArgs = z.object(BlenderArgs);
   const tools = [
     tool('generate_image', IMAGE_DESCRIPTION, ImageArgs, (args, extra) =>
       run('generate_image', async () => {
@@ -263,6 +301,13 @@ export function createAssetServer(ctx: AssetToolContext): {
         const a = inspectArgs.parse(args);
         const c = callContext(ctx, extra);
         return inspectMedia(c.ctx, a, c.signal);
+      }),
+    ),
+    tool('blender_run', BLENDER_DESCRIPTION, BlenderArgs, (args, extra) =>
+      runBlender(async () => {
+        const a = blenderArgs.parse(args);
+        const c = callContext(ctx, extra);
+        return blenderRun(c.ctx, a, c.signal);
       }),
     ),
     tool('quote_asset', QUOTE_DESCRIPTION, QuoteArgs, (args, extra) =>

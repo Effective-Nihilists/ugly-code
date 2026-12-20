@@ -18,6 +18,7 @@ import { nodeAssetFs } from '../assetTools/nodeFs';
 import { AssetBudget } from '../assetTools/budget';
 import { assetQueryOptions } from '../assetTools/queryOptions';
 import { createAssetServer } from '../assetTools/server';
+import { nodeBlenderRunner } from '../assetTools/blender';
 import { nodeMediaRunner } from '../assetTools/mediaBin';
 import type { AppLink } from '../assetTools/outcome';
 import { relayOriginAllowed } from '../../../shared/harness/remote';
@@ -132,6 +133,7 @@ async function wireAssetTools(): Promise<void> {
     progress: () => undefined,
     readFile: fs.readFile,
     media: nodeMediaRunner(),
+    blender: nodeBlenderRunner(),
     ...(app !== undefined ? { app } : {}),
   });
   // Allowed by rule so no permission mode prompts or denies them (blender_run, which

@@ -1,5 +1,6 @@
 // What an asset tool returns, and what it runs with. No SDK imports here, so tools stay
 // testable without an MCP server.
+import type { BlenderRunner } from './blender';
 import type { AssetBudget, Reservation } from './budget';
 import type { MediaRunner } from './mediaBin';
 import type { WriteMode } from './nodeFs';
@@ -46,6 +47,8 @@ export interface AssetToolContext {
   readFile?(path: string, maxBytes: number): Promise<Uint8Array>;
   /** Bundled ffmpeg / ImageMagick; absent where none can run. */
   media?: MediaRunner;
+  /** A system Blender for blender_run; absent where none can run. */
+  blender?: BlenderRunner;
   app?: AppLink;
 }
 

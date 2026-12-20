@@ -1538,6 +1538,28 @@ describe('SessionProxy choices', () => {
     expect(isAutoAllowedAssetTool('Bash')).toBe(false);
   });
 
+  it('blender_run goes through canUseTool: it waits for the user and runs only when allowed', async () => {
+    const h = harness();
+    h.deps.queryOptions = () => ({
+      allowedTools: [assetToolName('generate_image')],
+    });
+    await h.proxy.start();
+    const input = { script: 'import bpy' };
+    const p = h.canUse()(assetToolName('blender_run'), input, {
+      signal: sig(),
+      toolUseID: 'bl1',
+    });
+    expect(h.proxy.attach().pending[0]).toMatchObject({
+      id: 'bl1',
+      toolName: assetToolName('blender_run'),
+    });
+    expect(h.proxy.attach().state).toBe('needs_you');
+    expect(h.proxy.answer('bl1', { behavior: 'deny', message: 'no' })).toEqual({
+      ok: true,
+    });
+    expect((await p).behavior).toBe('deny');
+  });
+
   it('turnSnapshotReady: with allowedTools (canUseTool never called) an asset write waits for the Claude-started turn snapshot', async () => {
     let release: (() => void) | undefined;
     const h = harness({

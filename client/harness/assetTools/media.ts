@@ -295,7 +295,7 @@ function missing(): ToolOutcome {
 }
 
 /** A project file the agent names, contained by real path and existing. */
-async function resolveInput(
+export async function resolveInput(
   ctx: AssetToolContext,
   requested: string,
 ): Promise<{ ok: true; real: string } | { ok: false; message: string }> {

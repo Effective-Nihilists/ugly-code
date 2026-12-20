@@ -597,15 +597,10 @@ describe('inspectMedia', () => {
 });
 
 describe('ASSET_TOOL_LIST matches the server', () => {
-  // Task 13 registers blender_run: delete this set's entry then.
-  const NOT_YET_REGISTERED = new Set(['blender_run']);
-
   it('every listed tool is registered, and every registered tool is listed', async () => {
     const { ctx } = await setup();
     const { toolNames } = createAssetServer(ctx);
-    const listed = ASSET_TOOL_LIST.map((t) => t.name).filter(
-      (n) => !NOT_YET_REGISTERED.has(n),
-    );
+    const listed = ASSET_TOOL_LIST.map((t) => t.name);
     expect([...toolNames].sort()).toEqual([...listed].sort());
   });
 });

@@ -64,7 +64,7 @@ export const ASSET_TOOL_LIST: {
   },
   {
     name: 'blender_run',
-    line: 'Run a Blender script on a model',
+    line: 'Run a Blender script on a model (installed Blender)',
     cost: 'free',
     asksFirst: true,
   },
