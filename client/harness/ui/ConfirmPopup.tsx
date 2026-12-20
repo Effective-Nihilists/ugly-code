@@ -8,12 +8,19 @@ export function ConfirmPopup({
   title,
   body,
   confirmLabel,
+  cancelLabel = 'Cancel',
+  confirmVariant = 'error',
+  idPrefix = 'code-confirm',
   onCancel,
   onConfirm,
 }: {
   title: string;
   body: string;
   confirmLabel: string;
+  cancelLabel?: string;
+  confirmVariant?: 'error' | 'primary';
+  /** data-id prefix: `<prefix>-modal`, `<prefix>-cancel`, `<prefix>-yes`. */
+  idPrefix?: string;
   onCancel: () => void;
   onConfirm: () => void;
 }): React.ReactElement {
@@ -23,7 +30,7 @@ export function ConfirmPopup({
       title={title}
       onClose={onCancel}
       width={420}
-      data-id="code-confirm-modal"
+      data-id={`${idPrefix}-modal`}
     >
       <div
         style={{
@@ -38,15 +45,15 @@ export function ConfirmPopup({
         <div style={{ lineHeight: 1.45 }}>{body}</div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <Button
-            data-id="code-confirm-cancel"
+            data-id={`${idPrefix}-cancel`}
             variant="ghost"
             onClick={onCancel}
           >
-            Cancel
+            {cancelLabel}
           </Button>
           <Button
-            data-id="code-confirm-yes"
-            variant="error"
+            data-id={`${idPrefix}-yes`}
+            variant={confirmVariant}
             onClick={onConfirm}
           >
             {confirmLabel}

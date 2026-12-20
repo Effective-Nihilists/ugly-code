@@ -13,7 +13,10 @@ import {
   type ComputerInfo,
   type RemoteLinkStatus,
 } from '../index/indexClient';
+import { ConfirmPopup } from '../ui/ConfirmPopup';
 import { SANS, themeVars, useHarnessMode, v } from '../ui/theme';
+import { AlwaysAvailablePopup } from './AlwaysAvailablePopup';
+import { ASK_ALWAYS_ON } from './alwaysAvailableModel';
 
 const POLL_MS = 5_000;
 
@@ -156,18 +159,110 @@ function statusText(s: RemoteLinkStatus | null): string {
   return `Phone access: connecting${s.error !== undefined ? ` (${s.error})` : '...'}`;
 }
 
+/**
+ * The switch's flow. Turning on asks once (`askedAlwaysOn`) whether Studio may
+ * open at login and keep running without a window; "Turn on" and "Not now" both
+ * turn Phone access on, only "Turn on" with `alwaysOn: true`. The checklist opens
+ * right after, and after turning off while Studio was set to stay on.
+ */
+function usePhoneAccessFlow(
+  status: RemoteLinkStatus | null,
+  onChange: (s: RemoteLinkStatus) => void,
+): {
+  toggle: () => void;
+  openChecklist: (s: RemoteLinkStatus) => void;
+  busy: boolean;
+  error: string | null;
+} {
+  const router = useRouter();
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const openChecklist = (s: RemoteLinkStatus): void => {
+    const popup = router.openPopup(
+      <AlwaysAvailablePopup
+        status={s}
+        onStatus={onChange}
+        onClose={() => {
+          popup.hide();
+        }}
+      />,
+      { mode: 'transient' },
+    );
+  };
+
+  const apply = (
+    enabled: boolean,
+    alwaysOn: boolean | undefined,
+    thenOpen: boolean,
+  ): void => {
+    setBusy(true);
+    setError(null);
+    setPhoneAccess(enabled, alwaysOn)
+      .then((s) => {
+        onChange(s);
+        if (thenOpen) openChecklist(s);
+      })
+      .catch((e: unknown) => {
+        setError(errText(e));
+      })
+      .finally(() => {
+        setBusy(false);
+      });
+  };
+
+  const toggle = (): void => {
+    if (status === null) return;
+    if (status.enabled) {
+      // Studio keeps its login item and tray after this: the checklist says so.
+      apply(false, undefined, status.alwaysOn);
+      return;
+    }
+    if (status.askedAlwaysOn) {
+      apply(true, undefined, true);
+      return;
+    }
+    const popup = router.openPopup(
+      <ConfirmPopup
+        title="Keep phone access available"
+        body={ASK_ALWAYS_ON}
+        confirmLabel="Turn on"
+        cancelLabel="Not now"
+        confirmVariant="primary"
+        idPrefix="always-ask"
+        onCancel={() => {
+          popup.hide();
+          apply(true, false, true);
+        }}
+        onConfirm={() => {
+          popup.hide();
+          apply(true, true, true);
+        }}
+      />,
+      { mode: 'transient' },
+    );
+  };
+
+  return { toggle, openChecklist, busy, error };
+}
+
 /** "Phone access: On/Off" (Home and the session menu). */
 export function PhoneAccessSwitch({
   status,
   onChange,
   id = 'phone-access-toggle',
+  showChecklist = false,
 }: {
   status: RemoteLinkStatus | null;
   onChange: (s: RemoteLinkStatus) => void;
   id?: string;
+  /** Home: an "Always available" button that opens the checklist. */
+  showChecklist?: boolean;
 }): React.ReactElement {
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const { toggle, openChecklist, busy, error } = usePhoneAccessFlow(
+    status,
+    onChange,
+  );
   const on = status?.enabled === true;
   return (
     <>
@@ -181,21 +276,22 @@ export function PhoneAccessSwitch({
         variant="ghost"
         disabled={busy || status === null}
         style={{ height: 32 }}
-        onClick={() => {
-          setBusy(true);
-          setError(null);
-          setPhoneAccess(!on)
-            .then(onChange)
-            .catch((e: unknown) => {
-              setError(errText(e));
-            })
-            .finally(() => {
-              setBusy(false);
-            });
-        }}
+        onClick={toggle}
       >
         {on ? 'Phone access: On' : 'Phone access: Off'}
       </Button>
+      {showChecklist && status !== null && (
+        <Button
+          data-id="always-available"
+          variant="ghost"
+          style={{ height: 32 }}
+          onClick={() => {
+            openChecklist(status);
+          }}
+        >
+          Always available
+        </Button>
+      )}
       {error !== null && (
         <span style={{ color: v('del'), fontSize: 13 }}>{error}</span>
       )}
@@ -290,7 +386,7 @@ export function PhoneAccessRow(): React.ReactElement | null {
           )}
           {statusText(status)}
         </span>
-        <PhoneAccessSwitch status={status} onChange={setStatus} />
+        <PhoneAccessSwitch status={status} onChange={setStatus} showChecklist />
         {computer !== null && (
           <Button
             data-id="rename-computer"
