@@ -179,7 +179,11 @@ describe('generate_image', () => {
     const out = await generateImage(ctx, args(), sig());
     expect(out.ok).toBe(false);
     if (!out.ok) expect(out.message).toMatch(/not to generate/);
-    expect(request).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalledWith(
+      'imageGen',
+      expect.anything(),
+      expect.anything(),
+    );
   });
 
   it('a path outside the repo is refused before the budget or a request', async () => {
@@ -344,6 +348,70 @@ describe('generate_image', () => {
       expect.objectContaining({ kind: 'image', label: 'a red fox' }),
     ]);
     expect(progress).toHaveBeenCalled();
+  });
+});
+
+describe('generate_image quotes', () => {
+  const okImage = {
+    base64: PNG.toString('base64'),
+    width: 1,
+    height: 1,
+  };
+  const withQuote = (
+    quote: () => Promise<unknown>,
+    image: Record<string, unknown> = okImage,
+  ) => vi.fn(async (op: string) => (op === 'imageGenQuote' ? quote() : image));
+
+  it('image reserves the quoted price', async () => {
+    const request = withQuote(async () => ({
+      userCostUsd: 0.08,
+      exact: false,
+    }));
+    const { ctx, ask } = await setup(request);
+    let reserved: number | undefined;
+    const reserve = ctx.budget.reserve.bind(ctx.budget);
+    vi.spyOn(ctx.budget, 'reserve').mockImplementation(async (req, sg) => {
+      reserved = req.priceUsd;
+      return reserve(req, sg);
+    });
+    const out = await generateImage(ctx, args(), sig());
+    expect(request).toHaveBeenCalledWith(
+      'imageGenQuote',
+      { model: 'seedream', aspectRatio: 'square' },
+      expect.any(AbortSignal),
+    );
+    expect(reserved).toBe(0.08);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(out).toMatchObject({ ok: true, costUsd: 0.08, estimated: true });
+  });
+
+  it('quote failure falls back to the fixed price', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { ctx } = await setup(
+      withQuote(async () => {
+        throw new Error('unknown op');
+      }),
+    );
+    const out = await generateImage(ctx, args(), sig());
+    expect(out).toMatchObject({
+      ok: true,
+      costUsd: FIXED_PRICE_USD.image,
+      estimated: true,
+    });
+    warn.mockRestore();
+  });
+
+  it('real costUsd settles as not estimated', async () => {
+    const { ctx, budget } = await setup(
+      withQuote(async () => ({ userCostUsd: 0.08, exact: false }), {
+        ...okImage,
+        costUsd: 0.05,
+      }),
+    );
+    const out = await generateImage(ctx, args(), sig());
+    expect(out).toMatchObject({ ok: true, costUsd: 0.05, estimated: false });
+    expect(budget.view().spentUsd).toBeCloseTo(0.05);
+    expect(budget.view().entries[0]).toMatchObject({ estimated: false });
   });
 });
 

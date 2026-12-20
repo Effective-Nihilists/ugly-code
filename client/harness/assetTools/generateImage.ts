@@ -1,10 +1,10 @@
 // generate_image: one picture from ugly.bot imageGen at a fixed reserved price, settled
 // to the charge ugly.bot reports (or the fixed price, marked estimated, until it does).
 import { z } from 'zod';
-import type { ImageGenSize } from 'ugly-app/shared';
 import { ImageResultSchema } from './opSchemas';
 import { runJob, type AssetToolContext, type ToolOutcome } from './outcome';
-import { FIXED_PRICE_USD } from './prices';
+import { IMAGE_MODELS, SIZES } from './imageOptions';
+import { quoteImage } from './quote';
 import { AssetOpError, callOp } from './uglybot';
 import {
   checkRequestedPath,
@@ -15,25 +15,7 @@ import {
 /** Tries at a free name when parallel calls keep taking it first. */
 const WRITE_ATTEMPTS = 20;
 
-// ugly-app's imageGenSizes, spelled out so the task bundle does not pull ugly-app/shared
-// in at runtime; `satisfies` keeps it in step with the type, a test with the values.
-const SIZES = [
-  'square',
-  'portrait_4_3',
-  'portrait_16_9',
-  'portrait_21_9',
-  'landscape_4_3',
-  'landscape_16_9',
-  'landscape_21_9',
-] as const satisfies readonly ImageGenSize[];
-
-export const IMAGE_MODELS = [
-  'seedream',
-  'seedream_5',
-  'flux_2_pro',
-  'z_image_turbo',
-  'nano_banana',
-] as const;
+export { IMAGE_MODELS, SIZES };
 
 export const ImageArgs = {
   path: z
@@ -98,7 +80,8 @@ export async function generateImage(
   const checked = checkRequestedPath(args.path, ctx.cwd);
   if (!checked.ok) return checked;
 
-  const price = FIXED_PRICE_USD.image;
+  // Reserve what ugly.bot says it costs (the fixed price when it cannot say).
+  const price = (await quoteImage(ctx, args, signal)).usd;
   const r = await ctx.budget.reserve(
     { kind: 'image', priceUsd: price, label: args.prompt },
     signal,

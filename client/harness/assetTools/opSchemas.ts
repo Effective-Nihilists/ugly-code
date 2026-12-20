@@ -12,3 +12,10 @@ export const ImageResultSchema = z.object({
   costUsd: z.number().nonnegative().optional(),
 });
 export type ImageResult = z.infer<typeof ImageResultSchema>;
+
+/** imageGenQuote / meshQuote: what the user would pay; exact false means an upper bound. */
+export const QuoteSchema = z.object({
+  userCostUsd: z.number().nonnegative(),
+  exact: z.boolean(),
+});
+export type Quote = z.infer<typeof QuoteSchema>;

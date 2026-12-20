@@ -12,6 +12,7 @@ import {
   isAutoAllowedAssetTool,
 } from '../../../shared/harness/assets';
 import { generateImage, ImageArgs } from './generateImage';
+import { quoteAsset, QuoteArgs } from './quote';
 import type { AssetToolContext, ToolOutcome } from './outcome';
 
 /** A 3D model or a music track can take many minutes; the default MCP timeout is too short to rely on. */
@@ -99,6 +100,31 @@ async function run(
   }
 }
 
+/** quote_asset's result: the price, not a file, so it does not go through toCallToolResult's path/cost body. */
+async function runQuote(
+  fn: () => ReturnType<typeof quoteAsset>,
+): Promise<CallToolResult> {
+  try {
+    const q = await fn();
+    if (!q.ok) return toCallToolResult(q);
+    if (!('quote' in q))
+      return toCallToolResult({ ok: false, message: 'No quote.' });
+    const body = { costUsd: q.quote.usd, exact: q.quote.exact };
+    return { content: [{ type: 'text', text: JSON.stringify(body) }] };
+  } catch (e) {
+    console.error('asset tools: quote_asset crashed', e);
+    return {
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: `Could not get a quote: ${e instanceof Error ? e.message : String(e)}.`,
+        },
+      ],
+    };
+  }
+}
+
 const IMAGE_DESCRIPTION = [
   'Generate a picture (PNG or JPEG) with AI and save it in the project.',
   "It is paid from the user's ugly.bot account and bounded by this session's spending limit; the first call asks the user for a limit.",
@@ -106,11 +132,15 @@ const IMAGE_DESCRIPTION = [
   'If it is refused or fails, tell the user. Never draw the asset by hand (SVG, canvas, CSS) in its place.',
 ].join(' ');
 
+const QUOTE_DESCRIPTION =
+  'Ask what a generated asset would cost, without generating it. Free, and needs no spending limit. exact false means an upper bound. Use it before proposing several paid assets.';
+
 export function createAssetServer(ctx: AssetToolContext): {
   server: McpSdkServerConfigWithInstance;
   allowedTools: string[];
 } {
   const imageArgs = z.object(ImageArgs);
+  const quoteArgs = z.object(QuoteArgs);
   const tools = [
     tool('generate_image', IMAGE_DESCRIPTION, ImageArgs, (args, extra) =>
       run('generate_image', async () => {
@@ -118,6 +148,13 @@ export function createAssetServer(ctx: AssetToolContext): {
         const a = imageArgs.parse(args);
         const c = callContext(ctx, extra);
         return generateImage(c.ctx, a, c.signal);
+      }),
+    ),
+    tool('quote_asset', QUOTE_DESCRIPTION, QuoteArgs, (args, extra) =>
+      runQuote(async () => {
+        const a = quoteArgs.parse(args);
+        const c = callContext(ctx, extra);
+        return quoteAsset(c.ctx, a, c.signal);
       }),
     ),
   ];
@@ -130,7 +167,7 @@ export function createAssetServer(ctx: AssetToolContext): {
   return {
     server,
     // The tools that need no prompt; the task passes them as allowedTools.
-    allowedTools: ['generate_image']
+    allowedTools: ['generate_image', 'quote_asset']
       .map(assetToolName)
       .filter(isAutoAllowedAssetTool),
   };
