@@ -708,6 +708,21 @@ function Loaded({
                   }}
                   onUndo={askUndo}
                   onOpenSubagent={openAgent}
+                  ai={{
+                    scan: aiComments.scan,
+                    onOpenFile: (path, line) => {
+                      setOpenAt((o) => ({
+                        path,
+                        line,
+                        nonce: (o?.nonce ?? 0) + 1,
+                      }));
+                      setTab('code');
+                    },
+                    onOpenTurn: (turn) => {
+                      setScopeTurn(turn);
+                      setTab('changes');
+                    },
+                  }}
                 />
               </div>
               {!compact && (

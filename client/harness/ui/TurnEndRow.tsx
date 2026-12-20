@@ -13,8 +13,11 @@ export function TurnEndRow({
   canUndo,
   onReview,
   onUndo,
+  aiSummary,
 }: {
   item: TurnEnd;
+  /** "2 done, 1 needs you" for the @ai comments sent in this turn. */
+  aiSummary?: string;
   canUndo: boolean;
   /** Absent on the phone: no Review or Undo there. */
   onReview?: (turn: number) => void;
@@ -40,6 +43,11 @@ export function TurnEndRow({
       <span style={{ flex: '999 1 240px', minWidth: 0 }}>
         <b style={{ fontWeight: 600 }}>This turn in plain words:</b>{' '}
         {item.summary}
+        {aiSummary !== undefined && aiSummary !== '' && (
+          <span data-id={`turn-ai-summary-${item.turn}`}>
+            {` · ${aiSummary}`}
+          </span>
+        )}
       </span>
       {n > 0 && onReview && (
         <Button

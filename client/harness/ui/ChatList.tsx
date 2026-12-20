@@ -7,7 +7,15 @@ import type {
   ChatItem,
   ProxySnapshot,
 } from '../../../shared/harness/types';
+import {
+  aiRounds,
+  outcomeSummary,
+  stripReplyBlock,
+  type AiRound,
+} from '../../../shared/harness/aiComments';
+import type { AiScan } from '../../../shared/harness/aiCommentSchemas';
 import { ApprovalCard } from './ApprovalCard';
+import { OutcomeList, SentCommentsCard } from './AiOutcomeCards';
 import { FileLink } from './FileLink';
 import { expireMissing } from '../native/fileExists';
 import { Markdown } from './Markdown';
@@ -18,6 +26,60 @@ import { toolTarget, toolVerb } from './toolText';
 import { TurnEndRow } from './TurnEndRow';
 
 const STICK_PX = 80;
+
+/** Outcome cards for @ai comments. Absent (or without scan) the chat renders as before. */
+export interface ChatAi {
+  scan: AiScan | null;
+  onOpenFile?: (absPath: string, line: number) => void;
+  onOpenTurn?: (turn: number) => void;
+}
+
+interface RoundPlan {
+  byUser: Map<string, AiRound>;
+  byReply: Map<string, AiRound>;
+  /** Fallback lists drawn right before a turn row. */
+  before: Map<string, AiRound[]>;
+  /** Fallback lists drawn after the last item of a turn that has no turn row. */
+  after: Map<string, AiRound[]>;
+  /** Summary text per turn row id. */
+  summary: Map<string, string>;
+}
+
+function push(m: Map<string, AiRound[]>, k: string, r: AiRound): void {
+  m.set(k, [...(m.get(k) ?? []), r]);
+}
+
+function planRounds(items: ChatItem[]): RoundPlan {
+  const plan: RoundPlan = {
+    byUser: new Map(),
+    byReply: new Map(),
+    before: new Map(),
+    after: new Map(),
+    summary: new Map(),
+  };
+  for (const r of aiRounds(items)) {
+    plan.byUser.set(r.userItemId, r);
+    if (r.result === 'parsed' && r.replyItemId !== null)
+      plan.byReply.set(r.replyItemId, r);
+    const end = items.find((i) => i.kind === 'turnEnd' && i.turn === r.turn);
+    if (end) {
+      const text = outcomeSummary(r);
+      if (text !== '')
+        plan.summary.set(
+          end.id,
+          [plan.summary.get(end.id), text].filter(Boolean).join(', '),
+        );
+    }
+    if ((r.result === 'no-block' || r.result === 'bad-json') && r.ended) {
+      if (end) push(plan.before, end.id, r);
+      else {
+        const last = [...items].reverse().find((i) => i.turn === r.turn);
+        if (last) push(plan.after, last.id, r);
+      }
+    }
+  }
+  return plan;
+}
 
 type Tool = Extract<ChatItem, { kind: 'tool' }>;
 
@@ -70,6 +132,27 @@ function ToolRow({
   );
 }
 
+function FallbackList({
+  round,
+  ai,
+  cwd,
+}: {
+  round: AiRound;
+  ai: ChatAi;
+  cwd: string;
+}): React.ReactElement {
+  return (
+    <OutcomeList
+      round={round}
+      cwd={cwd}
+      scan={ai.scan}
+      fallback
+      {...(ai.onOpenFile ? { onOpenFile: ai.onOpenFile } : {})}
+      {...(ai.onOpenTurn ? { onOpenTurn: ai.onOpenTurn } : {})}
+    />
+  );
+}
+
 function ItemRow({
   item,
   cwd,
@@ -79,9 +162,13 @@ function ItemRow({
   onReview,
   onUndo,
   onOpenSubagent,
+  ai,
+  plan,
 }: {
   item: ChatItem;
   cwd: string;
+  ai?: ChatAi;
+  plan?: RoundPlan;
   /** The turn is still running: do not linkify its text yet. */
   inFlight: boolean;
   epoch: number;
@@ -91,7 +178,12 @@ function ItemRow({
   onOpenSubagent?: (toolUseId: string) => void;
 }): React.ReactElement {
   switch (item.kind) {
-    case 'user':
+    case 'user': {
+      const round = ai ? plan?.byUser.get(item.id) : undefined;
+      if (round)
+        return (
+          <SentCommentsCard id={item.id} refs={round.refs} text={item.text} />
+        );
       return (
         <div
           data-id={`user-${item.id}`}
@@ -115,16 +207,36 @@ function ItemRow({
           </div>
         </div>
       );
-    case 'assistant':
+    }
+    case 'assistant': {
+      const round = ai ? plan?.byReply.get(item.id) : undefined;
+      const text = round ? stripReplyBlock(item.text) : item.text;
       return (
-        <Markdown
-          data-id={`assistant-${item.id}`}
-          text={item.text}
-          cwd={cwd}
-          epoch={epoch}
-          linkify={!inFlight}
-        />
+        <>
+          {text !== '' && (
+            <Markdown
+              data-id={`assistant-${item.id}`}
+              text={text}
+              cwd={cwd}
+              epoch={epoch}
+              linkify={!inFlight}
+            />
+          )}
+          {round && ai && (
+            <div style={{ marginTop: text !== '' ? 14 : 0 }}>
+              <OutcomeList
+                round={round}
+                cwd={cwd}
+                scan={ai.scan}
+                fallback={false}
+                {...(ai.onOpenFile ? { onOpenFile: ai.onOpenFile } : {})}
+                {...(ai.onOpenTurn ? { onOpenTurn: ai.onOpenTurn } : {})}
+              />
+            </div>
+          )}
+        </>
       );
+    }
     case 'tool':
       return <ToolRow item={item} cwd={cwd} />;
     case 'turnEnd':
@@ -132,6 +244,9 @@ function ItemRow({
         <TurnEndRow
           item={item}
           canUndo={canUndo}
+          {...(ai && plan?.summary.get(item.id)
+            ? { aiSummary: plan.summary.get(item.id) }
+            : {})}
           {...(onReview ? { onReview } : {})}
           {...(onUndo ? { onUndo } : {})}
         />
@@ -153,8 +268,11 @@ export function ChatList({
   onReview,
   onUndo,
   onOpenSubagent,
+  ai,
 }: {
   snap: ProxySnapshot;
+  /** Outcome cards for sent @ai messages. Absent: those messages render as plain chat. */
+  ai?: ChatAi;
   onAnswer: (
     approvalId: string,
     d: ApprovalDecision,
@@ -172,6 +290,11 @@ export function ChatList({
   const epoch = snap.items.reduce(
     (n, i) => (i.kind === 'turnEnd' ? n + 1 : n),
     0,
+  );
+  const hasAi = ai !== undefined;
+  const plan = React.useMemo(
+    () => (hasAi ? planRounds(snap.items) : undefined),
+    [hasAi, snap.items],
   );
   const lastTurn = snap.items.reduce((n, i) => Math.max(n, i.turn), 0);
   const lastTurnEnded = snap.items.some(
@@ -276,7 +399,15 @@ export function ChatList({
       onContentSizeChange={onContentSizeChange}
       renderItem={({ item }) => (
         <div style={{ paddingTop: 22 }}>
+          {ai &&
+            (plan?.before.get(item.id) ?? []).map((r) => (
+              <div key={r.userItemId} style={{ marginBottom: 22 }}>
+                <FallbackList round={r} ai={ai} cwd={snap.cwd} />
+              </div>
+            ))}
           <ItemRow
+            ai={ai}
+            plan={plan}
             item={
               item.kind === 'subagent' ? shownSubagent(item, snap.state) : item
             }
@@ -288,6 +419,12 @@ export function ChatList({
             {...(onUndo ? { onUndo } : {})}
             {...(onOpenSubagent ? { onOpenSubagent } : {})}
           />
+          {ai &&
+            (plan?.after.get(item.id) ?? []).map((r) => (
+              <div key={r.userItemId} style={{ marginTop: 22 }}>
+                <FallbackList round={r} ai={ai} cwd={snap.cwd} />
+              </div>
+            ))}
         </div>
       )}
     />
