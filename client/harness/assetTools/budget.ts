@@ -140,6 +140,17 @@ export class AssetBudget {
     }
   }
 
+  /** The session's id, for the ugly.bot budgetKey. */
+  get sessionId(): string {
+    return this.d.sessionId;
+  }
+
+  /** The session cap in dollars, when it is a dollar cap. */
+  capUsd(): number | undefined {
+    const cap = this.file.cap;
+    return cap.kind === 'usd' ? cap.usd : undefined;
+  }
+
   maxCostUsd(r: Reservation): number | undefined {
     const cap = this.file.cap;
     if (cap.kind !== 'usd') return undefined;
@@ -279,19 +290,17 @@ export class AssetBudget {
       settled: false,
       done: Promise.resolve('cancelled'),
     };
-    card.done = this.d
-      .ask(this.choiceFor(req), ctl.signal)
-      .then(async (o) => {
-        card.settled = true;
-        if (this.card === card) this.card = null;
-        if (o.kind === 'cancelled') return 'cancelled' as const;
-        if (this.applyOutcome(o)) {
-          this.changed();
-          await this.persist();
-          return 'answered' as const;
-        }
-        return 'cancelled' as const;
-      });
+    card.done = this.d.ask(this.choiceFor(req), ctl.signal).then(async (o) => {
+      card.settled = true;
+      if (this.card === card) this.card = null;
+      if (o.kind === 'cancelled') return 'cancelled' as const;
+      if (this.applyOutcome(o)) {
+        this.changed();
+        await this.persist();
+        return 'answered' as const;
+      }
+      return 'cancelled' as const;
+    });
     this.card = card;
     return card;
   }

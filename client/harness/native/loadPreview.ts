@@ -7,10 +7,20 @@ import type { AssetKind } from '../assets/sessionAssets';
 export type Preview =
   | { type: 'text'; text: string; truncated: boolean }
   | { type: 'image'; url: string }
+  | { type: 'audio'; url: string }
   | { type: 'none'; reason: string };
 
 export const MAX_TEXT_FILE = 5 * 1024 * 1024;
 export const MAX_IMAGE_FILE = 10 * 1024 * 1024;
+export const MAX_AUDIO_FILE = 20 * 1024 * 1024;
+
+const AUDIO_MIME: Record<string, string> = {
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  m4a: 'audio/mp4',
+  flac: 'audio/flac',
+};
 
 const IMAGE_MIME: Record<string, string> = {
   png: 'image/png',
@@ -38,6 +48,16 @@ export async function loadPreview(
     if (!st.isFile) return { type: 'none', reason: 'not a file' };
     if (kind === 'pdf' || kind === 'video')
       return { type: 'none', reason: 'no preview' };
+    if (kind === 'audio') {
+      if (st.size > MAX_AUDIO_FILE)
+        return { type: 'none', reason: 'too large' };
+      const data = await native.fs.readFileBytes(path);
+      const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
+      const blob = new Blob([data.slice().buffer], {
+        type: AUDIO_MIME[ext] ?? 'audio/mpeg',
+      });
+      return { type: 'audio', url: URL.createObjectURL(blob) };
+    }
     if (kind === 'image') {
       if (st.size > maxImageBytes) return { type: 'none', reason: 'too large' };
       const data = await native.fs.readFileBytes(path);

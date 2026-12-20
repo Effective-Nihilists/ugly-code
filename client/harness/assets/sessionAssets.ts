@@ -7,7 +7,15 @@ import type { ChatItem } from '../../../shared/harness/types';
 export { isInside, normalize };
 
 export type AssetKind =
-  'image' | 'markdown' | 'html' | 'csv' | 'pdf' | 'video' | 'code' | 'other';
+  | 'image'
+  | 'markdown'
+  | 'html'
+  | 'csv'
+  | 'pdf'
+  | 'video'
+  | 'audio'
+  | 'code'
+  | 'other';
 
 export interface Asset {
   path: string;
@@ -34,6 +42,11 @@ const KIND_BY_EXT: Record<string, AssetKind> = {
   mp4: 'video',
   mov: 'video',
   webm: 'video',
+  mp3: 'audio',
+  wav: 'audio',
+  ogg: 'audio',
+  m4a: 'audio',
+  flac: 'audio',
   ts: 'code',
   tsx: 'code',
   js: 'code',

@@ -36,6 +36,14 @@ describe('assetKind', () => {
     expect(assetKind('/a/x.pdf')).toBe('pdf');
     for (const p of ['/a/x.mp4', '/a/x.mov', '/a/x.webm'])
       expect(assetKind(p)).toBe('video');
+    for (const p of [
+      '/a/x.mp3',
+      '/a/x.WAV',
+      '/a/x.ogg',
+      '/a/x.m4a',
+      '/a/x.flac',
+    ])
+      expect(assetKind(p)).toBe('audio');
     for (const p of ['/a/x.ts', '/a/x.tsx', '/a/x.js', '/a/x.py'])
       expect(assetKind(p)).toBe('code');
     expect(assetKind('/a/x.bin')).toBe('other');

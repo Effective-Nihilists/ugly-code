@@ -12,6 +12,7 @@ import {
   isAutoAllowedAssetTool,
 } from '../../../shared/harness/assets';
 import { generateImage, ImageArgs } from './generateImage';
+import { generateSound, MusicArgs, SoundArgs } from './generateSound';
 import { quoteAsset, QuoteArgs } from './quote';
 import type { AssetToolContext, ToolOutcome } from './outcome';
 
@@ -132,6 +133,20 @@ const IMAGE_DESCRIPTION = [
   'If it is refused or fails, tell the user. Never draw the asset by hand (SVG, canvas, CSS) in its place.',
 ].join(' ');
 
+const SOUND_DESCRIPTION = [
+  'Generate a short sound effect (mp3 or wav) with AI and save it in the project.',
+  "It is paid from the user's ugly.bot account and bounded by this session's spending limit.",
+  'The result says where it was saved (the extension follows the audio ugly.bot returns), what it cost, and whether that cost is an estimate.',
+  'If it is refused or fails, tell the user. Never fake the sound by hand (oscillator code) in its place.',
+].join(' ');
+
+const MUSIC_DESCRIPTION = [
+  'Generate a music track with AI and save it in the project.',
+  "It is paid from the user's ugly.bot account and bounded by this session's spending limit.",
+  'loop: true only asks for a loop in the prompt; the result says the loop is not native.',
+  'If it is refused or fails, tell the user. Never fake the music by hand in its place.',
+].join(' ');
+
 const QUOTE_DESCRIPTION =
   'Ask what a generated asset would cost, without generating it. Free, and needs no spending limit. exact false means an upper bound. Use it before proposing several paid assets.';
 
@@ -140,6 +155,8 @@ export function createAssetServer(ctx: AssetToolContext): {
   allowedTools: string[];
 } {
   const imageArgs = z.object(ImageArgs);
+  const soundArgs = z.object(SoundArgs);
+  const musicArgs = z.object(MusicArgs);
   const quoteArgs = z.object(QuoteArgs);
   const tools = [
     tool('generate_image', IMAGE_DESCRIPTION, ImageArgs, (args, extra) =>
@@ -148,6 +165,20 @@ export function createAssetServer(ctx: AssetToolContext): {
         const a = imageArgs.parse(args);
         const c = callContext(ctx, extra);
         return generateImage(c.ctx, a, c.signal);
+      }),
+    ),
+    tool('generate_sound', SOUND_DESCRIPTION, SoundArgs, (args, extra) =>
+      run('generate_sound', async () => {
+        const a = soundArgs.parse(args);
+        const c = callContext(ctx, extra);
+        return generateSound(c.ctx, 'sound', a, c.signal);
+      }),
+    ),
+    tool('generate_music', MUSIC_DESCRIPTION, MusicArgs, (args, extra) =>
+      run('generate_music', async () => {
+        const a = musicArgs.parse(args);
+        const c = callContext(ctx, extra);
+        return generateSound(c.ctx, 'music', a, c.signal);
       }),
     ),
     tool('quote_asset', QUOTE_DESCRIPTION, QuoteArgs, (args, extra) =>
@@ -167,7 +198,12 @@ export function createAssetServer(ctx: AssetToolContext): {
   return {
     server,
     // The tools that need no prompt; the task passes them as allowedTools.
-    allowedTools: ['generate_image', 'quote_asset']
+    allowedTools: [
+      'generate_image',
+      'generate_sound',
+      'generate_music',
+      'quote_asset',
+    ]
       .map(assetToolName)
       .filter(isAutoAllowedAssetTool),
   };

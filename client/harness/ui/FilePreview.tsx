@@ -19,7 +19,7 @@ export function usePreview(
     let url: string | null = null;
     setPv(null);
     void loadPreview(path, kind, maxBytes).then((r) => {
-      if (r.type === 'image') url = r.url;
+      if (r.type === 'image' || r.type === 'audio') url = r.url;
       if (alive) setPv(r);
       else if (url !== null) URL.revokeObjectURL(url);
     });
@@ -63,6 +63,17 @@ export function FilePreview({
       >
         No preview ({pv.reason})
       </div>
+    );
+  }
+  if (pv.type === 'audio') {
+    return (
+      <audio
+        data-id="file-preview-audio"
+        aria-label="Audio preview"
+        controls
+        src={pv.url}
+        style={{ display: 'block', width: '100%' }}
+      />
     );
   }
   if (pv.type === 'image') {

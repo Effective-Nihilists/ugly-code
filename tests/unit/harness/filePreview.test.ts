@@ -83,6 +83,25 @@ describe('loadPreview', () => {
     create.mockRestore();
   });
 
+  it('audio preview returns an audio url', async () => {
+    fsMock.stat.mockResolvedValue(stat(8));
+    fsMock.readFileBytes.mockResolvedValue(new Uint8Array([1, 2, 3, 4]));
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:a');
+    expect(await loadPreview('/r/p.mp3', 'audio')).toEqual({
+      type: 'audio',
+      url: 'blob:a',
+    });
+    create.mockRestore();
+  });
+
+  it('refuses audio over 20 MB', async () => {
+    fsMock.stat.mockResolvedValue(stat(21 * 1024 * 1024));
+    expect(await loadPreview('/r/p.mp3', 'audio')).toEqual({
+      type: 'none',
+      reason: 'too large',
+    });
+  });
+
   it('refuses an image over 10 MB', async () => {
     fsMock.stat.mockResolvedValue(stat(11 * 1024 * 1024));
     expect(await loadPreview('/r/p.png', 'image')).toEqual({
