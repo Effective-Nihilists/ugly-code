@@ -131,10 +131,19 @@ describe('sweepOffline', () => {
     expect(await sweepOffline(d, NOW)).toBe(1);
     expect(store.get(silent._id)?.offlineNotifiedAt).toBe(NOW);
   });
-  it('retries next sweep when nothing could be sent', async () => {
-    const { d, store } = sweepSetup([silent], 'none');
+  it('keeps the mark and does not retry when nothing could be sent', async () => {
+    const { d, store, sent } = sweepSetup([silent], 'none');
     expect(await sweepOffline(d, NOW)).toBe(0);
-    expect(store.get(silent._id)?.offlineNotifiedAt).toBeUndefined();
+    expect(store.get(silent._id)?.offlineNotifiedAt).toBe(NOW);
+    await sweepOffline(d, NOW + 300_000);
+    expect(sent).toHaveLength(1);
+  });
+  it('skips a computer that never sent a heartbeat', async () => {
+    const never = row({ lastSeen: NOW - 11 * 60_000, health: undefined });
+    const { d, store, sent } = sweepSetup([never], 'push');
+    expect(await sweepOffline(d, NOW)).toBe(0);
+    expect(sent).toHaveLength(0);
+    expect(store.get(never._id)?.offlineNotifiedAt).toBeUndefined();
   });
 });
 

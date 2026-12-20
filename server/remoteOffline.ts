@@ -79,20 +79,23 @@ export interface SweepDeps {
 /**
  * Tells each user once about each computer silent for 10 minutes; resolves to
  * how many notices went out. The row is marked before sending, so an
- * overlapping run that reads it afterwards skips it; when nothing could be
- * sent the mark is removed so the next sweep tries again.
+ * overlapping run that reads it afterwards skips it. The mark stays even when
+ * nothing could be sent, so a failing channel is not retried every 5 minutes.
+ * Rows that never sent a heartbeat are skipped.
  */
 export async function sweepOffline(d: SweepDeps, now: number): Promise<number> {
   let sent = 0;
   for (const row of await d.listSilentSince(now - OFFLINE_NOTICE_AFTER_MS)) {
-    if (row.offlineNotifiedAt !== undefined) continue;
+    // Only a heartbeat writes `health`: a row without it never ran the
+    // heartbeat sender, so its `lastSeen` is just the registration time.
+    if (row.health === undefined || row.offlineNotifiedAt !== undefined)
+      continue;
     await d.putComputer({ ...row, offlineNotifiedAt: now });
     const how = await d.notify(
       row.userId,
-      offlineText(row.name, row.lastSeen, row.health?.tz),
+      offlineText(row.name, row.lastSeen, row.health.tz),
     );
-    if (how === 'none') await d.putComputer(row);
-    else sent += 1;
+    if (how !== 'none') sent += 1;
   }
   return sent;
 }
