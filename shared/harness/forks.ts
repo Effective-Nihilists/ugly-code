@@ -4,7 +4,7 @@
 // registerForker (client/harness/forks/forkers.ts). Design:
 // docs/superpowers/specs/2026-12-20-harness-ui-forks-design.md
 import { z } from 'zod';
-import type { HarnessKind } from './types';
+import type { HarnessKind, SkippedPath } from './types';
 
 export type ForkStatus = 'active' | 'kept' | 'discarded';
 
@@ -133,7 +133,14 @@ export interface ForkDiff {
   truncated: boolean;
 }
 export type ForkKeepResult =
-  | { ok: true; recoveryRef: string; written: string[]; deleted: string[] }
+  | {
+      ok: true;
+      recoveryRef: string;
+      written: string[];
+      deleted: string[];
+      /** Paths Keep left alone (nested repo, folder in the way, ...). */
+      skipped: SkippedPath[];
+    }
   | { ok: false; error: string };
 
 export const ForkFileSchema = z.object({
@@ -169,6 +176,17 @@ export const ForkKeepResultSchema = z.discriminatedUnion('ok', [
     recoveryRef: z.string(),
     written: z.array(z.string()),
     deleted: z.array(z.string()),
+    skipped: z.array(
+      z.object({
+        path: z.string(),
+        reason: z.enum([
+          'nested-repo',
+          'directory-in-the-way',
+          'file-in-the-way',
+          'symlink-in-path',
+        ]),
+      }),
+    ),
   }),
   z.object({ ok: z.literal(false), error: z.string() }),
 ]);

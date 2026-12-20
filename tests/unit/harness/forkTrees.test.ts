@@ -262,4 +262,81 @@ describe('fork trees', () => {
     // The base ref stays until the session is deleted.
     expect(sh(repo, 'rev-parse', forkBaseRef('f1')).trim()).toBe(b.commit);
   });
+  it('keepSide deletes a file with a space in its name', async () => {
+    const repo = mkRepo();
+    writeFileSync(join(repo, 'old notes.txt'), 'bye\n');
+    const b = await forkBase(repo, 's1', 1);
+    const wa = join(tmp('ugly-code-forks-'), 'fa');
+    const wb = join(tmp('ugly-code-forks-'), 'fb');
+    await addForkWorktree(repo, wa, b.commit, 'fa');
+    await addForkWorktree(repo, wb, b.commit, 'fb');
+    rmSync(join(wa, 'old notes.txt'));
+    const r = await keepSide({
+      repo,
+      base: b.commit,
+      keepTree: await treeOf(wa),
+      otherTree: await treeOf(wb),
+      mainDir: repo,
+      sessionId: 's1',
+    });
+    expect(r.ok && r.deleted).toEqual(['old notes.txt']);
+    expect(existsSync(join(repo, 'old notes.txt'))).toBe(false);
+  });
+
+  it('keepSide reports a skipped nested repo', async () => {
+    const repo = mkRepo();
+    const b = await forkBase(repo, 's1', 1);
+    const wa = join(tmp('ugly-code-forks-'), 'fa');
+    const wb = join(tmp('ugly-code-forks-'), 'fb');
+    await addForkWorktree(repo, wa, b.commit, 'fa');
+    await addForkWorktree(repo, wb, b.commit, 'fb');
+    const inner = join(wa, 'inner');
+    mkdirSync(inner);
+    sh(inner, 'init', '-q');
+    sh(inner, 'config', 'user.email', 'test@example.com');
+    sh(inner, 'config', 'user.name', 'Test');
+    writeFileSync(join(inner, 'x.txt'), 'x\n');
+    sh(inner, 'add', '.');
+    sh(inner, 'commit', '-q', '-m', 'inner');
+    writeFileSync(join(wa, 'a.txt'), 'A\n');
+    const r = await keepSide({
+      repo,
+      base: b.commit,
+      keepTree: await treeOf(wa),
+      otherTree: await treeOf(wb),
+      mainDir: repo,
+      sessionId: 's1',
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.skipped).toEqual([{ path: 'inner', reason: 'nested-repo' }]);
+    expect(r.written).toEqual(['a.txt']);
+    expect(existsSync(join(repo, 'inner'))).toBe(false);
+  });
+
+  it('addForkWorktree removes the worktree when pinning the base fails', async () => {
+    const repo = mkRepo();
+    const b = await forkBase(repo, 's1', 1);
+    const wt = join(tmp('ugly-code-forks-'), 'bad');
+    // '..' makes the fork-base ref name invalid, so update-ref fails.
+    await expect(
+      addForkWorktree(repo, wt, b.commit, 'bad..id'),
+    ).rejects.toThrow();
+    expect(existsSync(wt)).toBe(false);
+    expect(sh(repo, 'worktree', 'list', '--porcelain')).not.toContain('bad');
+  });
+
+  it('removeForkWorktree throws when the worktree stays registered', async () => {
+    const repo = mkRepo();
+    const b = await forkBase(repo, 's1', 1);
+    const wt = join(tmp('ugly-code-forks-'), 'f1');
+    await addForkWorktree(repo, wt, b.commit, 'f1');
+    // A doubly locked worktree survives a single --force.
+    sh(repo, 'worktree', 'lock', wt);
+    await expect(removeForkWorktree(repo, wt)).rejects.toThrow(
+      /Could not remove/,
+    );
+    sh(repo, 'worktree', 'unlock', wt);
+    await removeForkWorktree(repo, wt);
+  });
 });

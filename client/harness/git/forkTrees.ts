@@ -4,8 +4,8 @@
  * index, HEAD, branches or `git status`. Design:
  * docs/superpowers/specs/2026-12-20-harness-ui-forks-design.md
  */
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import type {
   ForkDiff,
   ForkFile,
@@ -78,24 +78,55 @@ export async function addForkWorktree(
 ): Promise<void> {
   mkdirSync(dirname(path), { recursive: true });
   await run(repo, ['worktree', 'add', '--detach', path, commit]);
-  await run(repo, ['update-ref', forkBaseRef(forkId), commit]);
-  const top = await topLevel(repo);
-  const settings = join(top, SETTINGS_LOCAL);
-  if (existsSync(settings)) {
-    mkdirSync(join(path, '.claude'), { recursive: true });
-    copyFileSync(settings, join(path, SETTINGS_LOCAL));
+  try {
+    await run(repo, ['update-ref', forkBaseRef(forkId), commit]);
+    const top = await topLevel(repo);
+    const settings = join(top, SETTINGS_LOCAL);
+    if (existsSync(settings)) {
+      mkdirSync(join(path, '.claude'), { recursive: true });
+      copyFileSync(settings, join(path, SETTINGS_LOCAL));
+    }
+  } catch (e) {
+    // Leave no half-made fork behind.
+    await removeForkWorktree(repo, path).catch(() => undefined);
+    throw e;
   }
 }
 
-/** Remove the worktree and prune its admin files; quiet when already gone. */
+/** `path` and its form with the parent's symlinks resolved (git may store either). */
+function pathForms(path: string): Set<string> {
+  const forms = new Set([path]);
+  try {
+    forms.add(join(realpathSync(dirname(path)), basename(path)));
+  } catch {
+    // parent gone: only the given form
+  }
+  return forms;
+}
+
+async function isListedWorktree(repo: string, path: string): Promise<boolean> {
+  const out = await run(repo, ['worktree', 'list', '--porcelain', '-z']);
+  const forms = pathForms(path);
+  return out
+    .split('\0')
+    .some((l) => l.startsWith('worktree ') && forms.has(l.slice(9)));
+}
+
+/**
+ * Remove the worktree and prune its admin files. Fine when already gone;
+ * throws with git's message when the worktree is still listed afterwards.
+ */
 export async function removeForkWorktree(
   repo: string,
   path: string,
 ): Promise<void> {
-  await git(repo, ['worktree', 'remove', '--force', path]).catch(
-    () => undefined,
-  );
-  await git(repo, ['worktree', 'prune']).catch(() => undefined);
+  const r = await git(repo, ['worktree', 'remove', '--force', path]);
+  await git(repo, ['worktree', 'prune']);
+  if (await isListedWorktree(repo, path)) {
+    throw new Error(
+      `Could not remove the fork's worktree ${path}: ${r.stderr.trim()}`,
+    );
+  }
 }
 
 /** The working tree of `dir` (untracked non-ignored included) as a tree sha. */
@@ -209,7 +240,13 @@ export async function keepSide(o: {
       at: Date.now(),
     });
     const r = await applyFromSource(top, o.keepTree, paths);
-    return { ok: true, recoveryRef, written: r.restored, deleted: r.deleted };
+    return {
+      ok: true,
+      recoveryRef,
+      written: r.restored,
+      deleted: r.deleted,
+      skipped: r.skipped,
+    };
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
     return {
