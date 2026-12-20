@@ -3,6 +3,15 @@
 import { native, taskEntryUrl } from 'ugly-app/native';
 import { z } from 'zod';
 import { buildId } from '../../../shared/Build';
+import {
+  AiReadFileResultSchema,
+  AiWriteResultSchema,
+  type AiEditRequest,
+  type AiInsertRequest,
+  type AiNoteRequest,
+  type AiReadFileRequest,
+  type AiRemoveRequest,
+} from '../../../shared/harness/aiCommentSchemas';
 import { PROD_ORIGIN } from '../../../shared/harness/remote';
 import {
   ChangedSinceReplySchema,
@@ -347,4 +356,45 @@ export async function thisComputerIfRunning(): Promise<ComputerInfo | null> {
   } catch {
     return null;
   }
+}
+
+// ---- Narrow @ai comment writes (an older running task lacks these: callFresh restarts it) ----
+
+export async function insertAiCommentViaTask(r: AiInsertRequest) {
+  return parseReply(
+    AiWriteResultSchema,
+    await callFresh('aiInsert', r),
+    'aiInsert',
+  );
+}
+
+export async function editAiCommentViaTask(r: AiEditRequest) {
+  return parseReply(
+    AiWriteResultSchema,
+    await callFresh('aiEdit', r),
+    'aiEdit',
+  );
+}
+
+export async function removeAiCommentViaTask(r: AiRemoveRequest) {
+  return parseReply(
+    AiWriteResultSchema,
+    await callFresh('aiRemove', r),
+    'aiRemove',
+  );
+}
+
+/** Tell the task a comment body was saved from the Code view, so it counts as inserted here. */
+export async function noteAiCommentViaTask(
+  r: AiNoteRequest,
+): Promise<{ ok: boolean }> {
+  return parseReply(OkSchema, await callFresh('aiNote', r), 'aiNote');
+}
+
+export async function readFileViaTask(r: AiReadFileRequest) {
+  return parseReply(
+    AiReadFileResultSchema,
+    await callFresh('aiReadFile', r),
+    'aiReadFile',
+  );
 }

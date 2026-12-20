@@ -35,6 +35,21 @@ import {
 } from '../../../shared/harness/folderSchemas';
 import { createFolderService } from './folderService';
 import {
+  aiEdit,
+  aiInsert,
+  aiReadFile,
+  aiRemove,
+  nodeWriteFs,
+} from './aiCommentWrite';
+import { createInsertedRecord } from './aiInserted';
+import {
+  AiEditRequestSchema,
+  AiInsertRequestSchema,
+  AiNoteRequestSchema,
+  AiReadFileRequestSchema,
+  AiRemoveRequestSchema,
+} from '../../../shared/harness/aiCommentSchemas';
+import {
   handleCommits,
   handleDiff,
   handleRepos,
@@ -111,6 +126,15 @@ const link = startComputerLink({
   ).process?.env?.UGLY_AUTH_TOKEN,
   listSessionRows: (live) => listSessionRows(deps, live),
 });
+// In memory by design (approved exception to "no module-level Maps"): this task is
+// one process, and the record is lost on restart. Task 13 shares it with the phone link.
+export const insertedRecord = createInsertedRecord();
+const writeFs = nodeWriteFs();
+
+function writeErr(e: unknown) {
+  return { ok: false, error: e instanceof Error ? e.message : String(e) };
+}
+
 const RenamePayloadSchema = z.object({
   name: z.string().trim().min(1).max(60),
 });
@@ -209,6 +233,32 @@ defineTask({
       }
     },
     listFavorites: async () => ({ ids: await readFavorites(favFs, deps.home) }),
+    aiInsert: async (p: unknown) => {
+      const r = AiInsertRequestSchema.safeParse(p);
+      if (!r.success) return { ok: false, error: 'Invalid aiInsert request' };
+      return aiInsert(writeFs, r.data, insertedRecord).catch(writeErr);
+    },
+    aiEdit: async (p: unknown) => {
+      const r = AiEditRequestSchema.safeParse(p);
+      if (!r.success) return { ok: false, error: 'Invalid aiEdit request' };
+      return aiEdit(writeFs, r.data, insertedRecord).catch(writeErr);
+    },
+    aiRemove: async (p: unknown) => {
+      const r = AiRemoveRequestSchema.safeParse(p);
+      if (!r.success) return { ok: false, error: 'Invalid aiRemove request' };
+      return aiRemove(writeFs, r.data).catch(writeErr);
+    },
+    aiNote: (p: unknown) => {
+      const r = AiNoteRequestSchema.safeParse(p);
+      if (!r.success) return { ok: false, error: 'Invalid aiNote request' };
+      insertedRecord.note(r.data.path, r.data.body, Date.now());
+      return { ok: true };
+    },
+    aiReadFile: async (p: unknown) => {
+      const r = AiReadFileRequestSchema.safeParse(p);
+      if (!r.success) return { ok: false, error: 'Invalid aiReadFile request' };
+      return aiReadFile(writeFs, r.data);
+    },
     computer: () => link.computer(),
     renameComputer: async (p: unknown) => {
       const r = RenamePayloadSchema.safeParse(p);
