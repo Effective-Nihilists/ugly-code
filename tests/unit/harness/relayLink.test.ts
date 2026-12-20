@@ -64,7 +64,6 @@ const frame: RelayFrame = {
   computerId: 'mbp-abcd1234',
   callId: 'call-1234-abcd',
   viewerId: 'view-1234-abcd',
-  device: { id: 'dev-1234-abcd', label: 'Safari on iPhone' },
   method: 'list',
 };
 

@@ -3,7 +3,7 @@
 import { native, taskEntryUrl } from 'ugly-app/native';
 import { z } from 'zod';
 import { buildId } from '../../../shared/Build';
-import { DeviceSchema, PROD_ORIGIN } from '../../../shared/harness/remote';
+import { PROD_ORIGIN } from '../../../shared/harness/remote';
 import {
   ChangedSinceReplySchema,
   ChangesCommitsReplySchema,
@@ -274,9 +274,6 @@ const RemoteStatusSchema = z.object({
   registered: z.boolean(),
   error: z.string().optional(),
   watching: z.number(),
-  // Absent from an index task of an older build.
-  requests: z.array(DeviceSchema.extend({ at: z.number() })).default([]),
-  phones: z.array(DeviceSchema.extend({ addedAt: z.number() })).default([]),
 });
 export type RemoteLinkStatus = z.infer<typeof RemoteStatusSchema>;
 
@@ -325,26 +322,6 @@ export async function setPhoneAccess(
     RemoteStatusSchema,
     await callFresh('setPhoneAccess', { enabled }),
     'phone access',
-  );
-}
-
-/** Allow or deny a phone that asked to use this computer. */
-export async function decidePhone(
-  deviceId: string,
-  allow: boolean,
-): Promise<RemoteLinkStatus> {
-  return parseReply(
-    RemoteStatusSchema,
-    await callFresh('decidePhone', { deviceId, allow }),
-    'decide phone',
-  );
-}
-
-export async function removePhone(deviceId: string): Promise<RemoteLinkStatus> {
-  return parseReply(
-    RemoteStatusSchema,
-    await callFresh('removePhone', { deviceId }),
-    'remove phone',
   );
 }
 

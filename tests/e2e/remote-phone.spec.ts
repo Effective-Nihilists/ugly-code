@@ -27,16 +27,10 @@ import {
   nodeWsFactory,
   type RelayLink,
 } from '../../client/harness/remote/relayLink';
-import type { ComputerFs } from '../../client/harness/remote/computerIdentity';
 import {
   createRemoteHost,
   type RemoteHost,
 } from '../../client/harness/remote/remoteHost';
-import {
-  createPairing,
-  createRemoteSettings,
-  type Pairing,
-} from '../../client/harness/remote/remoteSettings';
 import type { RemoteSessionRow } from '../../shared/harness/remote';
 import type { ProxyEvent } from '../../shared/harness/types';
 
@@ -45,7 +39,8 @@ import type { ProxyEvent } from '../../shared/harness/types';
 // process: the real relay link and computer host over a real SessionProxy whose
 // Claude query is scripted. A phone-sized browser, signed in as the same user,
 // lists the computer, opens the session and answers the approval; the desktop's
-// tool callback must resolve "allow". A second user is refused everywhere.
+// tool callback must resolve "allow". There is no per-phone pairing: the sign-in
+// plus the desktop switch is the gate. A second user is refused everywhere.
 //
 // Needs: the dev server started with NATS_URL (see PLAYWRIGHT_BASE_URL), e.g.
 //   nats-server -p 4257 & PORT=4657 NATS_URL=nats://127.0.0.1:4257 npx ugly-app dev
@@ -63,31 +58,7 @@ const PHONE = {
 
 type CanUse = NonNullable<Options['canUseTool']>;
 
-/** ~/.ugly-code for the in-process desktop, in memory. */
-function memFs(): ComputerFs {
-  const files = new Map<string, string>();
-  return {
-    readFile: (p) => {
-      const f = files.get(p);
-      return f === undefined
-        ? Promise.reject(new Error('ENOENT'))
-        : Promise.resolve(f);
-    },
-    writeFile: (p, d) => {
-      files.set(p, d);
-      return Promise.resolve();
-    },
-    rename: (a, b) => {
-      files.set(b, files.get(a) ?? '');
-      files.delete(a);
-      return Promise.resolve();
-    },
-    mkdir: () => Promise.resolve(),
-  };
-}
-
 interface Desktop {
-  pairing: Pairing;
   proxy: SessionProxy;
   canUse: () => CanUse;
   host: RemoteHost;
@@ -155,10 +126,6 @@ async function startDesktop(
   await proxy.start();
   await proxy.send('Run the unit tests and fix what fails.');
 
-  const settings = await createRemoteSettings(memFs(), '/home/e2e');
-  await settings.update((x) => ({ ...x, enabled: true }));
-  const pairing = createPairing(settings, () => Date.now());
-
   const link = createRelayLink({
     origin,
     token: acct.token,
@@ -170,7 +137,6 @@ async function startDesktop(
   const host = createRemoteHost({
     link,
     computer: () => COMPUTER,
-    pairing,
     now: () => Date.now(),
     tasks: {
       liveSessions: () => Promise.resolve([SID]),
@@ -243,7 +209,6 @@ async function startDesktop(
     throw new Error('the proxy did not hand canUseTool to the query');
   const canUse = options.canUseTool;
   return {
-    pairing,
     proxy,
     canUse: () => canUse,
     host,
@@ -291,7 +256,7 @@ test.describe('phone access', () => {
     desktop.stop(); // idempotent
   });
 
-  test('a phone is refused until the desktop allows it, then answers approvals (also a large Write)', async ({
+  test('with phone access on, a phone signed in as the owner answers approvals (also a large Write)', async ({
     browser,
   }, info) => {
     const decided: Promise<PermissionResult> = desktop.canUse()(
@@ -312,26 +277,10 @@ test.describe('phone access', () => {
       computer.locator('[data-id="remote-computer-name"]'),
     ).toHaveText(COMPUTER.name);
 
-    // Not paired yet: the computer says nothing about its sessions, and asks the desktop.
-    await expect(
-      computer.locator('[data-id="remote-computer-offline"]'),
-    ).toHaveText('Approve this phone on your computer.');
+    // No pairing: the owner's sign-in is enough while the switch is on.
     await expect(
       computer.locator('[data-id="remote-computer-state"]'),
-    ).toHaveText('Waiting for approval');
-    await expect(page.locator(`[data-id="remote-session-${SID}"]`)).toHaveCount(
-      0,
-    );
-    await expect
-      .poll(() => desktop.pairing.requests(Date.now()).length)
-      .toBe(1);
-    const req = desktop.pairing.requests(Date.now())[0];
-    expect(req?.label).toMatch(/ on /);
-    await page.screenshot({ path: info.outputPath('phone-unpaired.png') });
-
-    // The desktop user allows it (the Allow button on desktop Home calls this).
-    await desktop.pairing.decide(req?.id ?? '', true);
-    await page.locator('[data-id="remote-refresh"]').click();
+    ).toHaveText('Online');
     const row = page.locator(`[data-id="remote-session-${SID}"]`);
     await expect(row).toContainText('Fix the failing unit tests');
     await expect(page.locator(`[data-id="remote-status-${SID}"]`)).toHaveText(
@@ -420,7 +369,6 @@ test.describe('phone access', () => {
           computerId: COMPUTER.id,
           callId: 'c-stranger-0001',
           viewerId: 'v-stranger-0001',
-          device: { id: 'dev-stranger-0001', label: 'Chrome on Android' },
           sessionId: SID,
           method: 'attach',
         },

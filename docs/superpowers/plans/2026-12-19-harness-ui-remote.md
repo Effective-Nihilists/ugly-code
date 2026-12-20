@@ -36,6 +36,7 @@
 10. **Snapshot size:** a snapshot sent to the phone keeps the last 150 chat items and cuts tool output to 2,000 characters; frames over 90 KB are refused by the server and dropped by the link (the phone re-attaches). The cap sits under the Node dev server's 100 KB JSON body limit; the host halves the kept items until a snapshot fits.
 11. **Not running on the desktop:** the phone can resume a session that has no proxy (`start` on the computer link: `openProxy` with resume), but only when the computer link is up, which needs ugly-code to have been opened in Studio since Studio started.
 12. **"Forbidden" status code.** ugly-app maps a handler error to 400 on Workers and 500 on Node, and an auth error to 401. Ownership failures throw `RouterAuthError` on Node (401) and an `Error('Forbidden: ...')` on Workers (400). Unauthenticated calls are 401 everywhere. A real 403 needs ugly-app support (noted, not blocking).
+13. **Who can use phone access: the ugly.bot sign-in plus the desktop switch, nothing more.** The "Phone access" On/Off switch on desktop Home is off by default (`~/.ugly-code/remote.json`) and the link enforces it in the `harness-index` task. Anyone signed in to your ugly.bot account can use this computer's sessions from a browser while this is on; the desktop shows exactly that line next to the switch. Per-phone pairing (an allow-list of phone ids and an "Allow this phone?" card) was removed on 2026-12-19: relay frames reach every open socket of the user and the phone chose its own device id, so it could be bypassed and only gave false assurance. Stronger protection would need real cryptographic pairing (a key the phone holds and the desktop verifies).
 
 ## Threat model (short list)
 
@@ -47,6 +48,7 @@
 | Session content stored or leaked server-side | Server stores only computer rows; push text is generic; short link holds only ids | `notify builds a push with no session content` |
 | Flooding / cost | `rateLimit` on every endpoint; 48 KB cap on calls, 90 KB on replies and events; events only while leased; streaming coalesced | `rejects oversized payloads`, `link sends no events without a lease`, `coalesces streaming` |
 | A phone calling dangerous methods | Allowlist (`list`, `start`, `attach`, `send`, `answer`, `interrupt`, `ping`); payloads parsed on the server and again on the desktop | `unknown method is refused` (server and link) |
+| Someone else with my ugly.bot sign-in (a stolen session, a shared browser) uses my computer | Not defended beyond the sign-in: phone access is off until switched on at the desk, the link re-checks its token's account every 5 minutes and on reconnect, and a phone can only allow once (never "always"). Real cryptographic pairing would be needed to do better (call 13) | `remoteSettings.test.ts` off by default; e2e "phone access off: the computer shows Offline" |
 | Replay or spoofed replies to another phone | Replies carry `viewerId` and `callId` (random UUIDs) and only reach the same user's sockets | covered by the fan-out tests |
 
 ## Review Focus

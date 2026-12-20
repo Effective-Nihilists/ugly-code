@@ -6,7 +6,6 @@
 import {
   AnswerPayloadSchema,
   MAX_FRAME_BYTES,
-  PAIR_NEEDED,
   PingPayloadSchema,
   SendPayloadSchema,
   StartPayloadSchema,
@@ -14,7 +13,6 @@ import {
   trimItem,
   trimPending,
   trimSnapshot,
-  type Device,
   type RelayFrame,
   type RemoteSessionRow,
   type RemoteSnapshot,
@@ -41,14 +39,6 @@ export interface HostTasks {
   start(sessionId: string): Promise<void>;
 }
 
-/** Decides whether a phone (browser) may use this computer. Only allowed phones are
- *  served; any other call records a request the desktop user allows or denies. */
-export interface PairingGate {
-  /** 'new': first time asked (the desktop gets a push); 'waiting': already asked. */
-  check(device: Device, now: number): 'allowed' | 'new' | 'waiting' | 'denied';
-}
-
-export { PAIR_NEEDED };
 export const TOO_LARGE =
   'This is too large to show on the phone. Open it on the computer.';
 
@@ -103,7 +93,6 @@ export function createRemoteHost(o: {
   computer: () => Computer;
   tasks: HostTasks;
   listRows(): Promise<RemoteSessionRow[]>;
-  pairing: PairingGate;
   /** This run's id (sequence numbers restart with each run). */
   run?: string;
   now(): number;
@@ -316,19 +305,6 @@ export function createRemoteHost(o: {
   const handleCall = async (
     f: Extract<RelayFrame, { kind: 'call' }>,
   ): Promise<void> => {
-    const gate = o.pairing.check(f.device, o.now());
-    if (gate !== 'allowed') {
-      if (gate === 'new') {
-        // Ask on the desktop (a needs-you card there, and a push like any needs-you).
-        void o.link
-          .post('remoteNotify', { computerId: o.computer().id, kind: 'pair' })
-          .catch((e: unknown) => {
-            log(`remote: pairing push failed: ${errText(e)}`);
-          });
-      }
-      await reply(f, { ok: false, error: PAIR_NEEDED });
-      return;
-    }
     try {
       let result: unknown;
       if (f.method === 'list') {

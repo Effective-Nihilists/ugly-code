@@ -172,6 +172,15 @@ Instead:
   user's computers and their sessions; the session page is chat only (approvals,
   questions, plans, composer, Stop, status). Code and Changes stay on the desktop
   for now. Touch-first layout with safe-area padding.
+- **Who can use it.** Phone access is protected by the ugly.bot sign-in plus the
+  desktop "Phone access" On/Off switch (off by default, kept in
+  `~/.ugly-code/remote.json`), nothing more. Anyone signed in to your ugly.bot
+  account can use this computer's sessions from a browser while this is on. The
+  desktop says so in one line next to the switch. There is no per-phone pairing: an
+  earlier allow-list of phones was removed on 2026-12-19 because it could be
+  bypassed (relay frames reach every open socket of the user, and the phone chose
+  its own device id), so it gave false assurance. Stronger protection would need
+  real cryptographic pairing (a key the phone holds and the desktop verifies).
 
 ### Session discovery (home page)
 
@@ -329,7 +338,8 @@ composer autocompletes slash commands and skills from the SDK init list.
    session scopes are rebuilt from `~/.claude/file-history/<id>` where it covers
    the files; otherwise only Uncommitted and commit scopes are offered. Codex
    sessions get Uncommitted and commit scopes only.
-6. **Phone access** is the same ugly.bot account only; no sharing. `<computer>` is
+6. **Phone access** is the same ugly.bot account only, behind the desktop switch
+   (see "Who can use it"); no sharing. `<computer>` is
    a stable computer id (hostname slug plus random characters) registered to the
    user; the readable name is shown in the UI. The phone has its own home page listing sessions across the
    user's computers.

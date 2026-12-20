@@ -431,8 +431,7 @@ export const requests = defineRequests({
   remoteNotify: authReq({
     input: z.object({
       computerId: ComputerIdSchema,
-      sessionId: SessionIdSchema.optional(),
-      kind: z.enum(['needs_you', 'pair']).optional(),
+      sessionId: SessionIdSchema,
     }),
     output: z.object({ sent: z.boolean() }),
     rateLimit: { max: 10, window: 60 },

@@ -2,9 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createRemoteHost,
   LEASE_MS,
-  PAIR_NEEDED,
   type HostTasks,
-  type PairingGate,
 } from '../../../client/harness/remote/remoteHost';
 import type { LinkTransport } from '../../../client/harness/remote/relayLink';
 import type { RelayFrame } from '../../../shared/harness/remote';
@@ -38,13 +36,10 @@ function snap(over: Partial<ProxySnapshot> = {}): ProxySnapshot {
   };
 }
 
-const PHONE = { id: 'dev-1234-abcd', label: 'Safari on iPhone' };
-
 function setup(
   opts: {
     live?: string[];
     status?: unknown;
-    gate?: PairingGate;
     rows?: () => Promise<unknown[]>;
     attach?: () => ProxySnapshot;
   } = {},
@@ -107,7 +102,6 @@ function setup(
               pending: 1,
             },
           ]) as never,
-    pairing: opts.gate ?? { check: () => 'allowed' },
     run: 'run-0001',
     now: () => clock,
     log: () => undefined,
@@ -120,7 +114,6 @@ function setup(
         computerId: ME,
         callId: 'call-1234-abcd',
         viewerId: 'view-1234-abcd',
-        device: PHONE,
         method: 'list',
         ...over,
       });
@@ -335,42 +328,7 @@ describe('remote host (computer link)', () => {
   });
 });
 
-describe('remote host: pairing, runs and size', () => {
-  it('an unpaired phone is refused and the desktop is asked once', async () => {
-    const seen: string[] = [];
-    const gate: PairingGate = {
-      check: (d) => {
-        const first = !seen.includes(d.id);
-        seen.push(d.id);
-        return first ? 'new' : 'waiting';
-      },
-    };
-    const h = setup({ gate });
-    await h.call({ method: 'list' });
-    await h.call({ method: 'attach', sessionId: 's1' });
-    expect(h.replies().map((r) => [r.ok, r.error])).toEqual([
-      [false, PAIR_NEEDED],
-      [false, PAIR_NEEDED],
-    ]);
-    expect(h.calls).toEqual([]);
-    expect(h.tasks.listen).not.toHaveBeenCalled();
-    expect(h.posts.filter((p) => p.name === 'remoteNotify')).toEqual([
-      { name: 'remoteNotify', input: { computerId: ME, kind: 'pair' } },
-    ]);
-  });
-
-  it('a denied phone gets the same answer and no new prompt', async () => {
-    const h = setup({ gate: { check: () => 'denied' } });
-    await h.call({
-      method: 'send',
-      sessionId: 's1',
-      payload: { text: 'rm -rf' },
-    });
-    expect(h.replies()[0]).toMatchObject({ ok: false, error: PAIR_NEEDED });
-    expect(h.calls).toEqual([]);
-    expect(h.posts.filter((p) => p.name === 'remoteNotify')).toEqual([]);
-  });
-
+describe('remote host: runs and size', () => {
   it('a 120 KB Write approval reaches the phone trimmed, in the snapshot and in events', async () => {
     const big = 'z'.repeat(120 * 1024);
     const pending = [

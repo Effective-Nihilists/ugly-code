@@ -6,7 +6,6 @@ import { z } from 'zod';
 import {
   RELAY_TAG,
   RelayFrameSchema,
-  type Device,
   type RelayFrame,
 } from '../../../shared/harness/remote';
 import type { ProxyEvent } from '../../../shared/harness/types';
@@ -22,8 +21,6 @@ export interface RelayIo {
   /** Raw pushNotification payloads for this user. */
   subscribe(cb: (data: unknown) => void): () => void;
   newId(): string;
-  /** This phone (browser): sent with every call so the computer can pair it. */
-  device: Device;
 }
 
 export interface PageRelay {
@@ -105,7 +102,6 @@ export function createPageRelay(io: RelayIo): PageRelay {
             computerId,
             callId,
             viewerId,
-            device: io.device,
             method,
             ...(o.sessionId !== undefined ? { sessionId: o.sessionId } : {}),
             ...(o.payload !== undefined ? { payload: o.payload } : {}),
@@ -174,57 +170,7 @@ export function browserRelayIo(): RelayIo {
       };
     },
     newId: () => globalThis.crypto.randomUUID(),
-    device: thisDevice(),
   };
-}
-
-const DEVICE_KEY = 'ugly-code.phone-device';
-const DeviceIdSchema = z.string().regex(/^[A-Za-z0-9-]{8,64}$/);
-
-/** A short "<browser> on <device>" for the computer's "Allow this phone?" card. */
-export function deviceLabel(ua: string): string {
-  const has = (...words: string[]): boolean =>
-    words.some((w) => ua.includes(w));
-  const os = has('iPhone')
-    ? 'iPhone'
-    : has('iPad')
-      ? 'iPad'
-      : has('Android')
-        ? 'Android'
-        : has('Macintosh', 'Mac OS X')
-          ? 'Mac'
-          : has('Windows')
-            ? 'Windows'
-            : has('Linux')
-              ? 'Linux'
-              : null;
-  const browser = has('Edg/')
-    ? 'Edge'
-    : has('Firefox/', 'FxiOS')
-      ? 'Firefox'
-      : has('Chrome/', 'CriOS')
-        ? 'Chrome'
-        : has('Safari/')
-          ? 'Safari'
-          : null;
-  if (os === null && browser === null) return 'A browser';
-  return `${browser ?? 'A browser'} on ${os ?? 'an unknown device'}`;
-}
-
-/** This browser's random id, kept in localStorage (never sent anywhere but the relay). */
-function thisDevice(): Device {
-  let id: string | null = null;
-  try {
-    const stored = DeviceIdSchema.safeParse(localStorage.getItem(DEVICE_KEY));
-    id = stored.success ? stored.data : null;
-    if (id === null) {
-      id = globalThis.crypto.randomUUID();
-      localStorage.setItem(DEVICE_KEY, id);
-    }
-  } catch {
-    id ??= globalThis.crypto.randomUUID(); // storage blocked: a new phone each visit
-  }
-  return { id, label: deviceLabel(navigator.userAgent) };
 }
 
 export const NOT_YOURS = 'This computer is not linked to your account.';

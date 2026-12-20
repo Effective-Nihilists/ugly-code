@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import {
   createPageRelay,
-  deviceLabel,
   friendlyError,
   NO_ANSWER,
   NOT_CONNECTED,
@@ -34,7 +33,6 @@ function setup(delivered: number | null = 1) {
       return () => undefined;
     },
     newId: () => `id-0000-${String(++n).padStart(4, '0')}`,
-    device: { id: 'dev-0000-phone', label: 'Safari on iPhone' },
   };
   const relay = createPageRelay(io);
   const replyTo = (
@@ -121,7 +119,6 @@ describe('page relay', () => {
         computerId: C,
         method: 'list',
         viewerId: h.relay.viewerId,
-        device: { id: 'dev-0000-phone', label: 'Safari on iPhone' },
       },
     });
   });
@@ -160,25 +157,6 @@ describe('page relay', () => {
     expect(friendlyError("[Router] 'remoteCall' requires authentication")).toBe(
       SIGN_IN_AGAIN,
     );
-  });
-
-  it('labels the phone by browser and device', () => {
-    expect(
-      deviceLabel(
-        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1',
-      ),
-    ).toBe('Safari on iPhone');
-    expect(
-      deviceLabel(
-        'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36',
-      ),
-    ).toBe('Chrome on Android');
-    expect(
-      deviceLabel(
-        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0 Safari/537.36',
-      ),
-    ).toBe('Chrome on Mac');
-    expect(deviceLabel('')).toBe('A browser');
   });
 });
 

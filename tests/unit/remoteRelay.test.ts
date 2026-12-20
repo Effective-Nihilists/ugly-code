@@ -219,25 +219,6 @@ describe('remote relay', () => {
     expect(await h.remoteWhoAmI('alice')).toEqual({ userId: 'alice' });
   });
 
-  it('a pairing request pushes a generic prompt to the caller', async () => {
-    const { h, pushes } = setup();
-    await h.remoteRegisterComputer('alice', {
-      computerId: 'mbp-abcd1234',
-      name: 'MacBook',
-    });
-    await h.remoteNotify('alice', { computerId: 'mbp-abcd1234', kind: 'pair' });
-    expect(pushes).toEqual([
-      {
-        userId: 'alice',
-        text: {
-          title: 'A phone wants to connect',
-          body: 'Allow or deny it on MacBook.',
-          computerId: 'mbp-abcd1234',
-        },
-      },
-    ]);
-  });
-
   it('computers not seen for 30 days expire', async () => {
     const { h, rows, clock } = setup();
     await h.remoteRegisterComputer('alice', {

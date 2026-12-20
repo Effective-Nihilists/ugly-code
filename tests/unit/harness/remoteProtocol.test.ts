@@ -13,7 +13,6 @@ import {
 } from '../../../shared/harness/remote';
 import type { ProxySnapshot } from '../../../shared/harness/types';
 
-const device = { id: 'dev-0001-abcd', label: 'Safari on iPhone' };
 const ids = {
   computerId: 'mbp-abcd1234',
   callId: 'call-0001-xyz',
@@ -44,7 +43,6 @@ describe('relay protocol', () => {
         r: RELAY_TAG,
         kind: 'call',
         ...ids,
-        device,
         sessionId: 's1',
         method: 'send',
         payload: { text: 'hi' },
@@ -65,17 +63,19 @@ describe('relay protocol', () => {
 
   it('refuses an unknown method and a frame without the tag', () => {
     expect(
-      RemoteCallInputSchema.safeParse({ ...ids, device, method: 'undoTurn' })
-        .success,
+      RemoteCallInputSchema.safeParse({ ...ids, method: 'undoTurn' }).success,
     ).toBe(false);
-    // Every call names the phone it came from (pairing).
     expect(
       RemoteCallInputSchema.safeParse({ ...ids, method: 'list' }).success,
-    ).toBe(false);
-    expect(
-      RemoteCallInputSchema.safeParse({ ...ids, device, method: 'list' })
-        .success,
     ).toBe(true);
+    // A phone of an older build still names its device: ignored, not refused.
+    expect(
+      RemoteCallInputSchema.parse({
+        ...ids,
+        device: { id: 'dev-0001-abcd', label: 'Safari on iPhone' },
+        method: 'list',
+      }),
+    ).toEqual({ ...ids, method: 'list' });
     expect(
       RelayFrameSchema.safeParse({ kind: 'reply', ...ids, ok: true }).success,
     ).toBe(false);
@@ -85,7 +85,6 @@ describe('relay protocol', () => {
     expect(
       RemoteCallInputSchema.safeParse({
         ...ids,
-        device,
         computerId: '../x',
         method: 'list',
       }).success,
@@ -93,7 +92,6 @@ describe('relay protocol', () => {
     expect(
       RemoteCallInputSchema.safeParse({
         ...ids,
-        device,
         sessionId: 'a/b',
         method: 'attach',
       }).success,

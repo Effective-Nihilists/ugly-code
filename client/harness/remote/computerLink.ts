@@ -5,6 +5,8 @@
 // only toward production or a local dev server, and only after the server says the
 // token belongs to the account this computer is linked to (checked again on every
 // reconnect and every 5 minutes; a rejected token or another account stops it).
+// While it is on, anyone signed in to that account can use this computer's sessions
+// from a browser: there is no per-phone pairing.
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
@@ -37,11 +39,7 @@ import {
 } from './remoteHost';
 import {
   checkAccount,
-  createPairing,
   createRemoteSettings,
-  type Pairing,
-  type PairRequest,
-  type Phone,
   type RemoteSettings,
 } from './remoteSettings';
 
@@ -124,16 +122,12 @@ export interface LinkStatus {
   registered: boolean;
   error?: string;
   watching: number;
-  requests: PairRequest[];
-  phones: Phone[];
 }
 
 export interface ComputerLinkHandle {
   computer(): Promise<Computer>;
   rename(name: string): Promise<Computer>;
   setEnabled(on: boolean): Promise<LinkStatus>;
-  decidePhone(deviceId: string, allow: boolean): Promise<LinkStatus>;
-  removePhone(deviceId: string): Promise<LinkStatus>;
   status(): LinkStatus;
 }
 
@@ -153,11 +147,6 @@ export function startComputerLink(o: {
     },
   );
   const settingsP: Promise<RemoteSettings> = createRemoteSettings(fs, home);
-  let pairing: Pairing | null = null;
-  const pairingP = settingsP.then((s) => {
-    pairing = createPairing(s, () => Date.now());
-    return pairing;
-  });
 
   let host: RemoteHost | null = null;
   let link: RelayLink | null = null;
@@ -243,7 +232,6 @@ export function startComputerLink(o: {
     verifying = true;
     try {
       const settings = await settingsP;
-      const p = await pairingP;
       const r = await checkAccount({
         async whoami() {
           const w = WhoAmISchema.safeParse(await l.post('remoteWhoAmI', {}));
@@ -255,7 +243,6 @@ export function startComputerLink(o: {
         renew: async () => {
           current = await renewComputerId(fs, home, hostname(), random8);
         },
-        clearPhones: () => p.clear(),
       });
       if (link !== l) return; // switched off meanwhile
       if (r.ok === 'retry') return; // network trouble: the next reconnect or tick checks again
@@ -272,7 +259,6 @@ export function startComputerLink(o: {
           link: l,
           computer: () => current ?? c,
           tasks,
-          pairing: p,
           async listRows() {
             const live = await liveStatuses();
             return remoteRows(
@@ -344,15 +330,12 @@ export function startComputerLink(o: {
       registered: false,
       watching: 0,
     };
-    const p = pairing;
     return {
       enabled: link !== null,
       ...(stopReason !== undefined ? { reason: stopReason } : {}),
       ...(signedOut ? { signedOut: true } : {}),
       ...(o.origin !== undefined ? { origin: o.origin } : {}),
       ...s,
-      requests: p?.requests(Date.now()) ?? [],
-      phones: p?.phones() ?? [],
     };
   };
 
@@ -373,14 +356,6 @@ export function startComputerLink(o: {
       } else {
         stop('Phone access is off.');
       }
-      return status();
-    },
-    async decidePhone(deviceId, allow) {
-      await (await pairingP).decide(deviceId, allow);
-      return status();
-    },
-    async removePhone(deviceId) {
-      await (await pairingP).remove(deviceId);
       return status();
     },
     status,

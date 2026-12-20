@@ -36,25 +36,14 @@ export const SessionIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/);
 /** callId / viewerId: random UUIDs minted by the phone. */
 export const RelayIdSchema = z.string().regex(/^[A-Za-z0-9-]{8,64}$/);
 export const ComputerNameSchema = z.string().trim().min(1).max(60);
-/** What a phone the desktop has not allowed is told, for every call. */
-export const PAIR_NEEDED = 'Approve this phone on your computer.';
 
 /** One run of the computer link: sequence numbers restart with a new run. */
 export const RunIdSchema = z.string().regex(/^[A-Za-z0-9-]{4,64}$/);
-
-/** The phone (browser) a call comes from. Its id is random, minted and kept by the
- *  phone; the desktop serves only ids it has paired (allowed). */
-export const DeviceSchema = z.object({
-  id: RelayIdSchema,
-  label: z.string().trim().min(1).max(80),
-});
-export type Device = z.infer<typeof DeviceSchema>;
 
 export const RemoteCallInputSchema = z.object({
   computerId: ComputerIdSchema,
   callId: RelayIdSchema,
   viewerId: RelayIdSchema,
-  device: DeviceSchema,
   sessionId: SessionIdSchema.optional(),
   method: z.enum([...COMPUTER_METHODS, ...SESSION_METHODS]),
   payload: z.unknown().optional(),

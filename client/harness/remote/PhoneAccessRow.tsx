@@ -1,13 +1,11 @@
 // Desktop side of phone access: the On/Off switch (off until the user turns it
-// on), this computer's name as phones see it, phones asking to connect (a
-// needs-you card: Allow / Deny) and the allowed phones (Remove).
+// on), this computer's name as phones see it, and a plain note of who can use it.
+// There is no per-phone pairing: the ugly.bot sign-in plus this switch is the gate.
 import React from 'react';
 import { Button, Input, Modal } from 'ugly-app/client';
 import { useRouter } from '../../router';
 import {
-  decidePhone,
   remoteLinkStatus,
-  removePhone,
   renameThisComputer,
   restartIndexTask,
   setPhoneAccess,
@@ -15,17 +13,13 @@ import {
   type ComputerInfo,
   type RemoteLinkStatus,
 } from '../index/indexClient';
-import { formatActive } from '../ui/homeModel';
 import { SANS, themeVars, useHarnessMode, v } from '../ui/theme';
 
 const POLL_MS = 5_000;
 
-/** "just now", "5 min ago", "Yesterday". */
-function ago(ts: number): string {
-  const f = formatActive(ts);
-  if (f === 'now') return 'just now';
-  return /^\d/.test(f) ? `${f} ago` : f;
-}
+/** Who can use this computer while phone access is on. Said plainly, next to the switch. */
+export const PHONE_ACCESS_NOTE =
+  "Anyone signed in to your ugly.bot account can use this computer's sessions from a browser while this is on.";
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -213,109 +207,25 @@ export function PhoneAccessSwitch({
 export function PhoneAccessMenuItem(): React.ReactElement {
   const { status, setStatus } = usePhoneAccess();
   return (
-    <PhoneAccessSwitch
-      status={status}
-      onChange={setStatus}
-      id="menu-phone-access"
-    />
-  );
-}
-
-/** Phones asking to use this computer: needs-you cards, shown at the top of Home. */
-export function PhoneRequests(): React.ReactElement | null {
-  const { status, setStatus } = usePhoneAccess();
-  const [error, setError] = React.useState<string | null>(null);
-  const requests = status?.requests ?? [];
-  if (requests.length === 0 && error === null) return null;
-  const act = (p: Promise<RemoteLinkStatus>): void => {
-    setError(null);
-    p.then(setStatus).catch((e: unknown) => {
-      setError(errText(e));
-    });
-  };
-  return (
-    <section
-      aria-label="Phones asking to connect"
-      data-id="phone-requests"
-      style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
-    >
-      {requests.map((r) => (
-        <div
-          key={r.id}
-          data-id={`phone-request-${r.id}`}
-          role="group"
-          aria-label={`Allow ${r.label} to use this computer?`}
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            gap: 12,
-            padding: '14px 16px 14px 20px',
-            borderRadius: 18,
-            background: v('warnSoft'),
-          }}
-        >
-          <span
-            aria-hidden="true"
-            style={{
-              width: 9,
-              height: 9,
-              borderRadius: 5,
-              background: v('warn'),
-            }}
-          />
-          <span
-            style={{
-              flex: '999 1 260px',
-              minWidth: 0,
-              fontSize: 14.5,
-              lineHeight: 1.45,
-            }}
-          >
-            <b style={{ fontWeight: 600 }}>Allow this phone?</b>{' '}
-            <span style={{ color: v('muted') }}>
-              {r.label} · asked {ago(r.at)}. It could read and answer your
-              sessions here.
-            </span>
-          </span>
-          <Button
-            data-id="phone-request-allow"
-            variant="primary"
-            style={{ height: 36, borderRadius: 18 }}
-            onClick={() => {
-              act(decidePhone(r.id, true));
-            }}
-          >
-            Allow
-          </Button>
-          <Button
-            data-id="phone-request-deny"
-            variant="ghost"
-            style={{ height: 36 }}
-            onClick={() => {
-              act(decidePhone(r.id, false));
-            }}
-          >
-            Deny
-          </Button>
-        </div>
-      ))}
-      {error !== null && (
-        <div
-          data-id="phone-request-error"
-          style={{ color: v('del'), fontSize: 13.5 }}
-        >
-          {error}
-        </div>
-      )}
-    </section>
+    <>
+      <PhoneAccessSwitch
+        status={status}
+        onChange={setStatus}
+        id="menu-phone-access"
+      />
+      <span
+        data-id="menu-phone-access-note"
+        style={{ fontSize: 12.5, lineHeight: 1.45, color: v('muted') }}
+      >
+        {PHONE_ACCESS_NOTE}
+      </span>
+    </>
   );
 }
 
 export function PhoneAccessRow(): React.ReactElement | null {
   const router = useRouter();
   const { status, computer, failed, setStatus, setComputer } = usePhoneAccess();
-  const [error, setError] = React.useState<string | null>(null);
 
   if (failed && computer === null) return null;
 
@@ -341,15 +251,7 @@ export function PhoneAccessRow(): React.ReactElement | null {
     );
   };
 
-  const act = (p: Promise<RemoteLinkStatus>): void => {
-    setError(null);
-    p.then(setStatus).catch((e: unknown) => {
-      setError(errText(e));
-    });
-  };
-
   const ok = status?.enabled === true && status.connected && status.registered;
-  const phones = status?.phones ?? [];
   return (
     <div
       data-id="phone-access"
@@ -400,53 +302,12 @@ export function PhoneAccessRow(): React.ReactElement | null {
           </Button>
         )}
       </div>
-      {phones.length > 0 && (
-        <div
-          data-id="phone-list"
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 4,
-            fontSize: 13.5,
-            color: v('muted'),
-          }}
-        >
-          <span>Phones</span>
-          {phones.map((p) => (
-            <div
-              key={p.id}
-              data-id={`phone-${p.id}`}
-              style={{ display: 'flex', alignItems: 'center', gap: 10 }}
-            >
-              <span style={{ flex: 1, minWidth: 0, color: v('text') }}>
-                {p.label}{' '}
-                <span style={{ color: v('muted') }}>
-                  · allowed {ago(p.addedAt)}
-                </span>
-              </span>
-              <Button
-                data-id="phone-remove"
-                aria-label={`Remove ${p.label}`}
-                variant="ghost"
-                style={{ height: 30 }}
-                onClick={() => {
-                  act(removePhone(p.id));
-                }}
-              >
-                Remove
-              </Button>
-            </div>
-          ))}
-        </div>
-      )}
-      {error !== null && (
-        <div
-          data-id="phone-access-error"
-          style={{ color: v('del'), fontSize: 13.5 }}
-        >
-          {error}
-        </div>
-      )}
+      <div
+        data-id="phone-access-note"
+        style={{ fontSize: 13, lineHeight: 1.45, color: v('muted') }}
+      >
+        {PHONE_ACCESS_NOTE}
+      </div>
     </div>
   );
 }

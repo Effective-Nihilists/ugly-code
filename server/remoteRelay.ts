@@ -27,8 +27,8 @@ export interface PushText {
   title: string;
   body: string;
   computerId: string;
-  /** The session to open; absent for a pairing prompt (opens Home). */
-  sessionId?: string;
+  /** The session to open. */
+  sessionId: string;
 }
 
 /** A computer not seen for this long is dropped. */
@@ -179,24 +179,10 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
 
     async remoteNotify(
       userId: string,
-      input: {
-        computerId: string;
-        sessionId?: string;
-        kind?: 'needs_you' | 'pair';
-      },
+      input: { computerId: string; sessionId: string },
     ): Promise<{ sent: boolean }> {
       const row = await owned(userId, input.computerId);
       // No session content: the push provider and the short link keep what they are given.
-      if (input.kind === 'pair') {
-        const sent = await d.push(userId, {
-          title: 'A phone wants to connect',
-          body: `Allow or deny it on ${row.name}.`,
-          computerId: input.computerId,
-        });
-        return { sent };
-      }
-      if (input.sessionId === undefined)
-        throw new Error('remoteNotify needs a session');
       const sent = await d.push(userId, {
         title: 'Claude is waiting for you',
         body: `A session on ${row.name} needs your answer.`,

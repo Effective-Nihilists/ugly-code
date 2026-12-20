@@ -99,44 +99,13 @@ async function installScriptedNative(
                 id: 'e2e-mac-abcd2345',
                 name: 'E2E Mac',
               });
-            // One phone is waiting to be allowed; deciding clears it.
-            const phoneStatus = () => ({
-              enabled: true,
-              connected: true,
-              registered: true,
-              watching: 0,
-              requests:
-                localStorage.getItem('phoneDecided') === null
-                  ? [
-                      {
-                        id: 'dev-1111-aaaa',
-                        label: 'Safari on iPhone',
-                        at: Date.now() - 120_000,
-                      },
-                    ]
-                  : [],
-              phones:
-                localStorage.getItem('phoneDecided') === 'allow'
-                  ? [
-                      {
-                        id: 'dev-1111-aaaa',
-                        label: 'Safari on iPhone',
-                        addedAt: Date.now(),
-                      },
-                    ]
-                  : [],
-            });
             if (payload.method === 'remoteStatus')
-              return Promise.resolve(phoneStatus());
-            if (payload.method === 'decidePhone') {
-              const p = (
-                payload as unknown as {
-                  payload: { deviceId: string; allow: boolean };
-                }
-              ).payload;
-              localStorage.setItem('phoneDecided', p.allow ? 'allow' : 'deny');
-              return Promise.resolve(phoneStatus());
-            }
+              return Promise.resolve({
+                enabled: true,
+                connected: true,
+                registered: true,
+                watching: 0,
+              });
             // Favorites persist in localStorage, standing in for ~/.ugly-code/favorites.json.
             const favs = (): string[] =>
               JSON.parse(localStorage.getItem('favs') ?? '[]') as string[];
@@ -215,30 +184,14 @@ test('Home shows the live inbox and the session table', async ({
     'Phone access: On',
   );
 
-  // A phone asked to connect: a needs-you card; Allow adds it to the Phones list.
-  const ask = page.locator('[data-id="phone-request-dev-1111-aaaa"]');
-  await expect(ask).toContainText('Allow this phone?');
-  await expect(ask).toContainText('Safari on iPhone');
-  await ask.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: info.outputPath('desktop-phone-request.png') });
-  await ask.locator('[data-id="phone-request-allow"]').click();
-  await expect(ask).toHaveCount(0);
-  await expect(page.locator('[data-id="phone-dev-1111-aaaa"]')).toContainText(
-    'Safari on iPhone',
+  // Who can use it, said plainly next to the switch (there is no per-phone pairing).
+  await expect(page.locator('[data-id="phone-access-note"]')).toHaveText(
+    "Anyone signed in to your ugly.bot account can use this computer's sessions from a browser while this is on.",
   );
-  const decided = await page.evaluate(() =>
-    (
-      window as unknown as {
-        __nativeCalls: {
-          channel: string;
-          payload?: { method?: string; payload?: unknown };
-        }[];
-      }
-    ).__nativeCalls
-      .filter((c) => c.payload?.method === 'decidePhone')
-      .map((c) => c.payload?.payload),
-  );
-  expect(decided).toEqual([{ deviceId: 'dev-1111-aaaa', allow: true }]);
+  await expect(page.locator('[data-id^="phone-request"]')).toHaveCount(0);
+  await page
+    .locator('[data-id="phone-access"]')
+    .screenshot({ path: info.outputPath('desktop-phone-access.png') });
 
   await expectClean(page);
   expect(errors).toEqual([]);

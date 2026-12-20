@@ -167,13 +167,9 @@ const requestHandlers: Partial<RequestHandlers<typeof requests>> = {
           targetUserId: userId,
           title: t.title,
           body: t.body,
-          // A pairing prompt opens Home; a waiting session opens that session.
-          ...(t.sessionId === undefined
-            ? { page: '' as const, query: {} }
-            : {
-                page: ':computerId/:sessionId' as const,
-                query: { computerId: t.computerId, sessionId: t.sessionId },
-              }),
+          // Opens the waiting session.
+          page: ':computerId/:sessionId' as const,
+          query: { computerId: t.computerId, sessionId: t.sessionId },
           requireAuth: true,
         });
         return r.sent;

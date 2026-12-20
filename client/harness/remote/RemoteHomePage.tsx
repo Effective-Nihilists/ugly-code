@@ -4,7 +4,6 @@ import React from 'react';
 import { Button, Pressable, ScrollView } from 'ugly-app/client';
 import { z } from 'zod';
 import {
-  PAIR_NEEDED,
   RemoteComputerSchema,
   type RemoteComputer,
   type RemoteSessionRow,
@@ -248,11 +247,7 @@ function ComputerCard({
             color: c.sessions === null ? v('muted') : v('ok'),
           }}
         >
-          {c.sessions !== null
-            ? 'Online'
-            : c.error === PAIR_NEEDED
-              ? 'Waiting for approval'
-              : 'Offline'}
+          {c.sessions !== null ? 'Online' : 'Offline'}
         </div>
         <Button
           data-id="remote-computer-forget"
