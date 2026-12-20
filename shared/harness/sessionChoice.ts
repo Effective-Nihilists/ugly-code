@@ -4,9 +4,34 @@
 // Claude Code's own defaults).
 import { z } from 'zod';
 
-export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+/** Every harness's reasoning efforts, low to high (Codex adds none and minimal). */
+export const EFFORT_LEVELS = [
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+] as const;
+/** The efforts Claude Code can run; its picker never offers the others. */
+export const CLAUDE_EFFORT_LEVELS = [
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+] as const satisfies readonly (typeof EFFORT_LEVELS)[number][];
 export const EffortLevelSchema = z.enum(EFFORT_LEVELS);
 export type EffortLevel = z.infer<typeof EffortLevelSchema>;
+export type ClaudeEffortLevel = (typeof CLAUDE_EFFORT_LEVELS)[number];
+
+/** An effort Claude Code can run, else undefined (its model's default). */
+export function claudeEffort(
+  e: EffortLevel | undefined,
+): ClaudeEffortLevel | undefined {
+  return CLAUDE_EFFORT_LEVELS.find((l) => l === e);
+}
 
 /** Unset fields mean Claude Code's default (model, the model's default effort, ultracode off). */
 export const SessionChoiceSchema = z.object({
@@ -52,15 +77,16 @@ export function fitChoice(
   return rest;
 }
 
-/** Query options that start (or resume) a session with this pick. */
+/** Claude Code query options that start (or resume) a session with this pick. */
 export function startOptions(c: SessionChoice): {
   model?: string;
-  effort?: EffortLevel;
+  effort?: ClaudeEffortLevel;
   settings?: { ultracode: true };
 } {
+  const effort = claudeEffort(c.effort);
   return {
     ...(c.model !== undefined ? { model: c.model } : {}),
-    ...(c.effort !== undefined ? { effort: c.effort } : {}),
+    ...(effort !== undefined ? { effort } : {}),
     // Session-scoped and never written to settings files; only the flag layer carries it.
     ...(c.ultracode === true ? { settings: { ultracode: true as const } } : {}),
   };
@@ -72,11 +98,11 @@ export function startOptions(c: SessionChoice): {
  * ultracode off. null effort is the model's default.
  */
 export function flagSettings(next: SessionChoice): {
-  effortLevel: EffortLevel | null;
+  effortLevel: ClaudeEffortLevel | null;
   ultracode: boolean;
 } {
   return {
-    effortLevel: next.effort ?? null,
+    effortLevel: claudeEffort(next.effort) ?? null,
     ultracode: next.ultracode === true,
   };
 }

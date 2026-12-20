@@ -24,6 +24,7 @@ import type { AppLink } from '../assetTools/outcome';
 import { relayOriginAllowed } from '../../../shared/harness/remote';
 import {
   ApprovalDecisionSchema,
+  paramsCliPath,
   ProxyParamsSchema,
 } from '../../../shared/harness/schemas';
 import { ViewerPingSchema } from '../../../shared/harness/remote';
@@ -109,11 +110,16 @@ const deps: ProxyDeps = {
   },
   now: () => Date.now(),
   // The session's model, effort and ultracode live on this computer; every start re-applies them.
-  loadChoice: () => startChoice(choiceFs, homedir(), params.sessionId),
-  saveChoice: (c) => saveChoice(choiceFs, homedir(), params.sessionId, c),
+  loadChoice: () =>
+    startChoice(choiceFs, homedir(), params.harness, params.sessionId),
+  saveChoice: (c) =>
+    saveChoice(choiceFs, homedir(), params.harness, params.sessionId, c),
 };
 
-const proxy = new SessionProxy(params, deps);
+const proxy = new SessionProxy(
+  { ...params, claudePath: paramsCliPath(params) },
+  deps,
+);
 
 /** Give the session ugly-code's asset tools (an in-process MCP server), bounded by the per-session budget. */
 async function wireAssetTools(): Promise<void> {

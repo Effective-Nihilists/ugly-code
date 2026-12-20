@@ -231,18 +231,46 @@ export const ProxyEventSchema = z.discriminatedUnion('type', [
 ]);
 
 /** Start params handed to the harness-proxy task. */
-export const ProxyParamsSchema = z.object({
-  sessionId: z.string().min(1),
-  cwd: z.string().min(1),
-  resume: z.boolean(),
-  /** The CLI by its full path; a bare name is never launched. */
-  claudePath: z.string().refine(isAbsoluteCliPath, {
-    message: 'claudePath must be a full path to the Claude Code CLI',
-  }),
-  model: z.string().optional(),
-  /** The app origin; with it Studio hands the task the user's session token (reference uploads). */
-  origin: z.string().optional(),
-});
+export const ProxyParamsSchema = z
+  .object({
+    sessionId: z.string().min(1),
+    cwd: z.string().min(1),
+    resume: z.boolean(),
+    /** Which CLI runs the session; absent from proxies started by older pages (Claude). */
+    harness: z.enum(['claude', 'codex']).default('claude'),
+    /** The harness's CLI by its full path; a bare name is never launched. */
+    cliPath: z
+      .string()
+      .refine(isAbsoluteCliPath, {
+        message: 'cliPath must be a full path to the CLI',
+      })
+      .optional(),
+    /** The Claude Code CLI by its full path, as older pages send it. */
+    claudePath: z
+      .string()
+      .refine(isAbsoluteCliPath, {
+        message: 'claudePath must be a full path to the Claude Code CLI',
+      })
+      .optional(),
+    model: z.string().optional(),
+    /** The app origin; with it Studio hands the task the user's session token (reference uploads). */
+    origin: z.string().optional(),
+  })
+  .refine((p) => p.cliPath !== undefined || p.claudePath !== undefined, {
+    message: 'cliPath is required',
+    path: ['cliPath'],
+  });
+export type ProxyTaskParams = z.infer<typeof ProxyParamsSchema>;
+
+/** The CLI a proxy launches: `cliPath`, else an older page's `claudePath`. */
+export function paramsCliPath(p: {
+  cliPath?: string;
+  claudePath?: string;
+}): string {
+  const path = p.cliPath ?? p.claudePath;
+  if (path === undefined) throw new Error('no CLI path in proxy params');
+  return path;
+}
 
 /** `lastTurnEndedAt`: epoch ms the proxy's last turn ended (absent until one does). */
 export const StatusSchema = z.object({

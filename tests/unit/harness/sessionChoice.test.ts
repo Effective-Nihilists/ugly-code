@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CLAUDE_EFFORT_LEVELS,
   choiceSuffix,
+  claudeEffort,
   fitChoice,
   flagSettings,
   modelPendingNote,
   pickerModel,
   resolveChoice,
+  SessionChoiceSchema,
   startOptions,
 } from '../../../shared/harness/sessionChoice';
 import {
@@ -88,6 +91,30 @@ describe('session choice', () => {
       effort: 'low',
     });
   });
+  it("efforts include Codex's none and minimal; Claude Code gets only its own", () => {
+    expect(SessionChoiceSchema.parse({ effort: 'none' })).toEqual({
+      effort: 'none',
+    });
+    expect(SessionChoiceSchema.parse({ effort: 'minimal' })).toEqual({
+      effort: 'minimal',
+    });
+    expect(CLAUDE_EFFORT_LEVELS).toEqual([
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ]);
+    expect(claudeEffort('minimal')).toBeUndefined();
+    expect(claudeEffort('xhigh')).toBe('xhigh');
+    expect(startOptions({ model: 'm', effort: 'none' })).toEqual({
+      model: 'm',
+    });
+    expect(flagSettings({ effort: 'minimal' })).toEqual({
+      effortLevel: null,
+      ultracode: false,
+    });
+  });
   it('chip words', () => {
     expect(choiceSuffix({ effort: 'xhigh', ultracode: true })).toEqual([
       'xhigh',
@@ -99,52 +126,83 @@ describe('session choice', () => {
 describe('choice store', () => {
   it('a pick is kept for the session and becomes the default for a new one', async () => {
     const fs = memFs();
-    expect(await loadChoice(fs, HOME, S1)).toEqual({});
-    await saveChoice(fs, HOME, S1, {
+    expect(await loadChoice(fs, HOME, 'claude', S1)).toEqual({});
+    await saveChoice(fs, HOME, 'claude', S1, {
       model: 'claude-sonnet-5-5',
       effort: 'high',
     });
     // Reopened (reload, idle-stop, resume, phone): the same pick.
-    expect(await loadChoice(fs, HOME, S1)).toEqual({
+    expect(await loadChoice(fs, HOME, 'claude', S1)).toEqual({
       model: 'claude-sonnet-5-5',
       effort: 'high',
     });
     // A new session starts with the last pick.
-    expect(await loadChoice(fs, HOME, S2)).toEqual({
+    expect(await loadChoice(fs, HOME, 'claude', S2)).toEqual({
       model: 'claude-sonnet-5-5',
       effort: 'high',
     });
     // A later pick elsewhere does not change a session that has its own.
-    await saveChoice(fs, HOME, S2, { model: 'claude-haiku-5-5' });
-    expect(await loadChoice(fs, HOME, S1)).toEqual({
+    await saveChoice(fs, HOME, 'claude', S2, { model: 'claude-haiku-5-5' });
+    expect(await loadChoice(fs, HOME, 'claude', S1)).toEqual({
       model: 'claude-sonnet-5-5',
       effort: 'high',
     });
   });
   it('a session started with the last pick keeps it when a later pick changes the default', async () => {
     const fs = memFs();
-    await saveChoice(fs, HOME, S1, { model: 'claude-opus-5-5' });
-    expect(await startChoice(fs, HOME, S2)).toEqual({
+    await saveChoice(fs, HOME, 'claude', S1, { model: 'claude-opus-5-5' });
+    expect(await startChoice(fs, HOME, 'claude', S2)).toEqual({
       model: 'claude-opus-5-5',
     });
-    await saveChoice(fs, HOME, S1, { model: 'claude-haiku-5-5' });
-    expect(await startChoice(fs, HOME, S2)).toEqual({
+    await saveChoice(fs, HOME, 'claude', S1, { model: 'claude-haiku-5-5' });
+    expect(await startChoice(fs, HOME, 'claude', S2)).toEqual({
       model: 'claude-opus-5-5',
     });
   });
   it('with no pick anywhere, a session starts on Claude Code defaults and pins nothing', async () => {
     const fs = memFs();
-    expect(await startChoice(fs, HOME, S1)).toEqual({});
+    expect(await startChoice(fs, HOME, 'claude', S1)).toEqual({});
     expect(fs.files.size).toBe(0);
   });
   it('a corrupt file reads as no pick', async () => {
     const fs = memFs();
     fs.files.set(`${HOME}/.ugly-code/session-choice/${S1}.json`, '{nope');
-    expect(await loadChoice(fs, HOME, S1)).toEqual({});
+    expect(await loadChoice(fs, HOME, 'claude', S1)).toEqual({});
+  });
+  it('keeps the default for new sessions per harness', async () => {
+    const fs = memFs();
+    await saveChoice(fs, HOME, 'codex', S1, {
+      model: 'gpt-5.5',
+      effort: 'minimal',
+    });
+    expect(
+      fs.files.has(`${HOME}/.ugly-code/session-choice/last-codex.json`),
+    ).toBe(true);
+    expect(fs.files.has(`${HOME}/.ugly-code/session-choice/last.json`)).toBe(
+      false,
+    );
+    // A new Claude session does not take the Codex pick, a new Codex one does.
+    expect(await startChoice(fs, HOME, 'claude', S2)).toEqual({});
+    expect(await loadChoice(fs, HOME, 'codex', S2)).toEqual({
+      model: 'gpt-5.5',
+      effort: 'minimal',
+    });
+    await saveChoice(fs, HOME, 'claude', S2, { model: 'claude-opus-5-5' });
+    expect(
+      await loadChoice(
+        fs,
+        HOME,
+        'codex',
+        '77777777-7777-7777-7777-777777777777',
+      ),
+    ).toEqual({
+      model: 'gpt-5.5',
+      effort: 'minimal',
+    });
   });
   it('refuses an id that is not a session id', async () => {
     const fs = memFs();
-    await expect(saveChoice(fs, HOME, '../x', {})).rejects.toThrow();
+    await expect(saveChoice(fs, HOME, 'claude', '../x', {})).rejects.toThrow();
   });
 });
 

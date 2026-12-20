@@ -31,6 +31,7 @@ import type {
   UsageInfo,
 } from '../../../shared/harness/types';
 import { isAbsoluteCliPath } from '../../../shared/harness/cliPath';
+import type { HarnessProxy } from './harnessProxy';
 import {
   initialAdapterState,
   itemsFromHistory,
@@ -41,10 +42,11 @@ import {
   type AdapterState,
 } from '../claude/adapter';
 import {
-  EffortLevelSchema,
+  claudeEffort,
   flagSettings,
   modelPendingNote,
   startOptions,
+  type ClaudeEffortLevel,
   type ModelOption,
   type SessionChoice,
 } from '../../../shared/harness/sessionChoice';
@@ -212,7 +214,7 @@ function newId(): string {
   return globalThis.crypto.randomUUID();
 }
 
-export class SessionProxy {
+export class SessionProxy implements HarnessProxy {
   private adapter: AdapterState = initialAdapterState();
   private pending = new Map<string, PendingEntry>();
   private prompt = new PromptQueue();
@@ -753,7 +755,7 @@ export class SessionProxy {
       effortLevels:
         m.supportsEffort === true
           ? (m.supportedEffortLevels ?? []).filter(
-              (l) => EffortLevelSchema.safeParse(l).success,
+              (l): l is ClaudeEffortLevel => claudeEffort(l) !== undefined,
             )
           : [],
     }));

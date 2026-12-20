@@ -1,7 +1,7 @@
 // Each session's model, effort and ultracode, kept on this computer by the
 // session's proxy task: ~/.ugly-code/session-choice/<sessionId>.json, plus
-// last.json, the last pick in any session (the default for one without its
-// own). Claude Code keeps none of this across processes, so the proxy re-applies
+// the last pick in any session of the same harness (the default for one without
+// its own): last.json for Claude, last-codex.json for Codex. Claude Code keeps none of this across processes, so the proxy re-applies
 // it whenever it starts the session (reload, idle-stop, resume, the phone).
 // Writes are atomic (temp + rename); a missing or corrupt file reads as no pick.
 import { join } from 'node:path';
@@ -10,6 +10,7 @@ import {
   SessionChoiceSchema,
   type SessionChoice,
 } from '../../../shared/harness/sessionChoice';
+import type { HarnessKind } from '../../../shared/harness/types';
 
 export interface ChoiceFs {
   readFile: (path: string) => Promise<string>;
@@ -22,6 +23,10 @@ const ID_RE = /^[0-9a-f-]{8,64}$/i;
 
 function dir(home: string): string {
   return join(home, '.ugly-code', 'session-choice');
+}
+
+function lastPath(home: string, harness: HarnessKind): string {
+  return join(dir(home), harness === 'codex' ? 'last-codex.json' : 'last.json');
 }
 
 function sessionPath(home: string, sessionId: string): string {
@@ -62,24 +67,26 @@ async function write(
 export async function loadChoice(
   fs: ChoiceFs,
   home: string,
+  harness: HarnessKind,
   sessionId: string,
 ): Promise<SessionChoice> {
   const own = await read(fs, sessionPath(home, sessionId));
   if (own) return own;
-  return resolveChoice(null, await read(fs, join(dir(home), 'last.json')));
+  return resolveChoice(null, await read(fs, lastPath(home, harness)));
 }
 
-/** Keep a pick for this session and as the default for new ones. */
+/** Keep a pick for this session and as the default for new ones of its harness. */
 export async function saveChoice(
   fs: ChoiceFs,
   home: string,
+  harness: HarnessKind,
   sessionId: string,
   c: SessionChoice,
 ): Promise<void> {
   const path = sessionPath(home, sessionId);
   await fs.mkdir(dir(home));
   await write(fs, path, c);
-  await write(fs, join(dir(home), 'last.json'), c);
+  await write(fs, lastPath(home, harness), c);
 }
 
 /**
@@ -90,12 +97,13 @@ export async function saveChoice(
 export async function startChoice(
   fs: ChoiceFs,
   home: string,
+  harness: HarnessKind,
   sessionId: string,
 ): Promise<SessionChoice> {
   const path = sessionPath(home, sessionId);
   const own = await read(fs, path);
   if (own) return own;
-  const last = await read(fs, join(dir(home), 'last.json'));
+  const last = await read(fs, lastPath(home, harness));
   if (!last) return {};
   await fs.mkdir(dir(home));
   await write(fs, path, last);
