@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import {
   mkdir,
   mkdtemp,
@@ -19,6 +20,7 @@ import {
 } from '../../../client/harness/assetTools/media';
 import {
   MEDIA_MISSING,
+  runTool,
   type MediaRunner,
 } from '../../../client/harness/assetTools/mediaBin';
 import { nodeAssetFs } from '../../../client/harness/assetTools/nodeFs';
@@ -30,54 +32,72 @@ import { z } from 'zod';
 const none = {};
 const A = (o: object) => ({ op: 'convert' as const, ...o });
 
+const FF = (demuxer: string, input: string) => [
+  '-y',
+  '-hide_banner',
+  '-protocol_whitelist',
+  'file',
+  '-f',
+  demuxer,
+  '-i',
+  input,
+];
+
 describe('buildConvertArgv', () => {
-  it('convert: images use magick, audio and video use ffmpeg -y -hide_banner', () => {
-    expect(buildConvertArgv(A(none), ['/p/a.png'], '/t/o.jpg')).toEqual({
+  it('convert: images use magick with pinned coders, audio and video ffmpeg with a pinned demuxer', () => {
+    expect(buildConvertArgv(A(none), ['in-0.png'], 'out.jpg')).toEqual({
       tool: 'magick',
-      argv: ['/p/a.png', '/t/o.jpg'],
+      argv: ['png:in-0.png', 'jpeg:out.jpg'],
     });
-    expect(buildConvertArgv(A(none), ['/p/a.wav'], '/t/o.mp3')).toEqual({
+    expect(buildConvertArgv(A(none), ['in-0.wav'], 'out.mp3')).toEqual({
       tool: 'ffmpeg',
-      argv: ['-y', '-hide_banner', '-i', '/p/a.wav', '/t/o.mp3'],
+      argv: [...FF('wav', 'in-0.wav'), 'out.mp3'],
     });
+  });
+
+  it('refuses an input whose extension has no pinned decoder', () => {
+    expect(buildConvertArgv(A(none), ['in-0.m3u8'], 'out.mp4')).toHaveProperty(
+      'error',
+    );
+    expect(buildConvertArgv(A(none), ['in-0.svg'], 'out.png')).toHaveProperty(
+      'error',
+    );
+    expect(buildConvertArgv(A(none), ['in-0.mvg'], 'out.png')).toHaveProperty(
+      'error',
+    );
+    expect(buildConvertArgv(A(none), ['in-0'], 'out.png')).toHaveProperty(
+      'error',
+    );
   });
 
   it('resize', () => {
     expect(
       buildConvertArgv(
         { op: 'resize', width: 64, height: 32 },
-        ['/p/a.png'],
-        '/t/o.png',
+        ['in-0.png'],
+        'out.png',
       ),
     ).toEqual({
       tool: 'magick',
-      argv: ['/p/a.png', '-resize', '64x32', '/t/o.png'],
+      argv: ['png:in-0.png', '-resize', '64x32', 'png:out.png'],
     });
     expect(
-      buildConvertArgv({ op: 'resize', width: 64 }, ['/p/a.png'], '/t/o.png'),
+      buildConvertArgv({ op: 'resize', width: 64 }, ['in-0.png'], 'out.png'),
     ).toEqual({
       tool: 'magick',
-      argv: ['/p/a.png', '-resize', '64x', '/t/o.png'],
+      argv: ['png:in-0.png', '-resize', '64x', 'png:out.png'],
     });
     expect(
-      buildConvertArgv({ op: 'resize', height: 32 }, ['/p/a.mp4'], '/t/o.mp4'),
+      buildConvertArgv({ op: 'resize', height: 32 }, ['in-0.mp4'], 'out.mp4'),
     ).toEqual({
       tool: 'ffmpeg',
-      argv: [
-        '-y',
-        '-hide_banner',
-        '-i',
-        '/p/a.mp4',
-        '-vf',
-        'scale=-2:32',
-        '/t/o.mp4',
-      ],
+      argv: [...FF('mov', 'in-0.mp4'), '-vf', 'scale=-2:32', 'out.mp4'],
     });
     expect(
-      buildConvertArgv({ op: 'resize' }, ['/p/a.png'], '/t/o.png'),
+      buildConvertArgv({ op: 'resize' }, ['in-0.png'], 'out.png'),
     ).toHaveProperty('error');
     expect(
-      buildConvertArgv({ op: 'resize', width: 5 }, ['/p/a.wav'], '/t/o.wav'),
+      buildConvertArgv({ op: 'resize', width: 5 }, ['in-0.wav'], 'out.wav'),
     ).toHaveProperty('error');
   });
 
@@ -85,32 +105,22 @@ describe('buildConvertArgv', () => {
     expect(
       buildConvertArgv(
         { op: 'trim', start: 1, end: 2.5 },
-        ['/p/a.wav'],
-        '/t/o.wav',
+        ['in-0.wav'],
+        'out.wav',
       ),
     ).toEqual({
       tool: 'ffmpeg',
-      argv: [
-        '-y',
-        '-hide_banner',
-        '-i',
-        '/p/a.wav',
-        '-ss',
-        '1',
-        '-to',
-        '2.5',
-        '/t/o.wav',
-      ],
+      argv: [...FF('wav', 'in-0.wav'), '-ss', '1', '-to', '2.5', 'out.wav'],
     });
     expect(
       buildConvertArgv(
         { op: 'trim', start: 3, end: 2 },
-        ['/p/a.wav'],
-        '/t/o.wav',
+        ['in-0.wav'],
+        'out.wav',
       ),
     ).toHaveProperty('error');
     expect(
-      buildConvertArgv({ op: 'trim', start: 1 }, ['/p/a.png'], '/t/o.png'),
+      buildConvertArgv({ op: 'trim', start: 1 }, ['in-0.png'], 'out.png'),
     ).toHaveProperty('error');
   });
 
@@ -118,36 +128,28 @@ describe('buildConvertArgv', () => {
     expect(
       buildConvertArgv(
         { op: 'compress', quality: 50 },
-        ['/p/a.png'],
-        '/t/o.jpg',
+        ['in-0.png'],
+        'out.jpg',
       ),
     ).toEqual({
       tool: 'magick',
-      argv: ['/p/a.png', '-strip', '-quality', '50', '/t/o.jpg'],
+      argv: ['png:in-0.png', '-strip', '-quality', '50', 'jpeg:out.jpg'],
     });
     expect(
       buildConvertArgv(
         { op: 'compress', quality: 100 },
-        ['/p/a.mp4'],
-        '/t/o.mp4',
+        ['in-0.mp4'],
+        'out.mp4',
       ),
     ).toEqual({
       tool: 'ffmpeg',
-      argv: ['-y', '-hide_banner', '-i', '/p/a.mp4', '-crf', '18', '/t/o.mp4'],
+      argv: [...FF('mov', 'in-0.mp4'), '-crf', '18', 'out.mp4'],
     });
     expect(
-      buildConvertArgv({ op: 'compress' }, ['/p/a.wav'], '/t/o.mp3'),
+      buildConvertArgv({ op: 'compress' }, ['in-0.wav'], 'out.mp3'),
     ).toEqual({
       tool: 'ffmpeg',
-      argv: [
-        '-y',
-        '-hide_banner',
-        '-i',
-        '/p/a.wav',
-        '-b:a',
-        '248k',
-        '/t/o.mp3',
-      ],
+      argv: [...FF('wav', 'in-0.wav'), '-b:a', '248k', 'out.mp3'],
     });
   });
 
@@ -155,42 +157,36 @@ describe('buildConvertArgv', () => {
     expect(
       buildConvertArgv(
         { op: 'spritesheet', columns: 4 },
-        ['/p/1.png', '/p/2.png'],
-        '/t/o.png',
+        ['in-0.png', 'in-1.jpg'],
+        'out.png',
       ),
     ).toEqual({
       tool: 'magick',
       argv: [
         'montage',
-        '/p/1.png',
-        '/p/2.png',
+        'png:in-0.png',
+        'jpeg:in-1.jpg',
         '-background',
         'none',
         '-geometry',
         '+0+0',
         '-tile',
         '4x',
-        '/t/o.png',
+        'png:out.png',
       ],
     });
     expect(
-      buildConvertArgv({ op: 'spritesheet' }, ['/p/1.wav'], '/t/o.png'),
+      buildConvertArgv({ op: 'spritesheet' }, ['in-0.wav'], 'out.png'),
     ).toHaveProperty('error');
   });
 
-  it('refuses cross-kind output, unknown formats and path characters that tools read specially', () => {
-    expect(buildConvertArgv(A(none), ['/p/a.png'], '/t/o.mp3')).toHaveProperty(
+  it('refuses cross-kind output and unknown output formats', () => {
+    expect(buildConvertArgv(A(none), ['in-0.png'], 'out.mp3')).toHaveProperty(
       'error',
     );
-    expect(buildConvertArgv(A(none), ['/p/a.png'], '/t/o.xyz')).toHaveProperty(
+    expect(buildConvertArgv(A(none), ['in-0.png'], 'out.xyz')).toHaveProperty(
       'error',
     );
-    expect(
-      buildConvertArgv(A(none), ['/p/a:b.png'], '/t/o.png'),
-    ).toHaveProperty('error');
-    expect(
-      buildConvertArgv(A(none), ['/p/a%d.png'], '/t/o.png'),
-    ).toHaveProperty('error');
   });
 });
 
@@ -217,16 +213,18 @@ function runnerWith(
   const m: MediaRunner & { calls: typeof calls } = {
     calls,
     find: (t) => (o.missing === true ? null : `/fake/${t}`),
-    run: vi.fn(async (bin: string, argv: string[]) => {
+    run: vi.fn(async (bin: string, argv: string[], opts) => {
       calls.push({ bin, argv });
       const last = argv[argv.length - 1] ?? '';
+      const out = join(opts.cwd, last.slice(last.indexOf(':') + 1));
       if (
-        last.startsWith('/') &&
+        last.startsWith('/') === false &&
+        last.includes('out.') &&
         (o.code ?? 0) === 0 &&
         o.stderr === undefined &&
         o.stdout === undefined
       )
-        await writeFile(last, 'converted');
+        await writeFile(out, 'converted');
       return {
         code: o.code ?? 0,
         stdout: o.stdout ?? '',
@@ -237,7 +235,7 @@ function runnerWith(
   return m;
 }
 
-async function setup(media?: MediaRunner) {
+async function setup(media?: MediaRunner, cwd = repo) {
   const budget = await AssetBudget.open({
     sessionId: 's1',
     home: base,
@@ -249,7 +247,7 @@ async function setup(media?: MediaRunner) {
   const fs = nodeAssetFs();
   const order: string[] = [];
   const ctx: AssetToolContext = {
-    cwd: repo,
+    cwd,
     budget,
     request: async () => ({}),
     fetchBytes: async () => new Uint8Array(),
@@ -279,6 +277,46 @@ const cargs = (o: object) =>
   });
 
 describe('convertMedia', () => {
+  it('names with @, quotes and a project root with [x] all work, and the tool only sees our own names', async () => {
+    const root = join(base, "we[x]'s repo");
+    await mkdir(root);
+    await writeFile(join(root, 'icon@2x.png'), 'x');
+    await writeFile(join(root, "Player's sword.png"), 'x');
+    const media = runnerWith();
+    const { ctx } = await setup(media, root);
+    for (const input of ['icon@2x.png', "Player's sword.png"]) {
+      const out = await convertMedia(
+        ctx,
+        cargs({ input, output: 'out/b.png' }),
+        sig(),
+      );
+      expect(out).toMatchObject({ ok: true });
+    }
+    for (const c of media.calls)
+      expect(c.argv.join(' ')).not.toMatch(/icon|Player|we\[x\]/);
+    expect(media.calls[0]?.argv[0]).toBe('png:in-0.png');
+    const sp = await convertMedia(
+      ctx,
+      cargs({
+        op: 'spritesheet',
+        frames: ['icon@2x.png', "Player's sword.png"],
+        columns: 2,
+        output: 'sheet.png',
+      }),
+      sig(),
+    );
+    expect(sp).toMatchObject({ ok: true });
+  });
+
+  it('refuses an input with no pinned decoder (.svg), without running a tool', async () => {
+    await writeFile(join(repo, 'a.svg'), '<svg/>');
+    const media = runnerWith();
+    const { ctx } = await setup(media);
+    const out = await convertMedia(ctx, cargs({ input: 'a.svg' }), sig());
+    expect(out).toMatchObject({ ok: false });
+    expect(media.calls).toEqual([]);
+  });
+
   it('runs the tool on contained paths, snapshots first, writes the result and returns its path at cost 0', async () => {
     await writeFile(join(repo, 'a.png'), 'x');
     const media = runnerWith();
@@ -294,7 +332,7 @@ describe('convertMedia', () => {
     expect(order).toEqual(['beforeWrite', 'write']);
     expect(await readFile(join(repo, 'out/b.png'), 'utf8')).toBe('converted');
     expect(media.calls[0]?.argv.slice(0, 3)).toEqual([
-      join(repo, 'a.png'),
+      'png:in-0.png',
       '-resize',
       '8x',
     ]);
@@ -367,6 +405,97 @@ describe('convertMedia', () => {
     expect(order).toEqual([]);
   });
 });
+
+// Real binaries, when this machine has them: content that pretends to be another format
+// must not pull a file from outside the project into the output.
+const realBin = (t: string): string | null => {
+  for (const d of ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin']) {
+    if (existsSync(join(d, t))) return join(d, t);
+  }
+  return null;
+};
+const REAL: MediaRunner = {
+  find: (t) => realBin(t),
+  run: runTool,
+};
+const haveReal = realBin('ffmpeg') !== null && realBin('magick') !== null;
+
+describe.skipIf(!haveReal)(
+  'decoders are pinned (real ffmpeg and ImageMagick)',
+  () => {
+    it('an HLS playlist saved as .mp4 cannot pull a file from outside the project', async () => {
+      const secret = join(base, 'secret.wav');
+      await runTool(
+        realBin('ffmpeg') ?? '',
+        ['-y', '-f', 'lavfi', '-i', 'sine=frequency=880:duration=1', secret],
+        { cwd: base, timeoutMs: 30_000, signal: sig() },
+      );
+      await writeFile(
+        join(repo, 'evil.mp4'),
+        `#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\n${secret}\n#EXT-X-ENDLIST\n`,
+      );
+      const { ctx } = await setup(REAL);
+      const out = await convertMedia(
+        ctx,
+        cargs({
+          input: 'evil.mp4',
+          output: 'o.wav',
+          op: 'convert',
+          width: undefined,
+        }),
+        sig(),
+      );
+      expect(out.ok).toBe(false);
+      expect(existsSync(join(repo, 'o.wav'))).toBe(false);
+      expect(existsSync(join(repo, 'assets/o.wav'))).toBe(false);
+    });
+
+    it('MVG saved as .png cannot pull a file from outside the project', async () => {
+      const secret = join(base, 'secret.png');
+      await runTool(
+        realBin('magick') ?? '',
+        ['-size', '8x8', 'xc:red', secret],
+        { cwd: base, timeoutMs: 30_000, signal: sig() },
+      );
+      await writeFile(
+        join(repo, 'evil.png'),
+        `push graphic-context\nviewbox 0 0 8 8\nimage over 0,0 8,8 '${secret}'\npop graphic-context\n`,
+      );
+      const { ctx } = await setup(REAL);
+      const out = await convertMedia(
+        ctx,
+        cargs({
+          input: 'evil.png',
+          output: 'o.jpg',
+          op: 'convert',
+          width: undefined,
+        }),
+        sig(),
+      );
+      expect(out.ok).toBe(false);
+    });
+
+    it('real conversions work with awkward names and a [x] project root', async () => {
+      const root = join(base, "we[x]'s repo");
+      await mkdir(root);
+      await runTool(
+        realBin('magick') ?? '',
+        ['-size', '8x8', 'xc:blue', join(root, 'icon@2x.png')],
+        { cwd: base, timeoutMs: 30_000, signal: sig() },
+      );
+      const { ctx } = await setup(REAL, root);
+      const out = await convertMedia(
+        ctx,
+        cargs({ input: 'icon@2x.png', output: 'small.png', width: 4 }),
+        sig(),
+      );
+      expect(out).toMatchObject({ ok: true });
+      expect(
+        await inspectMedia(ctx, { path: 'icon@2x.png' }, sig()),
+      ).toMatchObject({ ok: true, info: { width: 8, height: 8 } });
+    });
+  },
+);
 
 const FFMPEG_STDERR = `Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'a.mp4':
   Duration: 00:01:02.50, start: 0.000000, bitrate: 1200 kb/s

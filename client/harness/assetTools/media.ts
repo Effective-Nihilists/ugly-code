@@ -4,12 +4,12 @@
 // contained absolute paths and numbers; the output is made in a private temp folder and
 // then written into the project like any asset (O_EXCL, or a rename over a file this
 // session wrote), after the turn's snapshot.
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { resolveInside } from '../native/containment';
-import { MEDIA_MISSING, type MediaTool } from './mediaBin';
+import { MEDIA_MISSING, type MediaRunner, type MediaTool } from './mediaBin';
 import type { AssetToolContext, ToolOutcome } from './outcome';
 import {
   checkRequestedPath,
@@ -30,8 +30,6 @@ const MAX_OUTPUT_BYTES = 1_000_000_000;
 const MAX_GLB_BYTES = 500_000_000;
 /** Tries at a free name when parallel calls keep taking it first. */
 const WRITE_ATTEMPTS = 20;
-/** Characters a path may not contain: ImageMagick reads them as format prefixes, globs, escapes or file lists. */
-const UNSAFE_PATH = /[:[\]*?%@{}<>|"'`$\\\n\r]/;
 
 export const ConvertArgs = {
   input: z
@@ -95,10 +93,53 @@ function kindOf(p: string): Kind | null {
 
 const n = (x: number): string => String(x);
 
+/** The ImageMagick coder pinned for each picture extension: a file is decoded as what its name says, never sniffed. */
+const MAGICK_CODER: Record<string, string> = {
+  png: 'png',
+  jpg: 'jpeg',
+  jpeg: 'jpeg',
+  webp: 'webp',
+  gif: 'gif',
+  bmp: 'bmp',
+  tiff: 'tiff',
+};
+
+/** The ffmpeg demuxer pinned for each audio/video extension (never a playlist or concat demuxer). */
+const FFMPEG_DEMUXER: Record<string, string> = {
+  mp3: 'mp3',
+  wav: 'wav',
+  ogg: 'ogg',
+  opus: 'ogg',
+  flac: 'flac',
+  m4a: 'mov',
+  aac: 'aac',
+  mp4: 'mov',
+  mov: 'mov',
+  webm: 'matroska',
+  mkv: 'matroska',
+  avi: 'avi',
+};
+
+/** ffmpeg may open local files only: no http, no playlist-referenced network or other protocols. */
+const FFMPEG_IN = ['-protocol_whitelist', 'file'];
+
+function demuxer(name: string): string | null {
+  return FFMPEG_DEMUXER[ext(name)] ?? null;
+}
+
+function coder(name: string): string | null {
+  return MAGICK_CODER[ext(name)] ?? null;
+}
+
 /**
- * The tool and argv for one operation. Images go to ImageMagick, audio and video to
- * ffmpeg (`-y -hide_banner`). The only variable parts are the (already contained)
- * absolute paths and numbers.
+ * The tool and argv for one operation, run in a folder where the inputs are linked as
+ * `in-N.<ext>` and the output is `out.<ext>` (the names are ours, so they carry nothing
+ * the tools read specially). Every input is decoded as its extension says: ImageMagick
+ * gets `coder:name`, ffmpeg gets `-protocol_whitelist file -f <demuxer>`, so content that
+ * pretends to be another format (an HLS playlist in an .mp4, MVG or SVG in a .png) is
+ * refused instead of pulling in other files. An extension with no pinned decoder is
+ * refused. Images go to ImageMagick, audio and video to ffmpeg (`-y -hide_banner`).
+ * The only variable parts are those names and numbers.
  */
 export function buildConvertArgv(
   a: Pick<
@@ -112,39 +153,42 @@ export function buildConvertArgv(
     | 'columns'
     | 'frames'
   >,
-  absIn: string[],
-  absOut: string,
+  inNames: string[],
+  outName: string,
 ): { tool: MediaTool; argv: string[] } | { error: string } {
-  const outKind = kindOf(absOut);
+  const outKind = kindOf(outName);
   if (outKind === null)
     return {
-      error: `${ext(absOut) === '' ? 'The output has no extension' : `.${ext(absOut)} is not a supported output format`}.`,
+      error: `${ext(outName) === '' ? 'The output has no extension' : `.${ext(outName)} is not a supported output format`}.`,
     };
-  const first = absIn.at(0);
+  const first = inNames.at(0);
   if (first === undefined) return { error: 'There is nothing to convert.' };
-  for (const p of [...absIn, absOut])
-    if (UNSAFE_PATH.test(p))
-      return {
-        error: `${p} has a character media tools cannot take safely (one of : [ ] * ? % @ { } < > | quotes, backtick, $ or backslash). Rename it.`,
-      };
+  for (const p of inNames) {
+    const k = kindOf(p);
+    const pinned = k === 'image' ? coder(p) !== null : ext(p) in FFMPEG_DEMUXER;
+    if (k === null || !pinned)
+      return { error: `.${ext(p)} is not a supported input format.` };
+  }
+  const outCoder = coder(outName);
+  const imgOut = outCoder === null ? outName : `${outCoder}:${outName}`;
   if (a.op === 'spritesheet') {
     if (outKind !== 'image')
       return { error: 'A spritesheet must be saved as a picture.' };
-    if (absIn.some((p) => kindOf(p) !== 'image'))
+    if (inNames.some((p) => kindOf(p) !== 'image'))
       return { error: 'Every frame of a spritesheet must be a picture.' };
-    const cols = a.columns ?? Math.min(absIn.length, 8);
+    const cols = a.columns ?? Math.min(inNames.length, 8);
     return {
       tool: 'magick',
       argv: [
         'montage',
-        ...absIn,
+        ...inNames.map((p) => `${coder(p) ?? ''}:${p}`),
         '-background',
         'none',
         '-geometry',
         '+0+0',
         '-tile',
         `${n(cols)}x`,
-        absOut,
+        imgOut,
       ],
     };
   }
@@ -158,33 +202,42 @@ export function buildConvertArgv(
     };
 
   if (inKind === 'image') {
+    const src = `${coder(first) ?? ''}:${first}`;
     const q = a.quality !== undefined ? ['-quality', n(a.quality)] : [];
     switch (a.op) {
       case 'convert':
-        return { tool: 'magick', argv: [first, ...q, absOut] };
+        return { tool: 'magick', argv: [src, ...q, imgOut] };
       case 'resize': {
         if (a.width === undefined && a.height === undefined)
           return { error: 'resize needs a width or a height.' };
         const geo = `${a.width !== undefined ? n(a.width) : ''}${a.height !== undefined ? `x${n(a.height)}` : 'x'}`;
         return {
           tool: 'magick',
-          argv: [first, '-resize', geo, ...q, absOut],
+          argv: [src, '-resize', geo, ...q, imgOut],
         };
       }
       case 'compress':
         return {
           tool: 'magick',
-          argv: [first, '-strip', '-quality', n(a.quality ?? 75), absOut],
+          argv: [src, '-strip', '-quality', n(a.quality ?? 75), imgOut],
         };
       default:
         return { error: 'trim is for audio and video, not pictures.' };
     }
   }
 
-  const head = ['-y', '-hide_banner'];
+  const head = [
+    '-y',
+    '-hide_banner',
+    ...FFMPEG_IN,
+    '-f',
+    FFMPEG_DEMUXER[ext(first)] ?? '',
+    '-i',
+    first,
+  ];
   switch (a.op) {
     case 'convert':
-      return { tool: 'ffmpeg', argv: [...head, '-i', first, absOut] };
+      return { tool: 'ffmpeg', argv: [...head, outName] };
     case 'resize': {
       if (inKind === 'audio')
         return { error: 'resize is for pictures and video, not audio.' };
@@ -194,7 +247,7 @@ export function buildConvertArgv(
       const h = a.height !== undefined ? n(a.height) : '-2';
       return {
         tool: 'ffmpeg',
-        argv: [...head, '-i', first, '-vf', `scale=${w}:${h}`, absOut],
+        argv: [...head, '-vf', `scale=${w}:${h}`, outName],
       };
     }
     case 'trim': {
@@ -206,11 +259,9 @@ export function buildConvertArgv(
         tool: 'ffmpeg',
         argv: [
           ...head,
-          '-i',
-          first,
           ...(a.start !== undefined ? ['-ss', n(a.start)] : []),
           ...(a.end !== undefined ? ['-to', n(a.end)] : []),
-          absOut,
+          outName,
         ],
       };
     }
@@ -221,11 +272,22 @@ export function buildConvertArgv(
         outKind === 'audio'
           ? ['-b:a', `${n(Math.round(32 + (q * 288) / 100))}k`]
           : ['-crf', n(Math.round(51 - (q * 33) / 100))];
-      return { tool: 'ffmpeg', argv: [...head, '-i', first, ...rate, absOut] };
+      return { tool: 'ffmpeg', argv: [...head, ...rate, outName] };
     }
     default:
       return { error: 'spritesheet is for pictures.' };
   }
+}
+
+/** Link each real input into `dir` as in-N.<ext>; the tools only ever see these names. */
+async function linkInputs(dir: string, reals: string[]): Promise<string[]> {
+  const names: string[] = [];
+  for (const [i, real] of reals.entries()) {
+    const name = `in-${n(i)}.${ext(real)}`;
+    await symlink(real, join(dir, name));
+    names.push(name);
+  }
+  return names;
 }
 
 function missing(): ToolOutcome {
@@ -273,12 +335,13 @@ export async function convertMedia(
     if (!r.ok) return fail(r.message);
     ins.push(r.real);
   }
-  // Validate the operation with a stand-in output path before running anything.
   const dir = await mkdtemp(join(tmpdir(), 'ugly-code-convert-'));
   try {
     const outExt = ext(outChecked.abs);
-    const tmpOut = join(dir, `out.${outExt}`);
-    const built = buildConvertArgv(a, ins, tmpOut);
+    const outName = `out.${outExt}`;
+    const tmpOut = join(dir, outName);
+    const inNames = await linkInputs(dir, ins);
+    const built = buildConvertArgv(a, inNames, outName);
     if ('error' in built) return fail(built.error);
     const bin = media.find(built.tool);
     if (bin === null) return missing();
@@ -463,23 +526,29 @@ export async function inspectMedia(
       ok: false,
       message: `${a.path} is not a picture, audio, video or .glb file.`,
     };
-  if (UNSAFE_PATH.test(r.real))
-    return {
-      ok: false,
-      message: `${a.path} has a character media tools cannot take safely. Rename it.`,
-    };
   const media = ctx.media;
   const tool: MediaTool = kind === 'image' ? 'magick' : 'ffmpeg';
   const bin = media?.find(tool) ?? null;
   if (media === undefined || bin === null)
     return { ok: false, message: MEDIA_MISSING };
-  const run = await media.run(
-    bin,
-    kind === 'image'
-      ? ['identify', '-format', '%w %h %m %[channels]', `${r.real}[0]`]
-      : ['-hide_banner', '-i', r.real],
-    { cwd: ctx.cwd, timeoutMs: MAGICK_RUN_TIMEOUT_MS, signal },
-  );
+  const dir = await mkdtemp(join(tmpdir(), 'ugly-code-inspect-'));
+  let run: Awaited<ReturnType<MediaRunner['run']>>;
+  try {
+    const name = (await linkInputs(dir, [r.real])).at(0);
+    if (name === undefined) return { ok: false, message: 'Nothing to read.' };
+    const pin = kind === 'image' ? coder(name) : demuxer(name);
+    if (pin === null)
+      return { ok: false, message: `.${ext(name)} is not a supported format.` };
+    run = await media.run(
+      bin,
+      kind === 'image'
+        ? ['identify', '-format', '%w %h %m %[channels]', `${pin}:${name}[0]`]
+        : ['-hide_banner', ...FFMPEG_IN, '-f', pin, '-i', name],
+      { cwd: dir, timeoutMs: MAGICK_RUN_TIMEOUT_MS, signal },
+    );
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
   if (kind === 'video' || kind === 'audio') return parseFfmpegInfo(run.stderr);
   if (run.code !== 0)
     return { ok: false, message: `ImageMagick could not read ${a.path}.` };

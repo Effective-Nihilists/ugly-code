@@ -1604,13 +1604,33 @@ describe('SessionProxy choices', () => {
     expect(h.order).toContain('snapshot:1');
   });
 
-  it('turnSnapshotReady: an early call with an abort returns at once', async () => {
+  it('turnSnapshotReady: an abort during the early-call grace settles it without the grace timer', async () => {
     const h = harness();
     await h.proxy.start();
-    const ac = new AbortController();
-    const p = h.proxy.turnSnapshotReady(ac.signal);
-    ac.abort();
-    await p;
+    // Timers frozen: only the abort path can settle the call, the grace timer cannot.
+    vi.useFakeTimers();
+    try {
+      const ac = new AbortController();
+      let done = false;
+      const p = h.proxy.turnSnapshotReady(ac.signal).then(() => {
+        done = true;
+      });
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      expect(done).toBe(false);
+      ac.abort();
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      expect(done).toBe(true);
+      await p;
+      // An already aborted signal does not wait at all.
+      let done2 = false;
+      void h.proxy.turnSnapshotReady(ac.signal).then(() => {
+        done2 = true;
+      });
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      expect(done2).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('turnSnapshotReady never starts a turn: an idle sub-agent asset call leaves the session idle and a send dispatches at once', async () => {
