@@ -132,6 +132,14 @@ export async function listSessionRows(
     ),
   );
   const active = await Promise.all(sessions.map((s) => lastActiveOf(d, s)));
+  // Forget transcripts that are gone (deleted or moved sessions).
+  const current = new Set(
+    sessions.flatMap((s) =>
+      s.cwd ? [claudeSessionPaths(d.home, s.cwd, s.sessionId)[0]] : [],
+    ),
+  );
+  for (const k of activityCache.keys())
+    if (!current.has(k)) activityCache.delete(k);
   const liveIds = new Set(live);
   return sessions.map((s, i) => ({
     sessionId: s.sessionId,

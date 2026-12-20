@@ -1,7 +1,6 @@
 // A session list that holds still while you point at it. The list polls every
 // few seconds and sorts by last activity, so a row can move just as you click
-// it. While held (pointer over the list, or focus inside it) rows keep the
-// order they were shown in: new rows go to the end, gone rows drop out. On
+// it. While held (pointer over the list) rows keep the order they were shown in: new rows go to the end, gone rows drop out. On
 // release the list takes its sorted order again.
 import React from 'react';
 
@@ -25,34 +24,28 @@ export interface Hold {
   holdProps: {
     onPointerEnter: () => void;
     onPointerLeave: () => void;
-    onFocus: () => void;
-    onBlur: (e: React.FocusEvent) => void;
   };
 }
 
-/** Held while the pointer is over the container or focus is inside it. */
+/**
+ * Held while the pointer is over the container. Only the pointer: focus can
+ * stay in a row long after the pointer left (or on a row that is gone), which
+ * would freeze the list.
+ */
 export function useHold(): Hold {
-  const [pointer, setPointer] = React.useState(false);
-  const [focus, setFocus] = React.useState(false);
+  const [held, setHeld] = React.useState(false);
   const holdProps = React.useMemo(
     () => ({
       onPointerEnter: () => {
-        setPointer(true);
+        setHeld(true);
       },
       onPointerLeave: () => {
-        setPointer(false);
-      },
-      onFocus: () => {
-        setFocus(true);
-      },
-      onBlur: (e: React.FocusEvent) => {
-        const to = e.relatedTarget as Node | null;
-        if (!to || !e.currentTarget.contains(to)) setFocus(false);
+        setHeld(false);
       },
     }),
     [],
   );
-  return { held: pointer || focus, holdProps };
+  return { held, holdProps };
 }
 
 /**
