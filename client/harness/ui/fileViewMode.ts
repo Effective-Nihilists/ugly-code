@@ -32,6 +32,12 @@ export function isHtmlPath(path: string): boolean {
   return e === 'html' || e === 'htm';
 }
 
+/** .md, .markdown and .mdx: rendered with the chat's markdown renderer. */
+export function isMarkdownPath(path: string): boolean {
+  const e = ext(path);
+  return e === 'md' || e === 'markdown' || e === 'mdx';
+}
+
 export function fileViews(path: string, text: string): FileViews {
   if (isHtmlPath(path))
     return { views: ['preview', 'source'], initial: 'preview' };

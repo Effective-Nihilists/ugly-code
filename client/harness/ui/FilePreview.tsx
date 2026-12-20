@@ -6,6 +6,8 @@ import { Button } from 'ugly-app/client';
 import { openInStudioTab } from '../native/openInStudio';
 import { type AssetKind } from '../assets/sessionAssets';
 import { loadPreview, type Preview } from '../native/loadPreview';
+import { isMarkdownPath } from './fileViewMode';
+import { Markdown } from './Markdown';
 import { MONO, v } from './theme';
 
 export { loadPreview };
@@ -54,6 +56,28 @@ export function FilePreview({
   maxImageHeight?: number;
 }): React.ReactElement {
   const pv = usePreview(path, kind, lines !== undefined ? 4096 : maxBytes);
+  return (
+    <PreviewBody
+      path={path}
+      pv={pv}
+      {...(lines !== undefined ? { lines } : {})}
+      maxImageHeight={maxImageHeight}
+    />
+  );
+}
+
+/** What a loaded preview looks like; null while it loads. */
+export function PreviewBody({
+  path,
+  pv,
+  lines,
+  maxImageHeight = 360,
+}: {
+  path: string;
+  pv: Preview | null;
+  lines?: number;
+  maxImageHeight?: number;
+}): React.ReactElement {
   if (pv === null)
     return (
       <div
@@ -120,6 +144,21 @@ export function FilePreview({
           objectFit: 'contain',
         }}
       />
+    );
+  }
+  if (isMarkdownPath(path)) {
+    // The whole capped text: the card clips it, and a cut fence or list is repaired.
+    return (
+      <div data-id="file-preview-markdown">
+        <Markdown
+          text={pv.text}
+          cwd={path.slice(0, path.lastIndexOf('/'))}
+          base={path.slice(0, path.lastIndexOf('/'))}
+          linkify={false}
+          streaming={pv.truncated}
+          compact={lines !== undefined}
+        />
+      </div>
     );
   }
   const shown =

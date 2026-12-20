@@ -1,7 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { Markdown } from '../../../client/harness/ui/Markdown';
+import { Markdown, resolveMdRef } from '../../../client/harness/ui/Markdown';
 
 const html = (text: string, linkify = false): string =>
   renderToStaticMarkup(<Markdown text={text} cwd="/repo" linkify={linkify} />);
@@ -48,5 +48,44 @@ describe('assistant markdown', () => {
     );
     expect(out).toContain('<pre');
     expect(out).not.toContain('```');
+  });
+});
+
+describe('relative references in a markdown file', () => {
+  it('resolve against the file folder, without query or fragment', () => {
+    expect(resolveMdRef('guide.md', '/repo/docs')).toBe('/repo/docs/guide.md');
+    expect(resolveMdRef('./img/a%20b.png', '/repo/docs')).toBe(
+      '/repo/docs/img/a b.png',
+    );
+    expect(resolveMdRef('../README.md#usage', '/repo/docs')).toBe(
+      '/repo/README.md',
+    );
+    expect(resolveMdRef('/abs/x.md?raw=1', '/repo/docs')).toBe('/abs/x.md');
+  });
+
+  it('leave web links, anchors and other schemes alone', () => {
+    for (const u of [
+      'https://x.dev/a.png',
+      'mailto:a@b.c',
+      '#top',
+      'javascript:alert(1)',
+      'data:image/png;base64,AA',
+      '',
+    ])
+      expect(resolveMdRef(u, '/repo/docs')).toBeNull();
+  });
+
+  it('show images from the file folder and keep remote ones as alt text', () => {
+    const out = renderToStaticMarkup(
+      <Markdown
+        text={'![logo](img/logo.svg) ![badge](https://x.dev/b.svg)'}
+        cwd="/repo"
+        base="/repo/docs"
+        linkify={false}
+      />,
+    );
+    expect(out).toContain('data-id="md-image-/repo/docs/img/logo.svg"');
+    expect(out).toContain('badge');
+    expect(out).not.toContain('https://x.dev/b.svg');
   });
 });

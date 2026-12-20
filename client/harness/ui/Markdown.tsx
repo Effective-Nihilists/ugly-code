@@ -5,7 +5,10 @@
 import hljs from 'highlight.js/lib/common';
 import React from 'react';
 import { parseMarkdown, type MdastNode } from 'ugly-app/markdown/shared';
+import { normalize } from '../../../shared/harness/paths';
 import { candidateMatches } from '../assets/linkable';
+import { assetKind } from '../assets/sessionAssets';
+import { loadPreview } from '../native/loadPreview';
 import { FileLink } from './FileLink';
 import { LinkedText } from './LinkedText';
 import { MONO, useHarnessMode, v } from './theme';
@@ -15,13 +18,63 @@ interface Ctx {
   epoch: number;
   /** Turn path-looking spans into FileLinks (off while the turn still streams). */
   linkify: boolean;
+  /** Folder of the markdown file being shown: its relative links and images resolve here. */
+  base: string | undefined;
 }
 
 const WEB_URL = /^(?:https?:|mailto:)/i;
+const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+
+/** Absolute path of a relative or absolute file reference in a markdown file at `baseDir`; null for web URLs, anchors and other schemes. */
+export function resolveMdRef(url: string, baseDir: string): string | null {
+  if (url === '' || url.startsWith('#') || url.startsWith('//')) return null;
+  if (SCHEME.test(url)) return null;
+  let p = url.replace(/[?#].*$/, '');
+  if (p === '') return null;
+  try {
+    p = decodeURIComponent(p);
+  } catch {
+    /* keep it as written */
+  }
+  return normalize(p.startsWith('/') ? p : `${baseDir}/${p}`);
+}
+
+/** An image next to the markdown file, read through the native fs; its alt text until it loads. */
+function MdImage({
+  abs,
+  alt,
+}: {
+  abs: string;
+  alt: string;
+}): React.ReactElement {
+  const [url, setUrl] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    let alive = true;
+    let made: string | null = null;
+    void loadPreview(abs, 'image').then((r) => {
+      if (r.type !== 'image') return;
+      made = r.url;
+      if (alive) setUrl(r.url);
+      else URL.revokeObjectURL(r.url);
+    });
+    return () => {
+      alive = false;
+      if (made !== null) URL.revokeObjectURL(made);
+    };
+  }, [abs]);
+  return (
+    <span data-id={`md-image-${abs}`}>
+      {url !== null ? <img className="h-md-img" src={url} alt={alt} /> : alt}
+    </span>
+  );
+}
 
 // Highlight.js token colours per mode, scoped to the markdown root.
 const CSS = `
 .h-md{font-size:15px;line-height:1.65;overflow-wrap:anywhere;min-width:0}
+.h-md.h-md-compact{font-size:13px;line-height:1.5}
+.h-md.h-md-compact h1{font-size:1.25em}.h-md.h-md-compact h2{font-size:1.15em}
+.h-md.h-md-compact pre{padding:8px 10px;font-size:11.5px}
 .h-md>:first-child{margin-top:0}.h-md>:last-child{margin-bottom:0}
 .h-md p{margin:0 0 .75em}
 .h-md h1,.h-md h2,.h-md h3,.h-md h4,.h-md h5,.h-md h6{margin:1.1em 0 .45em;line-height:1.3;font-weight:650}
@@ -34,6 +87,7 @@ const CSS = `
 .h-md pre code{font-family:inherit}
 .h-md a.h-md-link{color:var(--h-accent);text-decoration:underline;text-decoration-color:var(--h-line);text-underline-offset:3px}
 .h-md blockquote{margin:0 0 .75em;padding:0 0 0 12px;border-left:3px solid var(--h-line);color:var(--h-muted)}
+.h-md img.h-md-img{max-width:100%;height:auto;border-radius:6px;vertical-align:middle}
 .h-md hr{border:0;border-top:1px solid var(--h-line);margin:1em 0}
 .h-md .h-md-table{overflow-x:auto;margin:0 0 .85em}
 .h-md table{border-collapse:collapse;font-size:14px}
@@ -242,6 +296,12 @@ function Node({
           </a>
         );
       }
+      // In a markdown file, a relative link opens the file it points at (from the file's folder).
+      if (ctx.linkify && ctx.base !== undefined) {
+        const abs = resolveMdRef(n.url, ctx.base);
+        if (abs !== null)
+          return <FileLink path={abs} cwd={ctx.cwd} label={plainText(n)} />;
+      }
       // A link to a file in the repo opens the file preview.
       const m = ctx.linkify ? candidateMatches(n.url, ctx.cwd) : [];
       if (m.length === 1 && m[0].start === 0 && m[0].end === n.url.length) {
@@ -249,8 +309,12 @@ function Node({
       }
       return <>{kids(n, ctx)}</>;
     }
-    case 'image':
+    case 'image': {
+      const abs = ctx.base !== undefined ? resolveMdRef(n.url, ctx.base) : null;
+      if (abs !== null && assetKind(abs) === 'image')
+        return <MdImage abs={abs} alt={n.alt ?? ''} />;
       return n.alt ? <>{n.alt}</> : null;
+    }
     case 'html':
       return <>{n.value}</>;
     case 'tableRow':
@@ -270,6 +334,8 @@ export function Markdown({
   epoch = 0,
   linkify = true,
   streaming = false,
+  compact = false,
+  base,
   'data-id': dataId,
 }: {
   'text': string;
@@ -278,6 +344,10 @@ export function Markdown({
   'linkify'?: boolean;
   /** Repair an unclosed fence or emphasis on the last line while text streams in. */
   'streaming'?: boolean;
+  /** Smaller type for the hover card. */
+  'compact'?: boolean;
+  /** Folder of the markdown file shown, for its relative links and images. */
+  'base'?: string;
   'data-id'?: string;
 }): React.ReactElement {
   useMarkdownStyles();
@@ -287,12 +357,12 @@ export function Markdown({
     [text, streaming],
   );
   const ctx = React.useMemo<Ctx>(
-    () => ({ cwd, epoch, linkify }),
-    [cwd, epoch, linkify],
+    () => ({ cwd, epoch, linkify, base }),
+    [cwd, epoch, linkify, base],
   );
   return (
     <div
-      className="h-md"
+      className={compact ? 'h-md h-md-compact' : 'h-md'}
       data-mode={mode}
       {...(dataId !== undefined ? { 'data-id': dataId } : {})}
       style={{ color: v('text') }}
