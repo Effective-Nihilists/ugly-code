@@ -64,9 +64,13 @@ export function useAiComments(
 
   // Mount, open turning true, a turn ending, or a new api (another session).
   const first = React.useRef(true);
+  const lastEnds = React.useRef(o.turnEnds);
   React.useEffect(() => {
-    // The first run is the mount scan; later runs only while open.
-    if (first.current || o.open) run();
+    // The first run is the mount scan; later runs while open, and on every turn end even
+    // when closed (the outcome cards compare a sent round with the files after the turn).
+    const turnEnded = o.turnEnds !== lastEnds.current;
+    lastEnds.current = o.turnEnds;
+    if (first.current || o.open || turnEnded) run();
     first.current = false;
   }, [run, api, o.open, o.turnEnds]);
 
