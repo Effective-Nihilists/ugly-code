@@ -1,5 +1,6 @@
 // Shared types for the harness UI: what a per-session proxy task publishes
 // and what the page client renders. Imports nothing from any SDK.
+import type { SessionFork } from './forks';
 import type { SessionChoice } from './sessionChoice';
 
 export type HarnessKind = 'claude' | 'codex';
@@ -211,6 +212,8 @@ export interface SessionRow {
   diskBytes: number;
   /** From our own proxy task: needs_you / working / idle while it runs; not_running when none does. */
   status: 'needs_you' | 'working' | 'idle' | 'not_running';
+  /** Set on a session that is a fork (see forks.ts). */
+  fork?: SessionFork;
 }
 
 export interface UndoPreviewFile {

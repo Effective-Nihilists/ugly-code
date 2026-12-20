@@ -3,6 +3,7 @@
 // the typecheck if a schema and its interface drift apart.
 import { z } from 'zod';
 import { isAbsoluteCliPath } from './cliPath';
+import { SessionForkSchema } from './forks';
 import { SessionChoiceSchema } from './sessionChoice';
 import type {
   ApprovalDecision,
@@ -293,6 +294,7 @@ export const SessionRowSchema = z.object({
   lastActive: z.number(),
   diskBytes: z.number(),
   status: z.enum(['needs_you', 'working', 'idle', 'not_running']),
+  fork: SessionForkSchema.optional(),
 });
 
 const SkippedPathSchema = z.object({

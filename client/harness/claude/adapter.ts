@@ -883,11 +883,12 @@ export function reduceTranscriptRecord(
   return reduceUnknown(s, rec).state;
 }
 
-/** Rebuild chat items from a stored transcript (getSessionMessages). Same reducer as the live path. */
-export function itemsFromHistory(
+/** Walks a transcript with the live numbering; `visit` sees each message and the state after it. */
+function walkHistory(
   msgs: SessionMessage[],
-  cwd?: string,
-): { items: ChatItem[]; turn: number } {
+  cwd: string | undefined,
+  visit?: (m: SessionMessage, s: AdapterState) => void,
+): AdapterState {
   let s: AdapterState = { ...initialAdapterState(), ...(cwd ? { cwd } : {}) };
   const turns = ownTurnCounter();
   for (const raw of msgs) {
@@ -895,8 +896,30 @@ export function itemsFromHistory(
     const m = typedCommand(raw);
     if (turns(m)) s = { ...s, turn: s.turn + 1 };
     s = reduceUnknown(s, m).state;
+    visit?.(raw, s);
   }
+  return s;
+}
+
+/** Rebuild chat items from a stored transcript (getSessionMessages). Same reducer as the live path. */
+export function itemsFromHistory(
+  msgs: SessionMessage[],
+  cwd?: string,
+): { items: ChatItem[]; turn: number } {
+  const s = walkHistory(msgs, cwd);
   return { items: [...s.items.values()], turn: s.turn };
+}
+
+/** The uuid of the last message of turn `turn` (UI numbering), or null if there is no such turn. */
+export function lastUuidOfTurn(
+  msgs: SessionMessage[],
+  turn: number,
+): string | null {
+  let found: string | null = null;
+  walkHistory(msgs, undefined, (m, s) => {
+    if (s.turn === turn) found = m.uuid;
+  });
+  return found;
 }
 
 /**
