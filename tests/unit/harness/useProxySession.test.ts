@@ -422,8 +422,14 @@ describe('createSessionController installs Claude Code', () => {
     expect(s.last().notice).toBe(CLAUDE_INSTALLING);
     expect(s.last().error).toBeUndefined();
     expect(s.deps.openProxy).not.toHaveBeenCalled();
+    let noticeAtOpen: string | undefined = 'unset';
+    vi.mocked(s.deps.openProxy).mockImplementationOnce(async () => {
+      noticeAtOpen = s.last().notice;
+      return h.handle;
+    });
     finish({ path: '/h/.local/bin/claude' });
     await flush();
+    expect(noticeAtOpen).toBeUndefined();
     expect(s.deps.openProxy).toHaveBeenCalledWith({
       sessionId: 's1',
       cwd: '/r',

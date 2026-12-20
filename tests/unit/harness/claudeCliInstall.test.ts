@@ -111,3 +111,42 @@ describe('findOrInstallClaudeCli', () => {
     expect((await m.askStudioToInstallClaude()).result).toBe('unsupported');
   });
 });
+
+describe('findOrStartClaudeInstall (remote starts)', () => {
+  it('a copy on the computer runs without asking Studio', async () => {
+    const { m, ensure } = await load({ detects: ['/h/.local/bin/claude'] });
+    expect(await m.findOrStartClaudeInstall('/h/p')).toEqual({
+      path: '/h/.local/bin/claude',
+    });
+    expect(ensure).not.toHaveBeenCalled();
+  });
+
+  it('starts the install in the background and says to start again, without waiting for it', async () => {
+    let finish: (v: unknown) => void = () => undefined;
+    const { m, ensure } = await load({
+      detects: [null],
+      ensure: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const r = await m.findOrStartClaudeInstall('/h/p', 5);
+    expect(r).toEqual({ path: null, failure: m.CLAUDE_INSTALLING_REMOTE });
+    expect(m.CLAUDE_INSTALLING_REMOTE).toBe(
+      'Installing Claude Code on this computer through Ugly Studio. Start the session again in a few minutes.',
+    );
+    expect(ensure).toHaveBeenCalledTimes(1);
+    finish({ status: 'installed', path: '/h/.local/bin/claude', version: '2' });
+    await new Promise((res) => setTimeout(res, 0));
+    expect(info).toHaveBeenCalled();
+  });
+
+  it('an older Studio without cli.ensure says where to install', async () => {
+    const { m } = await load({ detects: [null] });
+    expect(await m.findOrStartClaudeInstall('/h/p', 50)).toEqual({
+      path: null,
+      failure: m.CLAUDE_NOT_FOUND,
+    });
+  });
+});

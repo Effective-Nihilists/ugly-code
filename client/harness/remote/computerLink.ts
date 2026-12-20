@@ -37,7 +37,7 @@ import { changedSinceFirstSnapshot } from '../git/turnSnapshots';
 import { detectClaudeCli } from '../../studio/agent/claudeCliDetect';
 import {
   CLAUDE_NOT_FOUND,
-  findOrInstallClaudeCli,
+  findOrStartClaudeInstall,
 } from '../../studio/agent/claudeCliInstall';
 import { commitFiles } from '../../studio/panels/gitCommit';
 import {
@@ -333,8 +333,9 @@ export function createHostWorkspace(o: {
     folders: o.folders,
     async newSession(cwd) {
       const sessionId = sessionIdFromNew();
-      // A start that finds no Claude Code at all asks Studio to install it.
-      const found = await findOrInstallClaudeCli(cwd);
+      // No Claude Code at all: Studio installs in the background; the phone
+      // cannot wait that out, so this start fails saying to try again.
+      const found = await findOrStartClaudeInstall(cwd);
       const claudePath = found.path;
       if (claudePath === null)
         throw new Error(found.failure ?? CLAUDE_NOT_FOUND);
@@ -542,8 +543,9 @@ export function startComputerLink(o: {
       );
       if (!row || row.cwd === '')
         throw new Error('That session is not on this computer.');
-      // A start that finds no Claude Code at all asks Studio to install it.
-      const found = await findOrInstallClaudeCli(row.cwd);
+      // No Claude Code at all: Studio installs in the background; the phone
+      // cannot wait that out, so this start fails saying to try again.
+      const found = await findOrStartClaudeInstall(row.cwd);
       const claudePath = found.path;
       if (claudePath === null)
         throw new Error(found.failure ?? CLAUDE_NOT_FOUND);

@@ -815,6 +815,80 @@ describe('remote host: new session, Changes, Code and undo', () => {
 });
 
 describe('host workspace (computer link)', () => {
+  async function workspaceWithoutClaude(ensure: () => Promise<unknown>) {
+    vi.resetModules();
+    const openProxy = vi.fn(async () => ({}));
+    vi.doMock('ugly-app/native', () => ({
+      native: { cli: { ensure: vi.fn(ensure) } },
+      taskEntryUrl: () => '',
+    }));
+    vi.doMock('../../../client/studio/agent/claudeCliDetect', () => ({
+      detectClaudeCli: vi.fn(async () => null),
+    }));
+    vi.doMock('../../../client/harness/proxy/proxyClient', () => ({
+      openProxy,
+      proxyTaskId: (h: string, s: string) => `harness:${h}:${s}`,
+      sessionIdFromNew: () => 'new-0001',
+    }));
+    const { createHostWorkspace } =
+      await import('../../../client/harness/remote/computerLink');
+    const copy = await import('../../../client/studio/agent/claudeCliCopy');
+    const ws = createHostWorkspace({
+      origin: 'https://code.ugly.bot',
+      listSessionRows: async () => [],
+      tasks: { liveSessions: async () => [], call: async () => null },
+      folders: {
+        pickerStart: async () => ({ home: '/h', start: '/h' }),
+        listDir: async (p) => ({
+          path: p,
+          parent: null,
+          isRepo: false,
+          entries: [],
+        }),
+        findRepos: async () => ({ repos: [], scannedAt: 0, refreshing: false }),
+      },
+    });
+    return { ws, openProxy, copy };
+  }
+  const undoMocks = () => {
+    vi.doUnmock('ugly-app/native');
+    vi.doUnmock('../../../client/studio/agent/claudeCliDetect');
+    vi.doUnmock('../../../client/harness/proxy/proxyClient');
+    vi.useRealTimers();
+    vi.resetModules();
+  };
+
+  it('a remote start with no Claude Code starts the install and fails at once, not after the relay gives up', async () => {
+    try {
+      vi.useFakeTimers();
+      const { ws, openProxy, copy } = await workspaceWithoutClaude(
+        () => new Promise(() => undefined),
+      );
+      const started = ws.newSession('/h/app');
+      const settled = started.catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(2_000);
+      const err = await settled;
+      expect(err).toEqual(new Error(copy.CLAUDE_INSTALLING_REMOTE));
+      expect(openProxy).not.toHaveBeenCalled();
+    } finally {
+      undoMocks();
+    }
+  });
+
+  it('a remote start on an older Studio says where to install', async () => {
+    try {
+      const { ws, openProxy, copy } = await workspaceWithoutClaude(() =>
+        Promise.reject(new Error('NativeUnavailable: cli.ensure')),
+      );
+      await expect(ws.newSession('/h/app')).rejects.toThrow(
+        copy.CLAUDE_NOT_FOUND,
+      );
+      expect(openProxy).not.toHaveBeenCalled();
+    } finally {
+      undoMocks();
+    }
+  });
+
   it('commit calls commitFiles with { exact: true }; newSession opens a fresh proxy', async () => {
     vi.resetModules();
     const commitFiles = vi.fn(async () => ({ ok: true, out: 'ok' }));

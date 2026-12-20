@@ -108,6 +108,9 @@ export function createSessionController(
       publishError(found.failure ?? CLAUDE_NOT_FOUND);
       return;
     }
+    // Found: the installing notice is over, back to "Opening session...".
+    if (view.notice !== undefined)
+      publish({ snap: view.snap, handle: view.handle });
     const handle = await deps.openProxy({
       sessionId: a.sessionId,
       cwd: a.cwd,

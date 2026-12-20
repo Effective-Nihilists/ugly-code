@@ -33,6 +33,7 @@ import {
 import { findOrInstallClaudeCli } from './claudeCliInstall';
 import { CLAUDE_INSTALLING, CLAUDE_NOT_FOUND } from './claudeCliCopy';
 import { ensureSessionWorkspace } from './sessionWorkspace';
+import { isWindowsPath, viaBash } from './claudeCliSpawn';
 
 type Emit = (msg: { type: string; [k: string]: unknown }) => void;
 
@@ -50,19 +51,12 @@ const uuid = (): string =>
     });
   })();
 
+/** Replaces the installing line once Studio's install is done. */
+const CLAUDE_INSTALLED = 'Installed Claude Code through Ugly Studio.';
+
 /** Windows needs a bash Studio's gate would run; it usually has none. */
 const CLAUDE_NO_BASH =
   'Claude Code is installed, but this chat cannot run it on Windows. Start a Claude Code session from the Sessions list instead.';
-
-/** A drive letter or a backslash: a Windows path. */
-function isWindowsPath(p: string): boolean {
-  return /^[A-Za-z]:[\\/]/.test(p) || p.includes('\\');
-}
-
-/** Arguments for `bash` that run `bin args...` verbatim (no shell parsing of args). */
-function viaBash(bin: string, args: readonly string[]): string[] {
-  return ['-c', '"$0" "$@"', bin, ...args];
-}
 
 /** Map a studio model id → the CLI `--model` tier (or null for the default). */
 function cliModelFlag(model: string): string | null {
@@ -225,6 +219,7 @@ export async function runClaudeCliTurn(
 ): Promise<void> {
   const projectPath = getActiveProjectPath();
   const noticeId = rid();
+  const notice = { shown: false };
   const found = await findOrInstallClaudeCli(projectPath, () => {
     emitMessage(
       emit,
@@ -233,6 +228,7 @@ export async function runClaudeCliTurn(
       [{ type: 'text', data: { text: CLAUDE_INSTALLING } }, { type: 'finish' }],
       { id: noticeId },
     );
+    notice.shown = true;
   });
   const bin = found.path;
   const blocked =
@@ -242,13 +238,28 @@ export async function runClaudeCliTurn(
         ? CLAUDE_NO_BASH
         : null;
   if (bin === null || blocked !== null) {
-    emitMessage(emit, sessionId, 'assistant', [
-      { type: 'text', data: { text: blocked ?? CLAUDE_NOT_FOUND } },
-      { type: 'finish' },
-    ]);
+    // Replace the installing line (when there was one) with the outcome.
+    emitMessage(
+      emit,
+      sessionId,
+      'assistant',
+      [
+        { type: 'text', data: { text: blocked ?? CLAUDE_NOT_FOUND } },
+        { type: 'finish' },
+      ],
+      notice.shown ? { id: noticeId, action: 'updated' } : {},
+    );
     emitFinished(emit, sessionId);
     return;
   }
+  if (notice.shown)
+    emitMessage(
+      emit,
+      sessionId,
+      'assistant',
+      [{ type: 'text', data: { text: CLAUDE_INSTALLED } }, { type: 'finish' }],
+      { id: noticeId, action: 'updated' },
+    );
 
   const s = getState(sessionId, emit);
   if (!s.projectId) s.projectId = await resolveProjectId(projectPath);

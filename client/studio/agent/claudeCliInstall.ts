@@ -9,9 +9,13 @@
 import { native } from 'ugly-app/native';
 import { z } from 'zod';
 import { detectClaudeCli } from './claudeCliDetect';
-import { CLAUDE_NOT_FOUND } from './claudeCliCopy';
+import { CLAUDE_INSTALLING_REMOTE, CLAUDE_NOT_FOUND } from './claudeCliCopy';
 
-export { CLAUDE_INSTALLING, CLAUDE_NOT_FOUND } from './claudeCliCopy';
+export {
+  CLAUDE_INSTALLING,
+  CLAUDE_INSTALLING_REMOTE,
+  CLAUDE_NOT_FOUND,
+} from './claudeCliCopy';
 
 export type InstallAsk = 'installed' | 'present' | 'failed' | 'unsupported';
 
@@ -68,6 +72,49 @@ export async function findOrInstallClaudeCli(
   if (ask.result === 'failed')
     return { path: null, failure: failedCopy(ask.message) };
   if (ask.result === 'unsupported')
+    return { path: null, failure: CLAUDE_NOT_FOUND };
+  const again = await detectClaudeCli(projectPath);
+  return again !== null
+    ? { path: again }
+    : { path: null, failure: CLAUDE_NOT_FOUND };
+}
+
+/** How long a remote start waits to learn whether Studio can install at all. */
+const QUICK_ANSWER_MS = 2_000;
+
+/**
+ * For a start a phone is waiting on (its relay gives up after 30 s): a copy
+ * found runs; with none, Studio is asked to install in the background and the
+ * start fails at once saying to try again in a few minutes. Only an answer
+ * inside `quickMs` is used here: an older Studio (unsupported) says where to
+ * install, a quick failure says why, a quick success runs the new copy.
+ */
+export async function findOrStartClaudeInstall(
+  projectPath: string | null,
+  quickMs = QUICK_ANSWER_MS,
+): Promise<{ path: string | null; failure?: string }> {
+  const found = await detectClaudeCli(projectPath);
+  if (found !== null) return { path: found };
+  const asking = askStudioToInstallClaude();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const quick = await Promise.race([
+    asking,
+    new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        resolve(null);
+      }, quickMs);
+    }),
+  ]);
+  clearTimeout(timer);
+  if (quick === null) {
+    void asking.then((r) => {
+      console.info('[claudeCli]', JSON.stringify({ backgroundInstall: r }));
+    });
+    return { path: null, failure: CLAUDE_INSTALLING_REMOTE };
+  }
+  if (quick.result === 'failed')
+    return { path: null, failure: failedCopy(quick.message) };
+  if (quick.result === 'unsupported')
     return { path: null, failure: CLAUDE_NOT_FOUND };
   const again = await detectClaudeCli(projectPath);
   return again !== null
