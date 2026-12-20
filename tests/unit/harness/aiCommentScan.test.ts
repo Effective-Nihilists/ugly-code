@@ -443,21 +443,32 @@ describe('scanAiComments', () => {
     expect(b && defaultTicked(b)).toBe(false);
   });
 
-  it('snapshots exist, but an agentPaths file no turn diff covers is byAgent', async () => {
-    // A turn sent without a snapshot (timed out) leaves the agent's writes outside every turn diff.
+  it("snapshots exist: agentPaths never make the user's comments the agent's", async () => {
+    // A file the agent only read in a turn (it is in the assets list, no turn diff covers it).
     const d = mkRepo();
-    put(d, 'a.ts', '// @ai user wrote\nx\n');
-    put(d, 'b.ts', 'y\n');
+    const a = put(
+      d,
+      'a.ts',
+      'const x = 1;\n// @ai make this a constant\nexport const y = 2;\n',
+    );
     commit(d, ME, 'Me');
     await takeTurnSnapshot(d, 's1', 1);
-    put(d, 'a.ts', '// @ai user wrote\nx\nz\n');
+    const b = put(d, 'b.ts', 'export const z = 3;\n');
+    const s = await scanAiComments(req(d, [a, b]), rec());
+    const read = s.comments.find((c) => c.relPath === 'a.ts');
+    expect(read).toMatchObject({ byAgent: false });
+    expect(read?.origin).toMatchObject({ kind: 'committed', mine: true });
+    expect(read && defaultTicked(read)).toBe(true);
+    // The user types a comment between turns, in a file "changed since the first snapshot".
     await takeTurnEndSnapshot(d, 's1', 1);
-    const b = put(d, 'b.ts', 'y\n// @ai written by turn 2, no snapshot\n');
-    const s = await scanAiComments(req(d, [join(d, 'a.ts'), b]), rec());
-    expect(s.comments.find((c) => c.relPath === 'a.ts')?.byAgent).toBe(false);
-    const bc = s.comments.find((c) => c.relPath === 'b.ts');
-    expect(bc).toMatchObject({ byAgent: true, inSessionChange: true });
-    expect(bc && defaultTicked(bc)).toBe(false);
+    put(d, 'c.ts', 'export const w = 4;\n');
+    commit(d, ME, 'Me');
+    const cpath = put(d, 'c.ts', '// @ai rename w\nexport const w = 4;\n');
+    const s2 = await scanAiComments(req(d, [a, b, cpath]), rec());
+    const typed = s2.comments.find((c) => c.relPath === 'c.ts');
+    expect(typed?.origin).toEqual({ kind: 'uncommitted' });
+    expect(typed?.byAgent).toBe(false);
+    expect(typed && defaultTicked(typed)).toBe(true);
   });
 
   it('marks comments ugly-code must not edit: code before the opener, or a file that cannot hold comments', async () => {

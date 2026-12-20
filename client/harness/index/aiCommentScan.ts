@@ -484,13 +484,12 @@ async function resolveOrigins(
     const added = turnAdded.get(m.rel);
     const inHunk =
       added !== undefined && m.rawLines.some((l) => added.has(l.trim()));
-    // An agent-written file that no turn diff covers (a turn sent without a snapshot) counts too.
-    const agentOnly = c.agentSet.has(m.abs) && !turnFiles.has(m.rel);
-    // No snapshots: the agent paths are the only signal; unknown ones fail closed.
+    // No snapshots: the agent paths are the only signal; unknown ones fail closed. With
+    // snapshots they are ignored: the assets list also holds read files and the user's own edits.
     const agentFile = c.r.agentPathsUnknown === true || c.agentSet.has(m.abs);
-    const byAgent = hasSnapshots ? failed || inHunk || agentOnly : agentFile;
+    const byAgent = hasSnapshots ? failed || inHunk : agentFile;
     const inSessionChange = hasSnapshots
-      ? failed || turnFiles.has(m.rel) || agentOnly
+      ? failed || turnFiles.has(m.rel)
       : agentFile;
     done.push(build(c, root, m, origin, byAgent, inSessionChange));
   }
