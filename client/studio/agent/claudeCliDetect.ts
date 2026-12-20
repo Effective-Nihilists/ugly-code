@@ -1,11 +1,18 @@
 /**
- * Detect the local Claude Code CLI over the native bridge. The web app can't run
- * `which`, so we spawn a login shell and resolve `command -v claude` (falling back
- * to the well-known install locations). Cached for the session. Returns the
+ * Detect the local Claude Code CLI over the native bridge: the newest version
+ * installed (claudeCliPick has the rule). The web app can't run `which`, so we
+ * spawn a login shell for PATH and $HOME. Cached for the session. Returns the
  * absolute binary path, or null when unavailable (no native bridge / not installed).
  */
 
 import { native } from 'ugly-app/native';
+import {
+  cliCandidates,
+  cliListingDirs,
+  parseCliVersion,
+  pickNewestCli,
+  type CliFound,
+} from './claudeCliPick';
 
 let cached: string | null | undefined;
 let inflight: Promise<string | null> | null = null;
@@ -35,46 +42,77 @@ function runCapture(cmd: string, args: string[]): Promise<string> {
   });
 }
 
+/** The CLI found last: its path and version (null until detectClaudeCli resolves). */
+let cachedInfo: CliFound | null = null;
+
+async function listNames(dir: string): Promise<string[]> {
+  try {
+    return (await native.fs.readdir(dir)).map((d) => d.name);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The newest Claude Code CLI on this computer (see claudeCliPick for why the
+ * newest and not the first found). Looks in the well-known install paths, the
+ * native installer's versions, editor extensions that bundle it, and the login
+ * shell's PATH; asks each for its version.
+ */
 export async function detectClaudeCli(
   projectPath: string | null,
 ): Promise<string | null> {
   if (cached !== undefined) return cached;
   if (inflight) return inflight;
   inflight = (async () => {
-    // 1) Well-known install paths — a direct stat, no shell and no PATH lookup,
-    //    so this survives the minimal PATH a Finder/Dock-launched app hands to
-    //    its spawned processes. The two absolute paths need no home dir, so they
-    //    are ALWAYS checked (previously they were wrongly gated behind `home`,
-    //    which is null on the pre-project new-session screen — the exact case
-    //    where claude at /opt/homebrew/bin went undetected). The ~/.local/bin
-    //    path needs $HOME, so it's added only when we can derive it from the
-    //    open project.
-    const home = homeFromPath(projectPath);
-    const candidates = [
-      '/opt/homebrew/bin/claude',
-      '/usr/local/bin/claude',
-      ...(home ? [`${home}/.local/bin/claude`] : []),
+    // $HOME from the project path, else from a login shell (a Finder-launched
+    // app may hand spawned processes a minimal environment, but HOME is set).
+    const home =
+      homeFromPath(projectPath) ??
+      homeFromPath(
+        (await runCapture('bash', ['-lc', 'printf %s "$HOME"'])) || null,
+      );
+    const listing: Record<string, string[]> = {};
+    if (home !== null)
+      await Promise.all(
+        cliListingDirs(home).map(async (d) => {
+          listing[d] = await listNames(d);
+        }),
+      );
+    const lookup =
+      'PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH" command -v claude';
+    const onPath =
+      (await runCapture('bash', ['-lc', lookup])).split('\n')[0] ?? '';
+    const paths = [
+      ...new Set([
+        ...cliCandidates(home, listing),
+        ...(onPath.startsWith('/') ? [onPath] : []),
+      ]),
     ];
-    for (const candidate of candidates) {
+    const found = await Promise.all(
+      paths.map(async (path) => ({
+        path,
+        version: parseCliVersion(await runCapture(path, ['--version'])),
+      })),
+    );
+    cachedInfo = pickNewestCli(found);
+    if (cachedInfo !== null) {
+      cached = cachedInfo.path;
+      return cached;
+    }
+    // No CLI answered --version (a host that cannot spawn it): the first one
+    // that exists, as before; its version stays unknown.
+    cached = null;
+    for (const path of paths) {
       try {
-        const st = await native.fs.stat(candidate);
-        if (st.isFile) {
-          cached = candidate;
-          return candidate;
+        if ((await native.fs.stat(path)).isFile) {
+          cached = path;
+          break;
         }
       } catch {
         /* not there */
       }
     }
-    // 2) PATH lookup via a login shell. Prepend the common install dirs so the
-    //    lookup still resolves under a GUI app's stripped PATH; `$HOME` is set on
-    //    the spawned process even with no project open, so ~/.local/bin is
-    //    covered here regardless of `home` above.
-    const lookup =
-      'PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$PATH" command -v claude';
-    const found =
-      (await runCapture('bash', ['-lc', lookup])).split('\n')[0] ?? '';
-    cached = found.startsWith('/') ? found : null;
     return cached;
   })().finally(() => {
     inflight = null;
@@ -85,4 +123,9 @@ export async function detectClaudeCli(
 /** Synchronous cached read for render paths (null until detectClaudeCli resolves). */
 export function claudeCliPathCached(): string | null {
   return cached ?? null;
+}
+
+/** Path and version of the CLI sessions run (null until detectClaudeCli resolves). */
+export function claudeCliInfoCached(): CliFound | null {
+  return cachedInfo;
 }
