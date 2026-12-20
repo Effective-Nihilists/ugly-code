@@ -157,15 +157,19 @@ export function SessionHeader({
       data-id="session-header"
       style={{
         display: 'flex',
-        flexWrap: 'wrap',
+        // Desktop never wraps: the title truncates first, then the usage label
+        // collapses to its ring. Narrow (phone) widths still wrap.
+        flexWrap: frame?.desktop === true ? 'nowrap' : 'wrap',
         alignItems: 'center',
         gap: 12,
         padding: '14px 24px',
+        containerType: 'inline-size',
       }}
     >
+      <style>{`@container (max-width: 860px) { .h-usage-text { display: none; } }`}</style>
       <div
         style={{
-          flex: '1 1 240px',
+          flex: frame?.desktop === true ? '1 1 0' : '1 1 240px',
           display: 'flex',
           alignItems: 'center',
           gap: 12,
@@ -234,7 +238,13 @@ export function SessionHeader({
           onToggle={onToggleFavorite}
         />
       </div>
-      <div style={{ flex: '1 1 260px', maxWidth: 360 }}>
+      <div
+        style={{
+          flex: frame?.desktop === true ? '0 1 320px' : '1 1 260px',
+          minWidth: frame?.desktop === true ? 220 : undefined,
+          maxWidth: 360,
+        }}
+      >
         <GlassTabs
           data-id="session-tabs"
           ariaLabel="Session view"
@@ -253,7 +263,7 @@ export function SessionHeader({
       </div>
       <div
         style={{
-          flex: '1 1 160px',
+          flex: frame?.desktop === true ? '0 0 auto' : '1 1 160px',
           display: 'flex',
           justifyContent: 'flex-end',
           alignItems: 'center',
@@ -337,7 +347,7 @@ export function SessionHeader({
                 />
               </svg>
             )}
-            {usage}
+            <span className="h-usage-text">{usage}</span>
           </Pressable>
         )}
         {handle !== null && (

@@ -1512,6 +1512,15 @@ test('the composer lines up with the message column in every layout', async ({
   await expect(panel).toBeVisible();
   await page.screenshot({ path: 'test-results/align-panel-open.png' });
   await expectAligned(page);
+  // The header stays on one line with both panels open: the title shrinks, nothing wraps.
+  const ys = await Promise.all(
+    ['panel-toggle', 'tab-chat', 'usage-badge'].map(async (id) => {
+      const b = await page.locator(`[data-id="${id}"]`).boundingBox();
+      expect(b, id).not.toBeNull();
+      return b!.y + b!.height / 2;
+    }),
+  );
+  expect(Math.max(...ys) - Math.min(...ys)).toBeLessThanOrEqual(4);
   // The Files panel runs the full height of the page, beside header and composer alike.
   const railBox = await page.locator('[data-id="assets-rail"]').boundingBox();
   expect(railBox!.y).toBeLessThanOrEqual(1);
