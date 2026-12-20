@@ -22,12 +22,15 @@ import {
   listSessionRowsFromTask,
   thisComputerIfRunning,
 } from '../index/indexClient';
+import { AiSendSheet } from '../ui/AiSendSheet';
+import { AiTray } from '../ui/AiTray';
 import { ChangesView } from '../ui/ChangesView';
 import { ChatList } from '../ui/ChatList';
 import { CodeView } from '../ui/CodeView';
 import { Composer } from '../ui/Composer';
 import { GlassTabs } from '../ui/GlassTabs';
 import {
+  appendComposer,
   createSessionController,
   prefillComposer,
   type SessionView,
@@ -35,6 +38,9 @@ import {
 import type { ChangesSource } from '../ui/sources';
 import { openUndoConfirm, prefillRestored, RecoveryList } from '../ui/undoFlow';
 import { themeVars, useHarnessMode, v } from '../ui/theme';
+import { useAiComments } from '../ui/useAiComments';
+import { PhoneFileView } from './PhoneFileView';
+import { inferSessionCwd, phoneAiApi } from './phoneAiApi';
 import { pageRelay } from './remoteClient';
 import {
   listRemoteSessions,
@@ -344,6 +350,58 @@ function LiveTabs({
     snap.state === 'needs_you' ||
     snap.queued.length > 0;
 
+  // @ai comments: the host scans the session's folder; the phone lists, adds and sends them.
+  const aiApi = React.useMemo(
+    () => phoneAiApi(pageRelay(), computerId, sessionId),
+    [computerId, sessionId],
+  );
+  const [trayOpen, setTrayOpen] = React.useState(false);
+  const [file, setFile] = React.useState<{
+    path: string;
+    line: number;
+  } | null>(null);
+  const aiComments = useAiComments(aiApi, {
+    open: trayOpen || file !== null,
+    turnEnds,
+  });
+  const sheetOpening = React.useRef(false);
+  const openSendSheet = (): void => {
+    const scan = aiComments.scan;
+    if (scan === null || sheetOpening.current) return;
+    sheetOpening.current = true;
+    // The session's folder is in its snapshot; if that is empty, take it from the host's
+    // own message for these comments.
+    const known = snap.cwd;
+    void (
+      known !== ''
+        ? Promise.resolve(known)
+        : inferSessionCwd(pageRelay(), computerId, sessionId, scan.comments)
+    )
+      .then((cwd) => {
+        const popup = router.openPopup(
+          <AiSendSheet
+            scan={scan}
+            sessionId={sessionId}
+            cwd={cwd}
+            phone
+            sessions={[]}
+            onClose={() => {
+              sheetOpening.current = false;
+              popup.hide();
+            }}
+            onPut={(_target, text) => {
+              setTrayOpen(false);
+              appendComposer(sessionId, text);
+            }}
+          />,
+          { mode: 'transient' },
+        );
+      })
+      .catch(() => {
+        sheetOpening.current = false;
+      });
+  };
+
   React.useEffect(() => {
     if (pendingRestored === null || tab !== 'chat') return;
     setPendingRestored(null);
@@ -441,6 +499,13 @@ function LiveTabs({
             <div style={{ flex: 1, minWidth: 0 }}>
               <ChatList
                 snap={snap}
+                ai={{
+                  scan: aiComments.scan,
+                  onOpenFile: (path, line) => {
+                    setTrayOpen(false);
+                    setFile({ path, line });
+                  },
+                }}
                 onAnswer={async (id, d) => {
                   if (handle === null) return { ok: false };
                   return handle.answer(id, d);
@@ -454,10 +519,49 @@ function LiveTabs({
               />
             </div>
           </div>
+          <AiTray
+            scan={aiComments.scan}
+            api={aiApi}
+            items={snap.items}
+            cwd={snap.cwd}
+            open={trayOpen}
+            onToggle={() => {
+              setTrayOpen((o) => !o);
+            }}
+            onOpenFile={(path, line) => {
+              setTrayOpen(false);
+              setFile({ path, line });
+            }}
+            onSend={openSendSheet}
+            onChanged={() => {
+              aiComments.refresh();
+            }}
+          />
           {handle !== null && (
             <Composer sessionId={sessionId} snap={snap} handle={handle} />
           )}
         </>
+      )}
+      {file !== null && (
+        // The Code tab is read-only; this view is where an @ai comment is added.
+        <PhoneFileView
+          api={aiApi}
+          path={file.path}
+          line={file.line}
+          scan={aiComments.scan}
+          cwd={snap.cwd}
+          onClose={() => {
+            setFile(null);
+          }}
+          onChanged={() => {
+            aiComments.refresh();
+          }}
+          onAskInChat={(text) => {
+            setFile(null);
+            setPendingPrefill(text);
+            setTab('chat');
+          }}
+        />
       )}
       {tab === 'changes' &&
         (reposError !== null ? (

@@ -245,32 +245,37 @@ export function AiTray({
                                     onOpenFile(c.absPath, c.line);
                                   }}
                                 />
-                                <RowAction
-                                  data-id={`ai-row-edit-${id}`}
-                                  disabled={busy}
-                                  label="Edit"
-                                  onPress={() => {
-                                    setError(null);
-                                    setEditing({
-                                      key: k,
-                                      target: captureTarget(c),
-                                    });
-                                  }}
-                                />
-                                <RowAction
-                                  data-id={`ai-row-remove-${id}`}
-                                  disabled={busy}
-                                  label="Remove"
-                                  onPress={() => {
-                                    void run(k, () =>
-                                      api.remove({
-                                        path: c.absPath,
-                                        line: c.line,
-                                        rawLines: c.rawLines,
-                                      }),
-                                    );
-                                  }}
-                                />
+                                {/* A phone comment cut to fit a frame cannot be edited or removed safely. */}
+                                {c.clipped !== true && (
+                                  <>
+                                    <RowAction
+                                      data-id={`ai-row-edit-${id}`}
+                                      disabled={busy}
+                                      label="Edit"
+                                      onPress={() => {
+                                        setError(null);
+                                        setEditing({
+                                          key: k,
+                                          target: captureTarget(c),
+                                        });
+                                      }}
+                                    />
+                                    <RowAction
+                                      data-id={`ai-row-remove-${id}`}
+                                      disabled={busy}
+                                      label="Remove"
+                                      onPress={() => {
+                                        void run(k, () =>
+                                          api.remove({
+                                            path: c.absPath,
+                                            line: c.line,
+                                            rawLines: c.rawLines,
+                                          }),
+                                        );
+                                      }}
+                                    />
+                                  </>
+                                )}
                               </div>
                             )}
                           </div>

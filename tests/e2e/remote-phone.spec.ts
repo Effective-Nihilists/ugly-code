@@ -5,8 +5,16 @@ import type {
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { realpath } from 'node:fs/promises';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { readdir, readFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -36,6 +44,16 @@ import {
   createRemoteHost,
   type RemoteHost,
 } from '../../client/harness/remote/remoteHost';
+import {
+  aiEdit,
+  aiInsert,
+  aiRemove,
+  nodeWriteFs,
+} from '../../client/harness/index/aiCommentWrite';
+import { insertedRecord } from '../../client/harness/index/aiInserted';
+import { findAiComments } from '../../shared/harness/aiComments';
+import type { AiComment, AiScan } from '../../shared/harness/aiCommentSchemas';
+import { aiCommentsMessage } from '../../shared/harness/aiCommentsMessage';
 import type { RemoteSessionRow } from '../../shared/harness/remote';
 import type {
   ProxyEvent,
@@ -70,6 +88,73 @@ const PHONE = {
 };
 
 type CanUse = NonNullable<Options['canUseTool']>;
+
+/** A real git repo with one committed file and one uncommitted @ai comment in it. */
+function makeAiRepo(): string {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ugly-code-phone-ai-')));
+  mkdirSync(join(dir, 'src'));
+  const lines = [
+    'export function total(xs: number[]): number {',
+    '  let sum = 0;',
+    '  for (const x of xs) {',
+    '    sum += x;',
+    '  }',
+    '  return sum;',
+    '}',
+    '',
+  ];
+  writeFileSync(join(dir, 'src', 'app.ts'), lines.join('\n'));
+  const git = (...a: string[]): void => {
+    execFileSync(
+      'git',
+      ['-c', 'user.name=e2e', '-c', 'user.email=e2e@example.invalid', ...a],
+      { cwd: dir, stdio: 'ignore' },
+    );
+  };
+  git('init', '-q');
+  git('add', '.');
+  git('commit', '-q', '-m', 'init');
+  // The comment is added after the commit, so it is the user's and uncommitted.
+  lines.splice(5, 0, '  // @ai check the loop bound');
+  writeFileSync(join(dir, 'src', 'app.ts'), lines.join('\n'));
+  return dir;
+}
+
+/**
+ * The real scan runs git through UglyNative's process.spawn, which a Node test has no
+ * shell for (it fails silently and finds nothing). This spec lists the repo's src files
+ * with the real comment finder instead; every comment here is the user's, uncommitted.
+ */
+async function scanRepoFiles(dir: string): Promise<AiScan> {
+  const comments: AiComment[] = [];
+  const src = join(dir, 'src');
+  for (const name of (await readdir(src)).sort()) {
+    const abs = join(src, name);
+    const text = await readFile(abs, 'utf8');
+    for (const m of findAiComments(text))
+      comments.push({
+        absPath: abs,
+        repo: dir,
+        relPath: `src/${name}`,
+        line: m.line,
+        endLine: m.endLine,
+        opener: m.opener,
+        body: m.body,
+        rawLines: m.rawLines,
+        origin: { kind: 'uncommitted' },
+        byAgent: false,
+        insertedHere: false,
+        inSessionChange: false,
+      });
+  }
+  return {
+    comments,
+    truncated: false,
+    timedOut: false,
+    scannedAt: Date.now(),
+    errors: [],
+  };
+}
 
 interface Desktop {
   proxy: SessionProxy;
@@ -156,6 +241,7 @@ async function startDesktop(
   origin: string,
   acct: TestAccount,
   repo: string,
+  aiRepo: string,
 ): Promise<Desktop> {
   const newCalls: string[] = [];
   let newStarted = false;
@@ -189,7 +275,7 @@ async function startDesktop(
   const proxy = new SessionProxy(
     {
       sessionId: SID,
-      cwd: '/w/demo-app',
+      cwd: aiRepo,
       resume: false,
       claudePath: '/bin/claude',
     },
@@ -214,9 +300,7 @@ async function startDesktop(
     now: () => Date.now(),
     workspace: {
       sessionCwd: (sid) =>
-        Promise.resolve(
-          sid === NEW_SID ? repo : sid === SID ? '/w/demo-app' : null,
-        ),
+        Promise.resolve(sid === NEW_SID ? repo : sid === SID ? aiRepo : null),
       sessionRunning: () => Promise.resolve(false),
       folders: {
         pickerStart: () => Promise.resolve({ home: repo, start: repo }),
@@ -269,6 +353,13 @@ async function startDesktop(
           mtime: 1,
           editable: true,
         }),
+      ai: {
+        agentPaths: () => Promise.resolve([]),
+        scan: () => scanRepoFiles(aiRepo),
+        insert: (r) => aiInsert(nodeWriteFs(), r, insertedRecord),
+        edit: (r) => aiEdit(nodeWriteFs(), r, insertedRecord),
+        remove: (r) => aiRemove(nodeWriteFs(), r),
+      },
     },
     tasks: {
       liveSessions: () => Promise.resolve(newStarted ? [SID, NEW_SID] : [SID]),
@@ -439,16 +530,19 @@ test.describe('phone access', () => {
   let stranger: TestAccount;
   let desktop: Desktop;
   let repo: string;
+  let aiRepo = '';
 
   test.beforeAll(async ({ baseURL }) => {
     owner = await testAccount('ugly-code-remote-owner');
     stranger = await testAccount('ugly-code-remote-stranger');
     repo = makeRepo();
-    desktop = await startDesktop(baseURL ?? '', owner, repo);
+    aiRepo = makeAiRepo();
+    desktop = await startDesktop(baseURL ?? '', owner, repo, aiRepo);
   });
 
   test.afterAll(() => {
     desktop.stop(); // idempotent
+    if (aiRepo !== '') rmSync(aiRepo, { recursive: true, force: true });
   });
 
   test('with phone access on, a phone signed in as the owner answers approvals (also a large Write)', async ({
@@ -606,6 +700,78 @@ test.describe('phone access', () => {
     await expect(page.locator('[data-id="composer-input"]')).toHaveValue(
       'I restored files an undo had replaced: a.ts.',
     );
+    await expectClean(page);
+    await ctx.close();
+  });
+
+  test('the phone lists @ai comments, adds one from the file view, and puts the message in the composer', async ({
+    browser,
+  }, info) => {
+    const file = join(aiRepo, 'src', 'app.ts');
+    const { ctx, page } = await phonePage(browser, owner);
+    await page.goto(`/${COMPUTER.id}/${SID}`);
+    const pill = page.locator('[data-id="ai-tray-pill"]');
+    await expect(pill).toHaveText('1 @ai', { timeout: 30_000 });
+    await expectClean(page);
+
+    // The tray is a sheet above the composer; open the existing comment's file.
+    await pill.click();
+    await expect(page.locator('[data-id="ai-tray"]')).toBeVisible();
+    await page.screenshot({ path: info.outputPath('phone-ai-tray.png') });
+    await expectClean(page);
+    await page.locator('[data-id="ai-row-open-src/app.ts:6"]').click();
+    const view = page.locator('[data-id="phone-file-view"]');
+    await expect(view).toBeVisible();
+    await expect(page.locator('[data-id="phone-file-line-6"]')).toHaveAttribute(
+      'data-ai',
+      'true',
+    );
+    await expect(
+      page.locator('[data-id="phone-file-line-6"]'),
+    ).toBeInViewport();
+
+    // Long-press line 3: 500 ms, then "Add @ai comment".
+    const target = page.locator('[data-id="phone-file-line-3"]');
+    const box = await target.boundingBox();
+    if (box === null) throw new Error('line 3 has no box');
+    await page.mouse.move(box.x + 100, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(700);
+    await page.mouse.up();
+    await page.locator('[data-id="phone-ai-add"]').click();
+    await page
+      .locator('[data-id="ai-input"]')
+      .fill('rename this loop variable');
+    await page.screenshot({ path: info.outputPath('phone-ai-add.png') });
+    await page.locator('[data-id="ai-input-submit"]').click();
+    await expect(page.locator('[data-id="phone-ai-add"]')).toHaveCount(0);
+    // The file reloads: the new comment is on line 3, the old one moved to 7.
+    await expect(page.locator('[data-id="phone-file-line-3"]')).toHaveAttribute(
+      'data-ai',
+      'true',
+    );
+    await page.locator('[data-id="phone-file-close"]').click();
+    await expect(view).toHaveCount(0);
+    await expect(pill).toHaveText('2 @ai', { timeout: 30_000 });
+
+    // Send sheet in phone mode: this session only, then the composer.
+    await pill.click();
+    await page.locator('[data-id="ai-send"]').click();
+    await expect(page.locator('[data-id="ai-send-sheet"]')).toBeVisible();
+    await expect(page.locator('[data-id="ai-target-new"]')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('phone-ai-send.png') });
+    await page.locator('[data-id="ai-put"]').click();
+    const expected = aiCommentsMessage(
+      [
+        { absPath: file, line: 3, body: 'rename this loop variable' },
+        { absPath: file, line: 7, body: 'check the loop bound' },
+      ],
+      aiRepo,
+    ).text;
+    await expect(page.locator('[data-id="composer-input"]')).toHaveValue(
+      expected,
+    );
+    await expect(page.locator('[data-id="ai-send-sheet"]')).toHaveCount(0);
     await expectClean(page);
     await ctx.close();
   });

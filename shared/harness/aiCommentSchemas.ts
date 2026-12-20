@@ -93,7 +93,13 @@ export const AiWriteResultSchema = z.union([
 export type AiWriteResult = z.infer<typeof AiWriteResultSchema>;
 
 export const AiReadFileResultSchema = z.union([
-  z.object({ ok: z.literal(true), text: z.string(), mtime: z.number() }),
+  z.object({
+    ok: z.literal(true),
+    text: z.string(),
+    mtime: z.number(),
+    /** Phone only: the text was cut at the relay's size limit. */
+    truncated: z.literal(true).optional(),
+  }),
   z.object({ ok: z.literal(false), error: z.string() }),
 ]);
 export type AiReadFileResult = z.infer<typeof AiReadFileResultSchema>;
@@ -133,6 +139,8 @@ export const AiCommentSchema = z.object({
   byAgent: z.boolean(),
   insertedHere: z.boolean(),
   inSessionChange: z.boolean(),
+  /** Phone only: body or raw lines were cut to fit a frame, so edit and remove are not offered. */
+  clipped: z.boolean().optional(),
 });
 export type AiComment = z.infer<typeof AiCommentSchema>;
 
