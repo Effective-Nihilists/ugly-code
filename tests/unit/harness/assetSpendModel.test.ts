@@ -82,6 +82,16 @@ describe('assetSpendModel', () => {
     expect([...s]).toEqual(['assets/chest.jpg']);
     expect(generatedPaths(undefined).size).toBe(0);
   });
+  it('generatedPaths uses the full generated list, not only the newest entries', () => {
+    // The view keeps the newest 50 entries; older generated files stay tagged.
+    const s = generatedPaths(
+      view({
+        entries: [entry({ id: 'e9', path: 'assets/new.jpg' })],
+        generated: ['assets/old.jpg', 'assets/new.jpg'],
+      }),
+    );
+    expect([...s].sort()).toEqual(['assets/new.jpg', 'assets/old.jpg']);
+  });
   it('runningLine shows progress', () => {
     const job = {
       id: 'j',

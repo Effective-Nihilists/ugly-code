@@ -148,6 +148,7 @@ export const AssetSpendViewSchema = z.object({
   spentUsd: z.number(),
   entries: z.array(AssetSpendEntrySchema),
   running: z.array(AssetJobSchema),
+  generated: z.array(z.string()).optional(),
 });
 
 export const ApprovalDecisionSchema = z.discriminatedUnion('behavior', [

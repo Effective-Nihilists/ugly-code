@@ -216,6 +216,27 @@ describe('AssetBudget', () => {
     expect(b.view().entries[0]?.path).toBe('a.png');
   });
 
+  it('the view lists every generated file even past the newest 50 entries', async () => {
+    const { b } = await withCap('unlimited');
+    for (let i = 0; i < 55; i++) {
+      const r = (await b.reserve(req(0.08), sig())) as Reservation;
+      await b.settle(r, {
+        costUsd: 0.08,
+        estimated: false,
+        ok: true,
+        provider: 'p',
+        path: `assets/${String(i)}.jpg`,
+      });
+    }
+    const failed = (await b.reserve(req(0.08), sig())) as Reservation;
+    await b.settle(failed, { costUsd: 0.08, estimated: true, ok: false, provider: 'p', path: 'assets/x.jpg' });
+    const v = b.view();
+    expect(v.entries).toHaveLength(50);
+    expect(v.generated).toHaveLength(55);
+    expect(v.generated).toContain('assets/0.jpg');
+    expect(v.generated).not.toContain('assets/x.jpg');
+  });
+
   it('release frees the reservation', async () => {
     const { b, r, asked } = await withCap('cap5');
     b.release(r as Reservation);

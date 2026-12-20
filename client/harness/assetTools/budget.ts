@@ -109,6 +109,13 @@ export class AssetBudget {
       spentUsd: this.spent(),
       entries: this.file.entries.slice(-VIEW_MAX).reverse(),
       running: structuredClone(this.jobs),
+      generated: [
+        ...new Set(
+          this.file.entries.flatMap((e) =>
+            e.ok && e.path !== undefined ? [e.path] : [],
+          ),
+        ),
+      ],
     };
   }
 

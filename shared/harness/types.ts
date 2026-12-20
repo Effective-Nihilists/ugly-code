@@ -125,6 +125,8 @@ export interface AssetSpendView {
   /** Newest first, at most 50. */
   entries: AssetSpendEntry[];
   running: AssetJob[];
+  /** Paths of every file the session generated (ok entries), not only the newest 50. */
+  generated?: string[];
 }
 
 export type ApprovalDecision =

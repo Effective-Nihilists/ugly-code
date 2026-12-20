@@ -60,7 +60,7 @@ export function assetDetailRows(
 
 /** Paths (as the tools reported them) of files this session generated. */
 export function generatedPaths(a: AssetSpendView | undefined): Set<string> {
-  const s = new Set<string>();
+  const s = new Set<string>(a?.generated ?? []);
   for (const e of a?.entries ?? [])
     if (e.ok && e.path !== undefined) s.add(e.path);
   return s;
