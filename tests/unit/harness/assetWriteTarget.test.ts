@@ -16,6 +16,11 @@ import {
   defaultAssetDir,
   resolveWriteTarget,
 } from '../../../client/harness/assetTools/writeTarget';
+import {
+  isEexist,
+  nodeAssetFs,
+} from '../../../client/harness/assetTools/nodeFs';
+import { readFile, readlink } from 'node:fs/promises';
 
 let base: string;
 let repo: string;
@@ -71,18 +76,30 @@ describe('asset write target', () => {
     await mkdir(join(repo, 'src/assets'), { recursive: true });
     await mkdir(join(repo, 'static'));
     const r = await resolveWriteTarget('logo.png', repo, opts());
-    expect(r).toEqual({ ok: true, path: `${repo}/src/assets/logo.png` });
+    expect(r).toEqual({
+      ok: true,
+      path: `${repo}/src/assets/logo.png`,
+      replace: false,
+    });
   });
 
   it('a bare filename with no asset dir creates <cwd>/assets', async () => {
     const r = await resolveWriteTarget('logo.png', repo, opts());
-    expect(r).toEqual({ ok: true, path: `${repo}/assets/logo.png` });
+    expect(r).toEqual({
+      ok: true,
+      path: `${repo}/assets/logo.png`,
+      replace: false,
+    });
     expect(existsSync(join(repo, 'assets'))).toBe(true);
   });
 
   it('a relative path is taken from cwd and its folders are created', async () => {
     const r = await resolveWriteTarget('client/img/a/b.png', repo, opts());
-    expect(r).toEqual({ ok: true, path: `${repo}/client/img/a/b.png` });
+    expect(r).toEqual({
+      ok: true,
+      path: `${repo}/client/img/a/b.png`,
+      replace: false,
+    });
     expect(existsSync(join(repo, 'client/img/a'))).toBe(true);
   });
 
@@ -105,7 +122,7 @@ describe('asset write target', () => {
 
   it('an absolute path inside the repo is fine', async () => {
     const r = await resolveWriteTarget(join(repo, 'img/x.png'), repo, opts());
-    expect(r).toEqual({ ok: true, path: `${repo}/img/x.png` });
+    expect(r).toEqual({ ok: true, path: `${repo}/img/x.png`, replace: false });
   });
 
   it('a folder symlinked outside is refused', async () => {
@@ -129,11 +146,13 @@ describe('asset write target', () => {
     expect(await resolveWriteTarget('img/x.png', repo, opts())).toEqual({
       ok: true,
       path: `${repo}/img/x-2.png`,
+      replace: false,
     });
     await writeFile(join(repo, 'img/x-2.png'), 'b');
     expect(await resolveWriteTarget('img/x.png', repo, opts())).toEqual({
       ok: true,
       path: `${repo}/img/x-3.png`,
+      replace: false,
     });
   });
 
@@ -142,6 +161,7 @@ describe('asset write target', () => {
     expect(await resolveWriteTarget(join(repo, 'blob'), repo, opts())).toEqual({
       ok: true,
       path: `${repo}/blob-2`,
+      replace: false,
     });
   });
 
@@ -151,6 +171,7 @@ describe('asset write target', () => {
     expect(await resolveWriteTarget(p, repo, opts({ written: [p] }))).toEqual({
       ok: true,
       path: `${repo}/x-2.png`,
+      replace: false,
     });
   });
 
@@ -163,7 +184,7 @@ describe('asset write target', () => {
         repo,
         opts({ overwrite: true, written: [p] }),
       ),
-    ).toEqual({ ok: true, path: p });
+    ).toEqual({ ok: true, path: p, replace: true });
   });
 
   it('overwrite on a file it did not write gets a new name', async () => {
@@ -171,7 +192,7 @@ describe('asset write target', () => {
     await writeFile(p, 'a');
     expect(
       await resolveWriteTarget(p, repo, opts({ overwrite: true })),
-    ).toEqual({ ok: true, path: `${repo}/x-2.png` });
+    ).toEqual({ ok: true, path: `${repo}/x-2.png`, replace: false });
   });
 
   it('a dangling link to a new file outside is never written through', async () => {
@@ -180,6 +201,7 @@ describe('asset write target', () => {
     expect(await resolveWriteTarget(p, repo, opts())).toEqual({
       ok: true,
       path: `${repo}/x-2.png`,
+      replace: false,
     });
   });
 
@@ -193,6 +215,48 @@ describe('asset write target', () => {
         repo,
         opts({ overwrite: true, written: [p] }),
       ),
-    ).toEqual({ ok: true, path: `${repo}/x-2.png` });
+    ).toEqual({ ok: true, path: `${repo}/x-2.png`, replace: false });
+  });
+});
+
+describe('nodeAssetFs', () => {
+  const fs = nodeAssetFs();
+  const bytes = new TextEncoder().encode('new');
+
+  it("a 'new' write never replaces an existing file", async () => {
+    const p = join(repo, 'x.png');
+    await writeFile(p, 'old');
+    const e: unknown = await fs
+      .writeFile(p, bytes, 'new')
+      .catch((x: unknown) => x);
+    expect(isEexist(e)).toBe(true);
+    expect(await readFile(p, 'utf8')).toBe('old');
+  });
+
+  it("a 'new' write never follows a link, even a dangling one", async () => {
+    const p = join(repo, 'x.png');
+    await symlink(join(outside, 'new.png'), p);
+    const e: unknown = await fs
+      .writeFile(p, bytes, 'new')
+      .catch((x: unknown) => x);
+    expect(isEexist(e)).toBe(true);
+    expect(existsSync(join(outside, 'new.png'))).toBe(false);
+  });
+
+  it("a 'replace' write swaps the file in by rename and does not follow a link made meanwhile", async () => {
+    const p = join(repo, 'x.png');
+    await writeFile(join(outside, 'secret.png'), 's');
+    await symlink(join(outside, 'secret.png'), p);
+    await fs.writeFile(p, bytes, 'replace');
+    expect(await readFile(join(outside, 'secret.png'), 'utf8')).toBe('s');
+    expect(await readFile(p, 'utf8')).toBe('new');
+    await expect(readlink(p)).rejects.toThrow();
+  });
+
+  it('exists has lstat semantics', async () => {
+    const p = join(repo, 'dangling');
+    await symlink(join(outside, 'nothing'), p);
+    expect(await fs.exists(p)).toBe(true);
+    expect(await fs.exists(join(repo, 'nope'))).toBe(false);
   });
 });

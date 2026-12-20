@@ -2,7 +2,6 @@
 // SessionProxy so the Claude instance outlives the page. Params arrive at start via
 // task.ensure({ params }); every onCall payload is zod-validated.
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, realpath, writeFile } from 'node:fs/promises';
 import {
   defineTask,
   taskContext,
@@ -11,7 +10,11 @@ import {
 } from 'ugly-app/native';
 import { getSessionMessages, query } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { ASSET_SERVER } from '../../../shared/harness/assets';
+import {
+  ASSET_SERVER,
+  isAutoAllowedAssetTool,
+} from '../../../shared/harness/assets';
+import { nodeAssetFs } from '../assetTools/nodeFs';
 import { AssetBudget } from '../assetTools/budget';
 import { createAssetServer } from '../assetTools/server';
 import {
@@ -83,12 +86,7 @@ const deps: ProxyDeps = {
 
 const proxy = new SessionProxy(params, deps);
 
-/**
- * Give the session ugly-code's asset tools (an in-process MCP server), bounded by the
- * per-session budget. Only mcpServers is passed, not allowedTools: an allowedTools entry
- * is an allow rule the CLI applies before canUseTool, and canUseTool is where an asset
- * call waits for the turn's snapshot (it allows asset tools without a prompt).
- */
+/** Give the session ugly-code's asset tools (an in-process MCP server), bounded by the per-session budget. */
 async function wireAssetTools(): Promise<void> {
   const budget = await AssetBudget.open({
     sessionId: params.sessionId,
@@ -99,7 +97,8 @@ async function wireAssetTools(): Promise<void> {
     now: Date.now,
     newId: () => randomUUID(),
   });
-  const { server } = createAssetServer({
+  const fs = nodeAssetFs();
+  const { server, allowedTools } = createAssetServer({
     cwd: params.cwd,
     budget,
     request: (op, input, signal) =>
@@ -110,23 +109,20 @@ async function wireAssetTools(): Promise<void> {
         throw new Error(`download failed: HTTP ${String(res.status)}`);
       return new Uint8Array(await res.arrayBuffer());
     },
-    writeFile: (path, bytes) => writeFile(path, bytes),
-    target: {
-      // lstat: a dangling link counts as taken, so a write never follows it.
-      exists: (p) =>
-        lstat(p).then(
-          () => true,
-          () => false,
-        ),
-      realpath: (p) => realpath(p),
-      mkdirp: async (p) => {
-        await mkdir(p, { recursive: true });
-      },
-    },
+    writeFile: fs.writeFile,
+    // lstat semantics: a dangling link counts as taken, so a write never follows it.
+    target: { exists: fs.exists, realpath: fs.realpath, mkdirp: fs.mkdirp },
+    // A turn Claude started by itself is snapshotted before an asset file is written.
+    beforeWrite: () => proxy.turnSnapshotReady(),
     // The MCP progress notification is sent per call; the running job is updated by the tool.
     progress: () => undefined,
   });
-  deps.queryOptions = () => ({ mcpServers: { [ASSET_SERVER]: server } });
+  // Allowed by rule so no permission mode prompts or denies them (blender_run, which
+  // runs code, is not auto-allowed and still asks). The snapshot wait lives in beforeWrite.
+  deps.queryOptions = () => ({
+    mcpServers: { [ASSET_SERVER]: server },
+    allowedTools: allowedTools.filter(isAutoAllowedAssetTool),
+  });
 }
 
 // Calls made before start finishes wait for it; a failed start rejects every call.

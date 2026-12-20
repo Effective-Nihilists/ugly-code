@@ -551,6 +551,14 @@ describe('pathsFromToolInput', () => {
         '/p',
       ),
     ).toEqual(['/p/assets/logo.png']);
+    // A bare name lands in the asset folder, wherever that is: no placeholder path.
+    expect(
+      pathsFromToolInput(
+        'mcp__ugly_assets__generate_image',
+        { path: 'hero.png', prompt: 'a fox' },
+        '/p',
+      ),
+    ).toEqual([]);
     for (const t of [
       'edit_image',
       'generate_3d_model',
@@ -563,14 +571,113 @@ describe('pathsFromToolInput', () => {
     expect(
       pathsFromToolInput(
         'mcp__ugly_assets__convert_media',
-        { input: '/p/a.wav', output: 'b.mp3' },
+        { input: '/p/a.wav', output: 'out/b.mp3' },
         '/p',
       ),
-    ).toEqual(['/p/b.mp3']);
+    ).toEqual(['/p/out/b.mp3']);
     // Another server's tool of the same name is not ours.
     expect(
       pathsFromToolInput('mcp__other__generate_image', { path: 'x' }, '/p'),
     ).toEqual([]);
+  });
+});
+
+describe('asset tool results', () => {
+  const use = (id: string, path: string) =>
+    sdk({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: {
+        content: [
+          {
+            type: 'tool_use',
+            id,
+            name: 'mcp__ugly_assets__generate_image',
+            input: { path, prompt: 'a fox' },
+          },
+        ],
+      },
+    });
+  const result = (id: string, content: unknown, isError = false) =>
+    sdk({
+      type: 'user',
+      parent_tool_use_id: null,
+      message: {
+        role: 'user',
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: id,
+            content,
+            ...(isError ? { is_error: true } : {}),
+          },
+        ],
+      },
+    });
+  const start = { ...initialAdapterState(), cwd: '/p' };
+  const pathsOf = (s: AdapterState, id: string) => {
+    const it = s.items.get(id);
+    return it?.kind === 'tool' ? it.paths : undefined;
+  };
+
+  it('the written path from the tool result replaces the requested one', () => {
+    const body = JSON.stringify({
+      path: '/p/client/public/assets/hero-2.jpg',
+      costUsd: 0.4,
+      estimated: true,
+      provider: 'ugly.bot imageGen seedream',
+    });
+    const r = run(
+      [use('g1', 'hero.png'), result('g1', [{ type: 'text', text: body }])],
+      start,
+    );
+    expect(pathsOf(r.state, 'g1')).toEqual([
+      '/p/client/public/assets/hero-2.jpg',
+    ]);
+    const end = run(
+      [sdk({ type: 'result', subtype: 'success', is_error: false })],
+      r.state,
+    );
+    expect(itemsOf(end.events).at(-1)).toMatchObject({
+      kind: 'turnEnd',
+      paths: ['/p/client/public/assets/hero-2.jpg'],
+    });
+  });
+
+  it('a running call keeps the requested path as a placeholder; a refusal or junk result has none', () => {
+    const r = run([use('g1', 'img/a.png')], start);
+    expect(pathsOf(r.state, 'g1')).toEqual(['/p/img/a.png']);
+    const refused = run(
+      [result('g1', [{ type: 'text', text: 'Not generated: no.' }], true)],
+      r.state,
+    );
+    expect(pathsOf(refused.state, 'g1')).toEqual([]);
+    const junk = run([use('g2', 'img/b.png'), result('g2', 'not json')], start);
+    expect(pathsOf(junk.state, 'g2')).toEqual([]);
+  });
+
+  it('another tool result keeps its input-derived paths', () => {
+    const r = run(
+      [
+        sdk({
+          type: 'assistant',
+          parent_tool_use_id: null,
+          message: {
+            content: [
+              {
+                type: 'tool_use',
+                id: 'w1',
+                name: 'Write',
+                input: { file_path: 'x.ts', content: '' },
+              },
+            ],
+          },
+        }),
+        result('w1', 'ok'),
+      ],
+      start,
+    );
+    expect(pathsOf(r.state, 'w1')).toEqual(['/p/x.ts']);
   });
 });
 

@@ -6,7 +6,11 @@ import {
   type McpSdkServerConfigWithInstance,
 } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { ASSET_SERVER, assetToolName } from '../../../shared/harness/assets';
+import {
+  ASSET_SERVER,
+  assetToolName,
+  isAutoAllowedAssetTool,
+} from '../../../shared/harness/assets';
 import { generateImage, ImageArgs } from './generateImage';
 import type { AssetToolContext, ToolOutcome } from './outcome';
 
@@ -125,6 +129,9 @@ export function createAssetServer(ctx: AssetToolContext): {
   });
   return {
     server,
-    allowedTools: ['generate_image'].map(assetToolName),
+    // The tools that need no prompt; the task passes them as allowedTools.
+    allowedTools: ['generate_image']
+      .map(assetToolName)
+      .filter(isAutoAllowedAssetTool),
   };
 }

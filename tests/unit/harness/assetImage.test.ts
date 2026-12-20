@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { imageGenSizes } from 'ugly-app/shared';
 import { AssetBudget } from '../../../client/harness/assetTools/budget';
+import { nodeAssetFs } from '../../../client/harness/assetTools/nodeFs';
 import {
   generateImage,
   ImageArgs,
@@ -59,29 +60,24 @@ async function setup(
     newId: () => `id${String(++n)}`,
   });
   const progress = vi.fn();
+  const fs = nodeAssetFs();
+  const order: string[] = [];
   const ctx: AssetToolContext = {
     cwd: repo,
     budget,
     request,
     fetchBytes: async () => new Uint8Array(),
-    writeFile: async (p, bytes) => {
-      const { writeFile } = await import('node:fs/promises');
-      await writeFile(p, bytes);
+    writeFile: async (p, bytes, mode) => {
+      order.push(`write:${p.slice(repo.length + 1)}`);
+      await fs.writeFile(p, bytes, mode);
     },
-    target: {
-      exists: (p) =>
-        lstat(p).then(
-          () => true,
-          () => false,
-        ),
-      realpath: (p) => realpath(p),
-      mkdirp: async (p) => {
-        await mkdir(p, { recursive: true });
-      },
+    target: { exists: fs.exists, realpath: fs.realpath, mkdirp: fs.mkdirp },
+    beforeWrite: async () => {
+      order.push('beforeWrite');
     },
     progress,
   };
-  return { ctx, budget, ask, progress };
+  return { ctx, budget, ask, progress, order };
 }
 
 const sig = () => new AbortController().signal;
@@ -215,7 +211,7 @@ describe('generate_image', () => {
     ).toBe(5);
   });
 
-  it('bad response shape is an error, not a crash', async () => {
+  it('bad response shape is an error, not a crash, and is recorded as charged', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { ctx, budget } = await setup(async () => ({
       url: 'https://x/y.png',
@@ -223,9 +219,94 @@ describe('generate_image', () => {
     const out = await generateImage(ctx, args(), sig());
     expect(out.ok).toBe(false);
     if (!out.ok)
-      expect(out.message).toMatch(/^Not generated: image generation failed: /);
-    expect(budget.view().entries).toEqual([]);
+      expect(out.message).toMatch(
+        /^Not saved: the picture was generated \(and charged\) but ugly\.bot's response could not be read/,
+      );
+    expect(budget.view().entries).toEqual([
+      expect.objectContaining({
+        kind: 'image',
+        costUsd: FIXED_PRICE_USD.image,
+        estimated: true,
+        ok: false,
+      }),
+    ]);
+    expect(budget.view().running).toEqual([]);
     expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
+
+  it('waits for beforeWrite (the turn snapshot) before writing', async () => {
+    let release: (() => void) | undefined;
+    const { ctx, order } = await setup(async () => ({
+      base64: PNG.toString('base64'),
+      width: 1,
+      height: 1,
+    }));
+    ctx.beforeWrite = () =>
+      new Promise<void>((r) => {
+        order.push('beforeWrite');
+        release = r;
+      });
+    const p = generateImage(ctx, args(), sig());
+    for (let i = 0; i < 20 && release === undefined; i++)
+      await new Promise((r) => setTimeout(r, 5));
+    expect(order).toEqual(['beforeWrite']);
+    expect(existsSync(`${repo}/img/logo.png`)).toBe(false);
+    release?.();
+    expect((await p).ok).toBe(true);
+    expect(order).toEqual(['beforeWrite', 'write:img/logo.png']);
+  });
+
+  it('parallel calls to the same path never clobber each other', async () => {
+    let n = 0;
+    const { ctx } = await setup(async () => ({
+      base64: Buffer.from(`picture ${String(++n)}`).toString('base64'),
+      width: 1,
+      height: 1,
+    }));
+    const outs = await Promise.all([
+      generateImage(ctx, args(), sig()),
+      generateImage(ctx, args(), sig()),
+      generateImage(ctx, args(), sig()),
+    ]);
+    const paths = outs.map((o) => (o.ok ? o.path : o.message)).sort();
+    expect(paths).toEqual([
+      `${repo}/img/logo-2.png`,
+      `${repo}/img/logo-3.png`,
+      `${repo}/img/logo.png`,
+    ]);
+    const contents = await Promise.all(paths.map((p) => readFile(p, 'utf8')));
+    expect(new Set(contents).size).toBe(3);
+  });
+
+  it('overwrite of a file this session wrote replaces it in place', async () => {
+    const { ctx } = await setup(async () => ({
+      base64: PNG.toString('base64'),
+      width: 1,
+      height: 1,
+    }));
+    const first = await generateImage(ctx, args(), sig());
+    const again = await generateImage(ctx, args({ overwrite: true }), sig());
+    expect(first).toMatchObject({ ok: true, path: `${repo}/img/logo.png` });
+    expect(again).toMatchObject({ ok: true, path: `${repo}/img/logo.png` });
+  });
+
+  it('settles before markWritten, so a persist failure there leaks nothing and still reports the file', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { ctx, budget } = await setup(async () => ({
+      base64: PNG.toString('base64'),
+      width: 1,
+      height: 1,
+    }));
+    vi.spyOn(budget, 'markWritten').mockRejectedValue(new Error('disk full'));
+    const out = await generateImage(ctx, args(), sig());
+    expect(out).toMatchObject({ ok: true, path: `${repo}/img/logo.png` });
+    expect(budget.view().entries).toEqual([
+      expect.objectContaining({ ok: true, path: `${repo}/img/logo.png` }),
+    ]);
+    expect(
+      budget.maxCostUsd({ ok: true, id: 'x', kind: 'image', priceUsd: 0 }),
+    ).toBeCloseTo(5 - FIXED_PRICE_USD.image);
     err.mockRestore();
   });
 
@@ -253,7 +334,11 @@ describe('callOp', () => {
         {},
         ImageResultSchema,
       ),
-    ).rejects.toMatchObject({ op: 'imageGen', message: '402 credits' });
+    ).rejects.toMatchObject({
+      op: 'imageGen',
+      kind: 'rejected',
+      message: '402 credits',
+    });
     const bad = callOp(
       async () => ({ nope: 1 }),
       'imageGen',
@@ -261,6 +346,7 @@ describe('callOp', () => {
       ImageResultSchema,
     );
     await expect(bad).rejects.toBeInstanceOf(AssetOpError);
+    await expect(bad).rejects.toMatchObject({ kind: 'shape' });
     expect(err).toHaveBeenCalled();
     err.mockRestore();
   });

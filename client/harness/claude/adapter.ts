@@ -7,7 +7,10 @@ import type {
   SessionMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { assetToolName } from '../../../shared/harness/assets';
+import {
+  ASSET_TOOL_PREFIX,
+  assetToolName,
+} from '../../../shared/harness/assets';
 import { resolveInCwd } from '../../../shared/harness/paths';
 import { isInjectedUserText } from '../../../shared/harness/title';
 import type {
@@ -207,7 +210,33 @@ export function pathsFromToolInput(
   const key = PATH_KEY[name];
   if (!key) return [];
   const v = input[key];
-  return typeof v === 'string' && v ? [resolveInCwd(v, cwd)] : [];
+  if (typeof v !== 'string' || !v) return [];
+  // An asset tool puts a bare name in the project's asset folder, wherever that is: no
+  // placeholder for it. The written path comes from the tool result (assetResultPaths).
+  if (name.startsWith(ASSET_TOOL_PREFIX) && !v.includes('/')) return [];
+  return [resolveInCwd(v, cwd)];
+}
+
+const AssetResultBody = z.object({ path: z.string().min(1) });
+
+/**
+ * The file an asset tool really wrote, from its JSON result: the name may differ from
+ * the request (asset folder, -2, .jpg). A refusal or an unreadable result wrote nothing.
+ */
+function assetResultPaths(
+  text: string,
+  isError: boolean,
+  cwd: string,
+): string[] {
+  if (isError) return [];
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  const r = AssetResultBody.safeParse(raw);
+  return r.success ? [resolveInCwd(r.data.path, cwd)] : [];
 }
 
 function pct(u: number): number {
@@ -482,10 +511,20 @@ function onUser(s: AdapterState, raw: unknown): Out {
           continue;
         }
         if (prev?.kind === 'tool') {
+          const resultText = resultTextOf(tr.data.content);
           changed.push({
             ...prev,
             status: tr.data.is_error ? 'error' : 'done',
-            resultText: resultTextOf(tr.data.content).slice(0, RESULT_TEXT_CAP),
+            resultText: resultText.slice(0, RESULT_TEXT_CAP),
+            ...(prev.name.startsWith(ASSET_TOOL_PREFIX)
+              ? {
+                  paths: assetResultPaths(
+                    resultText,
+                    tr.data.is_error === true,
+                    s.cwd ?? '',
+                  ),
+                }
+              : {}),
           });
         }
         continue;

@@ -1522,6 +1522,62 @@ describe('SessionProxy choices', () => {
     expect(isAutoAllowedAssetTool('Bash')).toBe(false);
   });
 
+  it('turnSnapshotReady: with allowedTools (canUseTool never called) an asset write waits for the Claude-started turn snapshot', async () => {
+    let release: (() => void) | undefined;
+    const h = harness({
+      snapshot: () => new Promise<void>((r) => (release = r)),
+    });
+    h.deps.queryOptions = () => ({
+      allowedTools: [assetToolName('generate_image')],
+    });
+    await h.proxy.start();
+    // Claude starts a turn by itself and calls the tool; the CLI allows it by rule.
+    h.feed(
+      sdk({
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: {
+          content: [
+            {
+              type: 'tool_use',
+              id: 'g1',
+              name: assetToolName('generate_image'),
+              input: { path: 'a.png', prompt: 'p' },
+            },
+          ],
+        },
+      }),
+    );
+    await flush();
+    const order: string[] = [];
+    const write = h.proxy.turnSnapshotReady().then(() => {
+      order.push('write');
+    });
+    await flush();
+    expect(order).toEqual([]);
+    release?.();
+    await write;
+    expect(order).toEqual(['write']);
+    expect(h.order).toContain('snapshot:1');
+  });
+
+  it('turnSnapshotReady begins the own turn when the tool call arrives before its message', async () => {
+    let release: (() => void) | undefined;
+    const h = harness({
+      snapshot: () => new Promise<void>((r) => (release = r)),
+    });
+    await h.proxy.start();
+    let done = false;
+    const p = h.proxy.turnSnapshotReady().then(() => {
+      done = true;
+    });
+    await flush();
+    expect(done).toBe(false);
+    release?.();
+    await p;
+    expect(h.order).toContain('snapshot:1');
+  });
+
   it('an asset tool in a Claude-started turn still waits for its snapshot', async () => {
     let release: (() => void) | undefined;
     const h = harness({

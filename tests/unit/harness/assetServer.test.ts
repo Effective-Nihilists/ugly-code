@@ -7,7 +7,10 @@ import {
   createAssetServer,
   toCallToolResult,
 } from '../../../client/harness/assetTools/server';
-import { ASSET_SERVER } from '../../../shared/harness/assets';
+import {
+  ASSET_SERVER,
+  isAutoAllowedAssetTool,
+} from '../../../shared/harness/assets';
 
 function ctx(progress = vi.fn()): AssetToolContext {
   return {
@@ -22,6 +25,7 @@ function ctx(progress = vi.fn()): AssetToolContext {
       realpath: async (p) => p,
       mkdirp: async () => undefined,
     },
+    beforeWrite: async () => undefined,
     progress,
   };
 }
@@ -37,6 +41,9 @@ describe('asset MCP server', () => {
     expect(allowedTools.every((t) => t.startsWith('mcp__ugly_assets__'))).toBe(
       true,
     );
+    // Only tools that need no prompt are allowed by rule; blender_run must never be.
+    expect(allowedTools.every(isAutoAllowedAssetTool)).toBe(true);
+    expect(allowedTools).not.toContain('mcp__ugly_assets__blender_run');
   });
 
   it('toCallToolResult maps ok and refusal', () => {

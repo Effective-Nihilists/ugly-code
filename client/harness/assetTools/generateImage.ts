@@ -5,8 +5,15 @@ import type { ImageGenSize } from 'ugly-app/shared';
 import { ImageResultSchema } from './opSchemas';
 import { runJob, type AssetToolContext, type ToolOutcome } from './outcome';
 import { FIXED_PRICE_USD } from './prices';
-import { callOp } from './uglybot';
-import { checkRequestedPath, resolveWriteTarget } from './writeTarget';
+import { AssetOpError, callOp } from './uglybot';
+import {
+  checkRequestedPath,
+  isEexist,
+  resolveWriteTarget,
+} from './writeTarget';
+
+/** Tries at a free name when parallel calls keep taking it first. */
+const WRITE_ATTEMPTS = 20;
 
 // ugly-app's imageGenSizes, spelled out so the task bundle does not pull ugly-app/shared
 // in at runtime; `satisfies` keeps it in step with the type, a test with the values.
@@ -98,6 +105,17 @@ export async function generateImage(
   );
   if (!r.ok) return { ok: false, message: r.message };
   const provider = `ugly.bot imageGen ${args.model}`;
+  const settleCharged = async (
+    costUsd: number,
+    estimated: boolean,
+    message: string,
+  ): Promise<ToolOutcome> => {
+    await ctx.budget.settle(r, { costUsd, estimated, ok: false, provider });
+    return {
+      ok: false,
+      message: `Not saved: the picture was generated (and charged) but ${message}. Tell the user; do not draw it by hand instead.`,
+    };
+  };
 
   return runJob(ctx, r, args.prompt, async (progress) => {
     progress('Generating the picture');
@@ -115,20 +133,22 @@ export async function generateImage(
         signal,
       );
     } catch (e) {
-      // imageGen charges only for a delivered picture.
+      // A response that does not parse was almost certainly delivered, so charged.
+      if (e instanceof AssetOpError && e.kind === 'shape')
+        return settleCharged(
+          price,
+          true,
+          "ugly.bot's response could not be read",
+        );
+      // A rejected request: imageGen charges only for a delivered picture.
       ctx.budget.release(r);
       return failed(e instanceof Error ? e.message : String(e));
     }
     const costUsd = result.costUsd ?? price;
     const estimated = result.costUsd === undefined;
     // From here the picture was charged: every outcome is recorded as spend.
-    const charged = async (message: string): Promise<ToolOutcome> => {
-      await ctx.budget.settle(r, { costUsd, estimated, ok: false, provider });
-      return {
-        ok: false,
-        message: `Not saved: the picture was generated (and charged) but ${message}. Tell the user.`,
-      };
-    };
+    const charged = (message: string): Promise<ToolOutcome> =>
+      settleCharged(costUsd, estimated, message);
 
     let bytes: Uint8Array;
     try {
@@ -138,31 +158,55 @@ export async function generateImage(
     }
     const want = withRealExtension(args.path, result.mime);
     progress('Saving the picture', 0.9);
-    const target = await resolveWriteTarget(want.path, ctx.cwd, {
-      ...ctx.target,
-      overwrite: args.overwrite,
-      wasWritten: (p) => ctx.budget.wasWritten(p),
-    });
-    if (!target.ok)
-      return charged(`it could not be written: ${target.message}`);
-    try {
-      await ctx.writeFile(target.path, bytes);
-    } catch (e) {
-      return charged(
-        `writing ${target.path} failed: ${e instanceof Error ? e.message : String(e)}`,
-      );
+    // A turn Claude started by itself is snapshotted before any of its files change.
+    await ctx.beforeWrite();
+    let path: string | undefined;
+    // A name taken between the check and the write (a parallel call) moves to the next suffix.
+    for (
+      let attempt = 0;
+      attempt < WRITE_ATTEMPTS && path === undefined;
+      attempt++
+    ) {
+      const target = await resolveWriteTarget(want.path, ctx.cwd, {
+        ...ctx.target,
+        overwrite: args.overwrite,
+        wasWritten: (p) => ctx.budget.wasWritten(p),
+      });
+      if (!target.ok)
+        return charged(`it could not be written: ${target.message}`);
+      try {
+        await ctx.writeFile(
+          target.path,
+          bytes,
+          target.replace ? 'replace' : 'new',
+        );
+        path = target.path;
+      } catch (e) {
+        if (isEexist(e)) continue;
+        return charged(
+          `writing ${target.path} failed: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
     }
-    await ctx.budget.markWritten(target.path);
+    if (path === undefined)
+      return charged(`no free name like ${want.path} could be taken`);
+    // Settle first: the file exists and the money is spent whatever happens next.
     await ctx.budget.settle(r, {
       costUsd,
       estimated,
       ok: true,
       provider,
-      path: target.path,
+      path,
     });
+    try {
+      await ctx.budget.markWritten(path);
+    } catch (e) {
+      // Only overwrite is affected: a later overwrite gets a new name instead.
+      console.error('asset tools: could not record the written file', e);
+    }
     return {
       ok: true,
-      path: target.path,
+      path,
       costUsd,
       estimated,
       provider,

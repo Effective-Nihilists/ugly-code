@@ -6,7 +6,15 @@ import {
   normalize,
   resolveInCwd,
 } from '../../../shared/harness/paths';
+import { z } from 'zod';
 import { resolveInside } from '../native/containment';
+
+const EexistError = z.object({ code: z.literal('EEXIST') });
+
+/** The error an O_EXCL ('new') write throws when the name is taken (a file, a folder or a link). */
+export function isEexist(e: unknown): boolean {
+  return EexistError.safeParse(e).success;
+}
 
 /** Where a bare filename goes: the first of these that exists, else <cwd>/assets. */
 export const ASSET_DIRS = [
@@ -40,8 +48,9 @@ export interface WriteTargetOptions {
   mkdirp: (p: string) => Promise<void>;
 }
 
+/** replace: the path is a file this session wrote and may be replaced; else it must be created new (O_EXCL). */
 export type WriteTarget =
-  { ok: true; path: string } | { ok: false; message: string };
+  { ok: true; path: string; replace: boolean } | { ok: false; message: string };
 
 function dirname(p: string): string {
   const i = p.lastIndexOf('/');
@@ -124,7 +133,8 @@ export async function resolveWriteTarget(
   const name = basename(abs);
   for (let n = 1; n <= MAX_SUFFIX; n++) {
     const candidate = n === 1 ? abs : `${parent}/${withSuffix(name, n)}`;
-    if (!(await o.exists(candidate))) return { ok: true, path: candidate };
+    if (!(await o.exists(candidate)))
+      return { ok: true, path: candidate, replace: false };
     // Replace only a file this session wrote, on request, and never through a link.
     if (
       o.overwrite &&
@@ -132,7 +142,7 @@ export async function resolveWriteTarget(
       (await resolveInside(candidate, root, o.realpath)) ===
         `${realParent}/${basename(candidate)}`
     )
-      return { ok: true, path: candidate };
+      return { ok: true, path: candidate, replace: true };
   }
   return refuse(`Not written: too many files named like ${name} in ${parent}.`);
 }

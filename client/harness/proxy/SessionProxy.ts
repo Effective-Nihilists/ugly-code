@@ -410,6 +410,18 @@ export class SessionProxy {
     });
   }
 
+  /**
+   * Resolves once the current turn's start snapshot is taken: an asset tool awaits it
+   * before writing a file. The asset tools are allowed by rule (allowedTools), so the
+   * CLI never calls canUseTool for them and its snapshot wait would not run. Like a
+   * main-thread canUseTool call, a call while nothing of ours is in flight begins a
+   * turn Claude started by itself (its message may not have reached us yet).
+   */
+  turnSnapshotReady(): Promise<void> {
+    if (this.ownTurnStarting()) this.beginOwnTurn();
+    return this.ownTurnSnapshots.get(this.adapter.turn) ?? Promise.resolve();
+  }
+
   /** Publish the session's paid asset spend; rides the usage event and the snapshot. */
   setAssetSpend(view: AssetSpendView): void {
     this.apply({ type: 'usage', usage: { assets: structuredClone(view) } });
@@ -553,7 +565,8 @@ export class SessionProxy {
     const snap = main
       ? this.ownTurnSnapshots.get(this.adapter.turn)
       : undefined;
-    // ugly-code's own asset tools need no prompt; the budget card is their gate.
+    // ugly-code's own asset tools need no prompt; the budget card is their gate. They are
+    // in allowedTools, so this is only a fallback: the tool itself awaits turnSnapshotReady.
     const asked: Promise<PermissionResult> = isAutoAllowedAssetTool(toolName)
       ? Promise.resolve({ behavior: 'allow', updatedInput: input })
       : this.ask(id, toolName, input, o);

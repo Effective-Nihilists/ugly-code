@@ -1,6 +1,7 @@
 // What an asset tool returns, and what it runs with. No SDK imports here, so tools stay
 // testable without an MCP server.
 import type { AssetBudget, Reservation } from './budget';
+import type { WriteMode } from './nodeFs';
 import type { UglyBotRequest } from './uglybot';
 import type { resolveWriteTarget } from './writeTarget';
 
@@ -20,11 +21,14 @@ export interface AssetToolContext {
   budget: AssetBudget;
   request: UglyBotRequest;
   fetchBytes(url: string, signal: AbortSignal): Promise<Uint8Array>;
-  writeFile(path: string, bytes: Uint8Array): Promise<void>;
+  /** 'new' must fail with EEXIST when the name is taken (O_EXCL); 'replace' swaps the file in by rename. */
+  writeFile(path: string, bytes: Uint8Array, mode: WriteMode): Promise<void>;
   target: Omit<
     Parameters<typeof resolveWriteTarget>[2],
     'overwrite' | 'wasWritten'
   >;
+  /** Resolves once the current turn's snapshot is taken; awaited before any file is written. */
+  beforeWrite(): Promise<void>;
   progress(message: string, pct?: number): void;
 }
 
