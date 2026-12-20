@@ -4,6 +4,11 @@ import type {
   SDKMessage,
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { realpath } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   expect,
   test,
@@ -32,7 +37,11 @@ import {
   type RemoteHost,
 } from '../../client/harness/remote/remoteHost';
 import type { RemoteSessionRow } from '../../shared/harness/remote';
-import type { ProxyEvent } from '../../shared/harness/types';
+import type {
+  ProxyEvent,
+  ProxySnapshot,
+  UndoResult,
+} from '../../shared/harness/types';
 
 // Phone access end to end, against a real dev server with a local NATS (the relay
 // delivers frames to the user's sockets through it). The desktop side runs in this
@@ -48,6 +57,8 @@ import type { ProxyEvent } from '../../shared/harness/types';
 // Without NATS the relay cannot reach sockets on Node, so the spec skips.
 
 const SID = 'e2e-remote-session-1';
+/** The session the phone starts with New session (a scripted proxy answers for it). */
+const NEW_SID = 'e2e-remote-session-new';
 const COMPUTER = { id: 'e2e-desk-k3m7q2zp', name: 'E2E Desk' };
 const PHONE = {
   viewport: { width: 390, height: 844 },
@@ -60,6 +71,8 @@ type CanUse = NonNullable<Options['canUseTool']>;
 
 interface Desktop {
   proxy: SessionProxy;
+  /** Calls the new session's scripted proxy got (method names). */
+  newCalls: string[];
   canUse: () => CanUse;
   host: RemoteHost;
   link: RelayLink;
@@ -83,10 +96,67 @@ function scriptedQuery(): QueryLike {
   };
 }
 
+/** A temp git repo with one commit and an uncommitted edit to a.ts. */
+function makeRepo(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'ugly-code-phone-'));
+  const git = (...args: string[]): void => {
+    execFileSync('git', ['-C', dir, ...args], { stdio: 'ignore' });
+  };
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.email', 'e2e@example.com');
+  git('config', 'user.name', 'E2E');
+  writeFileSync(join(dir, 'a.ts'), 'export const a = 1;\n');
+  git('add', 'a.ts');
+  git('commit', '-q', '-m', 'Initial');
+  writeFileSync(join(dir, 'a.ts'), 'export const a = 2;\n');
+  return dir;
+}
+
+/** What Changes shows for every scope: the scripted edit to a.ts. */
+const SCRIPTED_DIFF = [
+  'diff --git a/a.ts b/a.ts',
+  'index 1111111..2222222 100644',
+  '--- a/a.ts',
+  '+++ b/a.ts',
+  '@@ -1 +1 @@',
+  '-export const a = 1;',
+  '+export const a = 2;',
+  '',
+].join('\n');
+
+/** The new session's snapshot: one finished turn that edited a.ts. */
+function newSessionSnap(base: ProxySnapshot, cwd: string): ProxySnapshot {
+  return {
+    ...base,
+    sessionId: NEW_SID,
+    cwd,
+    state: 'idle',
+    pending: [],
+    queued: [],
+    streamingText: '',
+    turn: 1,
+    items: [
+      { kind: 'user', id: 'u1', turn: 1, text: 'Bump a to 2.' },
+      { kind: 'assistant', id: 'a1', turn: 1, text: 'Done: a is 2 now.' },
+      {
+        kind: 'turnEnd',
+        id: 't1',
+        turn: 1,
+        summary: 'Edited a.ts',
+        paths: [join(cwd, 'a.ts')],
+        undoable: true,
+      },
+    ],
+  };
+}
+
 async function startDesktop(
   origin: string,
   acct: TestAccount,
+  repo: string,
 ): Promise<Desktop> {
+  const newCalls: string[] = [];
+  let newStarted = false;
   let options: Options | undefined;
   const listeners = new Set<(e: ProxyEvent) => void>();
   const deps: ProxyDeps = {
@@ -136,12 +206,107 @@ async function startDesktop(
     typeof p === 'object' && p !== null ? (p as Record<string, unknown>) : {};
   const host = createRemoteHost({
     link,
+    // The real file system's paths (a macOS temp folder is a symlink into /private).
+    realpath: (p) => realpath(p),
     computer: () => COMPUTER,
     now: () => Date.now(),
+    workspace: {
+      sessionCwd: (sid) =>
+        Promise.resolve(
+          sid === NEW_SID ? repo : sid === SID ? '/w/demo-app' : null,
+        ),
+      sessionRunning: () => Promise.resolve(false),
+      folders: {
+        pickerStart: () => Promise.resolve({ home: repo, start: repo }),
+        listDir: (path) =>
+          Promise.resolve({
+            path,
+            parent: null,
+            isRepo: path === repo,
+            entries: [],
+          }),
+        findRepos: () =>
+          Promise.resolve({
+            repos: [{ path: repo, name: 'phone-repo' }],
+            scannedAt: Date.now(),
+            refreshing: false,
+          }),
+      },
+      newSession: (cwd) => {
+        if (cwd !== repo) throw new Error(`unexpected folder ${cwd}`);
+        newStarted = true;
+        return Promise.resolve({ sessionId: NEW_SID });
+      },
+      turns: () => Promise.resolve([1]),
+      diff: () => Promise.resolve({ diff: SCRIPTED_DIFF, truncated: false }),
+      commits: () => Promise.resolve([]),
+      repos: () => Promise.resolve({ kind: 'single', root: repo }),
+      commit: (root, paths, message) => {
+        execFileSync('git', ['-C', root, 'add', '--', ...paths]);
+        const out = execFileSync(
+          'git',
+          ['-C', root, 'commit', '-m', message, '--', ...paths],
+          { encoding: 'utf8' },
+        );
+        return Promise.resolve({ ok: true, out });
+      },
+      tree: (dir) =>
+        Promise.resolve(
+          readdirSync(dir, { withFileTypes: true })
+            .filter((e) => e.name !== '.git')
+            .map((e) => ({
+              name: e.name,
+              path: join(dir, e.name),
+              isDir: e.isDirectory(),
+            })),
+        ),
+      readFile: (path) =>
+        Promise.resolve({
+          kind: 'text',
+          text: readFileSync(path, 'utf8'),
+          mtime: 1,
+          editable: true,
+        }),
+    },
     tasks: {
-      liveSessions: () => Promise.resolve([SID]),
-      async call(_sid, method, payload) {
+      liveSessions: () => Promise.resolve(newStarted ? [SID, NEW_SID] : [SID]),
+      async call(sid, method, payload) {
         const p = rec(payload);
+        if (sid === NEW_SID) {
+          newCalls.push(method);
+          switch (method) {
+            case 'attach':
+              return newSessionSnap(proxy.attach(), repo);
+            case 'ping':
+              return { ok: true };
+            case 'status':
+              return { state: 'idle', pending: 0 };
+            case 'undoPreview':
+              return {
+                turn: Number(p['turn']),
+                files: [
+                  {
+                    path: 'a.ts',
+                    action: 'restore',
+                    changedLater: false,
+                    byTurn: true,
+                  },
+                ],
+                skipped: [],
+              };
+            case 'undoTurn': {
+              const r: UndoResult = {
+                recoveryRef: 'refs/ugly-code/e2e/1',
+                restored: ['a.ts'],
+                deleted: [],
+                skipped: [],
+              };
+              return r;
+            }
+            default:
+              throw new Error(`unknown method ${method}`);
+          }
+        }
         switch (method) {
           case 'attach':
             return proxy.attach();
@@ -196,6 +361,18 @@ async function startDesktop(
           status,
           pending: s.pending.length,
         },
+        ...(newStarted
+          ? [
+              {
+                sessionId: NEW_SID,
+                title: 'Bump a to 2',
+                repo: 'phone-repo',
+                lastActive: Date.now(),
+                status: 'idle' as const,
+                pending: 0,
+              },
+            ]
+          : []),
       ]);
     },
   });
@@ -210,6 +387,7 @@ async function startDesktop(
   const canUse = options.canUseTool;
   return {
     proxy,
+    newCalls,
     canUse: () => canUse,
     host,
     link,
@@ -245,11 +423,13 @@ test.describe('phone access', () => {
   let owner: TestAccount;
   let stranger: TestAccount;
   let desktop: Desktop;
+  let repo: string;
 
   test.beforeAll(async ({ baseURL }) => {
     owner = await testAccount('ugly-code-remote-owner');
     stranger = await testAccount('ugly-code-remote-stranger');
-    desktop = await startDesktop(baseURL ?? '', owner);
+    repo = makeRepo();
+    desktop = await startDesktop(baseURL ?? '', owner, repo);
   });
 
   test.afterAll(() => {
@@ -332,6 +512,68 @@ test.describe('phone access', () => {
     expect(w.behavior).toBe('allow');
     expect(w.behavior === 'allow' && w.updatedInput?.['content']).toBe(content);
     await expect(wcard).toHaveCount(0);
+    await ctx.close();
+  });
+
+  test('the phone starts a session, reviews and commits its changes, reads its code and undoes a turn', async ({
+    browser,
+  }, info) => {
+    const { ctx, page } = await phonePage(browser, owner);
+    await page.goto('/remote');
+
+    // New session on the online computer: the picker lists the computer's folders.
+    await page.locator(`[data-id="phone-new-session-${COMPUTER.id}"]`).click();
+    const popup = page.locator('[data-id="new-session-popup"]');
+    await expect(popup).toBeVisible();
+    await expect(popup).not.toContainText('Claude Code was not found');
+    await expect(popup).toContainText('phone-repo');
+    await popup.locator('[data-id="new-session-start"]').click();
+    await expect(page).toHaveURL(new RegExp(`/${COMPUTER.id}/${NEW_SID}$`));
+    await expect(page.locator('[data-id="remote-session-title"]')).toHaveText(
+      'Bump a to 2',
+    );
+
+    // Chat
+    await expect(page.locator('[data-id="phone-tab-chat"]')).toBeVisible();
+    await expect(page.locator('[data-id="turn-end-1"]')).toBeVisible();
+    await page.screenshot({ path: info.outputPath('phone-tab-chat.png') });
+    await expectClean(page);
+
+    // Changes: the scripted diff, committed for real in the temp repo.
+    await page.locator('[data-id="phone-tab-changes"]').click();
+    await expect(page.locator('[data-id="diff-file-a.ts"]')).toBeVisible();
+    await page.screenshot({ path: info.outputPath('phone-tab-changes.png') });
+    await expectClean(page);
+    await page.locator('[data-id="scope-uncommitted"]').click();
+    await page.locator('[data-id="commit-open"]').click();
+    await page.locator('[data-id="commit-message"] input').fill('Bump a to 2');
+    await page.locator('[data-id="commit-submit"]').click();
+    await expect(page.locator('[data-id="commit-modal"]')).toHaveCount(0);
+    expect(
+      execFileSync('git', ['-C', repo, 'log', '-1', '--format=%s'], {
+        encoding: 'utf8',
+      }).trim(),
+    ).toBe('Bump a to 2');
+
+    // Code: the changed file opens read-only (no Edit).
+    await page.locator('[data-id="phone-tab-code"]').click();
+    await page.locator(`[data-id="code-file-${join(repo, 'a.ts')}"]`).click();
+    await expect(page.locator('[data-id="code-editor-host"]')).toContainText(
+      'export const a = 2;',
+    );
+    await expect(page.locator('[data-id="code-mode-edit"]')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('phone-tab-code.png') });
+    await expectClean(page);
+
+    // Undo: the confirm shows the preview, and the proxy gets undoTurn.
+    await page.locator('[data-id="phone-tab-chat"]').click();
+    await page.locator('[data-id="undo-turn-1"]').click();
+    await expect(page.locator('[data-id="undo-turn-modal"]')).toContainText(
+      'a.ts',
+    );
+    await page.locator('[data-id="undo-turn-confirm"]').click();
+    await expect(page.locator('[data-id="undo-turn-modal"]')).toHaveCount(0);
+    expect(desktop.newCalls).toContain('undoTurn');
     await ctx.close();
   });
 

@@ -821,17 +821,20 @@ export function CodeView({
           <div style={{ color: v('muted'), fontSize: 13.5 }}>
             {blockedText(loaded.reason)}
           </div>
-          <Button
-            data-id="code-open-in-studio"
-            variant="secondary"
-            onClick={() => {
-              void openInStudioTab(selected).then((r) => {
-                if (r === 'unsupported') popupFor(selected);
-              });
-            }}
-          >
-            Open in Studio
-          </Button>
+          {/* A file on another computer (the phone) cannot open here. */}
+          {files === localFileSource && (
+            <Button
+              data-id="code-open-in-studio"
+              variant="secondary"
+              onClick={() => {
+                void openInStudioTab(selected).then((r) => {
+                  if (r === 'unsupported') popupFor(selected);
+                });
+              }}
+            >
+              Open in Studio
+            </Button>
+          )}
         </div>
       )}
       {selected !== null && loaded.kind === 'text' && (

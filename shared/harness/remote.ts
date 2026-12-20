@@ -202,6 +202,32 @@ export const AiMessagePayloadSchema = z.object({
 });
 export const AiMessageResultSchema = z.object({ text: z.string() });
 
+/** Replies of the phone's Code, commit and new-session calls (the other replies reuse
+ *  the desktop's own schemas). */
+export const TreeEntrySchema = z.object({
+  name: z.string(),
+  path: z.string(),
+  isDir: z.boolean(),
+});
+export const CodeFileResultSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('text'),
+    text: z.string(),
+    mtime: z.number(),
+    editable: z.boolean(),
+    truncated: z.literal(true).optional(),
+  }),
+  z.object({
+    kind: z.literal('blocked'),
+    reason: z.enum(['binary', 'large', 'unreadable', 'outside']),
+  }),
+]);
+export const CommitResultSchema = z.object({
+  ok: z.boolean(),
+  out: z.string(),
+});
+export const NewSessionResultSchema = z.object({ sessionId: SessionIdSchema });
+
 /** What a view tells the proxy about itself. */
 export const ViewerPingSchema = z.object({
   viewerId: z.string().min(1).max(80),

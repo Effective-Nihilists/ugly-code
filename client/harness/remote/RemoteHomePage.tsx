@@ -1,5 +1,6 @@
 // Phone Home: the user's computers and the sessions on each. Sessions always run
-// on the desktop; tapping one opens it at /<computer>/<session>. Touch-first.
+// on the desktop; tapping one opens it at /<computer>/<session>, and New session
+// starts one in a folder picked from that computer. Touch-first.
 import React from 'react';
 import { Button, Pressable, ScrollView } from 'ugly-app/client';
 import { z } from 'zod';
@@ -12,9 +13,11 @@ import { useRouter } from '../../router';
 import { initPush, requestPushPermission } from '../../push';
 import { formatActive } from '../ui/homeModel';
 import { ConfirmPopup } from '../ui/ConfirmPopup';
+import { NewSessionPopup } from '../ui/NewSessionPopup';
 import { v } from '../ui/theme';
 import { browserRelayIo, pageRelay } from './remoteClient';
 import { listRemoteSessions } from './remoteProxy';
+import { remoteFolderSource, startNewRemoteSession } from './remoteSources';
 import { Note, PhoneShell, StatusPill } from './phoneUi';
 
 const ComputersSchema = z.object({ computers: z.array(RemoteComputerSchema) });
@@ -203,6 +206,38 @@ function ComputerCard({
       { mode: 'transient' },
     );
   };
+  const [starting, setStarting] = React.useState(false);
+  const [startError, setStartError] = React.useState<string | null>(null);
+  const newSession = (): void => {
+    const popup = router.openPopup(
+      <NewSessionPopup
+        root={null}
+        folders={remoteFolderSource(pageRelay(), c.computerId)}
+        onClose={() => {
+          popup.hide();
+        }}
+        onStart={(cwd) => {
+          popup.hide();
+          setStarting(true);
+          setStartError(null);
+          startNewRemoteSession(pageRelay(), c.computerId, cwd)
+            .then((sessionId) => {
+              router.push(':computerId/:sessionId', {
+                computerId: c.computerId,
+                sessionId,
+              });
+            })
+            .catch((e: unknown) => {
+              setStartError(e instanceof Error ? e.message : String(e));
+            })
+            .finally(() => {
+              setStarting(false);
+            });
+        }}
+      />,
+      { mode: 'transient' },
+    );
+  };
   const order: Record<RemoteSessionRow['status'], number> = {
     needs_you: 0,
     working: 1,
@@ -283,6 +318,33 @@ function ComputerCard({
       {sessions?.map((s) => (
         <SessionRowView key={s.sessionId} c={c} s={s} />
       ))}
+      {sessions !== null && (
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+            padding: '10px 16px 14px',
+            borderTop: `1px solid ${v('line')}`,
+          }}
+        >
+          <Button
+            data-id={`phone-new-session-${c.computerId}`}
+            aria-label={`New session on ${c.name}`}
+            variant="secondary"
+            disabled={starting}
+            style={{ minHeight: 44, borderRadius: 22, alignSelf: 'flex-start' }}
+            onClick={newSession}
+          >
+            {starting ? 'Starting...' : 'New session'}
+          </Button>
+          {startError !== null && (
+            <Note id="phone-new-session-error" tone="del">
+              {startError}
+            </Note>
+          )}
+        </div>
+      )}
     </div>
   );
 }

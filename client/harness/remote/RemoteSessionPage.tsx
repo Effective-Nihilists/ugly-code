@@ -1,7 +1,8 @@
 // A session on one of the user's computers, from the phone: chat, approvals,
-// questions, composer and status over the relay. The session runs on the
-// desktop; Code and Changes stay there. Opened inside Studio on that same
-// computer, the link goes to the local session page instead.
+// questions, composer, undo and status over the relay, plus Changes (diffs and
+// commit) and a read-only Code view read from that computer. The session runs on
+// the desktop. Opened inside Studio on that same computer, the link goes to the
+// local session page instead.
 import React from 'react';
 import { Button } from 'ugly-app/client';
 import { isNativeAvailable } from 'ugly-app/native';
@@ -11,18 +12,28 @@ import {
   SessionIdSchema,
   type RemoteSessionRow,
 } from '../../../shared/harness/remote';
+import { resolveInCwd } from '../../../shared/harness/paths';
 import type { ProxySnapshot } from '../../../shared/harness/types';
+import { collectAssetsFrom } from '../assets/sessionAssets';
+import type { SessionReposInfo } from '../index/indexClient';
+import type { ProxyHandle } from '../proxy/proxyClient';
 import { useRouter } from '../../router';
 import {
   listSessionRowsFromTask,
   thisComputerIfRunning,
 } from '../index/indexClient';
+import { ChangesView } from '../ui/ChangesView';
 import { ChatList } from '../ui/ChatList';
+import { CodeView } from '../ui/CodeView';
 import { Composer } from '../ui/Composer';
+import { GlassTabs } from '../ui/GlassTabs';
 import {
   createSessionController,
+  prefillComposer,
   type SessionView,
 } from '../ui/sessionController';
+import type { ChangesSource } from '../ui/sources';
+import { UndoConfirm } from '../ui/UndoConfirm';
 import { v } from '../ui/theme';
 import { pageRelay } from './remoteClient';
 import {
@@ -30,6 +41,7 @@ import {
   openRemoteProxy,
   startRemoteSession,
 } from './remoteProxy';
+import { remoteChangesSource, remoteFileSource } from './remoteSources';
 import { Note, PhoneShell, StatusPill } from './phoneUi';
 
 const ParamsSchema = z.object({
@@ -173,6 +185,254 @@ function useLiveSession(
     };
   }, [computerId, sessionId, enabled, epoch]);
   return view;
+}
+
+type PhoneTab = 'chat' | 'changes' | 'code';
+
+/** The repos the session works in, asked of the computer once Changes is opened. */
+function usePhoneRepos(
+  source: ChangesSource,
+  paths: string[],
+  refresh: number,
+  enabled: boolean,
+): { repos: SessionReposInfo | null; error: string | null } {
+  const [state, setState] = React.useState<{
+    repos: SessionReposInfo | null;
+    error: string | null;
+  }>({ repos: null, error: null });
+  const key = React.useMemo(
+    () => [...new Set(paths)].sort().join('\n'),
+    [paths],
+  );
+  React.useEffect(() => {
+    if (!enabled) return undefined;
+    let alive = true;
+    source
+      .repos('', key === '' ? [] : key.split('\n'))
+      .then((repos) => {
+        if (alive) setState({ repos, error: null });
+      })
+      .catch((e: unknown) => {
+        if (alive)
+          setState({
+            repos: null,
+            error: e instanceof Error ? e.message : String(e),
+          });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [source, key, refresh, enabled]);
+  return state;
+}
+
+/** Chat, Changes and Code of a live session (the session runs on the computer). */
+function LiveTabs({
+  computerId,
+  sessionId,
+  snap,
+  handle,
+}: {
+  computerId: string;
+  sessionId: string;
+  snap: ProxySnapshot;
+  handle: ProxyHandle | null;
+}): React.ReactElement {
+  const router = useRouter();
+  const [tab, setTab] = React.useState<PhoneTab>('chat');
+  const [codeOpened, setCodeOpened] = React.useState(false);
+  const [changesTick, setChangesTick] = React.useState(0);
+  const [scopeTurn, setScopeTurn] = React.useState<number | undefined>(
+    undefined,
+  );
+  const [pendingPrefill, setPendingPrefill] = React.useState<string | null>(
+    null,
+  );
+  const changesSource = React.useMemo(
+    () => remoteChangesSource(pageRelay(), computerId, sessionId),
+    [computerId, sessionId],
+  );
+  const fileSource = React.useMemo(
+    () => remoteFileSource(pageRelay(), computerId, sessionId),
+    [computerId, sessionId],
+  );
+  const cwd = snap.cwd;
+
+  // Tool and turn paths, absolute: what the session wrote, for Code's list and the repo lookup.
+  const absolute = React.useMemo(
+    () =>
+      snap.items.map((it) =>
+        it.kind === 'tool' || it.kind === 'turnEnd'
+          ? { ...it, paths: it.paths.map((p) => resolveInCwd(p, cwd)) }
+          : it,
+      ),
+    [snap.items, cwd],
+  );
+  const assets = React.useMemo(
+    () => collectAssetsFrom(absolute, [], cwd),
+    [absolute, cwd],
+  );
+  const touched = React.useMemo(() => assets.map((a) => a.path), [assets]);
+  const turnEnds = snap.items.reduce(
+    (n, i) => (i.kind === 'turnEnd' ? n + 1 : n),
+    0,
+  );
+  const { repos, error: reposError } = usePhoneRepos(
+    changesSource,
+    touched,
+    turnEnds * 1000 + changesTick,
+    tab === 'changes',
+  );
+  const running =
+    snap.state === 'running' ||
+    snap.state === 'needs_you' ||
+    snap.queued.length > 0;
+
+  React.useEffect(() => {
+    if (pendingPrefill === null || tab !== 'chat') return;
+    setPendingPrefill(null);
+    prefillComposer(sessionId, pendingPrefill);
+  }, [pendingPrefill, tab, sessionId]);
+
+  const select = (k: PhoneTab): void => {
+    if (k === 'code') setCodeOpened(true);
+    if (k === 'changes') setChangesTick((n) => n + 1);
+    if (k !== 'changes') setScopeTurn(undefined);
+    setTab(k);
+  };
+  const toChat = (text: string): void => {
+    setPendingPrefill(text);
+    setScopeTurn(undefined);
+    setTab('chat');
+  };
+
+  const askUndo = (turn: number): void => {
+    if (handle === null) return;
+    const popup = router.openPopup(
+      <UndoConfirm
+        turn={turn}
+        loadPreview={() => handle.undoPreview(turn)}
+        onCancel={() => {
+          popup.hide();
+        }}
+        onConfirm={async () => {
+          try {
+            const r = await handle.undoTurn(turn);
+            popup.hide();
+            const files = [...r.restored, ...r.deleted];
+            prefillComposer(
+              sessionId,
+              `I reverted turn ${turn}. These files are back to how they were before it: ${files.join(', ')}.`,
+            );
+            return null;
+          } catch (e) {
+            return e instanceof Error ? e.message : String(e);
+          }
+        }}
+      />,
+      { mode: 'transient' },
+    );
+  };
+
+  return (
+    <>
+      <div style={{ padding: '8px 12px 4px' }}>
+        <GlassTabs
+          data-id="phone-tabs"
+          ariaLabel="Session views"
+          idPrefix="phone-tab-"
+          height={44}
+          tabs={[
+            { key: 'chat', label: 'Chat' },
+            { key: 'changes', label: 'Changes' },
+            { key: 'code', label: 'Code' },
+          ]}
+          selected={tab}
+          onSelect={select}
+        />
+      </div>
+      {tab === 'chat' && (
+        <>
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              display: 'flex',
+              padding: '0 14px',
+            }}
+          >
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <ChatList
+                snap={snap}
+                onAnswer={async (id, d) => {
+                  if (handle === null) return { ok: false };
+                  return handle.answer(id, d);
+                }}
+                onReview={(turn) => {
+                  setScopeTurn(turn);
+                  setChangesTick((n) => n + 1);
+                  setTab('changes');
+                }}
+                onUndo={askUndo}
+              />
+            </div>
+          </div>
+          {handle !== null && (
+            <Composer sessionId={sessionId} snap={snap} handle={handle} />
+          )}
+        </>
+      )}
+      {tab === 'changes' &&
+        (reposError !== null ? (
+          <div style={{ padding: 16 }}>
+            <Note id="phone-changes-error" tone="del">
+              {reposError}
+            </Note>
+          </div>
+        ) : (
+          <ChangesView
+            sessionId={sessionId}
+            source={changesSource}
+            // One repo: diffs and commits run at its root, which the computer accepts.
+            cwd={repos?.kind === 'single' ? repos.root : cwd}
+            repos={repos}
+            running={running}
+            onPrefill={toChat}
+            {...(scopeTurn !== undefined ? { scopeTurn } : {})}
+            onAskClaudeToCommit={toChat}
+          />
+        ))}
+      {/* Mounted from the first visit and hidden after, so the open file and scroll survive. */}
+      {(codeOpened || tab === 'code') && (
+        <div
+          data-id="phone-code-tab"
+          style={{
+            display: tab === 'code' ? 'flex' : 'none',
+            flex: 1,
+            minHeight: 0,
+            flexDirection: 'column',
+          }}
+        >
+          <CodeView
+            cwd={cwd}
+            assets={assets}
+            compact
+            active={tab === 'code'}
+            files={fileSource}
+            readOnly
+            // Read-only: "Ask about selection" goes straight to Claude.
+            onAsk={(prompt) => {
+              setTab('chat');
+              // Not sent (the computer did not answer): keep it in the composer.
+              void handle?.send(prompt).catch(() => {
+                setPendingPrefill(prompt);
+              });
+            }}
+          />
+        </div>
+      )}
+    </>
+  );
 }
 
 function Session({
@@ -368,29 +628,12 @@ function Session({
         </div>
       )}
       {snap !== null && (
-        <>
-          <div
-            style={{
-              flex: 1,
-              minHeight: 0,
-              display: 'flex',
-              padding: '0 14px',
-            }}
-          >
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <ChatList
-                snap={snap}
-                onAnswer={async (id, d) => {
-                  if (handle === null) return { ok: false };
-                  return handle.answer(id, d);
-                }}
-              />
-            </div>
-          </div>
-          {handle !== null && (
-            <Composer sessionId={sessionId} snap={snap} handle={handle} />
-          )}
-        </>
+        <LiveTabs
+          computerId={computerId}
+          sessionId={sessionId}
+          snap={snap}
+          handle={handle}
+        />
       )}
     </>
   );

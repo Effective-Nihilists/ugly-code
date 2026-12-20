@@ -1,15 +1,21 @@
 // A ProxyHandle for a session on another computer, over the relay. The phone's
-// session page uses the same controller and chat as the desktop through it. Only
-// chat actions exist: undo, restore, model switch and stop stay on the desktop.
+// session page uses the same controller and chat as the desktop through it. Chat,
+// answers and undo go over the relay; model switch and stop stay on the desktop.
 import { z } from 'zod';
 import {
   RemoteListResultSchema,
   RemoteSnapshotSchema,
   type RemoteListResult,
 } from '../../../shared/harness/remote';
+import {
+  RecoveryPointSchema,
+  UndoPreviewSchema,
+  UndoResultSchema,
+} from '../../../shared/harness/schemas';
 import type { ProxyEvent, ProxySnapshot } from '../../../shared/harness/types';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import type { PageRelay } from './remoteClient';
+import { callParsed } from './remoteSources';
 
 export const PHONE_ONLY =
   'Not available from the phone. Use the desktop for this.';
@@ -121,10 +127,39 @@ export function openRemoteProxy(o: {
       await call('ping', OkSchema, { visible: v?.visible ?? true });
     },
     setModel: unsupported,
-    undoTurn: unsupported,
-    undoPreview: unsupported,
-    recoveries: () => Promise.resolve([]),
-    restoreRecovery: unsupported,
+    // Undo replies are checked like the phone's sources (one malformed-reply message).
+    undoTurn: (turn) =>
+      callParsed(
+        relay,
+        computerId,
+        'undoTurn',
+        { sessionId, payload: { turn } },
+        UndoResultSchema,
+      ),
+    undoPreview: (turn) =>
+      callParsed(
+        relay,
+        computerId,
+        'undoPreview',
+        { sessionId, payload: { turn } },
+        UndoPreviewSchema,
+      ),
+    recoveries: () =>
+      callParsed(
+        relay,
+        computerId,
+        'recoveries',
+        { sessionId },
+        z.array(RecoveryPointSchema),
+      ),
+    restoreRecovery: (ref) =>
+      callParsed(
+        relay,
+        computerId,
+        'restoreRecovery',
+        { sessionId, payload: { ref } },
+        UndoResultSchema,
+      ),
     stop: unsupported,
     subagent: () => Promise.resolve([]),
     stopSubagent: unsupported,

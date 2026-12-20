@@ -159,6 +159,11 @@ export function NewSessionPopup({
   }, []);
 
   React.useEffect(() => {
+    // Another computer's folders: that computer looks for Claude when it starts the session.
+    if (folders !== localFolderSource) {
+      setClaude('remote');
+      return;
+    }
     void detectClaudeCli(root)
       .then((p) => {
         if (alive.current) setClaude(p);
@@ -166,7 +171,7 @@ export function NewSessionPopup({
       .catch(() => {
         if (alive.current) setClaude(null);
       });
-  }, [root]);
+  }, [root, folders]);
 
   const go = React.useCallback(
     async (path: string, homeDir: string): Promise<boolean> => {

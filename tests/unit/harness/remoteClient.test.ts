@@ -236,7 +236,6 @@ describe('remote proxy handle', () => {
       ['send', { text: 'hi' }],
       ['answer', { approvalId: 'ap1', decision: { behavior: 'allow' } }],
     ]);
-    await expect(handle.undoTurn(1)).rejects.toThrow(PHONE_ONLY);
     await expect(handle.stop()).rejects.toThrow(PHONE_ONLY);
   });
 });
