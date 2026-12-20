@@ -66,9 +66,11 @@ function useThumb(path: string): {
 function Thumb({
   asset,
   cwd,
+  generated,
 }: {
   asset: Asset;
   cwd: string;
+  generated: boolean;
 }): React.ReactElement {
   const open = useOpenFile(cwd);
   const { url, ready, ref: tileRef } = useThumb(asset.path);
@@ -132,6 +134,7 @@ function Thumb({
           }}
         >
           {asset.change}
+          {generated ? ' · generated' : ''}
         </span>
       </Pressable>
     </span>
@@ -141,9 +144,11 @@ function Thumb({
 function FileRow({
   asset,
   cwd,
+  generated,
 }: {
   asset: Asset;
   cwd: string;
+  generated: boolean;
 }): React.ReactElement {
   const name = asset.path.slice(asset.path.lastIndexOf('/') + 1);
   const tag: React.CSSProperties = {
@@ -173,6 +178,11 @@ function FileRow({
           outside repo
         </span>
       )}
+      {generated && (
+        <span data-id="asset-generated" style={{ ...tag, color: v('muted') }}>
+          generated
+        </span>
+      )}
       <span
         style={{ ...tag, color: asset.change === 'new' ? v('ok') : v('muted') }}
       >
@@ -185,9 +195,12 @@ function FileRow({
 export function AssetsList({
   assets,
   cwd,
+  generated,
 }: {
   assets: Asset[];
   cwd: string;
+  /** Absolute paths the session generated with a paid tool. */
+  generated?: ReadonlySet<string>;
 }): React.ReactElement {
   const images = assets.filter((a) => a.kind === 'image' && a.insideRepo);
   const others = assets.filter((a) => !(a.kind === 'image' && a.insideRepo));
@@ -206,7 +219,12 @@ export function AssetsList({
           style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}
         >
           {images.map((a) => (
-            <Thumb key={a.path} asset={a} cwd={cwd} />
+            <Thumb
+              key={a.path}
+              asset={a}
+              cwd={cwd}
+              generated={generated?.has(a.path) ?? false}
+            />
           ))}
         </div>
       )}
@@ -221,7 +239,12 @@ export function AssetsList({
           }}
         >
           {others.map((a) => (
-            <FileRow key={a.path} asset={a} cwd={cwd} />
+            <FileRow
+              key={a.path}
+              asset={a}
+              cwd={cwd}
+              generated={generated?.has(a.path) ?? false}
+            />
           ))}
         </div>
       )}
@@ -232,10 +255,12 @@ export function AssetsList({
 function RailPopup({
   assets,
   cwd,
+  generated,
   onClose,
 }: {
   assets: Asset[];
   cwd: string;
+  generated?: ReadonlySet<string>;
   onClose: () => void;
 }): React.ReactElement {
   const mode = useHarnessMode();
@@ -247,7 +272,11 @@ function RailPopup({
       data-id="assets-popup"
     >
       <div style={{ ...themeVars(mode), color: v('text') }}>
-        <AssetsList assets={assets} cwd={cwd} />
+        <AssetsList
+          assets={assets}
+          cwd={cwd}
+          {...(generated !== undefined ? { generated } : {})}
+        />
       </div>
     </Modal>
   );
@@ -257,10 +286,12 @@ export function AssetsRail({
   assets,
   cwd,
   compact,
+  generated,
 }: {
   assets: Asset[];
   cwd: string;
   compact: boolean;
+  generated?: ReadonlySet<string>;
 }): React.ReactElement | null {
   const router = useRouter();
   if (assets.length === 0) return null;
@@ -275,6 +306,7 @@ export function AssetsRail({
               <RailPopup
                 assets={assets}
                 cwd={cwd}
+                {...(generated !== undefined ? { generated } : {})}
                 onClose={() => {
                   popup.hide();
                 }}
@@ -308,7 +340,11 @@ export function AssetsRail({
           marginBottom: 12,
         }}
       >{`Files (${assets.length})`}</div>
-      <AssetsList assets={assets} cwd={cwd} />
+      <AssetsList
+        assets={assets}
+        cwd={cwd}
+        {...(generated !== undefined ? { generated } : {})}
+      />
     </aside>
   );
 }

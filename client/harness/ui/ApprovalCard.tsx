@@ -12,12 +12,8 @@ import {
   PlanCard,
   QuestionCard,
 } from './QuestionCards';
-import { approvalTitle, toolTarget } from './toolText';
-
-function waiting(askedAt: number, now: number): string {
-  const min = Math.floor((now - askedAt) / 60_000);
-  return min < 1 ? 'waiting now' : `waiting ${min} min`;
-}
+import { BudgetCard } from './BudgetCard';
+import { approvalTitle, toolTarget, waiting } from './toolText';
 
 /** AskUserQuestion and ExitPlanMode get their own cards; any other tool the generic one. */
 export function ApprovalCard({
@@ -30,6 +26,14 @@ export function ApprovalCard({
     d: ApprovalDecision,
   ) => Promise<{ ok: boolean }>;
 }): React.ReactElement {
+  if (approval.choice !== undefined)
+    return (
+      <BudgetCard
+        approval={approval}
+        choice={approval.choice}
+        onAnswer={onAnswer}
+      />
+    );
   if (approval.toolName === 'AskUserQuestion') {
     const q = AskInputSchema.safeParse(approval.input);
     if (q.success)

@@ -3,7 +3,7 @@
 // (started, or reused when it already runs), resuming whenever a transcript exists;
 // that includes sessions started outside ugly-code (a terminal, an IDE).
 import React from 'react';
-import { repoName } from '../../../shared/harness/paths';
+import { repoName, resolveInCwd } from '../../../shared/harness/paths';
 import { titleFromUserTexts } from '../../../shared/harness/title';
 import { Button } from 'ugly-app/client';
 import { z } from 'zod';
@@ -37,6 +37,7 @@ import {
 } from './sessionFrame';
 import { useMarkSeenWhileLooking } from './useSeen';
 import { useSessionAssets } from './useSessionAssets';
+import { generatedPaths } from './assetSpendModel';
 import { useSessionRepos } from './useSessionRepos';
 import { markRepoAssets } from '../assets/sessionAssets';
 import { prefillComposer, useProxySession } from './useProxySession';
@@ -291,6 +292,15 @@ function Loaded({
         : rawAssets,
     [rawAssets, repos],
   );
+  const generated = React.useMemo(
+    () =>
+      new Set(
+        [...generatedPaths(snap?.usage.assets)].map((p) =>
+          resolveInCwd(p, cwd),
+        ),
+      ),
+    [snap?.usage.assets, cwd],
+  );
   const compact = useIsPhone();
   // Looked at: on open, on focus, and whenever a turn ends while this page is in view.
   useMarkSeenWhileLooking(sessionId, `${turnEnds}:${snap?.state ?? ''}`);
@@ -539,7 +549,14 @@ function Loaded({
         )}
         {snap !== null && tab === 'chat' && agent === undefined && (
           <>
-            {compact && <AssetsRail assets={assets} cwd={cwd} compact />}
+            {compact && (
+              <AssetsRail
+                assets={assets}
+                cwd={cwd}
+                compact
+                generated={generated}
+              />
+            )}
             <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
               <div
                 style={{
@@ -566,7 +583,12 @@ function Loaded({
                 />
               </div>
               {!compact && (
-                <AssetsRail assets={assets} cwd={cwd} compact={false} />
+                <AssetsRail
+                  assets={assets}
+                  cwd={cwd}
+                  compact={false}
+                  generated={generated}
+                />
               )}
             </div>
             {handle !== null && (

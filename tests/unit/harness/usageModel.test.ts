@@ -32,4 +32,17 @@ describe('usageModel', () => {
     expect(rows[2].value).toMatch(/^30% \(resets .*2026|^30% \(resets .*2025/);
     expect(usageDetailRows({ weekPct: 30 })[0].value).toBe('30%');
   });
+  it('appends the asset spend to the badge', () => {
+    expect(
+      usageBadgeText({
+        weekPct: 10,
+        assets: {
+          cap: { kind: 'usd', usd: 5 },
+          spentUsd: 0.4,
+          entries: [],
+          running: [],
+        },
+      }),
+    ).toBe('10% of week · Assets $0.40 of $5');
+  });
 });

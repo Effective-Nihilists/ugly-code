@@ -85,6 +85,7 @@ export function SessionHeader({
     const pop = router.openPopup(
       <UsageDetails
         usage={snap.usage}
+        cwd={snap.cwd}
         {...(diskBytes !== undefined ? { diskBytes } : {})}
         onClose={() => {
           pop.hide();

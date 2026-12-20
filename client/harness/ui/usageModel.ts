@@ -1,6 +1,7 @@
 // Text for the header usage badge and its details popover.
 import type { UsageInfo } from '../../../shared/harness/types';
 import { formatBytes } from './homeModel';
+import { assetBadgeLine } from './assetSpendModel';
 
 const pct = (n: number): string => `${Math.round(n)}%`;
 
@@ -20,6 +21,8 @@ export function usageBadgeText(
   if (u.weekPct !== undefined) parts.push(`${pct(u.weekPct)} of week`);
   if (u.contextPct !== undefined) parts.push(`${pct(u.contextPct)} context`);
   if (diskBytes !== undefined) parts.push(formatBytes(diskBytes));
+  const assets = assetBadgeLine(u.assets);
+  if (assets !== null) parts.push(assets);
   return parts.length > 0 ? parts.join(' · ') : null;
 }
 
