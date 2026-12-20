@@ -6,12 +6,18 @@ import {
   HOST_GOING_AWAY_METHOD,
   defineTask,
   createNodeUglyNative,
+  native,
   taskContext,
 } from 'ugly-app/native';
 import { z } from 'zod';
 import { startComputerLink } from '../remote/computerLink';
 import { AwayReasonSchema } from '../../../shared/harness/remote';
-import { deleteSession, listSessions } from '@anthropic-ai/claude-agent-sdk';
+import {
+  deleteSession,
+  getSessionInfo,
+  getSessionMessages,
+  listSessions,
+} from '@anthropic-ai/claude-agent-sdk';
 import {
   lstat,
   mkdir,
@@ -70,7 +76,28 @@ import {
   changedSinceFirstSnapshot,
   pruneSessionRefs,
 } from '../git/turnSnapshots';
-import type { IndexDeps } from './sessionIndex';
+import type { ForkRowDeps, IndexDeps } from './sessionIndex';
+import {
+  ForkComparePayloadSchema,
+  ForkCreatePayloadSchema,
+  ForkDiffPayloadSchema,
+  ForkKeepPayloadSchema,
+  ForkListPayloadSchema,
+} from '../../../shared/harness/forks';
+import { rowTitle } from '../../../shared/harness/title';
+import { lastAssistantTextAfterTurn } from '../claude/adapter';
+import { claudeForker } from '../forks/claudeForker';
+import { forkerFor, registerForker } from '../forks/forkers';
+import {
+  compareForks,
+  createFork,
+  diffForks,
+  keepFork,
+  listForks,
+  type ForkServiceDeps,
+} from '../forks/forkService';
+import { readForks } from '../forks/forkStore';
+import { proxyTaskId } from '../proxy/proxyClient';
 import {
   codexHomeDir,
   codexSessionRows,
@@ -86,6 +113,7 @@ import {
 } from './favorites';
 import { markSeen, readSeen } from './seen';
 import {
+  annotateForks,
   deleteSessionGuarded,
   listSessionRows,
   totalsOf,
@@ -141,7 +169,7 @@ const codexDeps: CodexDeps = {
   pruneRefs: deps.pruneRefs,
 };
 
-/** Claude and Codex rows; a failed Codex scan never hides the Claude list. */
+/** Claude and Codex rows, forks marked; a failed Codex scan never hides the Claude list. */
 async function allRows(live: string[]): Promise<SessionRow[]> {
   const [claude, codex] = await Promise.all([
     listSessionRows(deps, live),
@@ -150,7 +178,7 @@ async function allRows(live: string[]): Promise<SessionRow[]> {
       return [];
     }),
   ]);
-  return [...claude, ...codex];
+  return annotateForks([...claude, ...codex], forkRows);
 }
 
 const favFs: FavoritesFs = {
@@ -161,6 +189,37 @@ const favFs: FavoritesFs = {
     await mkdir(p, { recursive: true });
   },
 };
+registerForker(claudeForker);
+
+const forkDeps: ForkServiceDeps = {
+  home: deps.home,
+  fs: favFs,
+  forkerFor,
+  // Codex has no transcript reader here yet: its summary stays empty.
+  readSummary: async ({ harness, sessionId, cwd, afterTurn }) =>
+    harness === 'claude'
+      ? lastAssistantTextAfterTurn(
+          await getSessionMessages(sessionId, { dir: cwd }),
+          afterTurn,
+        )
+      : '',
+  titleOf: async ({ harness, sessionId, cwd }) => {
+    if (harness !== 'claude') return '';
+    const info = await getSessionInfo(sessionId, { dir: cwd });
+    return info ? rowTitle(info) : '';
+  },
+  stopProxy: async (harness, sessionId) => {
+    await native.task.stop(proxyTaskId(harness, sessionId));
+  },
+  now: () => Date.now(),
+  newId: () => crypto.randomUUID(),
+};
+
+const forkRows: ForkRowDeps = {
+  records: () => readForks(favFs, deps.home),
+  exists: async (p) => (await deps.stat(p)) !== null,
+};
+
 const folders = createFolderService({
   home: homedir(),
   stateDir: join(homedir(), '.ugly-code'),
@@ -184,7 +243,8 @@ const link = startComputerLink({
   ).process?.env?.UGLY_AUTH_TOKEN,
   // Claude only until the phone learns Codex sessions (plan Task 8): the link
   // starts every session it lists as a Claude proxy.
-  listSessionRows: (live) => listSessionRows(deps, live),
+  listSessionRows: (live) =>
+    listSessionRows({ ...deps, forks: forkRows }, live),
   folders,
 });
 const writeFs = nodeWriteFs();
@@ -381,6 +441,36 @@ defineTask({
           r.data.favorite,
         ),
       };
+    },
+    forkCreate: async (p: unknown) => {
+      const r = ForkCreatePayloadSchema.safeParse(p);
+      if (!r.success) return { ok: false, error: 'Invalid forkCreate request' };
+      // The prompt is sent by the page once the fork's session opens.
+      const { harness, sessionId, cwd, turn, title } = r.data;
+      return createFork(forkDeps, { harness, sessionId, cwd, turn, title });
+    },
+    forkList: async (p: unknown) => {
+      const r = ForkListPayloadSchema.safeParse(p);
+      if (!r.success) {
+        console.error('harness-index: bad forkList payload', r.error.message);
+        throw new Error(`harness-index: bad payload: ${r.error.message}`);
+      }
+      return listForks(forkDeps, r.data.rootSessionId);
+    },
+    forkCompare: async (p: unknown) => {
+      const r = ForkComparePayloadSchema.safeParse(p);
+      if (!r.success) return { error: 'Invalid forkCompare request' };
+      return compareForks(forkDeps, r.data);
+    },
+    forkDiff: async (p: unknown) => {
+      const r = ForkDiffPayloadSchema.safeParse(p);
+      if (!r.success) return { error: 'Invalid forkDiff request' };
+      return diffForks(forkDeps, r.data);
+    },
+    forkKeep: async (p: unknown) => {
+      const r = ForkKeepPayloadSchema.safeParse(p);
+      if (!r.success) return { ok: false, error: 'Invalid forkKeep request' };
+      return keepFork(forkDeps, r.data);
     },
     listSeen: async () => readSeen(favFs, deps.home, Date.now()),
     markSeen: async (p: unknown) => {

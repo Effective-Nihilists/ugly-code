@@ -1,6 +1,9 @@
 import type { SessionMessage } from '@anthropic-ai/claude-agent-sdk';
 import { describe, expect, it } from 'vitest';
-import { lastUuidOfTurn } from '../../../client/harness/claude/adapter';
+import {
+  lastAssistantTextAfterTurn,
+  lastUuidOfTurn,
+} from '../../../client/harness/claude/adapter';
 import {
   canFork,
   forkerFor,
@@ -59,6 +62,13 @@ describe('lastUuidOfTurn', () => {
   });
   it('returns null past the last turn', () => {
     expect(lastUuidOfTurn(three, 4)).toBeNull();
+  });
+});
+
+describe('lastAssistantTextAfterTurn', () => {
+  it('reads the last reply after the fork point', () => {
+    expect(lastAssistantTextAfterTurn(three, 1)).toBe('done three');
+    expect(lastAssistantTextAfterTurn(three, 3)).toBe('');
   });
 });
 

@@ -1,4 +1,5 @@
 // Session index logic with injected IO, so the task file stays a thin shell.
+import type { ForkRecord } from '../../../shared/harness/forks';
 import type { SessionRow } from '../../../shared/harness/types';
 import { rowTitle } from '../../../shared/harness/title';
 import {
@@ -30,6 +31,52 @@ export interface IndexDeps {
   pruneRefs: (cwd: string, sessionId: string) => Promise<void>;
   /** Up to `length` bytes of a file from byte `start`, as UTF-8. */
   readRange: ReadRangeFn;
+  /** Fork records and a path check; rows of forks get `fork` and their worktree cwd. */
+  forks?: ForkRowDeps;
+}
+
+export interface ForkRowDeps {
+  records: () => Promise<ForkRecord[]>;
+  exists: (path: string) => Promise<boolean>;
+}
+
+/**
+ * Marks rows that are forks (any harness). An active fork whose worktree is
+ * on disk runs there; otherwise it reopens in the folder it was forked from.
+ */
+export async function annotateForks(
+  rows: SessionRow[],
+  f: ForkRowDeps,
+): Promise<SessionRow[]> {
+  let records: ForkRecord[];
+  try {
+    records = await f.records();
+  } catch (e) {
+    // An unreadable forks.json must never hide the session list.
+    console.error('harness-index: reading fork records failed', e);
+    return rows;
+  }
+  if (records.length === 0) return rows;
+  const byId = new Map(records.map((r) => [r.forkId, r]));
+  const titles = new Map(rows.map((r) => [r.sessionId, r.title]));
+  return Promise.all(
+    rows.map(async (row) => {
+      const rec = byId.get(row.sessionId);
+      if (!rec) return row;
+      const sourceTitle = titles.get(rec.sourceSessionId);
+      const live = rec.status === 'active' && (await f.exists(rec.worktree));
+      return {
+        ...row,
+        cwd: live ? rec.cwd : rec.sourceCwd,
+        fork: {
+          sourceSessionId: rec.sourceSessionId,
+          rootSessionId: rec.rootSessionId,
+          status: rec.status,
+          ...(sourceTitle !== undefined ? { sourceTitle } : {}),
+        },
+      };
+    }),
+  );
 }
 
 export type ReadRangeFn = (
@@ -141,7 +188,7 @@ export async function listSessionRows(
   for (const k of activityCache.keys())
     if (!current.has(k)) activityCache.delete(k);
   const liveIds = new Set(live);
-  return sessions.map((s, i) => ({
+  const rows = sessions.map((s, i) => ({
     sessionId: s.sessionId,
     harness: 'claude' as const,
     title: rowTitle(s),
@@ -154,6 +201,7 @@ export async function listSessionRows(
       ? ('idle' as const)
       : ('not_running' as const),
   }));
+  return d.forks ? annotateForks(rows, d.forks) : rows;
 }
 
 export function totalsOf(rows: SessionRow[]): {

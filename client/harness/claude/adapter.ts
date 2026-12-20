@@ -910,6 +910,22 @@ export function lastUuidOfTurn(
   return found;
 }
 
+/** The last assistant text after turn `turn` (UI numbering), or '' when there is none. */
+export function lastAssistantTextAfterTurn(
+  msgs: SessionMessage[],
+  turn: number,
+): string {
+  let found = '';
+  walkHistory(msgs, undefined, (m, s) => {
+    if (s.turn <= turn || m.type !== 'assistant') return;
+    const msg = z.object({ content: z.unknown() }).safeParse(m.message);
+    if (!msg.success) return;
+    const text = resultTextOf(msg.data.content).trim();
+    if (text) found = text;
+  });
+  return found;
+}
+
 /**
  * A local slash command the app sent ("/model opus") was its own turn live, but the
  * transcript keeps only the CLI's `<command-name>` record: read it back as the text

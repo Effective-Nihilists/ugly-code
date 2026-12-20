@@ -40,6 +40,20 @@ import type {
 import type { CommitInfo } from '../git/commitLog';
 import type { DiffScope } from '../git/turnSnapshots';
 import { waitForTaskRunning } from '../../studio/hooks/taskReady';
+import {
+  ForkCompareSchema,
+  ForkComparePayloadSchema,
+  ForkCreatePayloadSchema,
+  ForkDiffPayloadSchema,
+  ForkDiffSchema,
+  ForkKeepPayloadSchema,
+  ForkKeepResultSchema,
+  ForkRecordSchema,
+  type ForkCompare,
+  type ForkDiff,
+  type ForkKeepResult,
+  type ForkRecord,
+} from '../../../shared/harness/forks';
 
 export const INDEX_TASK_ID = 'harness-index';
 const OkSchema = z.object({ ok: z.boolean() });
@@ -433,4 +447,84 @@ export async function readFileViaTask(r: AiReadFileRequest) {
 
 export async function scanAiCommentsViaTask(r: AiScanRequest) {
   return parseReply(AiScanSchema, await callFresh('aiScan', r), 'aiScan');
+}
+
+// ---- Forks (an older running task lacks these: callFresh restarts it) ----
+
+const ErrorReplySchema = z.object({ error: z.string() });
+const ForkCreateReplySchema = z.union([
+  z.object({ ok: z.literal(true), record: ForkRecordSchema }),
+  z.object({ ok: z.literal(false), error: z.string() }),
+]);
+
+/** Check a payload before it leaves the page; a bad one is a bug here. */
+function checkPayload<S extends z.ZodType>(
+  schema: S,
+  p: unknown,
+  what: string,
+): z.infer<S> {
+  const r = schema.safeParse(p);
+  if (!r.success) {
+    console.error(`harness-index: bad ${what} payload`, r.error.message);
+    throw new Error(`Invalid ${what} request.`);
+  }
+  return r.data;
+}
+
+/** Make a fork of a session at a finished turn (worktree + conversation copy). */
+export async function createFork(
+  p: z.input<typeof ForkCreatePayloadSchema>,
+): Promise<{ ok: true; record: ForkRecord } | { ok: false; error: string }> {
+  const payload = checkPayload(ForkCreatePayloadSchema, p, 'forkCreate');
+  return parseReply(
+    ForkCreateReplySchema,
+    await callFresh('forkCreate', payload),
+    'forkCreate',
+  );
+}
+
+/** Every fork record, or those of one family. */
+export async function listForks(rootSessionId?: string): Promise<ForkRecord[]> {
+  return parseReply(
+    z.array(ForkRecordSchema),
+    await callFresh(
+      'forkList',
+      rootSessionId !== undefined ? { rootSessionId } : {},
+    ),
+    'forkList',
+  );
+}
+
+export async function compareForks(
+  p: z.input<typeof ForkComparePayloadSchema>,
+): Promise<ForkCompare | { error: string }> {
+  const payload = checkPayload(ForkComparePayloadSchema, p, 'forkCompare');
+  return parseReply(
+    z.union([ForkCompareSchema, ErrorReplySchema]),
+    await callFresh('forkCompare', payload),
+    'forkCompare',
+  );
+}
+
+export async function diffForks(
+  p: z.input<typeof ForkDiffPayloadSchema>,
+): Promise<ForkDiff | { error: string }> {
+  const payload = checkPayload(ForkDiffPayloadSchema, p, 'forkDiff');
+  return parseReply(
+    z.union([ForkDiffSchema, ErrorReplySchema]),
+    await callFresh('forkDiff', payload),
+    'forkDiff',
+  );
+}
+
+/** Keep one side's files in the main folder; both forks leave their worktrees. */
+export async function keepFork(
+  p: z.input<typeof ForkKeepPayloadSchema>,
+): Promise<ForkKeepResult> {
+  const payload = checkPayload(ForkKeepPayloadSchema, p, 'forkKeep');
+  return parseReply(
+    ForkKeepResultSchema,
+    await callFresh('forkKeep', payload),
+    'forkKeep',
+  );
 }
