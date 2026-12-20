@@ -237,6 +237,25 @@ export function ProjectOnboarding({
   // task's fixture, and the client routes through onProjectOpen so
   // ProjectHome auto-opens the session via sessionStorage.
   const [showEvalPicker, setShowEvalPicker] = useState(false);
+  // The floating Run eval button sits above the ManifestoFooter. The footer
+  // wraps to three lines on a phone (~110px), so a fixed offset put the button
+  // on top of its text; track its real height instead.
+  const footerRef = useRef<HTMLDivElement | null>(null);
+  const [footerHeight, setFooterHeight] = useState(64);
+  const footerVisible = keyboardHeight === 0;
+  useEffect(() => {
+    const el = footerRef.current;
+    if (!footerVisible || !el) return;
+    const measure = () => {
+      setFooterHeight(el.getBoundingClientRect().height);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+    };
+  }, [footerVisible]);
   const [evalSubmitting, setEvalSubmitting] = useState(false);
   const [evalError, setEvalError] = useState<string | null>(null);
   const evalTaskIdRef = useRef<string | null>(null);
@@ -1104,8 +1123,9 @@ export function ProjectOnboarding({
         </div>
       </main>
 
-      {keyboardHeight === 0 && (
+      {footerVisible && (
         <div
+          ref={footerRef}
           className="us-fade-up"
           style={{ animationDelay: '1400ms', animationDuration: '320ms' }}
         >
@@ -1128,10 +1148,13 @@ export function ProjectOnboarding({
         title="Run an eval task interactively (pick → seed → watch → grade)"
         style={{
           position: 'fixed',
-          right: 16,
-          // Sit above the ManifestoFooter (~64px tall) so the gradient
-          // chip doesn't overlap the manifesto strip at the bottom.
-          bottom: 80,
+          right: 'calc(var(--safe-area-inset-right) + 16px)',
+          // Sit 16px above the ManifestoFooter (measured: one line on desktop,
+          // three on a phone) and the home indicator below it, so the
+          // gradient chip never covers the manifesto strip.
+          bottom: `calc(var(--safe-area-inset-bottom) + ${Math.ceil(
+            (footerVisible ? footerHeight : 0) + 16,
+          )}px)`,
           zIndex: 999,
           fontFamily: 'var(--font-label)',
           fontSize: 11,

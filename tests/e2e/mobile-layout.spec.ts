@@ -1,9 +1,50 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { loadDevAuth } from './helpers/auth';
 import { enterStudioShell, openProject } from './helpers/studio';
 
 const auth = loadDevAuth();
 const PHONE = { width: 390, height: 844 };
+
+/**
+ * Elements that stick out past the left or right edge of the viewport.
+ *
+ * `scrollWidth - clientWidth` on the document is not enough: these pages
+ * scroll inside their own container, and the landing page's ScrollView sets
+ * `overflow-x: hidden`, so content wider than the phone is silently CUT OFF
+ * while the document still reports zero overflow. Content inside a deliberate
+ * horizontal scroller (`overflow-x: auto | scroll`, e.g. a code block) is
+ * allowed to extend. Returns a short description of each outermost offender.
+ */
+async function offscreenElements(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const vw = document.documentElement.clientWidth;
+    const out = (r: DOMRect) =>
+      r.width > 0 && (r.right > vw + 1 || r.left < -1);
+    const inHorizontalScroller = (el: Element) => {
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        const ox = getComputedStyle(p).overflowX;
+        if (ox === 'auto' || ox === 'scroll') {
+          // A page-level scroller (as wide as the screen) is not a deliberate
+          // horizontal scroller; only narrower ones are.
+          if (p.getBoundingClientRect().width < vw - 1) return true;
+        }
+      }
+      return false;
+    };
+    return [...document.querySelectorAll('body *')]
+      .filter((el) => {
+        if (!out(el.getBoundingClientRect())) return false;
+        const parent = el.parentElement;
+        if (parent && out(parent.getBoundingClientRect())) return false; // report outermost only
+        return !inHorizontalScroller(el);
+      })
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        const text = (el.textContent ?? '').trim().slice(0, 40);
+        return `<${el.tagName.toLowerCase()}> "${text}" spans ${Math.round(r.left)}..${Math.round(r.right)} (viewport ${vw})`;
+      });
+  });
+}
 
 test.describe('Mobile workspace — nav drawer', () => {
   test.skip(
@@ -114,8 +155,10 @@ test.describe('Mobile workspace — nav drawer', () => {
   }) => {
     await page.setViewportSize(PHONE);
     await enterStudioShell(page, auth!); // lands on the picker (no project opened)
+    // The picker's first action is the "New Project" card; "Create Project →"
+    // now only appears on the form that card opens.
     await expect(
-      page.getByRole('button', { name: /Create Project/ }),
+      page.getByRole('button', { name: /New Project/ }).first(),
     ).toBeVisible();
     const overflow = await page.evaluate(
       () =>
@@ -123,6 +166,23 @@ test.describe('Mobile workspace — nav drawer', () => {
         document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(1);
+    expect(await offscreenElements(page)).toEqual([]);
+
+    // The floating Run eval button clears the manifesto footer, which wraps
+    // to several lines at phone width.
+    const footer = page.locator('footer').last();
+    await expect(footer).toBeVisible();
+    // The footer fades/slides up after a delay; measure it once it has landed.
+    await footer.evaluate((el) =>
+      Promise.all(
+        (el.parentElement ?? el).getAnimations().map((a) => a.finished),
+      ),
+    );
+    const btn = await page.locator('[data-id="run-eval-button"]').boundingBox();
+    const foot = await footer.boundingBox();
+    expect(btn).not.toBeNull();
+    expect(foot).not.toBeNull();
+    expect(btn!.y + btn!.height).toBeLessThanOrEqual(foot!.y);
   });
 
   test('project picker hero clears the top safe-area inset (simulated notch)', async ({
