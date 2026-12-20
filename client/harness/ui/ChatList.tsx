@@ -1,7 +1,7 @@
 // The conversation: user bubbles, assistant markdown, compact tool rows, turn-end rows,
 // streaming text and any pending approvals pinned at the bottom.
 import React from 'react';
-import { FlatList, type FlatListHandle } from 'ugly-app/client';
+import { FlatList, Pressable, type FlatListHandle } from 'ugly-app/client';
 import type {
   ApprovalDecision,
   ChatItem,
@@ -24,8 +24,7 @@ import { shownSubagent } from './subagentModel';
 import { MONO, v } from './theme';
 import { toolTarget, toolVerb } from './toolText';
 import { TurnEndRow } from './TurnEndRow';
-
-const STICK_PX = 80;
+import { useStickToBottom } from './useStickToBottom';
 
 /** Outcome cards for @ai comments. Absent (or without scan) the chat renders as before. */
 export interface ChatAi {
@@ -293,10 +292,9 @@ export function ChatList({
   /** Open a sub-agent card's read-only history. Without it (the phone) cards are not tappable. */
   onOpenSubagent?: (toolUseId: string) => void;
 }): React.ReactElement {
+  const boxRef = React.useRef<HTMLDivElement>(null);
   const listRef = React.useRef<FlatListHandle>(null);
-  const stick = React.useRef(true);
-  const layoutH = React.useRef(0);
-  const sizeRef = React.useRef(0);
+  const { away, pin } = useStickToBottom(boxRef);
   const epoch = snap.items.reduce(
     (n, i) => (i.kind === 'turnEnd' ? n + 1 : n),
     0,
@@ -325,19 +323,6 @@ export function ChatList({
     snap.state !== 'error' &&
     snap.queued.length === 0;
 
-  // Stable callbacks: FlatList re-subscribes (and re-fires the size callback) when they change.
-  const onLayout = React.useCallback((l: { height: number }) => {
-    layoutH.current = l.height;
-  }, []);
-  const onScroll = React.useCallback((offset: number) => {
-    stick.current = offset + layoutH.current >= sizeRef.current - STICK_PX;
-  }, []);
-  const onContentSizeChange = React.useCallback((size: number) => {
-    sizeRef.current = size;
-    // Follow new content only while the reader is at the bottom.
-    if (stick.current) listRef.current?.scrollTo(size);
-  }, []);
-
   // Sending a message always jumps to the bottom.
   const lastUserId = [...snap.items]
     .reverse()
@@ -346,9 +331,8 @@ export function ChatList({
   React.useEffect(() => {
     if (lastUserId === seenUser.current) return;
     seenUser.current = lastUserId;
-    stick.current = true;
-    listRef.current?.scrollTo(sizeRef.current);
-  }, [lastUserId]);
+    pin();
+  }, [lastUserId, pin]);
 
   const bottom = (
     <div
@@ -401,45 +385,76 @@ export function ChatList({
   );
 
   return (
-    <FlatList
-      data-id="chat-list"
-      listRef={listRef}
-      data={snap.items}
-      keyExtractor={(it) => it.id}
-      bottom={bottom}
-      onLayout={onLayout}
-      onScroll={onScroll}
-      onContentSizeChange={onContentSizeChange}
-      renderItem={({ item }) => (
-        <div style={{ paddingTop: 22 }}>
-          {ai &&
-            (plan?.before.get(item.id) ?? []).map((r) => (
-              <div key={r.userItemId} style={{ marginBottom: 22 }}>
-                <FallbackList round={r} ai={ai} cwd={snap.cwd} />
-              </div>
-            ))}
-          <ItemRow
-            ai={ai}
-            plan={plan}
-            item={
-              item.kind === 'subagent' ? shownSubagent(item, snap.state) : item
-            }
-            cwd={snap.cwd}
-            inFlight={item.turn === runningTurn}
-            epoch={epoch}
-            canUndo={canUndo}
-            {...(onReview ? { onReview } : {})}
-            {...(onUndo ? { onUndo } : {})}
-            {...(onOpenSubagent ? { onOpenSubagent } : {})}
-          />
-          {ai &&
-            (plan?.after.get(item.id) ?? []).map((r) => (
-              <div key={r.userItemId} style={{ marginTop: 22 }}>
-                <FallbackList round={r} ai={ai} cwd={snap.cwd} />
-              </div>
-            ))}
-        </div>
+    <div
+      ref={boxRef}
+      style={{ position: 'relative', height: '100%', width: '100%' }}
+    >
+      <FlatList
+        data-id="chat-list"
+        listRef={listRef}
+        data={snap.items}
+        keyExtractor={(it) => it.id}
+        bottom={bottom}
+        renderItem={({ item }) => (
+          <div style={{ paddingTop: 22 }}>
+            {ai &&
+              (plan?.before.get(item.id) ?? []).map((r) => (
+                <div key={r.userItemId} style={{ marginBottom: 22 }}>
+                  <FallbackList round={r} ai={ai} cwd={snap.cwd} />
+                </div>
+              ))}
+            <ItemRow
+              ai={ai}
+              plan={plan}
+              item={
+                item.kind === 'subagent'
+                  ? shownSubagent(item, snap.state)
+                  : item
+              }
+              cwd={snap.cwd}
+              inFlight={item.turn === runningTurn}
+              epoch={epoch}
+              canUndo={canUndo}
+              {...(onReview ? { onReview } : {})}
+              {...(onUndo ? { onUndo } : {})}
+              {...(onOpenSubagent ? { onOpenSubagent } : {})}
+            />
+            {ai &&
+              (plan?.after.get(item.id) ?? []).map((r) => (
+                <div key={r.userItemId} style={{ marginTop: 22 }}>
+                  <FallbackList round={r} ai={ai} cwd={snap.cwd} />
+                </div>
+              ))}
+          </div>
+        )}
+      />
+      {away && (
+        <Pressable
+          data-id="chat-jump-latest"
+          aria-label="Jump to latest message"
+          onPress={pin}
+          style={{
+            position: 'absolute',
+            left: '50%',
+            bottom: 12,
+            transform: 'translateX(-50%)',
+            height: 32,
+            padding: '0 14px',
+            borderRadius: 16,
+            background: v('surface'),
+            color: v('text'),
+            boxShadow: 'var(--h-shadow)',
+            border: `1px solid ${v('line')}`,
+            fontSize: 13,
+            fontWeight: 500,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+          }}
+        >
+          <span aria-hidden="true">↓</span> Jump to latest
+        </Pressable>
       )}
-    />
+    </div>
   );
 }

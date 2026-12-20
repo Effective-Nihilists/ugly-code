@@ -1235,3 +1235,97 @@ test('assistant text renders as markdown with file links, user text in a bubble,
   );
   expect(errors).toEqual([]);
 });
+
+test('the chat follows new and streaming messages at the bottom, and offers a jump when scrolled up', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  const list = page.locator('[data-id="chat-list"]');
+  await expect(page.locator('[data-id="assistant-a3"]')).toBeVisible();
+  const gap = (): Promise<number> =>
+    list.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  const para = (n: number): string =>
+    Array.from({ length: n }, (_, i) => `Line ${i + 1} of the reply.`).join(
+      '\n\n',
+    );
+
+  // History taller than the view, then the reader is at the bottom.
+  await emitFromPage(page, [
+    { type: 'pending', pending: [] },
+    { type: 'state', state: 'running' },
+    {
+      type: 'items',
+      items: Array.from({ length: 12 }, (_, i) => ({
+        kind: 'assistant',
+        id: `h${i}`,
+        turn: 2,
+        text: para(4),
+      })),
+    },
+  ]);
+  await expect.poll(gap).toBeLessThan(4);
+
+  // A reply streams in fast, many updates per frame: the view stays pinned.
+  for (let i = 1; i <= 40; i++) {
+    await emitFromPage(page, [{ type: 'streaming', text: para(i) }]);
+  }
+  await expect(page.locator('[data-id="streaming-text"]')).toContainText(
+    'Line 40 of the reply.',
+  );
+  await expect.poll(gap).toBeLessThan(4);
+  await expect(page.locator('[data-id="chat-jump-latest"]')).toHaveCount(0);
+
+  // The view gets shorter (window resized, composer grew): still pinned, though nothing
+  // inside the list changed.
+  await page.setViewportSize({ width: 1280, height: 560 });
+  await expect.poll(gap).toBeLessThan(4);
+  // Content that grows without a DOM change (an image loading, a font swap) is followed too.
+  await page.evaluate(() => {
+    const s = document.querySelector('[data-id="streaming-text"]');
+    const img = document.createElement('img');
+    img.src =
+      'data:image/svg+xml,' +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"></svg>',
+      );
+    s?.appendChild(img);
+  });
+  await expect.poll(gap).toBeLessThan(4);
+
+  // New messages arrive whole: still pinned.
+  await emitFromPage(page, [
+    { type: 'streaming', text: '' },
+    {
+      type: 'items',
+      items: [{ kind: 'assistant', id: 'n1', turn: 2, text: para(30) }],
+    },
+  ]);
+  await expect(page.locator('[data-id="assistant-n1"]')).toBeVisible();
+  await expect.poll(gap).toBeLessThan(4);
+
+  // The reader scrolls up: new content does not pull them down.
+  await list.hover();
+  await page.mouse.wheel(0, -1500);
+  await expect.poll(gap).toBeGreaterThan(400);
+  const reading = await list.evaluate((el) => el.scrollTop);
+  await emitFromPage(page, [
+    {
+      type: 'items',
+      items: [{ kind: 'assistant', id: 'n2', turn: 2, text: para(10) }],
+    },
+  ]);
+  await expect(page.locator('[data-id="assistant-n2"]')).toBeAttached();
+  await page.waitForTimeout(300);
+  expect(await list.evaluate((el) => el.scrollTop)).toBe(reading);
+
+  // A small control jumps back to the latest and the view follows again.
+  const jump = page.locator('[data-id="chat-jump-latest"]');
+  await expect(jump).toBeVisible();
+  await jump.click();
+  await expect.poll(gap).toBeLessThan(4);
+  await expect(jump).toHaveCount(0);
+  await emitFromPage(page, [{ type: 'streaming', text: para(20) }]);
+  await expect.poll(gap).toBeLessThan(4);
+});
