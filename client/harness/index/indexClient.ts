@@ -5,12 +5,14 @@ import { z } from 'zod';
 import { buildId } from '../../../shared/Build';
 import {
   AiReadFileResultSchema,
+  AiScanSchema,
   AiWriteResultSchema,
   type AiEditRequest,
   type AiInsertRequest,
   type AiNoteRequest,
   type AiReadFileRequest,
   type AiRemoveRequest,
+  type AiScanRequest,
 } from '../../../shared/harness/aiCommentSchemas';
 import { PROD_ORIGIN } from '../../../shared/harness/remote';
 import {
@@ -397,4 +399,8 @@ export async function readFileViaTask(r: AiReadFileRequest) {
     await callFresh('aiReadFile', r),
     'aiReadFile',
   );
+}
+
+export async function scanAiCommentsViaTask(r: AiScanRequest) {
+  return parseReply(AiScanSchema, await callFresh('aiScan', r), 'aiScan');
 }

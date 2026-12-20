@@ -42,11 +42,13 @@ import {
   nodeWriteFs,
 } from './aiCommentWrite';
 import { createInsertedRecord } from './aiInserted';
+import { scanAiComments } from './aiCommentScan';
 import {
   AiEditRequestSchema,
   AiInsertRequestSchema,
   AiNoteRequestSchema,
   AiReadFileRequestSchema,
+  AiScanRequestSchema,
   AiRemoveRequestSchema,
 } from '../../../shared/harness/aiCommentSchemas';
 import {
@@ -254,6 +256,18 @@ defineTask({
       if (!r.success) return { ok: false, error: 'Invalid aiNote request' };
       insertedRecord.note(r.data.path, r.data.body, Date.now());
       return { ok: true };
+    },
+    aiScan: async (p: unknown) => {
+      const r = AiScanRequestSchema.safeParse(p);
+      if (!r.success)
+        return {
+          comments: [],
+          truncated: false,
+          timedOut: false,
+          scannedAt: Date.now(),
+          errors: ['Invalid aiScan request'],
+        };
+      return scanAiComments(r.data, insertedRecord);
     },
     aiReadFile: async (p: unknown) => {
       const r = AiReadFileRequestSchema.safeParse(p);

@@ -97,3 +97,87 @@ export const AiReadFileResultSchema = z.union([
   z.object({ ok: z.literal(false), error: z.string() }),
 ]);
 export type AiReadFileResult = z.infer<typeof AiReadFileResultSchema>;
+
+// ---- The scan: every open @ai comment in the session's repos, with who wrote it ----
+
+export const AiScanRequestSchema = z.object({
+  cwd: Abs,
+  sessionId: z.string().min(1),
+  /** Files the session wrote through tool calls; decides "by the agent" only where there are no turn snapshots. */
+  agentPaths: z.array(z.string()).max(5000),
+});
+export type AiScanRequest = z.infer<typeof AiScanRequestSchema>;
+
+/** `at` is the commit's author time in milliseconds. */
+export const AiOriginSchema = z.union([
+  z.object({ kind: z.literal('uncommitted') }),
+  z.object({
+    kind: z.literal('committed'),
+    author: z.string(),
+    at: z.number(),
+    mine: z.boolean(),
+  }),
+]);
+export type AiOrigin = z.infer<typeof AiOriginSchema>;
+
+export const AiCommentSchema = z.object({
+  absPath: z.string(),
+  repo: z.string(),
+  relPath: z.string(),
+  line: z.number().int(),
+  endLine: z.number().int(),
+  opener: z.enum(AI_OPENERS),
+  body: z.string(),
+  rawLines: z.array(z.string()),
+  origin: AiOriginSchema,
+  byAgent: z.boolean(),
+  insertedHere: z.boolean(),
+  inSessionChange: z.boolean(),
+});
+export type AiComment = z.infer<typeof AiCommentSchema>;
+
+export const AiScanSchema = z.object({
+  comments: z.array(AiCommentSchema),
+  truncated: z.boolean(),
+  timedOut: z.boolean(),
+  scannedAt: z.number(),
+  errors: z.array(z.string()),
+});
+export type AiScan = z.infer<typeof AiScanSchema>;
+
+/** Starts ticked in the send sheet: ugly-code inserted it, or it is the user's and not the agent's. */
+export function defaultTicked(c: AiComment): boolean {
+  return (
+    c.insertedHere ||
+    ((c.origin.kind === 'uncommitted' || c.origin.mine) && !c.byAgent)
+  );
+}
+
+function plural(n: number, unit: string): string {
+  return `${n} ${unit}${n === 1 ? '' : 's'} ago`;
+}
+
+function ageLabel(at: number, now: number): string {
+  const s = Math.max(0, Math.floor((now - at) / 1000));
+  if (s < 60) return 'just now';
+  const min = Math.floor(s / 60);
+  if (min < 60) return plural(min, 'minute');
+  const h = Math.floor(min / 60);
+  if (h < 24) return plural(h, 'hour');
+  const d = Math.floor(h / 24);
+  if (d < 30) return plural(d, 'day');
+  if (d < 365) return plural(Math.floor(d / 30), 'month');
+  return plural(Math.floor(d / 365), 'year');
+}
+
+/** The muted origin line under a comment in the tray and the send sheet. */
+export function originLabel(c: AiComment, now: number): string {
+  if (c.insertedHere || (c.origin.kind === 'uncommitted' && !c.byAgent))
+    return 'yours, not committed';
+  if (c.byAgent) return 'Added by the agent';
+  if (c.origin.kind === 'uncommitted') return 'yours, not committed';
+  const age = ageLabel(c.origin.at, now);
+  return c.origin.mine
+    ? `committed by you, ${age}`
+    : `committed by ${c.origin.author}, ${age}`;
+}
