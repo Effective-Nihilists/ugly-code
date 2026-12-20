@@ -309,8 +309,7 @@ export async function renderImage(
     progress('Saving the picture', 0.9);
     // A turn Claude started by itself is snapshotted before any of its files change.
     await ctx.beforeWrite(signal);
-    if (stopped())
-      return charged('the turn was stopped before it was saved');
+    if (stopped()) return charged('the turn was stopped before it was saved');
     let path: string | undefined;
     // A name taken between the check and the write (a parallel call) moves to the next suffix.
     for (
