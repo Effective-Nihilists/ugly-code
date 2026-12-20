@@ -25,9 +25,12 @@ const GOOD = JSON.stringify([
   { n: 3, status: 'needs_you', reply: 'Which name?' },
 ]);
 
-function snap(items: ChatItem[]): ProxySnapshot {
+function snap(
+  items: ChatItem[],
+  state: ProxySnapshot['state'] = 'idle',
+): ProxySnapshot {
   return {
-    state: 'idle',
+    state,
     items,
     streamingText: '',
     pending: [],
@@ -74,10 +77,14 @@ const reply = (text: string): ChatItem => ({
   text,
 });
 
-const html = (items: ChatItem[], scan: AiScan | null = scanOf()): string =>
+const html = (
+  items: ChatItem[],
+  scan: AiScan | null = scanOf(),
+  state: ProxySnapshot['state'] = 'idle',
+): string =>
   renderToStaticMarkup(
     <ChatList
-      snap={snap(items)}
+      snap={snap(items, state)}
       onAnswer={async () => ({ ok: true })}
       ai={{ scan }}
     />,
@@ -134,10 +141,22 @@ describe('ai outcome cards', () => {
     const out = html([user, reply(block('{nope')), turnEnd]);
     expect(out).toContain('The reply had no summary block; read it above');
     expect(out).toContain('data-id="ai-outcome-1"');
+    expect(out).toContain('{nope');
+  });
+
+  it('an idle session with no turn row resolves its last round', () => {
+    const out = html([user, reply('All done.')]);
+    expect(out).toContain('The reply had no summary block; read it above');
+    expect(out).toContain('data-id="ai-outcome-1"');
+  });
+
+  it('a running session with no turn row shows nothing yet', () => {
+    const out = html([user, reply('All done.')], scanOf(), 'running');
+    expect(out).not.toContain('ai-outcome');
   });
 
   it('a waiting round shows no fallback yet', () => {
-    const out = html([user, reply('Working on it.')]);
+    const out = html([user, reply('Working on it.')], scanOf(), 'running');
     expect(out).not.toContain('ai-outcome');
     expect(out).not.toContain('no summary block');
   });
@@ -156,6 +175,13 @@ describe('ai outcome cards', () => {
     const pills = out.match(/<span data-id="ai-outcome-pill-\d"[^>]*>/g) ?? [];
     expect(pills).toHaveLength(3);
     for (const p of pills) expect(p).not.toMatch(/amber|warn|#f[0-9a-f]{5}/i);
+    const needs = pills[2] ?? '';
+    expect(needs).toContain('color:var(--h-accent)');
+    expect(needs).toContain('background:var(--h-accentSoft)');
+    for (const p of pills.slice(0, 2)) {
+      expect(p).not.toContain('var(--h-accent');
+      expect(p).toContain('color:var(--h-muted)');
+    }
   });
 
   it('turn row shows 2 done, 1 needs you', () => {

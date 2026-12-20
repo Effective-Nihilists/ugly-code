@@ -49,7 +49,10 @@ function push(m: Map<string, AiRound[]>, k: string, r: AiRound): void {
   m.set(k, [...(m.get(k) ?? []), r]);
 }
 
-function planRounds(items: ChatItem[]): RoundPlan {
+/** `settled`: the session is idle with nothing queued, so the last turn can gain no more text
+ *  (a reopened session has no turn row to say so). */
+function planRounds(items: ChatItem[], settled: boolean): RoundPlan {
+  const lastTurn = items.reduce((n, i) => Math.max(n, i.turn), 0);
   const plan: RoundPlan = {
     byUser: new Map(),
     byReply: new Map(),
@@ -70,7 +73,14 @@ function planRounds(items: ChatItem[]): RoundPlan {
           [plan.summary.get(end.id), text].filter(Boolean).join(', '),
         );
     }
-    if ((r.result === 'no-block' || r.result === 'bad-json') && r.ended) {
+    const done =
+      r.ended || (settled && r.result === 'waiting' && r.turn === lastTurn);
+    if (
+      (r.result === 'no-block' ||
+        r.result === 'bad-json' ||
+        r.result === 'waiting') &&
+      done
+    ) {
       if (end) push(plan.before, end.id, r);
       else {
         const last = [...items].reverse().find((i) => i.turn === r.turn);
@@ -292,9 +302,12 @@ export function ChatList({
     0,
   );
   const hasAi = ai !== undefined;
+  const settled =
+    (snap.state === 'idle' || snap.state === 'error') &&
+    snap.queued.length === 0;
   const plan = React.useMemo(
-    () => (hasAi ? planRounds(snap.items) : undefined),
-    [hasAi, snap.items],
+    () => (hasAi ? planRounds(snap.items, settled) : undefined),
+    [hasAi, snap.items, settled],
   );
   const lastTurn = snap.items.reduce((n, i) => Math.max(n, i.turn), 0);
   const lastTurnEnded = snap.items.some(
