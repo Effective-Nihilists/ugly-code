@@ -1454,6 +1454,22 @@ describe('SessionProxy choices', () => {
     expect(h.proxy.attach().pending).toHaveLength(0);
   });
 
+  it('start options use the claude_code preset with ASSET_PROMPT appended', async () => {
+    const { ASSET_PROMPT } = await import('../../../shared/harness/assets');
+    const { assetQueryOptions } =
+      await import('../../../client/harness/assetTools/queryOptions');
+    const h = harness();
+    h.deps.queryOptions = () =>
+      assetQueryOptions({ mcpServers: {}, allowedTools: [] });
+    await h.proxy.start();
+    expect(h.options().systemPrompt).toEqual({
+      type: 'preset',
+      preset: 'claude_code',
+      append: ASSET_PROMPT,
+    });
+    expect(ASSET_PROMPT).not.toContain('\u2014');
+  });
+
   it('queryOptions are merged into the start options', async () => {
     const h = harness();
     h.deps.queryOptions = () => ({

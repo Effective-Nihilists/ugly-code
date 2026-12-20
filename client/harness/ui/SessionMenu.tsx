@@ -2,10 +2,12 @@
 // "Restore what Undo replaced" (each undo saves the files it replaced first).
 import React from 'react';
 import { Button, Modal } from 'ugly-app/client';
+import { useRouter } from '../../router';
 import type { RecoveryPoint } from '../../../shared/harness/types';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import { PhoneAccessMenuItem } from '../remote/PhoneAccessRow';
 import type { TerminalResult } from './openInTerminal';
+import { WhatWeAddPopup } from './WhatWeAddPopup';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
 export const MODELS: { id: string; label: string }[] = [
@@ -34,6 +36,7 @@ export function SessionMenu({
   onRestored: (paths: string[]) => void;
 }): React.ReactElement {
   const mode = useHarnessMode();
+  const router = useRouter();
   const [note, setNote] = React.useState<string | null>(null);
   const [fallback, setFallback] = React.useState<string | null>(null);
   const [confirming, setConfirming] = React.useState(false);
@@ -215,6 +218,23 @@ export function SessionMenu({
             Stop session
           </Button>
         )}
+        <Button
+          data-id="menu-what-we-add"
+          variant="ghost"
+          onClick={() => {
+            onClose();
+            const pop = router.openPopup(
+              <WhatWeAddPopup
+                onClose={() => {
+                  pop.hide();
+                }}
+              />,
+              { mode: 'transient' },
+            );
+          }}
+        >
+          What ugly-code adds to Claude
+        </Button>
         <PhoneAccessMenuItem />
         {recoveries !== null && recoveries.length > 0 && (
           <div

@@ -19,3 +19,53 @@ export function isAutoAllowedAssetTool(toolName: string): boolean {
   if (!toolName.startsWith(ASSET_TOOL_PREFIX)) return false;
   return !ASKING_TOOLS.has(toolName.slice(ASSET_TOOL_PREFIX.length));
 }
+
+/** Bumped whenever ASSET_PROMPT changes, so the popup can say which text a session got. */
+export const ASSET_PROMPT_VERSION = 1;
+
+/** Appended to Claude Code's own system prompt (the claude_code preset) in every session. */
+export const ASSET_PROMPT = [
+  'Images, 3D models, sound effects and music for this project come from the ugly_assets tools. Do not draw them by hand in SVG, canvas or CSS; hand-made vector work is only for icons and simple UI shapes.',
+  'Check the price with quote_asset before large jobs (3D models, long music).',
+  "Save assets under the project's existing asset folder and name files by their content.",
+  'If a tool refuses (no budget, cap reached, provider error), tell the user instead of faking the asset.',
+].join('\n');
+
+/** The tools listed in "What ugly-code adds to Claude". */
+export const ASSET_TOOL_LIST: {
+  name: string;
+  line: string;
+  cost: 'paid' | 'free';
+  asksFirst?: boolean;
+}[] = [
+  {
+    name: 'generate_image',
+    line: 'Make a picture, optionally with references or a transparent background',
+    cost: 'paid',
+  },
+  { name: 'edit_image', line: 'Change an existing picture', cost: 'paid' },
+  {
+    name: 'generate_3d_model',
+    line: 'Make a 3D model from text or a picture',
+    cost: 'paid',
+  },
+  { name: 'generate_sound', line: 'Make a sound effect', cost: 'paid' },
+  { name: 'generate_music', line: 'Make a music track', cost: 'paid' },
+  { name: 'quote_asset', line: 'Ask what an asset would cost', cost: 'free' },
+  {
+    name: 'convert_media',
+    line: 'Convert pictures, audio and video between formats',
+    cost: 'free',
+  },
+  {
+    name: 'inspect_media',
+    line: 'Read size, duration and format of a media file',
+    cost: 'free',
+  },
+  {
+    name: 'blender_run',
+    line: 'Run a Blender script on a model',
+    cost: 'free',
+    asksFirst: true,
+  },
+];

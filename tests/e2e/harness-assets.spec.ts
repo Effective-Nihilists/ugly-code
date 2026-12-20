@@ -177,6 +177,7 @@ async function install(
             if (payload.method === 'attach') return Promise.resolve(snap);
             if (payload.method === 'ping') return Promise.resolve({ ok: true });
             if (payload.method === 'answer') return Promise.resolve({ ok });
+            if (payload.method === 'recoveries') return Promise.resolve([]);
           }
           if (channel === 'task.call' && payload.id === 'harness-index') {
             if (payload.method === 'list')
@@ -195,6 +196,18 @@ async function install(
               return Promise.resolve({ ids: [] });
             if (payload.method === 'listSeen' || payload.method === 'markSeen')
               return Promise.resolve({ since: Date.now(), seen: {} });
+            if (payload.method === 'computer')
+              return Promise.resolve({
+                id: 'e2e-mac-abcd2345',
+                name: 'E2E Mac',
+              });
+            if (payload.method === 'remoteStatus')
+              return Promise.resolve({
+                enabled: true,
+                connected: true,
+                registered: true,
+                watching: 0,
+              });
             if (payload.method === 'repos')
               return Promise.resolve({ kind: 'single', root: cwd });
             if (payload.method === 'changedSince')
@@ -364,4 +377,40 @@ test('generated tag in the assets rail', async ({ page }) => {
   await expect(rail).toContainText('generated');
   await expect(rail).toContainText('new');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/rail.png` });
+});
+
+test('menu item opens the popup with the prompt text', async ({ page }) => {
+  const errors = errorsOf(page);
+  await install(page, SPENT_SNAPSHOT);
+  await page.goto(url);
+  await page.locator('[data-id="session-menu-open"]').click();
+  await page.locator('[data-id="menu-what-we-add"]').click();
+  const pop = page.locator('[data-id="what-we-add-popup"]');
+  await expect(pop).toBeVisible();
+  await expect(pop.locator('[data-id="what-we-add-prompt"]')).toContainText(
+    'Images, 3D models, sound effects and music for this project come from the ugly_assets tools.',
+  );
+  await expect(pop.locator('[data-id="what-we-add-prompt"]')).toContainText(
+    'tell the user instead of faking the asset.',
+  );
+  await expect(pop.locator('[data-id="what-we-add-version"]')).toContainText(
+    '1',
+  );
+  await expect(
+    pop.locator('[data-id="what-we-add-tool-generate_image"]'),
+  ).toContainText('paid');
+  await expect(
+    pop.locator('[data-id="what-we-add-tool-quote_asset"]'),
+  ).toContainText('free');
+  await expect(
+    pop.locator('[data-id="what-we-add-tool-blender_run"]'),
+  ).toContainText('asks first');
+  await expect(page.locator('[data-id="session-menu"]')).toHaveCount(0);
+  await page.waitForTimeout(500);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/what-we-add-light.png` });
+  await page.evaluate(() => {
+    document.documentElement.setAttribute('data-theme', 'dark');
+  });
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/what-we-add-dark.png` });
+  expect(errors).toEqual([]);
 });

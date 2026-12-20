@@ -16,6 +16,7 @@ import {
 } from '../../../shared/harness/assets';
 import { nodeAssetFs } from '../assetTools/nodeFs';
 import { AssetBudget } from '../assetTools/budget';
+import { assetQueryOptions } from '../assetTools/queryOptions';
 import { createAssetServer } from '../assetTools/server';
 import { nodeMediaRunner } from '../assetTools/mediaBin';
 import type { AppLink } from '../assetTools/outcome';
@@ -135,10 +136,11 @@ async function wireAssetTools(): Promise<void> {
   });
   // Allowed by rule so no permission mode prompts or denies them (blender_run, which
   // runs code, is not auto-allowed and still asks). The snapshot wait lives in beforeWrite.
-  deps.queryOptions = () => ({
-    mcpServers: { [ASSET_SERVER]: server },
-    allowedTools: allowedTools.filter(isAutoAllowedAssetTool),
-  });
+  deps.queryOptions = () =>
+    assetQueryOptions({
+      mcpServers: { [ASSET_SERVER]: server },
+      allowedTools: allowedTools.filter(isAutoAllowedAssetTool),
+    });
 }
 
 // Calls made before start finishes wait for it; a failed start rejects every call.
