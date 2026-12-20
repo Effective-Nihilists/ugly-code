@@ -9,13 +9,7 @@ import type {
   FoundRepo,
 } from '../../../shared/harness/folderSchemas';
 import { detectClaudeCli } from '../../studio/agent/claudeCliDetect';
-import {
-  findRepos,
-  listDir,
-  pickerStart,
-  setLastFolder,
-  type FolderListing,
-} from '../index/folderClient';
+import type { FolderListing } from '../index/folderClient';
 import {
   crumbs,
   expandTyped,
@@ -23,6 +17,7 @@ import {
   parentPath,
   tildify,
 } from './folderPickerModel';
+import { localFolderSource, type FolderSource } from './sources';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
 export interface NewSessionPopupProps {
@@ -30,6 +25,8 @@ export interface NewSessionPopupProps {
   root: string | null;
   onStart: (cwd: string) => void;
   onClose: () => void;
+  /** Where folders come from; defaults to this computer. */
+  folders?: FolderSource;
 }
 
 const REFRESH_POLL_MS = 2500;
@@ -139,6 +136,7 @@ export function NewSessionPopup({
   root,
   onStart,
   onClose,
+  folders = localFolderSource,
 }: NewSessionPopupProps): React.ReactElement {
   const mode = useHarnessMode();
   const [claude, setClaude] = React.useState<string | null | undefined>(
@@ -173,7 +171,7 @@ export function NewSessionPopup({
   const go = React.useCallback(
     async (path: string, homeDir: string): Promise<boolean> => {
       try {
-        const listing = await listDir(path);
+        const listing = await folders.listDir(path);
         if (!alive.current) return true;
         setDir(listing);
         setDirError(null);
@@ -185,14 +183,14 @@ export function NewSessionPopup({
         return false;
       }
     },
-    [],
+    [folders],
   );
 
   // Open at the last folder used, falling back to home.
   React.useEffect(() => {
     void (async () => {
       try {
-        const s = await pickerStart();
+        const s = await folders.pickerStart();
         if (!alive.current) return;
         setHome(s.home);
         if (!(await go(s.start, s.home)) && s.start !== s.home)
@@ -210,7 +208,7 @@ export function NewSessionPopup({
     let polls = 0;
     const load = async (): Promise<void> => {
       try {
-        const r = await findRepos();
+        const r = await folders.findRepos();
         if (!alive.current) return;
         setRepos(r);
         setReposError(null);
@@ -228,7 +226,7 @@ export function NewSessionPopup({
     return () => {
       clearTimeout(timer);
     };
-  }, []);
+  }, [folders]);
 
   const shown = React.useMemo(
     () => filterRepos(repos?.repos ?? [], query, home),
@@ -238,7 +236,7 @@ export function NewSessionPopup({
 
   const start = (): void => {
     if (chosen === null) return;
-    void setLastFolder(chosen).catch((e: unknown) => {
+    void folders.setLastFolder(chosen).catch((e: unknown) => {
       console.warn('new session: could not remember the folder', e);
     });
     onStart(chosen);

@@ -15,19 +15,14 @@ import { useRouter } from '../../router';
 import type { AiScan } from '../../../shared/harness/aiCommentSchemas';
 import type { AiOpener } from '../../../shared/harness/aiComments';
 import { loadEditableFile } from '../native/editableFile';
-import { commitFiles } from '../../studio/panels/gitCommit';
 import type { CommitInfo } from '../git/commitLog';
 import type { DiffScope } from '../git/turnSnapshots';
-import {
-  listRecentCommits,
-  listSessionTurns,
-  readScopeDiff,
-} from '../index/indexClient';
 import { AiCommentInput } from './AiCommentInput';
 import type { AiCommentsApi } from './aiCommentsApi';
 import { selectionPrompt } from './askAboutSelection';
 import { aiCountFor, anchorInWorking } from './changesAnchor';
 import { parseUnifiedDiff, type DiffFile } from './diffModel';
+import { localChangesSource, type ChangesSource } from './sources';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
 export const ASK_COMMIT_TEXT = 'Commit these changes with a clear message.';
@@ -654,12 +649,14 @@ function FileBlock({
 }
 
 function CommitModal({
+  source,
   paths,
   cwd,
   aiCount,
   onClose,
   onDone,
 }: {
+  source: ChangesSource;
   paths: string[];
   cwd: string;
   /** Open @ai comments in the files being committed. */
@@ -728,7 +725,7 @@ function CommitModal({
             onClick={() => {
               setBusy(true);
               setError(null);
-              void commitFiles(cwd, paths, msg, { exact: true }).then((r) => {
+              void source.commit(cwd, paths, msg).then((r) => {
                 setBusy(false);
                 if (r.ok) onDone();
                 else setError(r.out);
@@ -744,7 +741,7 @@ function CommitModal({
 }
 
 function RepoChanges({
-  sessionId,
+  source,
   cwd,
   scopeTurn,
   running,
@@ -755,7 +752,7 @@ function RepoChanges({
   ai,
   onPrefill,
 }: {
-  sessionId: string;
+  source: ChangesSource;
   /** The repo (or the session cwd inside it) the diffs and commits run in. */
   cwd: string;
   /** The repo's top folder; diff paths are relative to it. */
@@ -794,7 +791,8 @@ function RepoChanges({
       setPill((p) => p ?? 'uncommitted');
       return;
     }
-    listSessionTurns(cwd, sessionId)
+    source
+      .turns(cwd)
       .then((t) => {
         if (!alive) return;
         setTurns(t);
@@ -810,7 +808,7 @@ function RepoChanges({
     return () => {
       alive = false;
     };
-  }, [cwd, sessionId, turnsEnabled]);
+  }, [cwd, source, turnsEnabled]);
 
   const scope =
     turns === null || pill === null
@@ -820,7 +818,8 @@ function RepoChanges({
   React.useEffect(() => {
     if (pill !== 'commit' || commits !== null) return;
     let alive = true;
-    listRecentCommits(cwd)
+    source
+      .commits(cwd)
       .then((c) => {
         if (alive) setCommits(c);
       })
@@ -833,7 +832,7 @@ function RepoChanges({
     return () => {
       alive = false;
     };
-  }, [pill, commits, cwd]);
+  }, [pill, commits, cwd, source]);
 
   const scopeKey = scope === null ? '' : JSON.stringify(scope);
   React.useEffect(() => {
@@ -846,7 +845,8 @@ function RepoChanges({
     setError(null);
     setReviewed(new Set());
     setOpenOverride(new Map());
-    readScopeDiff(cwd, sessionId, scope)
+    source
+      .diff(cwd, scope)
       .then((r) => {
         if (alive) setText(r);
       })
@@ -856,7 +856,7 @@ function RepoChanges({
     return () => {
       alive = false;
     };
-  }, [scopeKey, cwd, sessionId, reload]);
+  }, [scopeKey, cwd, source, reload]);
 
   const files = React.useMemo(
     () => (text?.diff ? parseUnifiedDiff(text.diff) : []),
@@ -876,6 +876,7 @@ function RepoChanges({
   const openCommit = (): void => {
     const popup = router.openPopup(
       <CommitModal
+        source={source}
         paths={commitPaths(files)}
         cwd={cwd}
         aiCount={aiCountFor(commitPaths(files), repoRoot, ai?.scan ?? null)}
@@ -1213,6 +1214,7 @@ export function askCommitText(repo: string | null): string {
 
 export function ChangesView({
   sessionId,
+  source: given,
   cwd,
   repos,
   scopeTurn,
@@ -1222,6 +1224,8 @@ export function ChangesView({
   onPrefill,
 }: {
   sessionId: string;
+  /** Where diffs, turns and commits come from; defaults to this computer. */
+  source?: ChangesSource;
   cwd: string;
   /** The session's @ai comments; absent means no @ai actions. */
   ai?: ChangesAi;
@@ -1236,6 +1240,10 @@ export function ChangesView({
   onAskClaudeToCommit: (text: string) => void;
 }): React.ReactElement {
   const [picked, setPicked] = React.useState<string | null>(null);
+  const source = React.useMemo(
+    () => given ?? localChangesSource(sessionId),
+    [given, sessionId],
+  );
   const wrap = (child: React.ReactNode): React.ReactElement => (
     <div
       data-id="changes-view"
@@ -1264,7 +1272,7 @@ export function ChangesView({
   if (repos.kind === 'single') {
     return (
       <RepoChanges
-        sessionId={sessionId}
+        source={source}
         cwd={cwd}
         repoRoot={repos.root}
         {...(ai !== undefined ? { ai } : {})}
@@ -1355,7 +1363,7 @@ export function ChangesView({
   return (
     <RepoChanges
       key={root}
-      sessionId={sessionId}
+      source={source}
       cwd={root}
       repoRoot={root}
       {...(ai !== undefined ? { ai } : {})}

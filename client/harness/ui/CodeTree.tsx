@@ -4,26 +4,27 @@
 import React from 'react';
 import { Pressable } from 'ugly-app/client';
 import { resolveInside } from '../native/containment';
-import { listTree, type TreeEntry } from '../native/listTree';
-import { nativeCodeFs } from '../native/readCodeFile';
+import type { TreeEntry } from '../native/listTree';
 import { AiCountChip } from './AiCountChip';
+import { localFileSource, type FileSource } from './sources';
 import { MONO, v } from './theme';
 
 type Entry = TreeEntry;
-
-const list = (dir: string): Promise<Entry[]> => listTree(nativeCodeFs, dir);
 
 export function CodeTree({
   root,
   selected,
   onPick,
   aiCounts,
+  files = localFileSource,
 }: {
   root: string;
   selected: string | null;
   onPick: (abs: string) => void;
   /** Open @ai comments per absolute file path. */
   aiCounts?: ReadonlyMap<string, number>;
+  /** Where folder listings come from; defaults to this computer. */
+  files?: FileSource;
 }): React.ReactElement {
   const base = root.replace(/\/+$/, '');
   const [open, setOpen] = React.useState<Record<string, Entry[] | undefined>>(
@@ -37,7 +38,8 @@ export function CodeTree({
     setOpen({});
     setExpanded(new Set());
     setError(null);
-    list(base)
+    files
+      .tree(base)
       .then((ents) => {
         if (alive) setOpen({ [base]: ents });
       })
@@ -47,7 +49,7 @@ export function CodeTree({
     return () => {
       alive = false;
     };
-  }, [base]);
+  }, [base, files]);
 
   const toggle = async (dir: string): Promise<void> => {
     // A folder link that resolves outside the root is refused, not listed.
@@ -62,7 +64,8 @@ export function CodeTree({
       return next;
     });
     if (open[dir] === undefined) {
-      list(dir)
+      files
+        .tree(dir)
         .then((ents) => {
           setOpen((prev) => ({ ...prev, [dir]: ents }));
         })

@@ -15,11 +15,7 @@ import { isInside, type Asset } from '../assets/sessionAssets';
 import { resolveInside } from '../native/containment';
 import { openInStudioTab } from '../native/openInStudio';
 import { shouldApplyReload } from '../native/reloadDecision';
-import {
-  nativeCodeFs,
-  readCodeFile,
-  type CodeFileResult,
-} from '../native/readCodeFile';
+import type { CodeFileResult } from '../native/readCodeFile';
 import { LOCKED_NOTE } from '../native/textDecode';
 import { useRouter } from '../../router';
 import { AiCommentInput } from './AiCommentInput';
@@ -30,6 +26,7 @@ import { codeInsertPlan } from './codeInsertPlan';
 import { CodeTree } from './CodeTree';
 import { ConfirmPopup } from './ConfirmPopup';
 import { useOpenFilePopup } from './FileLink';
+import { localFileSource, type FileSource } from './sources';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
 const BAR_H = 46;
@@ -54,8 +51,10 @@ interface Compose {
 
 type Loaded = { kind: 'loading' } | CodeFileResult;
 
-const loadCodeFile = (path: string, cwd: string): Promise<CodeFileResult> =>
-  readCodeFile(nativeCodeFs, path, cwd);
+/** Edit and Save exist only for an editable text file in a view that is not read-only. */
+export function canEditFile(readOnly: boolean, loaded: Loaded): boolean {
+  return !readOnly && loaded.kind === 'text' && loaded.editable;
+}
 
 function relTo(path: string, cwd: string): string {
   const root = cwd.replace(/\/+$/, '');
@@ -84,6 +83,8 @@ export function CodeView({
   onAsk,
   ai,
   openAt,
+  files = localFileSource,
+  readOnly = false,
 }: {
   cwd: string;
   assets: Asset[];
@@ -96,6 +97,10 @@ export function CodeView({
   ai?: CodeViewAi;
   /** Open this file at this line (the @ai tray's "open"); a new `nonce` repeats the request. */
   openAt?: { path: string; line: number; nonce: number };
+  /** Where the tree and file text come from; defaults to this computer. */
+  files?: FileSource;
+  /** Hides Edit and Save; "Ask about selection" stays. */
+  readOnly?: boolean;
 }): React.ReactElement {
   const mode = useHarnessMode();
   const router = useRouter();
@@ -176,7 +181,7 @@ export function CodeView({
           return;
         }
         if (first !== 'apply') return;
-        const r = await loadCodeFile(path, cwd);
+        const r = await files.read(path, cwd);
         // The read took time too: decide again with the state of now.
         const second = shouldApplyReload({
           dirtyNow: hasDirtyRef.current,
@@ -193,7 +198,7 @@ export function CodeView({
         /* file gone or unreadable: leave the buffer alone */
       }
     },
-    [cwd],
+    [cwd, files],
   );
 
   React.useEffect(() => {
@@ -207,13 +212,13 @@ export function CodeView({
     setCompose(null);
     setSaveNote(false);
     pendingNote.current = null;
-    void loadCodeFile(selected, cwd).then((r) => {
+    void files.read(selected, cwd).then((r) => {
       if (alive) setLoaded(r);
     });
     return () => {
       alive = false;
     };
-  }, [selected, cwd]);
+  }, [selected, cwd, files]);
 
   // Resync once when the tab comes back: Claude may have edited the file meanwhile.
   React.useEffect(() => {
@@ -618,6 +623,7 @@ export function CodeView({
             selected={selected}
             onPick={choose}
             aiCounts={aiCounts}
+            files={files}
           />
         )}
       </div>
@@ -690,7 +696,7 @@ export function CodeView({
             </span>
           )}
         </span>
-        {selected !== null && loaded.kind === 'text' && loaded.editable && (
+        {selected !== null && canEditFile(readOnly, loaded) && (
           <div style={{ display: 'flex', gap: 4 }}>
             <Pressable
               data-id="code-mode-read"
@@ -714,7 +720,7 @@ export function CodeView({
             </Pressable>
           </div>
         )}
-        {edit && hasDirty && (
+        {!readOnly && edit && hasDirty && (
           <Button
             data-id="code-save"
             onClick={() => {
@@ -827,7 +833,7 @@ export function CodeView({
             ref={editorRef}
             path={selected}
             value={dirty ?? loaded.text}
-            readOnly={!edit || !loaded.editable}
+            readOnly={readOnly || !edit || !loaded.editable}
             onChange={(next) => {
               setDirty(next);
             }}
