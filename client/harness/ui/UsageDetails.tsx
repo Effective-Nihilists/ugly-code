@@ -9,6 +9,7 @@ import {
   runningLine,
 } from './assetSpendModel';
 import { useOpenFile } from './FileLink';
+import type { ValueStore } from './RunningAgents';
 import { SANS, themeVars, useHarnessMode, v } from './theme';
 import { usageDetailRows } from './usageModel';
 
@@ -19,17 +20,26 @@ const ROW: React.CSSProperties = {
   fontSize: 14,
 };
 
+/** What the popover shows; a store, because the popup renders outside the page's tree. */
+export interface UsageView {
+  usage: UsageInfo;
+  diskBytes?: number;
+}
+
 export function UsageDetails({
-  usage,
+  source,
   cwd,
-  diskBytes,
   onClose,
 }: {
-  usage: UsageInfo;
+  /** Read live, so a job that ends while the popover is open shows its spend. */
+  source: ValueStore<UsageView>;
   cwd: string;
-  diskBytes?: number;
   onClose: () => void;
 }): React.ReactElement {
+  const { usage, diskBytes } = React.useSyncExternalStore(
+    source.subscribe,
+    source.get,
+  );
   const mode = useHarnessMode();
   const open = useOpenFile(cwd);
   const rows = usageDetailRows(usage, diskBytes);

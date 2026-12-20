@@ -18,7 +18,7 @@ import { GlassTabs } from './GlassTabs';
 import { SessionFrameContext } from './sessionFrame';
 import { PanelToggleIcon } from './SessionPanel';
 import { SessionMenu } from './SessionMenu';
-import { UsageDetails } from './UsageDetails';
+import { UsageDetails, type UsageView } from './UsageDetails';
 import { usageBadgeText } from './usageModel';
 import { v } from './theme';
 
@@ -80,13 +80,31 @@ export function SessionHeader({
   const usage = snap ? usageBadgeText(snap.usage, diskBytes) : null;
   const week = snap?.usage.weekPct;
 
+  // The usage popover, like the agents popup, keeps showing live spend after it opens.
+  const usageInfo = snap?.usage;
+  const usageView = React.useMemo<UsageView | null>(
+    () =>
+      usageInfo === undefined
+        ? null
+        : {
+            usage: usageInfo,
+            ...(diskBytes !== undefined ? { diskBytes } : {}),
+          },
+    [usageInfo, diskBytes],
+  );
+  const [usageStore] = React.useState(() =>
+    createValueStore<UsageView>(usageView ?? { usage: {} }),
+  );
+  React.useEffect(() => {
+    if (usageView !== null) usageStore.set(usageView);
+  }, [usageStore, usageView]);
+
   const openUsage = (): void => {
     if (snap === null) return;
     const pop = router.openPopup(
       <UsageDetails
-        usage={snap.usage}
+        source={usageStore}
         cwd={snap.cwd}
-        {...(diskBytes !== undefined ? { diskBytes } : {})}
         onClose={() => {
           pop.hide();
         }}

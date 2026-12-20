@@ -110,6 +110,11 @@ async function install(
         'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
       const calls: { channel: string; payload: unknown }[] = [];
       w['__nativeCalls'] = calls;
+      const subs = new Map<string, ((d: unknown) => void)[]>();
+      w['__emit'] = (e: unknown): void => {
+        for (const cb of subs.get(`task.event:${taskId}`) ?? [])
+          cb({ event: 'proxy', data: e });
+      };
       const started = (): {
         id: string;
         status: string;
@@ -123,7 +128,15 @@ async function install(
       const pending = (snap as { pending: unknown[] }).pending.length;
       w['UglyNative'] = {
         platform: 'desktop',
-        subscribe: () => () => undefined,
+        subscribe: (channel: string, cb: (d: unknown) => void) => {
+          subs.set(channel, [...(subs.get(channel) ?? []), cb]);
+          return () => {
+            subs.set(
+              channel,
+              (subs.get(channel) ?? []).filter((x) => x !== cb),
+            );
+          };
+        },
         invoke: (
           channel: string,
           payload: { id?: string; method?: string; payload?: unknown },
@@ -365,6 +378,76 @@ test('usage badge shows Assets $0.40 of $5 and the popover lists the file', asyn
       ),
     )
     .toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('the usage popover follows the job: running while open, then the settled spend', async ({
+  page,
+}) => {
+  const errors = errorsOf(page);
+  const spent = SPENT_SNAPSHOT.usage.assets;
+  const running = {
+    ...SPENT_SNAPSHOT,
+    usage: {
+      ...SPENT_SNAPSHOT.usage,
+      assets: {
+        ...spent,
+        running: [
+          {
+            id: 'j1',
+            kind: 'music',
+            label: 'assets/loop.mp3',
+            startedAt: Date.now(),
+          },
+        ],
+      },
+    },
+  };
+  await install(page, running);
+  await page.goto(url);
+  const badge = page.locator('[data-id="usage-badge"]');
+  await expect(badge).toContainText('Assets $0.40 of $5');
+  await badge.click();
+  const pop = page.locator('[data-id="usage-details"]');
+  await expect(pop).toContainText('Generating music track');
+
+  // The job ends while the popover is open: it shows the new spend, not the old job.
+  await page.evaluate(
+    ([assets]) => {
+      (window as unknown as { __emit: (e: unknown) => void }).__emit({
+        type: 'usage',
+        usage: { weekPct: 40, contextPct: 20, assets },
+      });
+    },
+    [
+      {
+        ...spent,
+        spentUsd: 0.45,
+        entries: [
+          {
+            id: 'e2',
+            kind: 'music',
+            path: 'assets/loop.mp3',
+            costUsd: 0.05,
+            estimated: false,
+            provider: 'ugly.bot',
+            at: Date.now(),
+            ok: true,
+          },
+          ...spent.entries,
+        ],
+        running: [],
+      },
+    ] as const,
+  );
+  await expect(badge).toContainText('Assets $0.45 of $5');
+  await expect(pop.locator('[data-id="usage-assets-spent"]')).toHaveText(
+    '$0.45',
+  );
+  await expect(pop).not.toContainText('Generating music track');
+  await expect(
+    pop.locator('[data-id="usage-asset-assets/loop.mp3"]'),
+  ).toContainText('Music track · loop.mp3');
   expect(errors).toEqual([]);
 });
 
