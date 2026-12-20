@@ -42,6 +42,7 @@ export const COMMENT_CHANGED =
   'This comment changed in the file; reload and try again.';
 export const NO_COMMENTS =
   'This file cannot hold comments. Ask in chat instead.';
+export const TRAILING = 'Edit it in the file';
 const IGNORED =
   'This file is ignored by git, so comments are not written to it.';
 const TOO_BIG = 'This file is too large to edit.';
@@ -141,7 +142,14 @@ async function commit(
 }
 
 function reasonError(r: Extract<EditResult, { ok: false }>): string {
+  if (r.reason === 'trailing') return TRAILING;
   return r.reason === 'changed' ? COMMENT_CHANGED : FILE_CHANGED;
+}
+
+/** Edit and remove refuse a file (or a spot) that cannot hold comments, like insert does:
+ *  a match there is data, not a comment. */
+function noComments(path: string, text: string, line: number): boolean {
+  return commentStyleFor(path, text.split(/\r?\n/), line) === 'none';
 }
 
 export async function aiInsert(
@@ -182,6 +190,8 @@ export async function aiEdit(
 ): Promise<AiWriteResult> {
   const l = await load(fs, r.cwd, r.path);
   if (!isLoaded(l)) return l;
+  if (noComments(r.path, l.text, r.line))
+    return { ok: false, error: NO_COMMENTS, askInChat: true };
   const t = editAiComment(
     l.text,
     { line: r.line, rawLines: r.rawLines },
@@ -201,6 +211,8 @@ export async function aiRemove(
 ): Promise<AiWriteResult> {
   const l = await load(fs, r.cwd, r.path);
   if (!isLoaded(l)) return l;
+  if (noComments(r.path, l.text, r.line))
+    return { ok: false, error: NO_COMMENTS, askInChat: true };
   const t = removeAiComment(l.text, { line: r.line, rawLines: r.rawLines });
   if (!t.ok) return fail(reasonError(t));
   const err = await commit(fs, l, t.text);

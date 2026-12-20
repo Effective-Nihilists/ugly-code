@@ -22,7 +22,9 @@ import {
   COMMENT_CHANGED,
   FILE_CHANGED,
   MTIME_MOVED,
+  NO_COMMENTS,
   nodeWriteFs,
+  TRAILING,
   type WriteFs,
 } from '../../../client/harness/index/aiCommentWrite';
 import { createInsertedRecord } from '../../../client/harness/index/aiInserted';
@@ -228,6 +230,63 @@ describe('aiEdit and aiRemove', () => {
       line: 2,
     });
     expect(readFileSync(p, 'utf8')).toBe('a();\nb();\n');
+  });
+});
+
+describe('aiEdit and aiRemove refuse what is not a whole comment', () => {
+  it('a trailing match (code before the opener) is left in the file', async () => {
+    const d = mk();
+    const p = join(d, 'a.test.ts');
+    const text =
+      "it('t', () => {\n  expect(findAiComments('x(); // @ai why')).toHaveLength(1);\n});\n";
+    writeFileSync(p, text);
+    const raw = [
+      "  expect(findAiComments('x(); // @ai why')).toHaveLength(1);",
+    ];
+    const at = { cwd: d, path: p, line: 2, rawLines: raw };
+    expect(await aiRemove(fs, at)).toEqual({
+      ok: false,
+      error: TRAILING,
+    });
+    expect(
+      await aiEdit(fs, { ...at, text: 'changed' }, createInsertedRecord()),
+    ).toEqual({ ok: false, error: TRAILING });
+    expect(readFileSync(p, 'utf8')).toBe(text);
+  });
+  it('a file that cannot hold comments offers Ask in chat', async () => {
+    const d = mk();
+    const json = join(d, 'package.json');
+    const jtext = '{\n  "scripts": { "x": "echo hi # @ai later" }\n}\n';
+    writeFileSync(json, jtext);
+    const jat = {
+      cwd: d,
+      path: json,
+      line: 2,
+      rawLines: ['  "scripts": { "x": "echo hi # @ai later" }'],
+    };
+    expect(await aiRemove(fs, jat)).toEqual({
+      ok: false,
+      error: NO_COMMENTS,
+      askInChat: true,
+    });
+    expect(readFileSync(json, 'utf8')).toBe(jtext);
+    const csv = join(d, 'rows.csv');
+    writeFileSync(csv, 'a,b\n# @ai fix this row\n1,2\n');
+    const cat = {
+      cwd: d,
+      path: csv,
+      line: 2,
+      rawLines: ['# @ai fix this row'],
+    };
+    expect(await aiRemove(fs, cat)).toEqual({
+      ok: false,
+      error: NO_COMMENTS,
+      askInChat: true,
+    });
+    expect(
+      await aiEdit(fs, { ...cat, text: 'x' }, createInsertedRecord()),
+    ).toEqual({ ok: false, error: NO_COMMENTS, askInChat: true });
+    expect(readFileSync(csv, 'utf8')).toBe('a,b\n# @ai fix this row\n1,2\n');
   });
 });
 

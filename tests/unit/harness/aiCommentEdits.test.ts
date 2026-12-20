@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   aiBody,
   aiCommentLines,
+  codeBeforeOpener,
   editAiComment,
   insertAiComment,
   removeAiComment,
@@ -50,7 +51,7 @@ describe('aiCommentLines', () => {
   });
   it('--> in typed text cannot close an html comment', () => {
     expect(aiCommentLines(HTML, '', 'a --> b')).toEqual([
-      '<!-- @ai a -- > b -->',
+      '<!-- @ai a - -> b -->',
     ]);
   });
 });
@@ -154,16 +155,39 @@ describe('editAiComment and removeAiComment', () => {
       text: 'x\n    # @ai n1\n    # n2\ny\n',
     });
   });
-  it('edit keeps code before a trailing comment', () => {
-    const r = editAiComment(
-      'f(); // @ai old\n',
-      {
-        line: 1,
-        rawLines: ['f(); // @ai old'],
-      },
-      'new',
-    );
-    expect(r).toMatchObject({ ok: true, text: 'f(); // @ai new\n' });
+  it('edit and remove refuse a trailing comment (code before the opener)', () => {
+    const at1 = { line: 1, rawLines: ['f(); // @ai old'] };
+    expect(editAiComment('f(); // @ai old\n', at1, 'new')).toEqual({
+      ok: false,
+      reason: 'trailing',
+    });
+    expect(removeAiComment('f(); // @ai old\n', at1)).toEqual({
+      ok: false,
+      reason: 'trailing',
+    });
+    expect(codeBeforeOpener('f(); // @ai old')).toBe(true);
+    expect(codeBeforeOpener('  // @ai old')).toBe(false);
+    expect(codeBeforeOpener('  {/* @ai old */}')).toBe(false);
+  });
+  it('a match inside a string is never cut out of the line', () => {
+    // Reproduced: Remove left `expect(findAiComments('x();` behind.
+    const file =
+      "it('trailing', () => {\n  expect(findAiComments('x(); // @ai why')).toHaveLength(1);\n});\n";
+    const m = findAiComments(file)[0];
+    const at = { line: m.line, rawLines: m.rawLines };
+    expect(removeAiComment(file, at)).toEqual({
+      ok: false,
+      reason: 'trailing',
+    });
+    expect(editAiComment(file, at, 'changed')).toEqual({
+      ok: false,
+      reason: 'trailing',
+    });
+    const j = '{\n  "scripts": { "x": "echo hi # @ai later" }\n}\n';
+    const mj = findAiComments(j)[0];
+    expect(
+      removeAiComment(j, { line: mj.line, rawLines: mj.rawLines }),
+    ).toEqual({ ok: false, reason: 'trailing' });
   });
   it('edit and remove refuse when the comment lines changed', () => {
     const bad = { line: 2, rawLines: ['  /* @ai old', '   * other */'] };
@@ -187,14 +211,6 @@ describe('editAiComment and removeAiComment', () => {
       lines: ['a', 'z'],
     });
   });
-  it('remove keeps code before a trailing comment', () => {
-    expect(
-      removeAiComment('f(); // @ai old\ng\n', {
-        line: 1,
-        rawLines: ['f(); // @ai old'],
-      }),
-    ).toMatchObject({ ok: true, text: 'f();\ng\n' });
-  });
   it('crlf is kept on edit and remove', () => {
     const f = 'a\r\n// @ai x\r\nb\r\n';
     const a = { line: 2, rawLines: ['// @ai x'] };
@@ -215,16 +231,28 @@ describe('editAiComment and removeAiComment', () => {
   });
 
   it('keeps code after the closer of a multi-line block', () => {
-    const f = 'foo(); /* @ai a\n * b */ g();\nz\n';
-    const at = { line: 1, rawLines: ['foo(); /* @ai a', ' * b */ g();'] };
+    const f = '/* @ai a\n * b */ g();\nz\n';
+    const at = { line: 1, rawLines: ['/* @ai a', ' * b */ g();'] };
     expect(removeAiComment(f, at)).toMatchObject({
       ok: true,
-      text: 'foo(); g();\nz\n',
+      text: 'g();\nz\n',
     });
     expect(editAiComment(f, at, 'n')).toMatchObject({
       ok: true,
-      text: 'foo(); /* @ai n */ g();\nz\n',
+      text: '/* @ai n */ g();\nz\n',
     });
+    const t = 'foo(); /* @ai a\n * b */ g();\nz\n';
+    const tat = { line: 1, rawLines: ['foo(); /* @ai a', ' * b */ g();'] };
+    expect(removeAiComment(t, tat)).toEqual({ ok: false, reason: 'trailing' });
+  });
+  it('<!-- bodies never contain --', () => {
+    expect(aiCommentLines(HTML, '', 'run it with --force')).toEqual([
+      '<!-- @ai run it with - -force -->',
+    ]);
+    expect(aiCommentLines(HTML, '', 'a---b')).toEqual(['<!-- @ai a- - -b -->']);
+    expect(aiCommentLines(CSS, '', 'run --force')).toEqual([
+      '/* @ai run --force */',
+    ]);
   });
   it('refuses a block whose closer is past the 20 line cap', () => {
     const rows = [

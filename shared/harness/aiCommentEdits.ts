@@ -12,7 +12,7 @@ const QUOTE_MAX = 60;
 
 export type EditResult =
   | { ok: true; text: string; lines: string[] }
-  | { ok: false; reason: 'expect' | 'changed' | 'range' };
+  | { ok: false; reason: 'expect' | 'changed' | 'range' | 'trailing' };
 
 function leadingWhitespace(s: string): string {
   return /^[ \t]*/.exec(s)?.[0] ?? '';
@@ -32,7 +32,13 @@ function bodyLines(body: string): string[] {
   return parts;
 }
 
-function safeForBlock(s: string): string {
+function safeForBlock(s: string, open: string): string {
+  if (open === '<!--') {
+    // XML and SVG forbid `--` anywhere inside a comment, which also covers `-->`.
+    let out = s;
+    while (out.includes('--')) out = out.replace(/--/g, '- -');
+    return out.replace(/\*\//g, '* /');
+  }
   return s.replace(/\*\//g, '* /').replace(/-->/g, '-- >');
 }
 
@@ -50,7 +56,7 @@ export function aiCommentLines(
         : `${indent}${style.open} ${p}`,
     );
   }
-  const safe = parts.map(safeForBlock);
+  const safe = parts.map((p) => safeForBlock(p, style.open));
   const cont = style.open === '<!--' ? '   ' : ' * ';
   const last = safe.length - 1;
   return safe.map((p, i) => {
@@ -152,6 +158,14 @@ export function insertAiComment(
 const FIRST_OPENER_RE =
   /(^|\s)(\{\/\*|\/\/|\/\*|<!--|#|--|;|%)\s*@ai(?=[\s:]|$)/;
 
+/** True when the comment's first line has code before the opener (`x(); // @ai why`). Such a
+ *  match may sit inside a string or a file that cannot hold comments, so ugly-code never edits
+ *  or removes it: the user edits it in the file. */
+export function codeBeforeOpener(firstLine: string): boolean {
+  const m = FIRST_OPENER_RE.exec(firstLine);
+  return m !== null && firstLine.slice(0, m.index).trim() !== '';
+}
+
 /** Locate the comment at `at` and check it is unchanged. */
 function locate(
   s: Segments,
@@ -203,11 +217,9 @@ export function editAiComment(
   const s = segment(file);
   const loc = locate(s, at);
   if (!loc) return { ok: false, reason: 'changed' };
+  if (loc.prefix.trim() !== '') return { ok: false, reason: 'trailing' };
   const indent = leadingWhitespace(loc.first);
   const news = aiCommentLines(loc.style, indent, body);
-  if (loc.prefix.trim() !== '') {
-    news[0] = loc.prefix + (news[0] ?? '').slice(indent.length);
-  }
   if (loc.suffix !== '') {
     news[news.length - 1] = `${news[news.length - 1] ?? ''}${loc.suffix}`;
   }
@@ -221,11 +233,7 @@ export function removeAiComment(
   const s = segment(file);
   const loc = locate(s, at);
   if (!loc) return { ok: false, reason: 'changed' };
-  if (loc.prefix.trim() !== '') {
-    return splice(s, loc.start, at.rawLines.length, [
-      `${loc.prefix.trimEnd()}${loc.suffix}`,
-    ]);
-  }
+  if (loc.prefix.trim() !== '') return { ok: false, reason: 'trailing' };
   if (loc.suffix.trim() !== '') {
     return splice(s, loc.start, at.rawLines.length, [
       `${loc.prefix}${loc.suffix.trimStart()}`,
