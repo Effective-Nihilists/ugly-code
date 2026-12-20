@@ -197,6 +197,30 @@ test('Home shows the live inbox and the session table', async ({
   expect(errors).toEqual([]);
 });
 
+test('at phone width the table headers do not overlap and Active/Disk step aside', async ({
+  page,
+}) => {
+  await installScriptedNative(page, true);
+  await page.setViewportSize({ width: 428, height: 926 });
+  await page.goto('/');
+  await expect(page.locator('[data-id="session-row-live-1"]')).toBeVisible();
+  const headers = page.locator(
+    '[data-id="session-table"] [role="columnheader"]:visible',
+  );
+  await expect(headers).toHaveText(['Session', 'Status']);
+  const [session, status] = await Promise.all([
+    headers.nth(0).boundingBox(),
+    headers.nth(1).boundingBox(),
+  ]);
+  expect(session).not.toBeNull();
+  expect(status).not.toBeNull();
+  if (session === null || status === null) return;
+  // The bug: Session shrank to 0 px and printed over Status ("SeStatus").
+  expect(session.width).toBeGreaterThan(60);
+  expect(session.x + session.width).toBeLessThanOrEqual(status.x);
+  await expect(page.locator('[data-id="disk-big-2"]')).toBeHidden();
+});
+
 test('clicking a row opens the session route with its cwd', async ({
   page,
 }) => {

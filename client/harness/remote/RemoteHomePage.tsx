@@ -460,9 +460,9 @@ export default function RemoteHomePage(): React.ReactElement {
             )}
             {computers?.length === 0 && (
               <Note id="remote-home-empty">
-                No computers yet. Open ugly-code in Ugly Studio on your computer
-                and it links itself to your account. Your sessions keep running
-                there; this page lets you answer and chat from here.
+                No computer is reachable yet. Open Ugly Studio on your computer
+                and turn on Phone access on its Sessions page. It shows up here
+                by itself.
               </Note>
             )}
             {computers?.map((c) => (

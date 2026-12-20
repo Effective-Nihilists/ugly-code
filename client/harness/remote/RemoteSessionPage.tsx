@@ -5,7 +5,8 @@
 // local session page instead.
 import React from 'react';
 import { Button, Modal } from 'ugly-app/client';
-import { isNativeAvailable } from 'ugly-app/native';
+import { nativePlatform } from 'ugly-app/native';
+import { isDesktopShell } from '../../lib/homeView';
 import { z } from 'zod';
 import {
   ComputerIdSchema,
@@ -647,9 +648,10 @@ function Session({
       });
   }, [computerId, sessionId]);
 
-  // Inside Studio on the computer that runs it, use the local session page.
+  // Inside desktop Studio on the computer that runs it, use the local session
+  // page. The phone apps have no local task to ask.
   React.useEffect(() => {
-    if (!isNativeAvailable()) {
+    if (!isDesktopShell(nativePlatform())) {
       load();
       return undefined;
     }

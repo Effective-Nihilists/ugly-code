@@ -43,6 +43,13 @@ const SEARCH_CSS = `
 .h-search input:focus{border-color:var(--h-accent);box-shadow:0 0 0 3px var(--h-accentSoft)}
 `;
 
+// Session, Status, Active and Disk plus the star and menu need ~400 px of fixed
+// width; in a narrow window the Session column shrank to nothing and its header
+// printed over Status. Below this width Active and Disk step aside.
+const NARROW_CSS = `
+@media (max-width: 640px){.h-wide{display:none!important}}
+`;
+
 function GroupLabel({
   id,
   text,
@@ -402,11 +409,16 @@ export default function HarnessHome(): React.ReactElement {
           <Dot s={r.status} />
           {STATUS_LABEL[r.status]}
         </span>
-        <span role="cell" style={{ width: 72, color: v('muted') }}>
+        <span
+          role="cell"
+          className="h-wide"
+          style={{ width: 72, color: v('muted') }}
+        >
           {formatActive(r.lastActive)}
         </span>
         <span
           role="cell"
+          className="h-wide"
           data-id={`disk-${r.sessionId}`}
           style={{
             width: 72,
@@ -544,7 +556,7 @@ export default function HarnessHome(): React.ReactElement {
                   position: 'relative',
                 }}
               >
-                <style>{SEARCH_CSS + FAVORITE_ROW_CSS}</style>
+                <style>{SEARCH_CSS + FAVORITE_ROW_CSS + NARROW_CSS}</style>
                 <svg
                   aria-hidden="true"
                   width="16"
@@ -717,17 +729,31 @@ export default function HarnessHome(): React.ReactElement {
                     fontWeight: 500,
                   }}
                 >
-                  <span role="columnheader" style={{ flex: 1, minWidth: 0 }}>
+                  <span
+                    role="columnheader"
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
                     Session
                   </span>
                   <span role="columnheader" style={{ width: 96 }}>
                     Status
                   </span>
-                  <span role="columnheader" style={{ width: 72 }}>
+                  <span
+                    role="columnheader"
+                    className="h-wide"
+                    style={{ width: 72 }}
+                  >
                     Active
                   </span>
                   <span
                     role="columnheader"
+                    className="h-wide"
                     style={{ width: 72, textAlign: 'right' }}
                   >
                     Disk
@@ -765,17 +791,20 @@ export default function HarnessHome(): React.ReactElement {
               </div>
             </div>
 
-            <div
-              data-id="home-footer"
-              style={{ fontSize: 13.5, color: v('muted') }}
-            >
-              Claude keeps{' '}
-              <b style={{ color: v('text'), fontWeight: 600 }}>
-                {formatBytes(model.totalBytes)}
-              </b>{' '}
-              of session data on this computer. {model.over50MB}{' '}
-              {model.over50MB === 1 ? 'session is' : 'sessions are'} over 50 MB.
-            </div>
+            {rawRows !== null && (
+              <div
+                data-id="home-footer"
+                style={{ fontSize: 13.5, color: v('muted') }}
+              >
+                Claude keeps{' '}
+                <b style={{ color: v('text'), fontWeight: 600 }}>
+                  {formatBytes(model.totalBytes)}
+                </b>{' '}
+                of session data on this computer. {model.over50MB}{' '}
+                {model.over50MB === 1 ? 'session is' : 'sessions are'} over 50
+                MB.
+              </div>
+            )}
             <PhoneAccessRow />
           </main>
         </ScrollView>

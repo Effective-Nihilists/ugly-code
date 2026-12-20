@@ -1,15 +1,16 @@
 import React from 'react';
 import { hasSessionCookie } from 'ugly-app/client';
-import { isNativeAvailable } from 'ugly-app/native';
+import { nativePlatform } from 'ugly-app/native';
 import { chooseHomeView } from '../lib/homeView';
 import { lazyChunk } from '../lib/lazyChunk';
 
 // The home route.
 //  • Outside the Ugly Studio browser, signed out → the landing page (what it is
 //    + install); signed in → the phone Home (computers and their sessions).
-//  • Inside Studio, logged in → the harness Home (the old IDE shell lives at
+//  • Studio's phone apps count as outside: they have no local fs/process/task.
+//  • Inside desktop Studio, logged in → the harness Home (the old IDE shell lives at
 //    the `classic` route).
-//  • Inside Studio, logged out → a login prompt (rare: Studio gates ugly.bot
+//  • Inside desktop Studio, logged out → a login prompt (rare: Studio gates ugly.bot
 //    login before opening the browser, and code.ugly.bot shares ugly.bot SSO).
 // Native + auth are both stable at mount (login transitions reload the page),
 // so a mount-time check is sufficient. Each side is lazy-loaded so a visit only
@@ -31,7 +32,10 @@ export default function HomeGate({
   classic?: boolean;
 }): React.ReactElement {
   const [view] = React.useState(() =>
-    chooseHomeView({ native: isNativeAvailable(), authed: hasSessionCookie() }),
+    chooseHomeView({
+      platform: nativePlatform(),
+      authed: hasSessionCookie(),
+    }),
   );
   return (
     <React.Suspense fallback={null}>
