@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type {
   CheckState,
   ClaudeSignIn,
+  ComputerHealth,
   MachineChecks,
 } from '../../../shared/harness/remote';
 
@@ -170,5 +171,31 @@ export function createHealthCache<T>(o: {
         ? Promise.resolve(cached.value)
         : refresh(),
     refresh,
+  };
+}
+
+/** This computer's time zone (empty when the runtime cannot say). */
+export function timeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone.slice(0, 64);
+  } catch {
+    return '';
+  }
+}
+
+/** Health with nothing checked yet: for a going-away beat that cannot wait for the checks. */
+export function unknownHealth(tz: string): ComputerHealth {
+  return {
+    checks: {
+      loginItem: 'unknown',
+      background: 'unknown',
+      noSleep: 'unknown',
+      autoRestart: 'unknown',
+      wakeOnNetwork: 'unknown',
+      autoLogin: 'unknown',
+      fileVault: 'unknown',
+    },
+    claude: 'unknown',
+    tz,
   };
 }

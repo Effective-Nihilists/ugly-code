@@ -7,6 +7,10 @@ import {
   type HostWorkspace,
 } from '../../../client/harness/remote/remoteHost';
 import type { LinkTransport } from '../../../client/harness/remote/relayLink';
+import {
+  timeZone,
+  unknownHealth,
+} from '../../../client/harness/remote/machineChecks';
 import { aiCommentsMessage } from '../../../shared/harness/aiCommentsMessage';
 import {
   jsonBytes,
@@ -1481,6 +1485,49 @@ describe('remote host: heartbeat and going away', () => {
     expect(health).toHaveBeenCalledTimes(1);
     await h.host.goingAway('quit');
     expect(health).toHaveBeenCalledTimes(1);
+  });
+
+  it('a plain beat waiting on health when goingAway(sleep) runs is dropped, never sent after the away beat', async () => {
+    let release: (h: ComputerHealth) => void = () => undefined;
+    let first = true;
+    const health = vi.fn(() => {
+      if (!first) return Promise.resolve(HEALTH);
+      first = false;
+      return new Promise<ComputerHealth>((r) => {
+        release = r;
+      });
+    });
+    const h = setup({ health });
+    await h.host.register();
+    const pending = h.host.tick(); // the beat waits on its health
+    await vi.advanceTimersByTimeAsync(0);
+    await h.host.goingAway('sleep');
+    release(HEALTH);
+    await pending;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(beats(h)).toEqual([
+      { computerId: ME, health: unknownHealth(timeZone()), away: 'sleep' },
+    ]);
+    // The heartbeat keeps going after a sleep: the next due beat is plain.
+    h.advance(HEARTBEAT_MS);
+    await h.host.tick();
+    expect(beats(h)).toHaveLength(2);
+    expect(beats(h)[1]).toEqual({ computerId: ME, health: HEALTH });
+  });
+
+  it('goingAway before any beat sends unknown health at once, without waiting for the checks', async () => {
+    const health = vi.fn(() => new Promise<ComputerHealth>(() => undefined));
+    const h = setup({ health });
+    await h.host.register();
+    await h.host.goingAway('update');
+    expect(health).not.toHaveBeenCalled();
+    expect(beats(h)).toEqual([
+      { computerId: ME, health: unknownHealth(timeZone()), away: 'update' },
+    ]);
+    expect(beats(h)[0]?.health).toMatchObject({
+      checks: { noSleep: 'unknown', fileVault: 'unknown' },
+      claude: 'unknown',
+    });
   });
 
   it('goingAway never throws when the post fails', async () => {

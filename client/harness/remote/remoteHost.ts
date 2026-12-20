@@ -67,6 +67,7 @@ import { resolveInside, type Realpath } from '../native/containment';
 import type { TreeEntry } from '../native/listTree';
 import type { CodeFileResult } from '../native/readCodeFile';
 import { createNotifyPolicy, type LivePresence } from './notifyPolicy';
+import { timeZone, unknownHealth } from './machineChecks';
 import type { LinkTransport } from './relayLink';
 import type { Computer } from './computerIdentity';
 
@@ -273,6 +274,9 @@ export function createRemoteHost(o: {
   let beatStopped = false;
   /** The health in the last beat: goingAway reuses it rather than run the checks again. */
   let lastHealth: ComputerHealth | null = null;
+  /** Bumped by goingAway: a beat that was collecting health meanwhile is dropped,
+   *  so a plain beat never lands after the away beat (and clears it). */
+  let awayCount = 0;
 
   const register = async (): Promise<void> => {
     const c = o.computer();
@@ -296,9 +300,10 @@ export function createRemoteHost(o: {
   const heartbeat = async (): Promise<void> => {
     if (beating || halted()) return;
     beating = true;
+    const startedAt = awayCount;
     try {
       const health = await o.health();
-      if (halted()) return;
+      if (halted() || awayCount !== startedAt) return;
       lastHealth = health;
       lastBeat = o.now();
       await o.link.post('remoteHeartbeat', {
@@ -824,8 +829,10 @@ export function createRemoteHost(o: {
     register,
     async goingAway(reason) {
       if (reason !== 'sleep') beatStopped = true;
+      awayCount++;
       try {
-        const health = lastHealth ?? (await o.health());
+        // No time to run the checks inside Studio's budget: send what is known.
+        const health = lastHealth ?? unknownHealth(timeZone());
         await o.link.post('remoteHeartbeat', {
           computerId: o.computer().id,
           health,

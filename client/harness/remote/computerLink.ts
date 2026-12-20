@@ -69,6 +69,7 @@ import {
   checkClaudeSignIn,
   createHealthCache,
   runMachineChecks,
+  timeZone,
   type RunCommand,
 } from './machineChecks';
 import {
@@ -147,14 +148,6 @@ async function backgroundStatus(): Promise<z.infer<
     return r.success ? r.data : null;
   } catch {
     return null;
-  }
-}
-
-function timeZone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone.slice(0, 64);
-  } catch {
-    return '';
   }
 }
 
@@ -703,14 +696,14 @@ export function startComputerLink(o: {
     async goingAway(reason) {
       const h = host;
       if (h === null) return;
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      let budgetTimer: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([
         h.goingAway(reason),
         new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, GOING_AWAY_BUDGET_MS);
+          budgetTimer = setTimeout(resolve, GOING_AWAY_BUDGET_MS);
         }),
       ]);
-      clearTimeout(timer);
+      clearTimeout(budgetTimer);
     },
   };
 }
