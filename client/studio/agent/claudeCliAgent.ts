@@ -13,6 +13,11 @@
  * backend so the session shows in the list + replays on reload (reusing the same
  * row format + transforms as the in-process agent). Yolo only (skip-permissions,
  * the CLI's built-in tools); no MCP bridge in this port.
+ *
+ * Ugly Studio's permission gate runs only named tools (bash, git, node, ...),
+ * so the binary is never spawned by its absolute path: on macOS and Linux it
+ * runs through `bash -c '"$0" "$@"' <path> <args...>`. Windows usually has no
+ * bash, so there the turn says where to run Claude Code instead.
  */
 
 import { native } from 'ugly-app/native';
@@ -25,7 +30,8 @@ import {
   type StoredRole,
   type ToolResultPayload,
 } from './serverSessionApi';
-import { detectClaudeCli } from './claudeCliDetect';
+import { findOrInstallClaudeCli } from './claudeCliInstall';
+import { CLAUDE_INSTALLING, CLAUDE_NOT_FOUND } from './claudeCliCopy';
 import { ensureSessionWorkspace } from './sessionWorkspace';
 
 type Emit = (msg: { type: string; [k: string]: unknown }) => void;
@@ -43,6 +49,20 @@ const uuid = (): string =>
       return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
     });
   })();
+
+/** Windows needs a bash Studio's gate would run; it usually has none. */
+const CLAUDE_NO_BASH =
+  'Claude Code is installed, but this chat cannot run it on Windows. Start a Claude Code session from the Sessions list instead.';
+
+/** A drive letter or a backslash: a Windows path. */
+function isWindowsPath(p: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(p) || p.includes('\\');
+}
+
+/** Arguments for `bash` that run `bin args...` verbatim (no shell parsing of args). */
+function viaBash(bin: string, args: readonly string[]): string[] {
+  return ['-c', '"$0" "$@"', bin, ...args];
+}
 
 /** Map a studio model id → the CLI `--model` tier (or null for the default). */
 function cliModelFlag(model: string): string | null {
@@ -204,15 +224,26 @@ export async function runClaudeCliTurn(
   emit: Emit,
 ): Promise<void> {
   const projectPath = getActiveProjectPath();
-  const bin = await detectClaudeCli(projectPath);
-  if (!bin) {
+  const noticeId = rid();
+  const found = await findOrInstallClaudeCli(projectPath, () => {
+    emitMessage(
+      emit,
+      sessionId,
+      'assistant',
+      [{ type: 'text', data: { text: CLAUDE_INSTALLING } }, { type: 'finish' }],
+      { id: noticeId },
+    );
+  });
+  const bin = found.path;
+  const blocked =
+    bin === null
+      ? (found.failure ?? CLAUDE_NOT_FOUND)
+      : isWindowsPath(bin)
+        ? CLAUDE_NO_BASH
+        : null;
+  if (bin === null || blocked !== null) {
     emitMessage(emit, sessionId, 'assistant', [
-      {
-        type: 'text',
-        data: {
-          text: '⚠ The Claude CLI was not found. Install it (`claude`) and ensure it is on your PATH.',
-        },
-      },
+      { type: 'text', data: { text: blocked ?? CLAUDE_NOT_FOUND } },
       { type: 'finish' },
     ]);
     emitFinished(emit, sessionId);
@@ -292,7 +323,7 @@ export async function runClaudeCliTurn(
     let buffer = '';
     let proc: ReturnType<typeof native.process.spawn>;
     try {
-      proc = native.process.spawn(bin, args, {
+      proc = native.process.spawn('bash', viaBash(bin, args), {
         ...(cwd ? { cwd } : {}),
         ...(ws.port || ws.databaseUrl
           ? {

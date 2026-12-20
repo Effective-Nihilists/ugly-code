@@ -4,11 +4,17 @@
 // (sessionId, cwd, resume) and disposed on unmount or when any of them changes.
 import { applyProxyEvent, type ProxyHandle } from '../proxy/proxyClient';
 import type { ProxyEvent, ProxySnapshot } from '../../../shared/harness/types';
+import {
+  CLAUDE_INSTALLING,
+  CLAUDE_NOT_FOUND,
+} from '../../studio/agent/claudeCliCopy';
 
 export interface SessionView {
   snap: ProxySnapshot | null;
   handle: ProxyHandle | null;
   error?: string;
+  /** A neutral status line shown while the session cannot open yet (installing Claude Code). */
+  notice?: string;
 }
 
 export interface SessionDeps {
@@ -18,7 +24,11 @@ export interface SessionDeps {
     resume: boolean;
     claudePath: string;
   }) => Promise<ProxyHandle>;
-  claudePath: (cwd: string) => Promise<string | null>;
+  /** The CLI to run; `onInstalling` fires when Studio is asked to install it. */
+  claudePath: (
+    cwd: string,
+    onInstalling: () => void,
+  ) => Promise<{ path: string | null; failure?: string }>;
   /** Is this view visible and focused right now, and tell me when that changes.
    *  Defaults to the document (visibilityState + hasFocus). */
   looking?: LookingSource;
@@ -83,15 +93,19 @@ export function createSessionController(
     onChange(view);
   };
 
+  /** An error replaces any notice: the session is not opening any more. */
+  const publishError = (error: string): void => {
+    publish({ snap: view.snap, handle: view.handle, error });
+  };
+
   async function startLive(): Promise<void> {
-    const claude = await deps.claudePath(a.cwd);
+    const found = await deps.claudePath(a.cwd, () => {
+      publish({ ...view, notice: CLAUDE_INSTALLING });
+    });
     if (dead()) return;
+    const claude = found.path;
     if (claude === null) {
-      publish({
-        ...view,
-        error:
-          'Claude Code was not found on this computer. Install it from claude.com/claude-code, then reopen this session.',
-      });
+      publishError(found.failure ?? CLAUDE_NOT_FOUND);
       return;
     }
     const handle = await deps.openProxy({
@@ -160,7 +174,7 @@ export function createSessionController(
   return {
     start() {
       startLive().catch((e: unknown) => {
-        publish({ ...view, error: errText(e) });
+        publishError(errText(e));
       });
     },
     dispose() {

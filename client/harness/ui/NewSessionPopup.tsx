@@ -282,13 +282,13 @@ export function NewSessionPopup({
         {claude === null && (
           <div
             data-id="new-session-no-claude"
-            style={{ color: v('del'), lineHeight: 1.45 }}
+            style={{ color: v('muted'), lineHeight: 1.45 }}
           >
-            Claude Code was not found on this computer. Install it from
-            claude.com/claude-code, then reopen this window.
+            Claude Code is not installed yet. Starting the session installs it
+            through Ugly Studio.
           </div>
         )}
-        {claude != null && (
+        {claude !== undefined && (
           <>
             <section
               aria-label="Repos on this computer"

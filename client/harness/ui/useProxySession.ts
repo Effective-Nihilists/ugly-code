@@ -1,7 +1,7 @@
 // React shell over createSessionController: one controller per (sessionId, cwd,
 // resume), disposed on unmount and whenever any of them changes.
 import React from 'react';
-import { detectClaudeCli } from '../../studio/agent/claudeCliDetect';
+import { findOrInstallClaudeCli } from '../../studio/agent/claudeCliInstall';
 import { PROD_ORIGIN } from '../../../shared/harness/remote';
 import { openProxy } from '../proxy/proxyClient';
 import {
@@ -25,7 +25,7 @@ const realDeps: SessionDeps = {
       ...o,
       origin: import.meta.env.DEV ? window.location.origin : PROD_ORIGIN,
     }),
-  claudePath: (cwd) => detectClaudeCli(cwd),
+  claudePath: (cwd, onInstalling) => findOrInstallClaudeCli(cwd, onInstalling),
 };
 
 export function useProxySession(

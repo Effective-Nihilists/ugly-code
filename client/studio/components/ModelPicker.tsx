@@ -15,6 +15,7 @@ import {
   type SubscriptionKey,
 } from '../shared/model-rankings';
 import { Popover } from '../system';
+import { CLAUDE_NOT_FOUND } from '../agent/claudeCliCopy';
 import { useGlmCodingKey } from '../hooks/useGlmCodingKey';
 import { useKimiCodingKey } from '../hooks/useKimiCodingKey';
 
@@ -620,7 +621,7 @@ export function ModelPicker(props: ModelPickerProps): React.ReactElement {
           }}
         >
           {family === 'claude-cli'
-            ? 'Claude CLI not installed. Install `claude` to enable.'
+            ? CLAUDE_NOT_FOUND
             : 'No subscriptions configured. Add a key in Settings → Subscriptions.'}
         </div>
       );

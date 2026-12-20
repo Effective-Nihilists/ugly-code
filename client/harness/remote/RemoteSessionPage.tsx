@@ -170,7 +170,7 @@ function useLiveSession(
     const c = createSessionController(
       { sessionId, cwd: '', resume: true },
       {
-        claudePath: () => Promise.resolve('remote'),
+        claudePath: () => Promise.resolve({ path: 'remote' }),
         openProxy: () =>
           Promise.resolve(
             openRemoteProxy({
@@ -806,7 +806,9 @@ function Session({
       )}
       {snap === null && view.error === undefined && (
         <div style={{ padding: 16 }}>
-          <Note id="remote-session-loading">Opening session...</Note>
+          <Note id="remote-session-loading">
+            {view.notice ?? 'Opening session...'}
+          </Note>
         </div>
       )}
       {snap !== null && (

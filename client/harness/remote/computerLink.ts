@@ -35,6 +35,10 @@ import { collectAssetsFrom } from '../assets/sessionAssets';
 import { itemsFromHistory } from '../claude/adapter';
 import { changedSinceFirstSnapshot } from '../git/turnSnapshots';
 import { detectClaudeCli } from '../../studio/agent/claudeCliDetect';
+import {
+  CLAUDE_NOT_FOUND,
+  findOrInstallClaudeCli,
+} from '../../studio/agent/claudeCliInstall';
 import { commitFiles } from '../../studio/panels/gitCommit';
 import {
   handleCommits,
@@ -329,9 +333,11 @@ export function createHostWorkspace(o: {
     folders: o.folders,
     async newSession(cwd) {
       const sessionId = sessionIdFromNew();
-      const claudePath = await detectClaudeCli(cwd);
+      // A start that finds no Claude Code at all asks Studio to install it.
+      const found = await findOrInstallClaudeCli(cwd);
+      const claudePath = found.path;
       if (claudePath === null)
-        throw new Error('Claude Code was not found on this computer.');
+        throw new Error(found.failure ?? CLAUDE_NOT_FOUND);
       await openProxy({
         sessionId,
         cwd,
@@ -536,9 +542,11 @@ export function startComputerLink(o: {
       );
       if (!row || row.cwd === '')
         throw new Error('That session is not on this computer.');
-      const claudePath = await detectClaudeCli(row.cwd);
+      // A start that finds no Claude Code at all asks Studio to install it.
+      const found = await findOrInstallClaudeCli(row.cwd);
+      const claudePath = found.path;
       if (claudePath === null)
-        throw new Error('Claude Code was not found on this computer.');
+        throw new Error(found.failure ?? CLAUDE_NOT_FOUND);
       await openProxy({
         sessionId,
         cwd: row.cwd,

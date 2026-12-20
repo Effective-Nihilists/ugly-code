@@ -650,10 +650,12 @@ function Loaded({
         )}
         {snap === null && view.error === undefined && (
           <div
-            data-id="session-loading"
+            data-id={
+              view.notice !== undefined ? 'session-notice' : 'session-loading'
+            }
             style={{ padding: '16px 32px', color: v('muted') }}
           >
-            Opening session...
+            {view.notice ?? 'Opening session...'}
           </div>
         )}
         {snap !== null && tab === 'chat' && agent !== undefined && (

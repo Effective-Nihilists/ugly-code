@@ -14,6 +14,7 @@ import {
   type SessionView,
 } from '../../../client/harness/ui/sessionController';
 import type { ProxyHandle } from '../../../client/harness/proxy/proxyClient';
+import { CLAUDE_INSTALLING } from '../../../client/studio/agent/claudeCliInstall';
 import type { ProxyEvent, ProxySnapshot } from '../../../shared/harness/types';
 
 function snap(over: Partial<ProxySnapshot> = {}): ProxySnapshot {
@@ -83,7 +84,7 @@ function setup(
   const views: SessionView[] = [];
   const deps: SessionDeps = {
     openProxy: vi.fn(async () => h.handle),
-    claudePath: vi.fn(async () => '/bin/claude'),
+    claudePath: vi.fn(async () => ({ path: '/bin/claude' })),
     ...over,
   };
   return { views, deps, last: () => views[views.length - 1] };
@@ -380,7 +381,12 @@ describe('createSessionController', () => {
 
   it('reports an error instead of throwing when the proxy cannot open', async () => {
     const h = fakeHandle(async () => snap());
-    const s = setup(h, { claudePath: vi.fn(async () => null) });
+    const s = setup(h, {
+      claudePath: vi.fn(async () => ({
+        path: null,
+        failure: 'Claude Code was not found on this computer.',
+      })),
+    });
     const c = createSessionController(
       { sessionId: 's1', cwd: '/r', resume: true },
       s.deps,
@@ -389,6 +395,68 @@ describe('createSessionController', () => {
     c.start();
     await flush();
     expect(s.last().error).toMatch(/Claude Code/);
+    expect(s.deps.openProxy).not.toHaveBeenCalled();
+  });
+});
+
+describe('createSessionController installs Claude Code', () => {
+  it('shows the installing notice, then opens the proxy with the installed path', async () => {
+    const h = fakeHandle(async () => snap());
+    let finish: (r: { path: string | null }) => void = () => undefined;
+    const s = setup(h, {
+      claudePath: vi.fn(
+        (_cwd: string, onInstalling: () => void) =>
+          new Promise<{ path: string | null }>((resolve) => {
+            onInstalling();
+            finish = resolve;
+          }),
+      ),
+    });
+    const c = createSessionController(
+      { sessionId: 's1', cwd: '/r', resume: false },
+      s.deps,
+      (v) => s.views.push(v),
+    );
+    c.start();
+    await flush();
+    expect(s.last().notice).toBe(CLAUDE_INSTALLING);
+    expect(s.last().error).toBeUndefined();
+    expect(s.deps.openProxy).not.toHaveBeenCalled();
+    finish({ path: '/h/.local/bin/claude' });
+    await flush();
+    expect(s.deps.openProxy).toHaveBeenCalledWith({
+      sessionId: 's1',
+      cwd: '/r',
+      resume: false,
+      claudePath: '/h/.local/bin/claude',
+    });
+    expect(s.last().notice).toBeUndefined();
+    expect(s.last().snap).not.toBeNull();
+    c.dispose();
+  });
+
+  it('a failed install shows the reason as the error', async () => {
+    const h = fakeHandle(async () => snap());
+    const s = setup(h, {
+      claudePath: vi.fn(async (_cwd: string, onInstalling: () => void) => {
+        onInstalling();
+        return {
+          path: null,
+          failure: 'Ugly Studio could not install Claude Code: x.',
+        };
+      }),
+    });
+    const c = createSessionController(
+      { sessionId: 's1', cwd: '/r', resume: false },
+      s.deps,
+      (v) => s.views.push(v),
+    );
+    c.start();
+    await flush();
+    expect(s.last().error).toBe(
+      'Ugly Studio could not install Claude Code: x.',
+    );
+    expect(s.last().notice).toBeUndefined();
     expect(s.deps.openProxy).not.toHaveBeenCalled();
   });
 });
