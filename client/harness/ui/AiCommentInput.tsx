@@ -17,6 +17,8 @@ export function AiCommentInput(p: {
   onCancel(): void;
   busy?: boolean;
   error?: string | null;
+  /** Shown under the error (an "Ask in chat" action). */
+  extra?: React.ReactNode;
 }): React.ReactElement {
   const [text, setText] = React.useState('');
   const [opener, setOpener] = React.useState<AiOpener | undefined>(undefined);
@@ -117,6 +119,7 @@ export function AiCommentInput(p: {
           {p.error}
         </div>
       )}
+      {p.extra}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
         <Button
           data-id="ai-input-cancel"

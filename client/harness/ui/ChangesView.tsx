@@ -145,6 +145,7 @@ interface DiffAiCtx {
 }
 
 const PLUS_W = 20;
+const GONE_TEXT = 'This code is no longer in the file';
 const ASK_STYLE = 'How do comments start in this file?';
 
 export function aiWarningText(n: number): string {
@@ -179,6 +180,10 @@ function FileBody({
   const [askOpener, setAskOpener] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [aiError, setAiError] = React.useState<string | null>(null);
+  /** Offer "Ask in chat" under the error instead of closing the input. */
+  const [canAsk, setCanAsk] = React.useState(false);
+  const [focusKey, setFocusKey] = React.useState<string | null>(null);
+  const askRef = React.useRef<(() => void) | null>(null);
   const rows = React.useRef(new Map<string, HTMLDivElement>());
   const dragRef = React.useRef<Pick | null>(null);
   dragRef.current = drag;
@@ -188,6 +193,7 @@ function FileBody({
     setLast(p);
     setAskOpener(false);
     setAiError(null);
+    setCanAsk(false);
     setCompose({
       pick: p,
       top: el === undefined ? 0 : el.offsetTop + el.offsetHeight + 4,
@@ -235,12 +241,18 @@ function FileBody({
       );
       setCompose(null);
     };
+    const offerAsk = (msg: string): void => {
+      askRef.current = askChat;
+      setAiError(msg);
+      setCanAsk(true);
+    };
     setBusy(true);
     setAiError(null);
+    setCanAsk(false);
     try {
       const loaded = await loadEditableFile(abs, aiCtx.repoRoot);
       if (loaded.kind === 'blocked') {
-        if (file.status === 'deleted') askChat();
+        if (file.status === 'deleted') offerAsk(GONE_TEXT);
         else setAiError(loaded.reason);
         return;
       }
@@ -249,7 +261,7 @@ function FileBody({
         loaded.text.split(/\r?\n/),
       );
       if (a.kind === 'gone') {
-        askChat();
+        offerAsk(GONE_TEXT);
         return;
       }
       const r = await aiCtx.ai.api.insert({
@@ -266,7 +278,7 @@ function FileBody({
       if (r.ok) {
         setCompose(null);
         aiCtx.ai.refresh();
-      } else if (r.askInChat === true) askChat();
+      } else if (r.askInChat === true) offerAsk(r.error);
       else if (r.error === ASK_STYLE) {
         setAskOpener(true);
         setAiError(null);
@@ -371,6 +383,12 @@ function FileBody({
                             setDrag({ hunk: hi, anchor: last.anchor, to: i });
                           else setDrag({ hunk: hi, anchor: i, to: i });
                         }}
+                        onFocus={() => {
+                          setFocusKey(key);
+                        }}
+                        onBlur={() => {
+                          setFocusKey((k) => (k === key ? null : k));
+                        }}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' || e.key === ' ') {
                             e.preventDefault();
@@ -385,7 +403,8 @@ function FileBody({
                           userSelect: 'none',
                           touchAction: 'none',
                           color: v('accent'),
-                          opacity: hover === key || picked ? 1 : 0,
+                          opacity:
+                            hover === key || picked || focusKey === key ? 1 : 0,
                         }}
                       >
                         +
@@ -466,6 +485,20 @@ function FileBody({
           askOpener={askOpener}
           busy={busy}
           error={aiError}
+          extra={
+            canAsk ? (
+              <Button
+                data-id="diff-ai-ask"
+                aria-label="Ask in chat"
+                variant="ghost"
+                onClick={() => {
+                  askRef.current?.();
+                }}
+              >
+                Ask in chat
+              </Button>
+            ) : undefined
+          }
           onSubmit={(text, opener) => {
             void submit(text, opener);
           }}
