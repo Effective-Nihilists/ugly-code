@@ -253,3 +253,24 @@ describe('Claude Code CLI choice', () => {
 
 const EXT_MAC =
   '/Users/a/.vscode/extensions/anthropic.claude-code-2.1.400-darwin-arm64/resources/native-binary/claude';
+
+describe('isAbsoluteCliPath', () => {
+  it('accepts POSIX and Windows full paths, never a bare name or a shim', async () => {
+    const { isAbsoluteCliPath } = await import(
+      '../../../client/studio/agent/claudeCliPick'
+    );
+    expect(isAbsoluteCliPath('/Users/a/.local/bin/claude')).toBe(true);
+    expect(isAbsoluteCliPath('C:\\Users\\a\\.local\\bin\\claude.exe')).toBe(true);
+    expect(isAbsoluteCliPath('\\\\srv\\share\\claude.exe')).toBe(true);
+    for (const bad of [
+      'claude',
+      'bin/claude',
+      './claude',
+      'C:claude.exe',
+      'C:\\npm\\claude.cmd',
+      'C:\\npm\\claude.bat',
+      '',
+    ])
+      expect(isAbsoluteCliPath(bad)).toBe(false);
+  });
+});

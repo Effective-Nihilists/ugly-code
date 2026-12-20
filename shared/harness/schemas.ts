@@ -2,6 +2,7 @@
 // task both validate payloads with these. The type-level checks at the bottom fail
 // the typecheck if a schema and its interface drift apart.
 import { z } from 'zod';
+import { isAbsoluteCliPath } from './cliPath';
 import { SessionChoiceSchema } from './sessionChoice';
 import type {
   ApprovalDecision,
@@ -234,7 +235,10 @@ export const ProxyParamsSchema = z.object({
   sessionId: z.string().min(1),
   cwd: z.string().min(1),
   resume: z.boolean(),
-  claudePath: z.string().min(1),
+  /** The CLI by its full path; a bare name is never launched. */
+  claudePath: z.string().refine(isAbsoluteCliPath, {
+    message: 'claudePath must be a full path to the Claude Code CLI',
+  }),
   model: z.string().optional(),
   /** The app origin; with it Studio hands the task the user's session token (reference uploads). */
   origin: z.string().optional(),

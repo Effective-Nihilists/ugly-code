@@ -30,6 +30,7 @@ import type {
   UndoResult,
   UsageInfo,
 } from '../../../shared/harness/types';
+import { isAbsoluteCliPath } from '../../../shared/harness/cliPath';
 import {
   initialAdapterState,
   itemsFromHistory,
@@ -276,6 +277,11 @@ export class SessionProxy {
 
   async start(): Promise<void> {
     if (this.query) return;
+    // The SDK spawns this path: a bare name would be resolved through PATH.
+    if (!isAbsoluteCliPath(this.p.claudePath))
+      throw new Error(
+        `Claude Code must be started by its full path, not "${this.p.claudePath}"`,
+      );
     let historyTurn = 0;
     if (this.p.resume) {
       try {

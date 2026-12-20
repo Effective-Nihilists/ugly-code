@@ -63,6 +63,7 @@ function harness(
     choice?: SessionChoice;
     applyFlagSettings?: (s: unknown) => Promise<void>;
     getSettings?: () => Promise<unknown>;
+    claudePath?: string;
   } = {},
 ) {
   let clock = 1000;
@@ -162,7 +163,7 @@ function harness(
       sessionId: 'sid',
       cwd: '/w',
       resume: opts.resume ?? false,
-      claudePath: '/bin/claude',
+      claudePath: opts.claudePath ?? '/bin/claude',
       ...(opts.choice ? { choice: opts.choice } : {}),
     },
     deps,
@@ -229,6 +230,19 @@ describe('SessionProxy', () => {
     expect(h.options().sessionId).toBeUndefined();
     expect(h.options().settingSources).toEqual(['user', 'project', 'local']);
     expect(h.options().pathToClaudeCodeExecutable).toBe('/bin/claude');
+  });
+
+  it('never starts the SDK with a bare CLI name', async () => {
+    for (const bad of ['claude', 'bin/claude', 'C:\\npm\\claude.cmd']) {
+      const h = harness({ claudePath: bad });
+      await expect(h.proxy.start()).rejects.toThrow(/full path/);
+      expect(h.options()).toBeUndefined();
+    }
+    const ok = harness({ claudePath: 'C:\\Users\\a\\.local\\bin\\claude.exe' });
+    await ok.proxy.start();
+    expect(ok.options().pathToClaudeCodeExecutable).toBe(
+      'C:\\Users\\a\\.local\\bin\\claude.exe',
+    );
   });
 
   it('send snapshots turn n+1 before the message reaches the query', async () => {

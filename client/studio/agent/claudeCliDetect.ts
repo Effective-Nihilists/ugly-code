@@ -24,6 +24,7 @@ import {
   cliCandidates,
   cliListingDirs,
   compareVersions,
+  isAbsoluteCliPath,
   isNativeLauncher,
   parseCliVersion,
   versionFromPath,
@@ -203,6 +204,12 @@ function remember(
   version: string | null,
   log: Record<string, unknown>,
 ): string | null {
+  // Every launch runs a full path: never hand out a bare or relative name.
+  if (path !== null && !isAbsoluteCliPath(path)) {
+    log = { ...log, rejected: path };
+    path = null;
+    version = null;
+  }
   cached = path;
   cachedInfo = path !== null && version !== null ? { path, version } : null;
   console.info(
@@ -257,7 +264,8 @@ async function lookForIt(
       'PATH="$HOME/.local/bin:$PATH:/opt/homebrew/bin:/usr/local/bin" command -v claude';
     onPath = (await runCapture('bash', ['-lc', lookup])).split('\n')[0] ?? '';
   }
-  const studioPath = studio?.path ?? null;
+  const studioPath =
+    studio?.path != null && isAbsoluteCliPath(studio.path) ? studio.path : null;
   const paths = [
     ...new Set([
       ...cliCandidates(home, listing, platform),
@@ -333,7 +341,7 @@ export function detectClaudeCli(
   if (inflight) return inflight;
   inflight = (async () => {
     const studio = await askStudio();
-    if (studio?.path && studio.managed)
+    if (studio?.path && studio.managed && isAbsoluteCliPath(studio.path))
       return remember(studio.path, studio.version, {
         source: 'Ugly Studio cli.status',
         managed: true,

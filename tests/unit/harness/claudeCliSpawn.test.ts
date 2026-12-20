@@ -22,6 +22,13 @@ describe('viaBash', () => {
   });
 });
 
+describe('viaBash full paths', () => {
+  it('refuses a bare or relative name ("$0" would be looked up on PATH)', () => {
+    for (const bad of ['claude', './claude', 'bin/claude'])
+      expect(() => viaBash(bad, ['--print'])).toThrow(/full path/);
+  });
+});
+
 describe('isWindowsPath', () => {
   it('refuses a Windows launcher and accepts a POSIX one', () => {
     expect(isWindowsPath('C:\\Users\\a\\.local\\bin\\claude.exe')).toBe(true);

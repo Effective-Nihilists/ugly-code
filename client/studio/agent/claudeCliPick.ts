@@ -5,6 +5,8 @@
 // ultracode. The rule: the native installer's launcher when it is there (it
 // updates itself), else the newest version found, wherever it lives.
 
+export { isAbsoluteCliPath } from '../../../shared/harness/cliPath';
+
 /** "2.1.352 (Claude Code)" -> "2.1.352"; null when there is no version. */
 export function parseCliVersion(out: string): string | null {
   const m = /(\d+)\.(\d+)\.(\d+)/.exec(out);

@@ -454,3 +454,46 @@ describe('detectClaudeCli asks Studio first', () => {
     expect(r.info?.version).toBe('2.1.353');
   });
 });
+
+describe('detectClaudeCli hands out full paths only', () => {
+  it('a bare or relative Studio answer is never used; the search runs instead', async () => {
+    for (const bad of ['claude', 'bin/claude', 'C:claude.exe']) {
+      const r = await detect({
+        ...MAC,
+        status: () => ({
+          home: HOME,
+          platform: 'darwin',
+          path: bad,
+          version: '9.9.9',
+          managed: true,
+        }),
+        spawn: () => ({ out: '' }),
+      });
+      expect(r.path).toBe(`${HOME}/.local/bin/claude`);
+    }
+  });
+
+  it('a login shell answering a bare name finds nothing rather than a bare name', async () => {
+    const r = await detect({
+      spawn: (cmd, args) =>
+        cmd === 'bash' && args.join(' ').includes('command -v claude')
+          ? { out: 'claude\n' }
+          : { out: '' },
+    });
+    expect(r.path).toBeNull();
+  });
+
+  it('a win32 .cmd shim from Studio is not run', async () => {
+    const r = await detect({
+      status: () => ({
+        home: 'C:\\Users\\a',
+        platform: 'win32',
+        path: 'C:\\Users\\a\\AppData\\Roaming\\npm\\claude.cmd',
+        version: '2.1.1',
+        managed: false,
+      }),
+      spawn: () => ({ out: '' }),
+    });
+    expect(r.path).toBeNull();
+  });
+});

@@ -21,6 +21,7 @@ import {
 } from '../studio/agent/clientAgent';
 import { isToolset } from '../studio/agent/toolsets';
 import { appendRunHistory } from '../studio/evals/history';
+import { cachedClaudeBinPath } from './claudeBin';
 
 const execFileP = promisify(execFile);
 
@@ -171,7 +172,8 @@ async function claudeJudge(system: string, user: string): Promise<string> {
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       const { stdout } = await execFileP(
-        'claude',
+        // By its full path, never a bare `claude` looked up on PATH.
+        await cachedClaudeBinPath(),
         [
           '--print',
           '--output-format',
