@@ -15,6 +15,7 @@ import { EditArgs, editImage } from './editImage';
 import { generateImage, ImageArgs } from './generateImage';
 import { generateModel3d, Model3dArgs } from './generateModel3d';
 import { generateSound, MusicArgs, SoundArgs } from './generateSound';
+import { convertMedia, ConvertArgs, inspectMedia, InspectArgs } from './media';
 import { quoteAsset, QuoteArgs } from './quote';
 import type { AssetToolContext, ToolOutcome } from './outcome';
 
@@ -128,6 +129,29 @@ async function runQuote(
   }
 }
 
+/** inspect_media's result: facts, not a written file, so no path/cost body. */
+async function runInspect(
+  fn: () => ReturnType<typeof inspectMedia>,
+): Promise<CallToolResult> {
+  try {
+    const r = await fn();
+    if (!r.ok)
+      return { isError: true, content: [{ type: 'text', text: r.message }] };
+    return { content: [{ type: 'text', text: JSON.stringify(r.info) }] };
+  } catch (e) {
+    console.error('asset tools: inspect_media crashed', e);
+    return {
+      isError: true,
+      content: [
+        {
+          type: 'text',
+          text: `Could not inspect the file: ${e instanceof Error ? e.message : String(e)}.`,
+        },
+      ],
+    };
+  }
+}
+
 const IMAGE_DESCRIPTION = [
   'Generate a picture (PNG or JPEG) with AI and save it in the project.',
   "It is paid from the user's ugly.bot account and bounded by this session's spending limit; the first call asks the user for a limit.",
@@ -164,12 +188,23 @@ const MODEL3D_DESCRIPTION = [
   'If it is refused or fails, tell the user. Never build the model by hand in its place.',
 ].join(' ');
 
+const CONVERT_DESCRIPTION = [
+  'Convert, resize, trim, compress or join media in the project with the bundled ffmpeg and ImageMagick, and save the result as a new file. Free, and needs no spending limit.',
+  'op convert changes format by the output extension; resize takes width and/or height (pictures, video); trim takes start and/or end seconds (audio, video); compress takes quality 1-100; spritesheet joins frames (pictures) into one picture, columns wide.',
+  'The result says where it was saved (an existing file is never replaced: the name gets -2).',
+].join(' ');
+
+const INSPECT_DESCRIPTION =
+  'Read the size, duration, format and streams of a project picture, audio or video file, or the mesh, material, animation and node counts of a .glb model. Free, and needs no spending limit.';
+
 const QUOTE_DESCRIPTION =
   'Ask what a generated asset would cost, without generating it. Free, and needs no spending limit. exact false means an upper bound. Use it before proposing several paid assets.';
 
 export function createAssetServer(ctx: AssetToolContext): {
   server: McpSdkServerConfigWithInstance;
   allowedTools: string[];
+  /** Every registered tool's short name (blender_run included once it exists). */
+  toolNames: string[];
 } {
   const imageArgs = z.object(ImageArgs);
   const editArgs = z.object(EditArgs);
@@ -177,6 +212,8 @@ export function createAssetServer(ctx: AssetToolContext): {
   const musicArgs = z.object(MusicArgs);
   const model3dArgs = z.object(Model3dArgs);
   const quoteArgs = z.object(QuoteArgs);
+  const convertArgs = z.object(ConvertArgs);
+  const inspectArgs = z.object(InspectArgs);
   const tools = [
     tool('generate_image', IMAGE_DESCRIPTION, ImageArgs, (args, extra) =>
       run('generate_image', async () => {
@@ -214,6 +251,20 @@ export function createAssetServer(ctx: AssetToolContext): {
         return generateModel3d(c.ctx, a, c.signal);
       }),
     ),
+    tool('convert_media', CONVERT_DESCRIPTION, ConvertArgs, (args, extra) =>
+      run('convert_media', async () => {
+        const a = convertArgs.parse(args);
+        const c = callContext(ctx, extra);
+        return convertMedia(c.ctx, a, c.signal);
+      }),
+    ),
+    tool('inspect_media', INSPECT_DESCRIPTION, InspectArgs, (args, extra) =>
+      runInspect(async () => {
+        const a = inspectArgs.parse(args);
+        const c = callContext(ctx, extra);
+        return inspectMedia(c.ctx, a, c.signal);
+      }),
+    ),
     tool('quote_asset', QUOTE_DESCRIPTION, QuoteArgs, (args, extra) =>
       runQuote(async () => {
         const a = quoteArgs.parse(args);
@@ -230,15 +281,10 @@ export function createAssetServer(ctx: AssetToolContext): {
   });
   return {
     server,
+    toolNames: tools.map((t) => t.name),
     // The tools that need no prompt; the task passes them as allowedTools.
-    allowedTools: [
-      'generate_image',
-      'edit_image',
-      'generate_sound',
-      'generate_music',
-      'generate_3d_model',
-      'quote_asset',
-    ]
+    allowedTools: tools
+      .map((t) => t.name)
       .map(assetToolName)
       .filter(isAutoAllowedAssetTool),
   };
