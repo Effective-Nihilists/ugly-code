@@ -1021,6 +1021,36 @@ describe('remote host: @ai comments', () => {
     expect(scan).toHaveBeenCalledTimes(1);
   });
 
+  it('aiComments.list carries the scan errors, bounded, and the noEdit flag', async () => {
+    const errors = Array.from(
+      { length: 50 },
+      (_, i) => `e${i} ${'x'.repeat(2000)}`,
+    );
+    const h = setup({
+      workspace: {
+        ai: {
+          agentPaths: vi.fn(async () => []),
+          scan: vi.fn(async () => ({
+            ...scanOf([{ ...aiComment(0), noEdit: true }]),
+            errors,
+          })),
+          insert: vi.fn(),
+          edit: vi.fn(),
+          remove: vi.fn(),
+        },
+      },
+    });
+    await h.call({ method: 'aiComments.list', sessionId: 's1', payload: {} });
+    const r = result(h) as {
+      errors: string[];
+      comments: { noEdit?: boolean }[];
+    };
+    expect(r.comments[0]?.noEdit).toBe(true);
+    expect(r.errors.length).toBe(10);
+    expect(r.errors[0]?.startsWith('e0 ')).toBe(true);
+    expect(r.errors.every((e) => e.length <= 500)).toBe(true);
+  });
+
   it('one 200 KB comment among small ones is clipped and the cursor passes it', async () => {
     const big = aiComment(1, 200_000);
     const all = [aiComment(0), big, aiComment(2)];
@@ -1304,7 +1334,7 @@ describe('remote host: @ai comments', () => {
 });
 
 describe('host workspace ai (computer link)', () => {
-  it('agentPaths lists the Write and Edit paths of a live session, else []', async () => {
+  it('agentPaths is built like the desktop list: live items or history, resolved, plus changed files; null when unknown', async () => {
     vi.resetModules();
     vi.doMock('ugly-app/native', () => ({
       native: {},
@@ -1322,6 +1352,33 @@ describe('host workspace ai (computer link)', () => {
         status: 'done' as const,
         paths,
       });
+      const loadHistory = vi.fn(async (id: string) => {
+        if (id === 'broken') throw new Error('no transcript');
+        if (id === 'empty') return [];
+        return [
+          {
+            type: 'assistant',
+            uuid: 'a1',
+            session_id: id,
+            parent_tool_use_id: null,
+            message: {
+              role: 'assistant',
+              content: [
+                {
+                  type: 'tool_use',
+                  id: 't1',
+                  name: 'Write',
+                  input: { file_path: 'src/old.ts', content: 'x' },
+                },
+              ],
+            },
+          },
+        ];
+      });
+      const changedSince = vi.fn(async () => ({
+        root: '/w',
+        entries: [{ path: '/w/changed.ts', change: 'edited' as const }],
+      }));
       const ws = createHostWorkspace({
         origin: undefined,
         listSessionRows: async () => [],
@@ -1331,24 +1388,56 @@ describe('host workspace ai (computer link)', () => {
             snap({
               items: [
                 tool('1', 'Write', ['/w/a.ts']),
-                tool('2', 'Edit', ['/w/b.ts']),
+                tool('2', 'Edit', ['src/b.ts']),
                 tool('3', 'Bash', []),
-                tool('4', 'NotebookEdit', ['/w/n.ipynb']),
-                tool('5', 'Edit', ['/w/a.ts']),
               ],
             }),
         },
         folders: {} as HostWorkspace['folders'],
+        loadHistory: loadHistory as never,
+        changedSince,
       });
-      expect(await ws.ai.agentPaths('live')).toEqual([
+      const live = await ws.ai.agentPaths('live', '/w');
+      expect([...(live ?? [])].sort()).toEqual([
         '/w/a.ts',
-        '/w/b.ts',
-        '/w/n.ipynb',
+        '/w/changed.ts',
+        '/w/src/b.ts',
       ]);
-      expect(await ws.ai.agentPaths('gone')).toEqual([]);
+      expect(loadHistory).not.toHaveBeenCalled();
+      // Idle: the transcript, resolved against the session folder.
+      const idle = await ws.ai.agentPaths('idle', '/w');
+      expect([...(idle ?? [])].sort()).toEqual([
+        '/w/changed.ts',
+        '/w/src/old.ts',
+      ]);
+      // Unknown: fail closed (the scan then counts those comments as the agent's).
+      expect(await ws.ai.agentPaths('broken', '/w')).toBeNull();
+      expect(await ws.ai.agentPaths('empty', '/w')).toBeNull();
     } finally {
       vi.resetModules();
     }
+  });
+
+  it('the host scans with agentPathsUnknown when the agent paths cannot be learned', async () => {
+    const scan = vi.fn(async () => scanOf([]));
+    const h = setup({
+      workspace: {
+        ai: {
+          agentPaths: vi.fn(async () => null),
+          scan,
+          insert: vi.fn(),
+          edit: vi.fn(),
+          remove: vi.fn(),
+        },
+      },
+    });
+    await h.call({ method: 'aiComments.list', sessionId: 's1', payload: {} });
+    expect(scan).toHaveBeenCalledWith({
+      cwd: '/w',
+      sessionId: 's1',
+      agentPaths: [],
+      agentPathsUnknown: true,
+    });
   });
 });
 

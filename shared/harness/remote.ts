@@ -178,6 +178,8 @@ export const AiListResultSchema = z.object({
   next: z.number().int().nullable(),
   truncated: z.boolean(),
   timedOut: z.boolean(),
+  /** The scan's errors (at most 10, each cut at 500 characters); older hosts omit it. */
+  errors: z.array(z.string()).optional(),
 });
 export type AiListResult = z.infer<typeof AiListResultSchema>;
 export const AiPhoneInsertSchema = AiInsertRequestSchema.omit({

@@ -93,6 +93,20 @@ describe('phoneAiApi', () => {
     expect(scan.timedOut).toBe(true);
   });
 
+  it('keeps the scan errors and the noEdit flag', async () => {
+    const { relay } = fakeRelay(() => ({
+      scanId: 'a',
+      comments: [{ ...comment(1), noEdit: true }],
+      next: null,
+      truncated: false,
+      timedOut: false,
+      errors: ['/w/app: fatal: bad object HEAD'],
+    }));
+    const scan = await phoneAiApi(relay, C, S).scan();
+    expect(scan.comments[0]?.noEdit).toBe(true);
+    expect(scan.errors).toEqual(['/w/app: fatal: bad object HEAD']);
+  });
+
   it('stops when a page does not advance the cursor', async () => {
     const { relay, calls } = fakeRelay(() => ({
       scanId: 'a',

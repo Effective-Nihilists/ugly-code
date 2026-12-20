@@ -72,6 +72,7 @@ export function phoneAiApi(
       let cursor = 0;
       let truncated = false;
       let timedOut = false;
+      const errors: string[] = [];
       try {
         for (let page = 0; page < MAX_PAGES; page++) {
           const r = await relay.call(
@@ -87,6 +88,8 @@ export function phoneAiApi(
           comments.push(...r.comments);
           truncated = truncated || r.truncated;
           timedOut = timedOut || r.timedOut;
+          for (const e of r.errors ?? [])
+            if (!errors.includes(e)) errors.push(e);
           if (r.next === null || r.next <= cursor) break;
           cursor = r.next;
         }
@@ -98,7 +101,7 @@ export function phoneAiApi(
         truncated,
         timedOut,
         scannedAt: Date.now(),
-        errors: [],
+        errors,
       };
     },
     insert: (r) => write('aiComments.insert', r),

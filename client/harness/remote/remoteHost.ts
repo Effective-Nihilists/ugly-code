@@ -114,8 +114,10 @@ export interface HostWorkspace {
   readFile(path: string, cwd: string): Promise<CodeFileResult>;
   /** The @ai comment scan and the narrow writes (the same code the desktop page calls). */
   ai: {
-    /** Files the session's Write/Edit tools touched, from its live proxy; [] when not running. */
-    agentPaths(sessionId: string): Promise<string[]>;
+    /** The session's files, built like the desktop's list (tool and turn-row paths from the live
+     *  proxy or the transcript, resolved against `cwd`, plus files changed since the first
+     *  snapshot); null when they cannot be learned, so the scan fails closed. */
+    agentPaths(sessionId: string, cwd: string): Promise<string[] | null>;
     scan(r: AiScanRequest): Promise<AiScan>;
     insert(r: AiInsertRequest): Promise<AiWriteResult>;
     edit(r: AiEditRequest): Promise<AiWriteResult>;
@@ -452,10 +454,12 @@ export function createRemoteHost(o: {
   };
 
   const scanSession = async (sessionId: string, cwd: string) => {
+    const agentPaths = await ws.ai.agentPaths(sessionId, cwd).catch(() => null);
     const scan = await ws.ai.scan({
       cwd,
       sessionId,
-      agentPaths: await ws.ai.agentPaths(sessionId),
+      agentPaths: agentPaths ?? [],
+      ...(agentPaths === null ? { agentPathsUnknown: true as const } : {}),
     });
     pruneScans();
     const entry = {
@@ -500,6 +504,7 @@ export function createRemoteHost(o: {
           next: i < all.length ? i : null,
           truncated: entry.scan.truncated,
           timedOut: entry.scan.timedOut,
+          errors: entry.scan.errors.slice(0, 10).map((e) => e.slice(0, 500)),
         };
       }
       case 'aiComments.message': {

@@ -521,6 +521,7 @@ function LiveTabs({
           </div>
           <AiTray
             scan={aiComments.scan}
+            scanError={aiComments.error}
             api={aiApi}
             items={snap.items}
             cwd={snap.cwd}

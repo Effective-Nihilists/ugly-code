@@ -48,9 +48,12 @@ import {
   aiEdit,
   aiInsert,
   aiRemove,
+  NO_COMMENTS,
   nodeWriteFs,
 } from '../../client/harness/index/aiCommentWrite';
 import { insertedRecord } from '../../client/harness/index/aiInserted';
+
+const ASK_TEXT = 'why does sum start at zero';
 import { findAiComments } from '../../shared/harness/aiComments';
 import type { AiComment, AiScan } from '../../shared/harness/aiCommentSchemas';
 import { aiCommentsMessage } from '../../shared/harness/aiCommentsMessage';
@@ -356,7 +359,15 @@ async function startDesktop(
       ai: {
         agentPaths: () => Promise.resolve([]),
         scan: () => scanRepoFiles(aiRepo),
-        insert: (r) => aiInsert(nodeWriteFs(), r, insertedRecord),
+        // A spot that cannot hold a comment answers "Ask in chat"; this text stands in for one.
+        insert: (r) =>
+          r.text === ASK_TEXT
+            ? Promise.resolve({
+                ok: false as const,
+                error: NO_COMMENTS,
+                askInChat: true as const,
+              })
+            : aiInsert(nodeWriteFs(), r, insertedRecord),
         edit: (r) => aiEdit(nodeWriteFs(), r, insertedRecord),
         remove: (r) => aiRemove(nodeWriteFs(), r),
       },
@@ -772,6 +783,34 @@ test.describe('phone access', () => {
       expected,
     );
     await expect(page.locator('[data-id="ai-send-sheet"]')).toHaveCount(0);
+    await expectClean(page);
+    await ctx.close();
+  });
+
+  test('Ask in chat from the phone file view keeps the text the user typed', async ({
+    browser,
+  }) => {
+    const { ctx, page } = await phonePage(browser, owner);
+    await page.goto(`/${COMPUTER.id}/${SID}`);
+    const pill = page.locator('[data-id="ai-tray-pill"]');
+    await expect(pill).not.toHaveText('', { timeout: 30_000 });
+    await pill.click();
+    await page.locator('[data-id="ai-row-open-src/app.ts:7"]').click();
+    const target = page.locator('[data-id="phone-file-line-2"]');
+    await expect(target).toBeVisible();
+    const box = await target.boundingBox();
+    if (box === null) throw new Error('line 2 has no box');
+    await page.mouse.move(box.x + 100, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(700);
+    await page.mouse.up();
+    await page.locator('[data-id="phone-ai-add"]').click();
+    await page.locator('[data-id="ai-input"]').fill(ASK_TEXT);
+    await page.locator('[data-id="ai-input-submit"]').click();
+    await page.locator('[data-id="phone-ai-ask"]').click();
+    const composer = page.locator('[data-id="composer-input"]');
+    await expect(composer).toHaveValue(/About src\/app\.ts line 2:/);
+    await expect(composer).toHaveValue(new RegExp(`${ASK_TEXT}$`));
     await expectClean(page);
     await ctx.close();
   });

@@ -47,6 +47,8 @@ export function PhoneFileView(p: {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [canAsk, setCanAsk] = React.useState(false);
+  /** What the user typed when the host answered "Ask in chat": it goes into the prompt. */
+  const [askText, setAskText] = React.useState('');
   const lineRefs = React.useRef(new Map<number, HTMLDivElement>());
   const press = React.useRef<{
     timer: ReturnType<typeof setTimeout>;
@@ -145,6 +147,7 @@ export function PhoneFileView(p: {
         p.onChanged();
       } else if (r.askInChat === true) {
         setError(r.error);
+        setAskText(text);
         setCanAsk(true);
       } else if (r.error === ASK_STYLE) {
         setAskOpener(true);
@@ -375,7 +378,7 @@ export function PhoneFileView(p: {
                             composing,
                             composing,
                             lines[composing - 1] ?? '',
-                            '',
+                            askText,
                             p.cwd,
                           ),
                         );

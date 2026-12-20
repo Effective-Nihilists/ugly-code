@@ -10,9 +10,10 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir, hostname, platform } from 'node:os';
+import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
 import { native } from 'ugly-app/native';
 import { buildId as bundleBuildId } from '../../../shared/Build';
-import { repoName } from '../../../shared/harness/paths';
+import { repoName, resolveInCwd } from '../../../shared/harness/paths';
 import {
   relayOriginAllowed,
   type AwayReason,
@@ -24,7 +25,14 @@ import {
   ProxySnapshotSchema,
   StatusSchema,
 } from '../../../shared/harness/schemas';
-import type { ProxyState, SessionRow } from '../../../shared/harness/types';
+import type {
+  ChatItem,
+  ProxyState,
+  SessionRow,
+} from '../../../shared/harness/types';
+import { collectAssetsFrom } from '../assets/sessionAssets';
+import { itemsFromHistory } from '../claude/adapter';
+import { changedSinceFirstSnapshot } from '../git/turnSnapshots';
 import { detectClaudeCli } from '../../studio/agent/claudeCliDetect';
 import { commitFiles } from '../../studio/panels/gitCommit';
 import {
@@ -241,14 +249,6 @@ function orThrow<T>(r: T | { error: string }): T {
   return r;
 }
 
-/** Tools whose file paths mean "the agent wrote this" for the @ai scan. */
-const AGENT_WRITE_TOOLS = new Set([
-  'Write',
-  'Edit',
-  'MultiEdit',
-  'NotebookEdit',
-]);
-
 let sharedWriteFs: ReturnType<typeof nodeWriteFs> | undefined;
 function writeFs(): ReturnType<typeof nodeWriteFs> {
   sharedWriteFs ??= nodeWriteFs();
@@ -271,8 +271,16 @@ export function createHostWorkspace(o: {
   tasks: Pick<HostTasks, 'liveSessions' | 'call'>;
   folders: HostWorkspace['folders'];
   fs?: CodeFs;
+  /** The session transcript (tests swap it). */
+  loadHistory?: typeof getSessionMessages;
+  /** Files changed since the session's first snapshot (tests swap it). */
+  changedSince?: typeof changedSinceFirstSnapshot;
 }): HostWorkspace {
   const fs = o.fs ?? nativeCodeFs;
+  const loadHistory =
+    o.loadHistory ??
+    ((id: string, dir: string) => getSessionMessages(id, { dir }));
+  const changedSince = o.changedSince ?? changedSinceFirstSnapshot;
   /** The live proxy's snapshot, or null when it is not running or answers badly. */
   const liveSnapshot = async (sessionId: string) => {
     if (!(await o.tasks.liveSessions()).includes(sessionId)) return null;
@@ -337,14 +345,33 @@ export function createHostWorkspace(o: {
     tree: (dir) => listTree(fs, dir),
     readFile: (path, cwd) => readCodeFile(fs, path, cwd),
     ai: {
-      async agentPaths(sessionId) {
+      // The same list the desktop builds (useSessionAssets): tool and turn-row paths resolved
+      // against the session folder, plus files changed since the first snapshot.
+      async agentPaths(sessionId, cwd) {
+        let items: ChatItem[];
         const snap = await liveSnapshot(sessionId);
-        if (snap === null) return [];
-        const out = new Set<string>();
-        for (const it of snap.items)
-          if (it.kind === 'tool' && AGENT_WRITE_TOOLS.has(it.name))
-            for (const p of it.paths) out.add(p);
-        return [...out];
+        if (snap !== null) items = snap.items;
+        else {
+          try {
+            const msgs = await loadHistory(sessionId, cwd);
+            // No transcript: nothing says which files are the agent's, so fail closed.
+            if (msgs.length === 0) return null;
+            items = itemsFromHistory(msgs, cwd).items;
+          } catch {
+            return null;
+          }
+        }
+        const absolute = items.map((it) =>
+          it.kind === 'tool' || it.kind === 'turnEnd'
+            ? { ...it, paths: it.paths.map((p) => resolveInCwd(p, cwd)) }
+            : it,
+        );
+        const changes = await changedSince(cwd, sessionId).catch(() => null);
+        return collectAssetsFrom(
+          absolute,
+          changes?.entries ?? [],
+          changes?.root ?? cwd,
+        ).map((a) => a.path);
       },
       scan: (r) => scanAiComments(r, insertedRecord),
       insert: (r) => aiInsert(writeFs(), r, insertedRecord).catch(writeErr),

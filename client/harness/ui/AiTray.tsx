@@ -57,6 +57,7 @@ function RowAction({
 
 export function AiTray({
   scan,
+  scanError = null,
   api,
   items,
   cwd,
@@ -67,6 +68,8 @@ export function AiTray({
   onChanged,
 }: {
   scan: AiScan | null;
+  /** The last scan threw (the task is down): with no comments the pill shows "@ai ?". */
+  scanError?: string | null;
   api: AiCommentsApi;
   items: ChatItem[];
   cwd: string;
@@ -89,7 +92,21 @@ export function AiTray({
   const comments = scan?.comments ?? [];
   const now = Date.now();
   const grouped = React.useMemo(() => group(comments), [scan]);
-  if (comments.length === 0) return null;
+  // A scan that failed outright (no comments, errors) is not "nothing to show": say so, quietly.
+  const failure =
+    comments.length > 0
+      ? null
+      : (scanError ??
+        (scan !== null && scan.errors.length > 0
+          ? scan.errors.join('\n')
+          : null));
+  if (comments.length === 0 && failure === null) return null;
+  const note =
+    scan?.truncated === true
+      ? 'Showing the first 500 @ai comments'
+      : scan?.timedOut === true
+        ? 'The scan took too long; some comments may be missing'
+        : null;
 
   const fail = (key: string, r: { ok: boolean; error?: string }): boolean => {
     if (r.ok) return false;
@@ -150,165 +167,201 @@ export function AiTray({
             color: v('text'),
           }}
         >
-          <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
-            <ScrollView data-id="ai-tray-list">
-              {grouped.map(([repo, files]) => (
-                <div key={repo} style={{ padding: '8px 12px' }}>
-                  {grouped.length > 1 && (
-                    <div style={{ fontSize: 12, color: v('muted') }}>
-                      {repo}
-                    </div>
-                  )}
-                  {files.map(([rel, list]) => (
-                    <div key={rel}>
-                      {list.map((c) => {
-                        const id = `${c.relPath}:${c.line}`;
-                        const k = commentKey(c);
-                        const outcome = outcomeFor(c, items, cwd);
-                        return (
-                          <div
-                            key={k}
-                            data-id={`ai-row-${id}`}
-                            style={{
-                              padding: '8px 0',
-                              borderTop: `1px solid ${v('line')}`,
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: 2,
-                            }}
-                          >
-                            <span style={{ fontFamily: MONO, fontSize: 12.5 }}>
-                              {id}
-                            </span>
-                            <span
+          {failure !== null && (
+            <div
+              data-id="ai-tray-error"
+              style={{
+                padding: '10px 12px',
+                fontSize: 12.5,
+                color: v('muted'),
+                whiteSpace: 'pre-wrap',
+                wordBreak: 'break-word',
+              }}
+            >
+              {`Could not look for @ai comments: ${failure}`}
+            </div>
+          )}
+          {note !== null && (
+            <div
+              data-id="ai-tray-note"
+              style={{ padding: '8px 12px 0', fontSize: 12, color: v('muted') }}
+            >
+              {note}
+            </div>
+          )}
+          {failure === null && (
+            <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+              <ScrollView data-id="ai-tray-list">
+                {grouped.map(([repo, files]) => (
+                  <div key={repo} style={{ padding: '8px 12px' }}>
+                    {grouped.length > 1 && (
+                      <div style={{ fontSize: 12, color: v('muted') }}>
+                        {repo}
+                      </div>
+                    )}
+                    {files.map(([rel, list]) => (
+                      <div key={rel}>
+                        {list.map((c) => {
+                          const id = `${c.relPath}:${c.line}`;
+                          const k = commentKey(c);
+                          const outcome = outcomeFor(c, items, cwd);
+                          return (
+                            <div
+                              key={k}
+                              data-id={`ai-row-${id}`}
                               style={{
-                                fontSize: 13.5,
-                                lineHeight: 1.4,
-                                wordBreak: 'break-word',
+                                padding: '8px 0',
+                                borderTop: `1px solid ${v('line')}`,
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 2,
                               }}
                             >
-                              {c.body}
-                            </span>
-                            <span style={{ fontSize: 12, color: v('muted') }}>
-                              {originLabel(c, now)}
-                            </span>
-                            {outcome !== null && (
                               <span
-                                data-id={`ai-row-outcome-${id}`}
-                                style={{ fontSize: 12.5, color: v('accent') }}
+                                style={{ fontFamily: MONO, fontSize: 12.5 }}
                               >
-                                {outcome}
+                                {id}
                               </span>
-                            )}
-                            {error?.key === k && (
                               <span
-                                data-id={`ai-row-error-${id}`}
-                                style={{ fontSize: 12.5, color: v('muted') }}
+                                style={{
+                                  fontSize: 13.5,
+                                  lineHeight: 1.4,
+                                  wordBreak: 'break-word',
+                                }}
                               >
-                                {error.text}
+                                {c.body}
                               </span>
-                            )}
-                            {editing?.key === k ? (
-                              <div
-                                style={{ position: 'relative', minHeight: 120 }}
-                              >
-                                <AiCommentInput
-                                  anchorTop={4}
-                                  anchorLeft={0}
-                                  askOpener={false}
-                                  initial={editing.target.body}
-                                  busy={busy}
-                                  onCancel={() => {
-                                    setEditing(null);
+                              <span style={{ fontSize: 12, color: v('muted') }}>
+                                {originLabel(c, now)}
+                              </span>
+                              {outcome !== null && (
+                                <span
+                                  data-id={`ai-row-outcome-${id}`}
+                                  style={{ fontSize: 12.5, color: v('accent') }}
+                                >
+                                  {outcome}
+                                </span>
+                              )}
+                              {error?.key === k && (
+                                <span
+                                  data-id={`ai-row-error-${id}`}
+                                  style={{ fontSize: 12.5, color: v('muted') }}
+                                >
+                                  {error.text}
+                                </span>
+                              )}
+                              {editing?.key === k ? (
+                                <div
+                                  style={{
+                                    position: 'relative',
+                                    minHeight: 120,
                                   }}
-                                  onSubmit={(text) => {
-                                    void run(k, () =>
-                                      api.edit({
-                                        path: editing.target.absPath,
-                                        line: editing.target.line,
-                                        rawLines: editing.target.rawLines,
-                                        text,
-                                      }),
-                                    ).then((ok) => {
-                                      if (ok) setEditing(null);
-                                    });
-                                  }}
-                                />
-                              </div>
-                            ) : (
-                              <div style={{ display: 'flex', gap: 4 }}>
-                                <RowAction
-                                  data-id={`ai-row-open-${id}`}
-                                  disabled={busy}
-                                  label="Open"
-                                  onPress={() => {
-                                    onOpenFile(c.absPath, c.line);
-                                  }}
-                                />
-                                {/* A phone comment cut to fit a frame cannot be edited or removed safely. */}
-                                {c.clipped !== true && (
-                                  <>
-                                    <RowAction
-                                      data-id={`ai-row-edit-${id}`}
-                                      disabled={busy}
-                                      label="Edit"
-                                      onPress={() => {
-                                        setError(null);
-                                        setEditing({
-                                          key: k,
-                                          target: captureTarget(c),
-                                        });
-                                      }}
-                                    />
-                                    <RowAction
-                                      data-id={`ai-row-remove-${id}`}
-                                      disabled={busy}
-                                      label="Remove"
-                                      onPress={() => {
-                                        void run(k, () =>
-                                          api.remove({
-                                            path: c.absPath,
-                                            line: c.line,
-                                            rawLines: c.rawLines,
-                                          }),
-                                        );
-                                      }}
-                                    />
-                                  </>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </ScrollView>
-          </div>
-          <div
-            style={{
-              padding: 10,
-              display: 'flex',
-              justifyContent: 'flex-end',
-              borderTop: `1px solid ${v('line')}`,
-            }}
-          >
-            <Button
-              data-id="ai-send"
-              aria-label="Send to Claude"
-              variant="primary"
-              onClick={onSend}
+                                >
+                                  <AiCommentInput
+                                    anchorTop={4}
+                                    anchorLeft={0}
+                                    askOpener={false}
+                                    initial={editing.target.body}
+                                    busy={busy}
+                                    onCancel={() => {
+                                      setEditing(null);
+                                    }}
+                                    onSubmit={(text) => {
+                                      void run(k, () =>
+                                        api.edit({
+                                          path: editing.target.absPath,
+                                          line: editing.target.line,
+                                          rawLines: editing.target.rawLines,
+                                          text,
+                                        }),
+                                      ).then((ok) => {
+                                        if (ok) setEditing(null);
+                                      });
+                                    }}
+                                  />
+                                </div>
+                              ) : (
+                                <div style={{ display: 'flex', gap: 4 }}>
+                                  <RowAction
+                                    data-id={`ai-row-open-${id}`}
+                                    disabled={busy}
+                                    label="Open"
+                                    onPress={() => {
+                                      onOpenFile(c.absPath, c.line);
+                                    }}
+                                  />
+                                  {/* A phone comment cut to fit a frame, or one with code before it (maybe in a
+                                    string) or in a file that cannot hold comments, is edited in the file. */}
+                                  {c.clipped !== true && c.noEdit !== true && (
+                                    <>
+                                      <RowAction
+                                        data-id={`ai-row-edit-${id}`}
+                                        disabled={busy}
+                                        label="Edit"
+                                        onPress={() => {
+                                          setError(null);
+                                          setEditing({
+                                            key: k,
+                                            target: captureTarget(c),
+                                          });
+                                        }}
+                                      />
+                                      <RowAction
+                                        data-id={`ai-row-remove-${id}`}
+                                        disabled={busy}
+                                        label="Remove"
+                                        onPress={() => {
+                                          void run(k, () =>
+                                            api.remove({
+                                              path: c.absPath,
+                                              line: c.line,
+                                              rawLines: c.rawLines,
+                                            }),
+                                          );
+                                        }}
+                                      />
+                                    </>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </ScrollView>
+            </div>
+          )}
+          {failure === null && (
+            <div
+              style={{
+                padding: 10,
+                display: 'flex',
+                justifyContent: 'flex-end',
+                borderTop: `1px solid ${v('line')}`,
+              }}
             >
-              Send to Claude
-            </Button>
-          </div>
+              <Button
+                data-id="ai-send"
+                aria-label="Send to Claude"
+                variant="primary"
+                onClick={onSend}
+              >
+                Send to Claude
+              </Button>
+            </div>
+          )}
         </div>
       )}
       <Pressable
         data-id="ai-tray-pill"
-        aria-label={`${comments.length} @ai comments`}
+        aria-label={
+          failure !== null
+            ? '@ai comments could not be scanned'
+            : `${comments.length} @ai comments`
+        }
         aria-expanded={open}
         onPress={onToggle}
         style={{
@@ -317,11 +370,11 @@ export function AiTray({
           fontSize: 13,
           background: v('raised'),
           border: `1px solid ${v('line')}`,
-          color: v('text'),
+          color: failure !== null ? v('muted') : v('text'),
           boxShadow: 'var(--h-shadow)',
         }}
       >
-        {`${comments.length} @ai`}
+        {failure !== null ? '@ai ?' : `${comments.length} @ai`}
       </Pressable>
     </div>
   );
