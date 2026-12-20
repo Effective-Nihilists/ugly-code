@@ -75,3 +75,21 @@ export function outcomeFor(
   }
   return null;
 }
+
+/** What an edit or remove writes against: the comment as the user saw it when they opened
+ *  the action, so a rescan that puts another comment on that line cannot redirect the write. */
+export interface AiEditTarget {
+  absPath: string;
+  line: number;
+  rawLines: string[];
+  body: string;
+}
+
+export function captureTarget(c: AiComment): AiEditTarget {
+  return {
+    absPath: c.absPath,
+    line: c.line,
+    rawLines: [...c.rawLines],
+    body: c.body,
+  };
+}

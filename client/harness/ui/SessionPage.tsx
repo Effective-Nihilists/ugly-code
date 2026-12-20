@@ -393,9 +393,11 @@ function Loaded({
     if (d !== null) setPendingAppend(d);
   }, [sessionId]);
 
+  const sheetOpening = React.useRef(false);
   const openSendSheet = (): void => {
     const scan = aiComments.scan;
-    if (scan === null) return;
+    if (scan === null || sheetOpening.current) return;
+    sheetOpening.current = true;
     void listSessionRowsFromTask([])
       .catch(() => [])
       .then((rows) => {
@@ -411,6 +413,7 @@ function Loaded({
             cwd={cwd}
             sessions={sessions}
             onClose={() => {
+              sheetOpening.current = false;
               popup.hide();
             }}
             onPut={(target: AiTarget, text, rebuild) => {
@@ -592,6 +595,25 @@ function Loaded({
         runningAgents={agents}
         onOpenAgent={openAgent}
       />
+      <AiTray
+        scan={aiComments.scan}
+        api={aiApi}
+        items={snap?.items ?? []}
+        cwd={cwd}
+        open={trayOpen}
+        onToggle={() => {
+          setTrayOpen((o) => !o);
+        }}
+        onOpenFile={(path, line) => {
+          setTrayOpen(false);
+          setOpenAt((o) => ({ path, line, nonce: (o?.nonce ?? 0) + 1 }));
+          setTab('code');
+        }}
+        onSend={openSendSheet}
+        onChanged={() => {
+          aiComments.refresh();
+        }}
+      />
       <div
         style={{
           flex: 1,
@@ -761,25 +783,6 @@ function Loaded({
           />
         )}
       </div>
-      <AiTray
-        scan={aiComments.scan}
-        api={aiApi}
-        items={snap?.items ?? []}
-        cwd={cwd}
-        open={trayOpen}
-        onToggle={() => {
-          setTrayOpen((o) => !o);
-        }}
-        onOpenFile={(path, line) => {
-          setTrayOpen(false);
-          setOpenAt((o) => ({ path, line, nonce: (o?.nonce ?? 0) + 1 }));
-          setTab('code');
-        }}
-        onSend={openSendSheet}
-        onChanged={() => {
-          aiComments.refresh();
-        }}
-      />
     </Shell>
   );
 }

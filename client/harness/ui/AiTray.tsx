@@ -11,7 +11,12 @@ import {
 import type { ChatItem } from '../../../shared/harness/types';
 import type { AiCommentsApi } from './aiCommentsApi';
 import { AiCommentInput } from './AiCommentInput';
-import { commentKey, outcomeFor } from './aiSendModel';
+import {
+  captureTarget,
+  commentKey,
+  outcomeFor,
+  type AiEditTarget,
+} from './aiSendModel';
 import { MONO, SANS, v } from './theme';
 
 function group(comments: AiComment[]): [string, [string, AiComment[]][]][] {
@@ -29,8 +34,10 @@ function group(comments: AiComment[]): [string, [string, AiComment[]][]][] {
 function RowAction({
   'data-id': id,
   label,
+  disabled,
   onPress,
 }: {
+  'disabled': boolean;
   'data-id': string;
   'label': string;
   'onPress': () => void;
@@ -40,6 +47,7 @@ function RowAction({
       data-id={id}
       aria-label={label}
       onPress={onPress}
+      disabled={disabled}
       style={{ fontSize: 12.5, color: v('accent'), padding: '2px 6px' }}
     >
       {label}
@@ -69,7 +77,10 @@ export function AiTray({
   /** After an edit or remove: rescan. */
   onChanged: () => void;
 }): React.ReactElement | null {
-  const [editing, setEditing] = React.useState<string | null>(null);
+  const [editing, setEditing] = React.useState<{
+    key: string;
+    target: AiEditTarget;
+  } | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<{
     key: string;
@@ -109,17 +120,14 @@ export function AiTray({
 
   return (
     <div
+      data-id="ai-tray-bar"
       style={{
-        position: 'fixed',
-        right: 20,
-        bottom: 96,
-        zIndex: 20,
+        position: 'relative',
+        flex: 'none',
         display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'flex-end',
-        gap: 8,
+        justifyContent: 'flex-end',
+        padding: '4px 16px',
         fontFamily: SANS,
-        pointerEvents: 'none',
       }}
     >
       {open && (
@@ -128,7 +136,10 @@ export function AiTray({
           role="dialog"
           aria-label="@ai comments"
           style={{
-            pointerEvents: 'auto',
+            position: 'absolute',
+            top: '100%',
+            right: 16,
+            zIndex: 20,
             width: 420,
             maxWidth: 'calc(100vw - 40px)',
             maxHeight: 'min(60vh, 520px)',
@@ -199,7 +210,7 @@ export function AiTray({
                                 {error.text}
                               </span>
                             )}
-                            {editing === k ? (
+                            {editing?.key === k ? (
                               <div
                                 style={{ position: 'relative', minHeight: 120 }}
                               >
@@ -207,7 +218,7 @@ export function AiTray({
                                   anchorTop={4}
                                   anchorLeft={0}
                                   askOpener={false}
-                                  initial={c.body}
+                                  initial={editing.target.body}
                                   busy={busy}
                                   onCancel={() => {
                                     setEditing(null);
@@ -215,9 +226,9 @@ export function AiTray({
                                   onSubmit={(text) => {
                                     void run(k, () =>
                                       api.edit({
-                                        path: c.absPath,
-                                        line: c.line,
-                                        rawLines: c.rawLines,
+                                        path: editing.target.absPath,
+                                        line: editing.target.line,
+                                        rawLines: editing.target.rawLines,
                                         text,
                                       }),
                                     ).then((ok) => {
@@ -230,6 +241,7 @@ export function AiTray({
                               <div style={{ display: 'flex', gap: 4 }}>
                                 <RowAction
                                   data-id={`ai-row-open-${id}`}
+                                  disabled={busy}
                                   label="Open"
                                   onPress={() => {
                                     onOpenFile(c.absPath, c.line);
@@ -237,14 +249,19 @@ export function AiTray({
                                 />
                                 <RowAction
                                   data-id={`ai-row-edit-${id}`}
+                                  disabled={busy}
                                   label="Edit"
                                   onPress={() => {
                                     setError(null);
-                                    setEditing(k);
+                                    setEditing({
+                                      key: k,
+                                      target: captureTarget(c),
+                                    });
                                   }}
                                 />
                                 <RowAction
                                   data-id={`ai-row-remove-${id}`}
+                                  disabled={busy}
                                   label="Remove"
                                   onPress={() => {
                                     void run(k, () =>
@@ -292,8 +309,7 @@ export function AiTray({
         aria-expanded={open}
         onPress={onToggle}
         style={{
-          pointerEvents: 'auto',
-          padding: '6px 12px',
+          padding: '4px 12px',
           borderRadius: 999,
           fontSize: 13,
           background: v('raised'),

@@ -7,6 +7,7 @@ import type {
 import { aiCommentsMessage } from '../../../shared/harness/aiCommentsMessage';
 import { MAX_CALL_BYTES } from '../../../shared/harness/remote';
 import {
+  captureTarget,
   commentKey,
   initialTicks,
   inScope,
@@ -149,5 +150,20 @@ describe('outcomeFor', () => {
       a('a1', 1, block('[{"n":1,"status":"answered","reply":"yes"}]')),
     ];
     expect(outcomeFor(c({ body: long }), items, CWD)).toBe('Answered: yes');
+  });
+});
+
+describe('captureTarget', () => {
+  it('copies the comment so a later rescan cannot change what is written', () => {
+    const row = c({ rawLines: ['// @ai old'], body: 'old' });
+    const t = captureTarget(row);
+    row.rawLines.push('// more');
+    row.body = 'new';
+    expect(t).toEqual({
+      absPath: '/r/a.ts',
+      line: 1,
+      rawLines: ['// @ai old'],
+      body: 'old',
+    });
   });
 });

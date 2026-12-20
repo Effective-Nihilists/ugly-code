@@ -273,7 +273,7 @@ export function AiSendSheet(p: {
                     <span style={{ fontFamily: MONO, fontSize: 12.5 }}>
                       {c.relPath}:{c.line}
                     </span>
-                    {why !== null && !on && <span style={muted}>{why}</span>}
+                    {why !== null && <span style={muted}>{why}</span>}
                     <span
                       style={{
                         fontSize: 13.5,
