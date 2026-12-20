@@ -72,6 +72,8 @@ import {
 import {
   checkAccount,
   createRemoteSettings,
+  phoneAccessSettings,
+  wantsBoot,
   type RemoteSettings,
 } from './remoteSettings';
 
@@ -276,6 +278,8 @@ export interface LinkStatus {
   watching: number;
   /** The index task is a Studio boot task: the link runs at login, with no window open. */
   alwaysOn: boolean;
+  /** The user answered "keep it running at login" once; do not ask again. */
+  askedAlwaysOn: boolean;
   /** Why "always on" could not be set (an older Studio, a host error). */
   alwaysOnError?: string;
 }
@@ -329,9 +333,11 @@ export function startComputerLink(o: {
   let claim = false;
   let lastVerify = 0;
   let verifying = false;
-  /** The saved "keep it running at login" answer. */
-  let alwaysOnNow = false;
+  /** Studio confirmed the index task is a boot task (not just the saved answer). */
+  let bootOn = false;
   let alwaysOnError: string | undefined;
+  /** Loaded settings, for the synchronous status. */
+  let settingsNow: RemoteSettings | null = null;
   /** Moves the boot task to a newer deploy, at most once per server build. */
   const updater =
     o.origin !== undefined
@@ -341,6 +347,7 @@ export function startComputerLink(o: {
   /** Register or forget the boot task; remember why it failed for the status. */
   const applyBoot = async (want: boolean): Promise<void> => {
     const r = await syncBoot(boot, want);
+    bootOn = want && r.boot;
     alwaysOnError = want ? r.error : undefined;
     if (r.error !== undefined && r.error !== OLD_STUDIO && !want)
       console.warn('remote: forgetting the boot task failed:', r.error);
@@ -477,8 +484,7 @@ export function startComputerLink(o: {
       }
       await host.register();
       // A deploy happened: move to the new bundle, once per build, with no phone watching.
-      if (settings.get().alwaysOn === true)
-        await updater?.check(serverBuild, host.status().watching);
+      if (bootOn) await updater?.check(serverBuild, host.status().watching);
     } finally {
       verifying = false;
     }
@@ -530,7 +536,7 @@ export function startComputerLink(o: {
 
   void settingsP
     .then(async (s) => {
-      alwaysOnNow = s.get().alwaysOn === true;
+      settingsNow = s;
       if (!s.get().enabled) {
         stopReason = 'Phone access is off.';
         return;
@@ -538,8 +544,9 @@ export function startComputerLink(o: {
       start();
       // Always on, but not a boot task (Studio was upgraded from a version without
       // boot tasks, or its record was lost): register again.
-      if (alwaysOnNow && !(await boot.isBoot(BOOT_TASK_ID)))
-        await applyBoot(true);
+      if (!wantsBoot(s.get())) return;
+      if (await boot.isBoot(BOOT_TASK_ID)) bootOn = true;
+      else await applyBoot(true);
     })
     .catch((e: unknown) => {
       console.warn('remote: starting the computer link failed', e);
@@ -553,7 +560,8 @@ export function startComputerLink(o: {
     };
     return {
       enabled: link !== null,
-      alwaysOn: alwaysOnNow && alwaysOnError === undefined,
+      alwaysOn: bootOn,
+      askedAlwaysOn: settingsNow?.get().askedAlwaysOn === true,
       ...(alwaysOnError !== undefined ? { alwaysOnError } : {}),
       ...(stopReason !== undefined ? { reason: stopReason } : {}),
       ...(signedOut ? { signedOut: true } : {}),
@@ -572,14 +580,8 @@ export function startComputerLink(o: {
     },
     async setEnabled(on, alwaysOn) {
       const s = await settingsP;
-      const next = await s.update((x) => ({
-        ...x,
-        enabled: on,
-        // Off forgets the boot task; Studio's login item and tray stay as they are.
-        alwaysOn: on ? (alwaysOn ?? x.alwaysOn ?? false) : false,
-        ...(alwaysOn !== undefined ? { askedAlwaysOn: true } : {}),
-      }));
-      alwaysOnNow = next.alwaysOn === true;
+      settingsNow = s;
+      const next = await s.update((x) => phoneAccessSettings(x, on, alwaysOn));
       updater?.reset();
       if (on) {
         claim = true;
@@ -587,7 +589,9 @@ export function startComputerLink(o: {
       } else {
         stop('Phone access is off.');
       }
-      await applyBoot(alwaysOnNow);
+      // Off forgets the boot task (the saved answer stays); Studio's login item
+      // and tray stay as they are.
+      await applyBoot(wantsBoot(next));
       return status();
     },
     status,

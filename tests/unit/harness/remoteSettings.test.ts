@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   checkAccount,
   createRemoteSettings,
+  phoneAccessSettings,
+  wantsBoot,
 } from '../../../client/harness/remote/remoteSettings';
 import type { ComputerFs } from '../../../client/harness/remote/computerIdentity';
 
@@ -164,5 +166,50 @@ describe('account check (the link verifies its sign-in)', () => {
         renew: h.renew,
       }),
     ).toEqual({ ok: 'retry' });
+  });
+});
+
+describe('the phone access switch and the always-on answer', () => {
+  const off = { v: 1 as const, enabled: false };
+
+  it('the answer is saved and marks the question asked, yes or no', () => {
+    const yes = phoneAccessSettings(off, true, true);
+    expect(yes).toEqual({
+      v: 1,
+      enabled: true,
+      alwaysOn: true,
+      askedAlwaysOn: true,
+    });
+    expect(wantsBoot(yes)).toBe(true);
+    const no = phoneAccessSettings(off, true, false);
+    expect(no).toEqual({
+      v: 1,
+      enabled: true,
+      alwaysOn: false,
+      askedAlwaysOn: true,
+    });
+    expect(wantsBoot(no)).toBe(false);
+  });
+
+  it('off keeps the saved yes; on again without an answer gets the boot task back', () => {
+    const yes = phoneAccessSettings(off, true, true);
+    const turnedOff = phoneAccessSettings(yes, false);
+    expect(turnedOff.alwaysOn).toBe(true);
+    expect(turnedOff.askedAlwaysOn).toBe(true);
+    expect(wantsBoot(turnedOff)).toBe(false); // off forgets the boot task
+    const onAgain = phoneAccessSettings(turnedOff, true);
+    expect(onAgain).toEqual({
+      v: 1,
+      enabled: true,
+      alwaysOn: true,
+      askedAlwaysOn: true,
+    });
+    expect(wantsBoot(onAgain)).toBe(true);
+  });
+
+  it('on without ever answering leaves the question unasked and no boot task', () => {
+    const on = phoneAccessSettings(off, true);
+    expect(on).toEqual({ v: 1, enabled: true });
+    expect(wantsBoot(on)).toBe(false);
   });
 });

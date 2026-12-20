@@ -29,6 +29,29 @@ export interface RemoteSettings {
   ): Promise<RemoteSettingsData>;
 }
 
+/**
+ * The switch flipped. `alwaysOn` is the user's answer to "keep it running at
+ * login" (saved, and the question marked asked); without one the saved answer
+ * stays, also when phone access goes off, so switching it on again needs no
+ * new question.
+ */
+export function phoneAccessSettings(
+  x: RemoteSettingsData,
+  on: boolean,
+  alwaysOn?: boolean,
+): RemoteSettingsData {
+  return {
+    ...x,
+    enabled: on,
+    ...(alwaysOn !== undefined ? { alwaysOn, askedAlwaysOn: true } : {}),
+  };
+}
+
+/** The index task should be a Studio boot task (off always forgets it). */
+export function wantsBoot(s: RemoteSettingsData): boolean {
+  return s.enabled && s.alwaysOn === true;
+}
+
 export function remoteSettingsFile(home: string): string {
   return `${home}/.ugly-code/remote.json`;
 }

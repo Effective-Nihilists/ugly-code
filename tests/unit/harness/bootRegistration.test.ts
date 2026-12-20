@@ -18,6 +18,7 @@ vi.mock('ugly-app/native', () => ({
 
 import {
   MIN_STUDIO_FOR_ALWAYS_ON,
+  NOT_KEPT,
   OLD_STUDIO,
   createSelfUpdater,
   maybeSelfUpdate,
@@ -48,7 +49,7 @@ describe('syncBoot', () => {
     const n = fake();
     expect(await syncBoot(n, true)).toEqual({ boot: true });
     expect(n.setBoot).toHaveBeenCalledWith('harness-index', true);
-    expect(await syncBoot(n, false)).toEqual({ boot: false });
+    expect(await syncBoot(n, false)).toStrictEqual({ boot: false });
     expect(n.setBoot).toHaveBeenLastCalledWith('harness-index', false);
   });
 
@@ -66,6 +67,19 @@ describe('syncBoot', () => {
         error: OLD_STUDIO,
       });
     }
+  });
+
+  it('Studio answering "not a boot task" to a yes is an error, not always on', async () => {
+    const n = fake({ setBoot: () => Promise.resolve({ boot: false }) });
+    expect(NOT_KEPT).toBe(
+      'Ugly Studio did not keep phone access running at login.',
+    );
+    expect(await syncBoot(n, true)).toStrictEqual({
+      boot: false,
+      error: NOT_KEPT,
+    });
+    // Forgetting it is exactly that answer.
+    expect(await syncBoot(n, false)).toStrictEqual({ boot: false });
   });
 
   it('any other failure is reported, not thrown', async () => {

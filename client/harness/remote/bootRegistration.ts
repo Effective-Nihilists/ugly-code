@@ -11,6 +11,9 @@ export const BOOT_TASK_ID = 'harness-index';
 
 export const MIN_STUDIO_FOR_ALWAYS_ON = '0.1.233';
 export const OLD_STUDIO = `Needs Ugly Studio ${MIN_STUDIO_FOR_ALWAYS_ON} or later.`;
+/** Studio answered a yes with "not a boot task". */
+export const NOT_KEPT =
+  'Ugly Studio did not keep phone access running at login.';
 
 export interface BootNative {
   setBoot(id: string, boot: boolean): Promise<{ boot: boolean }>;
@@ -52,13 +55,17 @@ function oldStudio(e: unknown): boolean {
   return /NativeUnavailable|unknown channel|requires a native shell/i.test(m);
 }
 
-/** Register (or forget) the index task as a boot task. Never throws. */
+/**
+ * Register (or forget) the index task as a boot task. Never throws. `boot` is
+ * what Studio says it now is; a yes it declined comes back with an error.
+ */
 export async function syncBoot(
   n: BootNative,
   want: boolean,
 ): Promise<{ boot: boolean; error?: string }> {
   try {
     const r = await n.setBoot(BOOT_TASK_ID, want);
+    if (want && !r.boot) return { boot: false, error: NOT_KEPT };
     return { boot: r.boot };
   } catch (e) {
     if (oldStudio(e)) return { boot: false, error: OLD_STUDIO };

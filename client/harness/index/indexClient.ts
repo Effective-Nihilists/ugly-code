@@ -287,6 +287,7 @@ const RemoteStatusSchema = z.object({
   watching: z.number(),
   // A task from an older build does not send these yet.
   alwaysOn: z.boolean().default(false),
+  askedAlwaysOn: z.boolean().default(false),
   alwaysOnError: z.string().optional(),
 });
 export type RemoteLinkStatus = z.infer<typeof RemoteStatusSchema>;
