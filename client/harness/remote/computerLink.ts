@@ -11,6 +11,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
 import { native } from 'ugly-app/native';
+import { buildId as bundleBuildId } from '../../../shared/Build';
 import { repoName } from '../../../shared/harness/paths';
 import {
   relayOriginAllowed,
@@ -54,6 +55,14 @@ import {
   type ComputerFs,
 } from './computerIdentity';
 import { createRelayLink, nodeWsFactory, type RelayLink } from './relayLink';
+import {
+  BOOT_TASK_ID,
+  OLD_STUDIO,
+  createSelfUpdater,
+  nativeBoot,
+  syncBoot,
+  type BootNative,
+} from './bootRegistration';
 import {
   createRemoteHost,
   type HostTasks,
@@ -265,16 +274,28 @@ export interface LinkStatus {
   registered: boolean;
   error?: string;
   watching: number;
+  /** The index task is a Studio boot task: the link runs at login, with no window open. */
+  alwaysOn: boolean;
+  /** Why "always on" could not be set (an older Studio, a host error). */
+  alwaysOnError?: string;
 }
 
 export interface ComputerLinkHandle {
   computer(): Promise<Computer>;
   rename(name: string): Promise<Computer>;
-  setEnabled(on: boolean): Promise<LinkStatus>;
+  /**
+   * Phone access on or off. `alwaysOn` is the user's answer to "keep it running
+   * at login" (saved, and asked only once); off also forgets the boot task.
+   */
+  setEnabled(on: boolean, alwaysOn?: boolean): Promise<LinkStatus>;
   status(): LinkStatus;
 }
 
-const WhoAmISchema = z.object({ userId: z.string().min(1) });
+const WhoAmISchema = z.object({
+  userId: z.string().min(1),
+  /** The server's build; older servers do not send it. */
+  buildId: z.string().optional(),
+});
 
 export function startComputerLink(o: {
   origin: string | undefined;
@@ -282,8 +303,14 @@ export function startComputerLink(o: {
   listSessionRows(live: string[]): Promise<SessionRow[]>;
   /** The task's folder picker service (the desktop's New session uses the same one). */
   folders: HostWorkspace['folders'];
+  /** Studio's boot-task calls (tests pass a fake). */
+  boot?: BootNative;
+  /** The build this task bundle came from. */
+  bundleBuildId?: string;
 }): ComputerLinkHandle {
   const home = homedir();
+  const boot = o.boot ?? nativeBoot();
+  const currentBuild = o.bundleBuildId ?? bundleBuildId;
   let current: Computer | null = null;
   const computerP = loadOrCreateComputer(fs, home, hostname(), random8).then(
     (c) => {
@@ -302,6 +329,22 @@ export function startComputerLink(o: {
   let claim = false;
   let lastVerify = 0;
   let verifying = false;
+  /** The saved "keep it running at login" answer. */
+  let alwaysOnNow = false;
+  let alwaysOnError: string | undefined;
+  /** Moves the boot task to a newer deploy, at most once per server build. */
+  const updater =
+    o.origin !== undefined
+      ? createSelfUpdater({ n: boot, origin: o.origin, current: currentBuild })
+      : null;
+
+  /** Register or forget the boot task; remember why it failed for the status. */
+  const applyBoot = async (want: boolean): Promise<void> => {
+    const r = await syncBoot(boot, want);
+    alwaysOnError = want ? r.error : undefined;
+    if (r.error !== undefined && r.error !== OLD_STUDIO && !want)
+      console.warn('remote: forgetting the boot task failed:', r.error);
+  };
 
   const missing = (): string | undefined => {
     if (o.origin === undefined || o.origin === '')
@@ -392,10 +435,12 @@ export function startComputerLink(o: {
     verifying = true;
     try {
       const settings = await settingsP;
+      let serverBuild: string | undefined;
       const r = await checkAccount({
         async whoami() {
           const w = WhoAmISchema.safeParse(await l.post('remoteWhoAmI', {}));
           if (!w.success) throw new Error('malformed whoami reply');
+          serverBuild = w.data.buildId;
           return w.data.userId;
         },
         settings,
@@ -431,6 +476,9 @@ export function startComputerLink(o: {
         });
       }
       await host.register();
+      // A deploy happened: move to the new bundle, once per build, with no phone watching.
+      if (settings.get().alwaysOn === true)
+        await updater?.check(serverBuild, host.status().watching);
     } finally {
       verifying = false;
     }
@@ -480,10 +528,22 @@ export function startComputerLink(o: {
     }, TICK_MS);
   };
 
-  void settingsP.then((s) => {
-    if (s.get().enabled) start();
-    else stopReason = 'Phone access is off.';
-  });
+  void settingsP
+    .then(async (s) => {
+      alwaysOnNow = s.get().alwaysOn === true;
+      if (!s.get().enabled) {
+        stopReason = 'Phone access is off.';
+        return;
+      }
+      start();
+      // Always on, but not a boot task (Studio was upgraded from a version without
+      // boot tasks, or its record was lost): register again.
+      if (alwaysOnNow && !(await boot.isBoot(BOOT_TASK_ID)))
+        await applyBoot(true);
+    })
+    .catch((e: unknown) => {
+      console.warn('remote: starting the computer link failed', e);
+    });
 
   const status = (): LinkStatus => {
     const s = host?.status() ?? {
@@ -493,6 +553,8 @@ export function startComputerLink(o: {
     };
     return {
       enabled: link !== null,
+      alwaysOn: alwaysOnNow && alwaysOnError === undefined,
+      ...(alwaysOnError !== undefined ? { alwaysOnError } : {}),
       ...(stopReason !== undefined ? { reason: stopReason } : {}),
       ...(signedOut ? { signedOut: true } : {}),
       ...(o.origin !== undefined ? { origin: o.origin } : {}),
@@ -508,15 +570,24 @@ export function startComputerLink(o: {
       await host?.register();
       return c;
     },
-    async setEnabled(on) {
+    async setEnabled(on, alwaysOn) {
       const s = await settingsP;
-      await s.update((x) => ({ ...x, enabled: on }));
+      const next = await s.update((x) => ({
+        ...x,
+        enabled: on,
+        // Off forgets the boot task; Studio's login item and tray stay as they are.
+        alwaysOn: on ? (alwaysOn ?? x.alwaysOn ?? false) : false,
+        ...(alwaysOn !== undefined ? { askedAlwaysOn: true } : {}),
+      }));
+      alwaysOnNow = next.alwaysOn === true;
+      updater?.reset();
       if (on) {
         claim = true;
         start();
       } else {
         stop('Phone access is off.');
       }
+      await applyBoot(alwaysOnNow);
       return status();
     },
     status,

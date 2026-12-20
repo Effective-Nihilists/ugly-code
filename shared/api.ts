@@ -425,7 +425,7 @@ export const requests = defineRequests({
   }),
   remoteWhoAmI: authReq({
     input: z.object({}),
-    output: z.object({ userId: z.string() }),
+    output: z.object({ userId: z.string(), buildId: z.string() }),
     rateLimit: { max: 30, window: 60 },
   }),
   remoteNotify: authReq({

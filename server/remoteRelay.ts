@@ -4,6 +4,7 @@
 // Every endpoint that names a computer first checks it belongs to the caller, and
 // a frame is only ever delivered to the caller's own sockets. Frames are never
 // logged or stored.
+import { buildId } from '../shared/Build';
 import {
   MAX_CALL_BYTES,
   MAX_FRAME_BYTES,
@@ -114,9 +115,12 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
       return { ok: true };
     },
 
-    /** Who the caller's token belongs to: the computer link checks its sign-in with it. */
-    remoteWhoAmI(userId: string): Promise<{ userId: string }> {
-      return Promise.resolve({ userId });
+    /**
+     * Who the caller's token belongs to (the computer link checks its sign-in with
+     * it) and this server's build (the link moves itself to a newer bundle).
+     */
+    remoteWhoAmI(userId: string): Promise<{ userId: string; buildId: string }> {
+      return Promise.resolve({ userId, buildId });
     },
 
     async remoteForgetComputer(

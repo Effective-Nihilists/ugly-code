@@ -67,6 +67,27 @@ describe('remote settings', () => {
     }
   });
 
+  it('a file from before the always-on question parses; the answer is saved', async () => {
+    const fs = memFs({
+      [FILE]: JSON.stringify({ v: 1, enabled: true, owner: 'alice' }),
+    });
+    const s = await createRemoteSettings(fs, '/home/u');
+    expect(s.get()).toEqual({ v: 1, enabled: true, owner: 'alice' });
+    expect(s.get().alwaysOn).toBeUndefined();
+    expect(s.get().askedAlwaysOn).toBeUndefined();
+    await s.update((x) => ({ ...x, alwaysOn: false, askedAlwaysOn: true }));
+    expect(JSON.parse(fs.files[FILE] ?? '')).toEqual({
+      v: 1,
+      enabled: true,
+      owner: 'alice',
+      alwaysOn: false,
+      askedAlwaysOn: true,
+    });
+    const again = await createRemoteSettings(fs, '/home/u');
+    expect(again.get().askedAlwaysOn).toBe(true);
+    expect(again.get().alwaysOn).toBe(false);
+  });
+
   it('a corrupt file reads as off', async () => {
     const fs = memFs({ [FILE]: '{"v":1,"enabled":"yes"' });
     expect((await createRemoteSettings(fs, '/home/u')).get().enabled).toBe(

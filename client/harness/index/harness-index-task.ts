@@ -139,7 +139,10 @@ function writeErr(e: unknown) {
 const RenamePayloadSchema = z.object({
   name: z.string().trim().min(1).max(60),
 });
-const PhoneAccessPayloadSchema = z.object({ enabled: z.boolean() });
+const PhoneAccessPayloadSchema = z.object({
+  enabled: z.boolean(),
+  alwaysOn: z.boolean().optional(),
+});
 
 function liveOf(p: unknown): string[] {
   const r = IndexLivePayloadSchema.safeParse(p);
@@ -287,7 +290,7 @@ defineTask({
       const r = PhoneAccessPayloadSchema.safeParse(p);
       if (!r.success)
         throw new Error('harness-index: bad setPhoneAccess payload');
-      return link.setEnabled(r.data.enabled);
+      return link.setEnabled(r.data.enabled, r.data.alwaysOn);
     },
     setFavorite: async (p: unknown) => {
       const r = SetFavoritePayloadSchema.safeParse(p);

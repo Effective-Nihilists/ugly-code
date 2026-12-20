@@ -285,6 +285,9 @@ const RemoteStatusSchema = z.object({
   registered: z.boolean(),
   error: z.string().optional(),
   watching: z.number(),
+  // A task from an older build does not send these yet.
+  alwaysOn: z.boolean().default(false),
+  alwaysOnError: z.string().optional(),
 });
 export type RemoteLinkStatus = z.infer<typeof RemoteStatusSchema>;
 
@@ -325,13 +328,20 @@ export async function remoteLinkStatus(): Promise<RemoteLinkStatus> {
   );
 }
 
-/** Switch phone access on or off on this computer. */
+/**
+ * Switch phone access on or off on this computer. `alwaysOn` is the answer to
+ * "keep it running at login" (omit it to keep the saved answer).
+ */
 export async function setPhoneAccess(
   enabled: boolean,
+  alwaysOn?: boolean,
 ): Promise<RemoteLinkStatus> {
   return parseReply(
     RemoteStatusSchema,
-    await callFresh('setPhoneAccess', { enabled }),
+    await callFresh('setPhoneAccess', {
+      enabled,
+      ...(alwaysOn !== undefined ? { alwaysOn } : {}),
+    }),
     'phone access',
   );
 }

@@ -1,5 +1,5 @@
 // Phone access settings on this desktop: ~/.ugly-code/remote.json
-// { v: 1, enabled, owner? }. Phone access is OFF until the user switches it on.
+// { v: 1, enabled, owner?, alwaysOn?, askedAlwaysOn? }. Phone access is OFF until the user switches it on.
 // `owner` is the ugly.bot account the computer link was linked to. While it is on,
 // anyone signed in to that account can use this computer's sessions from a
 // browser: there is no per-phone pairing (stronger protection would need real
@@ -13,6 +13,10 @@ const SettingsSchema = z.object({
   v: z.literal(1),
   enabled: z.boolean(),
   owner: z.string().min(1).max(200).optional(),
+  /** Keep the link running at login (the index task is a Studio boot task). */
+  alwaysOn: z.boolean().optional(),
+  /** The user answered the always-on question once; do not ask again. */
+  askedAlwaysOn: z.boolean().optional(),
 });
 export type RemoteSettingsData = z.infer<typeof SettingsSchema>;
 

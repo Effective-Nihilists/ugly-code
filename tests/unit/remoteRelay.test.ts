@@ -5,6 +5,7 @@ import {
   type ComputerRow,
   type PushText,
 } from '../../server/remoteRelay';
+import { buildId } from '../../shared/Build';
 import type { RelayFrame } from '../../shared/harness/remote';
 
 class Forbidden extends Error {}
@@ -214,9 +215,12 @@ describe('remote relay', () => {
     expect(rows.size).toBe(0);
   });
 
-  it('whoami names the caller (the computer link checks its token with it)', async () => {
+  it('whoami names the caller and the server build (the computer link checks its token and its bundle with it)', async () => {
     const { h } = setup();
-    expect(await h.remoteWhoAmI('alice')).toEqual({ userId: 'alice' });
+    expect(await h.remoteWhoAmI('alice')).toEqual({
+      userId: 'alice',
+      buildId,
+    });
   });
 
   it('computers not seen for 30 days expire', async () => {
