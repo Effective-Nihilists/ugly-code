@@ -99,6 +99,9 @@ async function wireAssetTools(): Promise<void> {
     publish: (v) => {
       proxy.setAssetSpend(v);
     },
+    warn: (text) => {
+      proxy.setWarning(text);
+    },
     now: Date.now,
     newId: () => randomUUID(),
   });

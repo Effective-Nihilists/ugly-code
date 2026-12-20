@@ -20,6 +20,8 @@ export interface BudgetDeps {
   now(): number;
   newId(): string;
   waitMs?: number;
+  /** Shown to the user once when the spend record cannot be used. */
+  warn?(text: string): void;
 }
 
 export interface Reservation {
@@ -67,10 +69,18 @@ export class AssetBudget {
   private constructor(
     private readonly d: BudgetDeps,
     private file: SpendFile,
+    /** Set when the spend file could not be used: every paid call is refused with it, nothing is saved. */
+    private readonly unusable: string | undefined,
   ) {}
 
   static async open(d: BudgetDeps): Promise<AssetBudget> {
-    const b = new AssetBudget(d, await loadSpend(d.sessionId, d.home));
+    const loaded = await loadSpend(d.sessionId, d.home);
+    const b = new AssetBudget(
+      d,
+      loaded.file,
+      loaded.ok ? undefined : loaded.message,
+    );
+    if (!loaded.ok) d.warn?.(loaded.notice);
     d.publish(b.view());
     return b;
   }
@@ -107,6 +117,8 @@ export class AssetBudget {
   }
 
   private persist(): Promise<void> {
+    // Never write over a spend file that could not be read.
+    if (this.unusable !== undefined) return this.saving;
     const snapshot = structuredClone(this.file);
     this.saving = this.saving
       .then(() => saveSpend(snapshot, this.d.home))
@@ -122,6 +134,8 @@ export class AssetBudget {
   ): Promise<Reservation | Refusal> {
     for (;;) {
       if (signal.aborted) return refuse('cancelled');
+      if (this.unusable !== undefined)
+        return { ok: false, reason: 'off', message: this.unusable };
       const cap = this.file.cap;
       if (cap.kind === 'off') return refuse('off');
       if (cap.kind === 'unset' || !this.fits(req.priceUsd)) {

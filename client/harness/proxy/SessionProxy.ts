@@ -751,7 +751,8 @@ export class SessionProxy {
     });
   }
 
-  private setWarning(text: string): void {
+  /** A notice the session shows until the next one (also used by the asset tools). */
+  setWarning(text: string): void {
     this.warning = text;
     this.d.emit({ type: 'warning', text });
   }

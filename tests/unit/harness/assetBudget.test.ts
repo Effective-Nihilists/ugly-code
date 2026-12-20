@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -311,5 +311,25 @@ describe('AssetBudget', () => {
     b.jobEnd('j');
     expect(b.view().running).toEqual([]);
     expect(views.length).toBe(before + 3);
+  });
+
+  it('an unreadable spend file refuses every paid call and is never written over', async () => {
+    const path = join(home, '.ugly-code', 'asset-spend', 's1.json');
+    await mkdir(join(home, '.ugly-code', 'asset-spend'), { recursive: true });
+    const text = JSON.stringify({ version: 2, sessionId: 's1', cap: 'x' });
+    await writeFile(path, text);
+    const warn = vi.fn();
+    const s = setup({ warn });
+    const b = await AssetBudget.open(s.deps);
+    expect(b.view().cap).toEqual({ kind: 'off' });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain(path);
+    const r = (await b.reserve(req(), sig())) as Refusal;
+    expect(r.ok).toBe(false);
+    expect(r.message).toContain(path);
+    expect(r.message).toContain('asset generation is off for this session');
+    expect(s.asked).toHaveLength(0);
+    await b.markWritten('/x/y.png');
+    expect(await readFile(path, 'utf8')).toBe(text);
   });
 });
