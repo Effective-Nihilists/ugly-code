@@ -283,6 +283,14 @@ export class SessionProxy {
     };
   }
 
+  /**
+   * State and open questions for a list that polls. Unlike attach, a read is not
+   * activity: it never resets the idle clock, so a polled session still stops.
+   */
+  status(): { state: ProxyState; pending: number } {
+    return { state: this.state, pending: this.pending.size };
+  }
+
   attach(): ProxySnapshot {
     this.touch();
     const nested: SubagentItem[] = [];

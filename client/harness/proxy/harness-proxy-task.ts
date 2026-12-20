@@ -209,11 +209,12 @@ defineTask({
     },
     status: async () => {
       await started;
-      const s = proxy.attach();
+      // A read, not a viewer: polling the Sessions list must not keep the session alive.
+      const s = proxy.status();
       const ended = proxy.lastTurnEndedAt();
       return {
         state: s.state,
-        pending: s.pending.length,
+        pending: s.pending,
         ...(ended !== undefined ? { lastTurnEndedAt: ended } : {}),
         // Who is looking and since when questions wait: the computer link decides pushes from this.
         ...proxy.presence(Date.now()),

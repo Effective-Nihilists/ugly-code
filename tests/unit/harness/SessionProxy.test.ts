@@ -735,6 +735,16 @@ describe('SessionProxy', () => {
     expect(e.proxy.shouldExit(1000 + 3000)).toBe(true);
   });
 
+  it('a status read is not activity: a polled idle session still stops', async () => {
+    const h = harness();
+    await h.proxy.start();
+    for (let i = 0; i < 15; i++) {
+      h.advance(60_000);
+      expect(h.proxy.status()).toEqual({ state: 'idle', pending: 0 });
+    }
+    expect(h.proxy.shouldExit(1000 + 15 * 60_000 + 1)).toBe(true);
+  });
+
   it('a resumed session keeps running: there is no other-writer check or elsewhere stop', async () => {
     const h = harness({ resume: true });
     await h.proxy.start();
