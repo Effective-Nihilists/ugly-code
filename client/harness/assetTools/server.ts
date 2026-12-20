@@ -10,6 +10,7 @@ import {
   ASSET_SERVER,
   assetToolName,
   isAutoAllowedAssetTool,
+  ENABLE_3D_GENERATION,
 } from '../../../shared/harness/assets';
 import { blenderRun, BlenderArgs } from './blender';
 import { EditArgs, editImage } from './editImage';
@@ -285,7 +286,7 @@ export function createAssetServer(ctx: AssetToolContext): {
   const convertArgs = z.object(ConvertArgs);
   const inspectArgs = z.object(InspectArgs);
   const blenderArgs = z.object(BlenderArgs);
-  const tools = [
+  const allTools = [
     tool(
       'generate_image',
       IMAGE_DESCRIPTION,
@@ -390,6 +391,10 @@ export function createAssetServer(ctx: AssetToolContext): {
       }),
     ),
   ];
+  // Hidden (not registered, not allowed, not listed) while ENABLE_3D_GENERATION is off.
+  const tools = allTools.filter(
+    (t) => ENABLE_3D_GENERATION || t.name !== 'generate_3d_model',
+  );
   const server = createSdkMcpServer({
     name: ASSET_SERVER,
     version: '1.0.0',

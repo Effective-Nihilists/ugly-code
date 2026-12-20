@@ -9,6 +9,7 @@ import {
 } from '../../../client/harness/assetTools/server';
 import {
   ASSET_SERVER,
+  ENABLE_3D_GENERATION,
   isAutoAllowedAssetTool,
 } from '../../../shared/harness/assets';
 
@@ -147,7 +148,12 @@ describe('asset MCP server', () => {
       ['edit_image', { path: 'a.png', source: 'b.png', instruction: 'red' }],
       ['generate_sound', { path: 'a.mp3', prompt: 'a click' }],
       ['generate_music', { path: 'a.mp3', prompt: 'a tune' }],
-      ['generate_3d_model', { path: 'a.glb', prompt: 'a ship' }],
+      ...(ENABLE_3D_GENERATION
+        ? ([['generate_3d_model', { path: 'a.glb', prompt: 'a ship' }]] as [
+            string,
+            Record<string, unknown>,
+          ][])
+        : []),
       ['convert_media', { input: 'a.png', output: 'a.jpg', op: 'convert' }],
       ['blender_run', { script: 'print(1)' }],
     ];

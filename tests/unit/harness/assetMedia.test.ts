@@ -27,7 +27,11 @@ import {
 import { nodeAssetFs } from '../../../client/harness/assetTools/nodeFs';
 import type { AssetToolContext } from '../../../client/harness/assetTools/outcome';
 import { createAssetServer } from '../../../client/harness/assetTools/server';
-import { ASSET_TOOL_LIST } from '../../../shared/harness/assets';
+import {
+  ASSET_PROMPT,
+  ASSET_TOOL_LIST,
+  ENABLE_3D_GENERATION,
+} from '../../../shared/harness/assets';
 import { z } from 'zod';
 
 const none = {};
@@ -700,5 +704,20 @@ describe('ASSET_TOOL_LIST matches the server', () => {
     const { toolNames } = createAssetServer(ctx);
     const listed = ASSET_TOOL_LIST.map((t) => t.name);
     expect([...toolNames].sort()).toEqual([...listed].sort());
+  });
+});
+
+describe('3D generation switch', () => {
+  it('is off by default and hides generate_3d_model everywhere', async () => {
+    expect(ENABLE_3D_GENERATION).toBe(false);
+    const { ctx } = await setup();
+    const { toolNames, tools, allowedTools } = createAssetServer(ctx);
+    expect(toolNames).not.toContain('generate_3d_model');
+    expect(tools.map((t) => t.name)).not.toContain('generate_3d_model');
+    expect(allowedTools.join(' ')).not.toContain('generate_3d_model');
+    expect(ASSET_TOOL_LIST.map((t) => t.name)).not.toContain(
+      'generate_3d_model',
+    );
+    expect(ASSET_PROMPT).not.toMatch(/3d|generate_3d_model/i);
   });
 });
