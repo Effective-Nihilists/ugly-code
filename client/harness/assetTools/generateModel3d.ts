@@ -1,4 +1,4 @@
-// generate_3d_model: Meshy text-to-3D through ugly.bot. The op is resumable: each call
+// generate_3d_model: Meshy text-to-3D (or image-to-3D) through ugly.bot. The op is resumable: each call
 // polls inside ugly.bot for about a minute and answers `pending` with progress, a stage
 // and resume ids; only the delivery carries costUsd, so nothing is billed while pending.
 // Quote, reserve, loop the op carrying the ids, download, write, settle to the charge.
@@ -8,6 +8,7 @@ import { runJob, type AssetToolContext, type ToolOutcome } from './outcome';
 import { MeshyResultSchema } from './opSchemas';
 import { formatUsd } from './prices';
 import { quoteModel3d } from './quote';
+import { uploadReferences } from './references';
 import { AssetOpError, callOp } from './uglybot';
 import {
   checkRequestedPath,
@@ -36,7 +37,17 @@ export const Model3dArgs = {
     .string()
     .min(1)
     .max(800, 'Meshy accepts a prompt of at most 800 characters.')
-    .describe('What the model is (at most 800 characters).'),
+    .optional()
+    .describe(
+      'What the model is (at most 800 characters). Pass exactly one of prompt or image.',
+    ),
+  image: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Build the model from this project picture instead (PNG, JPEG or WebP, relative to the project folder). Pass exactly one of prompt or image.',
+    ),
   texture: z
     .boolean()
     .default(true)
@@ -53,6 +64,12 @@ export const Model3dArgs = {
     .optional()
     .describe(
       'Resume a task that timed out: the refineId a failed call reported.',
+    ),
+  taskId: z
+    .string()
+    .optional()
+    .describe(
+      'Resume an image task that timed out: the taskId a failed call reported (with the same image).',
     ),
   overwrite: z
     .boolean()
@@ -101,22 +118,61 @@ export async function generateModel3d(
   });
   const checked = checkRequestedPath(a.path, ctx.cwd);
   if (!checked.ok) return checked;
+  const refuse = (message: string): ToolOutcome => ({
+    ok: false,
+    message: `Not generated: ${message}`,
+  });
+  if ((a.prompt === undefined) === (a.image === undefined))
+    return refuse(
+      'pass exactly one of prompt (text-to-3D) or image (image-to-3D).',
+    );
+  if (
+    a.image !== undefined &&
+    (a.previewId !== undefined || a.refineId !== undefined)
+  )
+    return refuse(
+      'previewId and refineId resume a prompt task; an image task resumes with taskId.',
+    );
+  if (a.image !== undefined && !a.texture)
+    return refuse(
+      'texture false applies to a prompt only; an image model is always textured.',
+    );
+  if (a.prompt !== undefined && a.taskId !== undefined)
+    return refuse(
+      'taskId resumes an image task; a prompt task resumes with previewId and refineId.',
+    );
   if (a.refineId !== undefined && !a.texture)
     return {
       ok: false,
       message:
         'Not generated: refineId resumes a textured model, so it cannot be combined with texture false (it would be billed as a textured refine). Pass texture true, or drop refineId.',
     };
-  const q = await quoteModel3d(ctx, { texture: a.texture }, signal);
+  // The picture is uploaded before anything is reserved: a failed upload spends nothing.
+  let imageUrl: string | undefined;
+  if (a.image !== undefined) {
+    const up = await uploadReferences(ctx, [a.image], signal);
+    if (!up.ok) return up;
+    imageUrl = up.urls[0];
+  }
+  const fromImage = imageUrl !== undefined;
+  const label = a.prompt ?? `3D model from ${a.image ?? 'an image'}`;
+  const q = await quoteModel3d(
+    ctx,
+    { texture: a.texture, image: fromImage },
+    signal,
+  );
   const r = await ctx.budget.reserve(
-    { kind: 'model3d', priceUsd: q.usd, label: a.prompt },
+    { kind: 'model3d', priceUsd: q.usd, label },
     signal,
   );
   if (!r.ok) return { ok: false, message: r.message };
-  const provider = 'ugly.bot meshy text-to-3d';
+  const provider = fromImage
+    ? 'ugly.bot meshy image-to-3d'
+    : 'ugly.bot meshy text-to-3d';
+  const op = fromImage ? 'meshyImageTo3d' : 'meshyTextTo3d';
   const want = asGlb(a.path);
 
-  return runJob(ctx, r, a.prompt, async (progress) => {
+  return runJob(ctx, r, label, async (progress) => {
     const settleSpent = (
       costUsd: number,
       estimated: boolean,
@@ -136,6 +192,7 @@ export async function generateModel3d(
     const deadline = Date.now() + (opts.timeoutMs ?? MODEL3D_TIMEOUT_MS);
     let previewId = a.previewId;
     let refineId = a.refineId;
+    let taskId = a.taskId;
     let bad = 0;
     // A round that threw may have been billed without us seeing the answer.
     let uncertain = false;
@@ -157,22 +214,29 @@ export async function generateModel3d(
       }
       const call = bounded(roundMs, signal);
       try {
+        const input =
+          imageUrl !== undefined
+            ? { imageUrl, ...(taskId !== undefined ? { taskId } : {}) }
+            : {
+                prompt: a.prompt,
+                ...(a.artStyle !== undefined ? { artStyle: a.artStyle } : {}),
+                texture: a.texture,
+                ...(previewId !== undefined ? { previewId } : {}),
+                ...(refineId !== undefined ? { refineId } : {}),
+              };
         const res = await callOp(
           ctx.request,
-          'meshyTextTo3d',
-          {
-            prompt: a.prompt,
-            ...(a.artStyle !== undefined ? { artStyle: a.artStyle } : {}),
-            texture: a.texture,
-            ...(previewId !== undefined ? { previewId } : {}),
-            ...(refineId !== undefined ? { refineId } : {}),
-          },
+          op,
+          input,
           MeshyResultSchema,
           call.signal,
         );
         bad = 0;
-        previewId = res.previewId ?? previewId;
-        refineId = res.refineId ?? refineId;
+        if (fromImage) taskId = res.taskId;
+        else {
+          previewId = res.previewId ?? previewId;
+          refineId = res.refineId ?? refineId;
+        }
         if (res.pending !== true) {
           result = res;
           break;
@@ -183,9 +247,12 @@ export async function generateModel3d(
         uncertain = true;
         if (stopped()) continue;
         bad++;
-        console.warn('asset tools: meshyTextTo3d failed', e);
-        // Without ids a retry would submit a new preview task: allow that once only.
-        const limit = previewId === undefined ? 2 : CALL_FAILURES;
+        console.warn(`asset tools: ${op} failed`, e);
+        // Without ids a retry would submit a new task: allow that once only.
+        const resumable = fromImage
+          ? taskId !== undefined
+          : previewId !== undefined;
+        const limit = resumable ? CALL_FAILURES : 2;
         if (bad >= limit) {
           giveUp =
             e instanceof AssetOpError && e.kind === 'shape'
@@ -201,16 +268,20 @@ export async function generateModel3d(
     if (result === undefined) {
       // Pending bills nothing: free the reservation, and hand back the ids to resume.
       ctx.budget.release(r);
-      const ids = [
-        previewId !== undefined ? `previewId ${previewId}` : undefined,
-        refineId !== undefined ? `refineId ${refineId}` : undefined,
-      ].filter((x): x is string => x !== undefined);
+      const ids = (
+        fromImage
+          ? [taskId !== undefined ? `taskId ${taskId}` : undefined]
+          : [
+              previewId !== undefined ? `previewId ${previewId}` : undefined,
+              refineId !== undefined ? `refineId ${refineId}` : undefined,
+            ]
+      ).filter((x): x is string => x !== undefined);
       const none = uncertain
         ? ' Nothing was recorded; a round in flight may have been charged.'
         : ' Nothing was charged.';
       const resume =
         ids.length > 0
-          ? `${none} Meshy may still be working (${last === '' ? 'stage unknown' : last}); call generate_3d_model again with the same prompt and ${ids.join(' and ')} to resume it (resuming with these ids will not charge again).`
+          ? `${none} Meshy may still be working (${last === '' ? 'stage unknown' : last}); call generate_3d_model again with the same ${fromImage ? 'image' : 'prompt'} and ${ids.join(' and ')} to resume it (resuming with these ids will not charge again).`
           : none;
       const base = fail(giveUp);
       return base.ok ? base : { ok: false, message: base.message + resume };
@@ -219,12 +290,13 @@ export async function generateModel3d(
     // --- delivered: from here the model was charged ---
     const costUsd = result.costUsd ?? q.usd;
     const estimated = result.costUsd === undefined;
-    const { glbUrl, taskId } = result;
+    const { glbUrl } = result;
+    const doneTask = result.taskId;
     const charged = async (message: string): Promise<ToolOutcome> => {
       await settleSpent(costUsd, estimated, false);
       return {
         ok: false,
-        message: `Not saved: the 3D model was generated (and charged ${formatUsd(costUsd)}) but ${message}. Tell the user; do not model it by hand instead.${glbUrl !== undefined ? ` Meshy task ${taskId} can be downloaded from ${glbUrl}.` : ''}`,
+        message: `Not saved: the 3D model was generated (and charged ${formatUsd(costUsd)}) but ${message}. Tell the user; do not model it by hand instead.${glbUrl !== undefined ? ` Meshy task ${doneTask} can be downloaded from ${glbUrl}.` : ''}`,
       };
     };
     if (result.glbUrl === undefined) {

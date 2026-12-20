@@ -131,7 +131,7 @@ export async function quoteSound(
 /** The price of one 3D model; the fixed price, not exact, when meshQuote gives none. */
 export async function quoteModel3d(
   ctx: AssetToolContext,
-  a: { texture: boolean },
+  a: { texture: boolean; image?: boolean },
   signal: AbortSignal,
 ): Promise<PriceQuote> {
   const fallback: PriceQuote = { usd: FIXED_PRICE_USD.model3d, exact: false };
@@ -139,7 +139,9 @@ export async function quoteModel3d(
     const q = await callOp(
       ctx.request,
       'meshQuote',
-      { op: 'meshyTextTo3d', texture: a.texture },
+      a.image === true
+        ? { op: 'meshyImageTo3d' }
+        : { op: 'meshyTextTo3d', texture: a.texture },
       QuoteSchema,
       s,
     );

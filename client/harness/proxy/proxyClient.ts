@@ -91,6 +91,8 @@ export async function openProxy(o: {
   resume: boolean;
   claudePath: string;
   model?: string;
+  /** With it, Studio gives the task the user's session token (UGLY_AUTH_TOKEN), for reference uploads. */
+  origin?: string;
 }): Promise<ProxyHandle> {
   const id = proxyTaskId('claude', o.sessionId);
   const ensure = async (): Promise<void> => {
@@ -104,6 +106,7 @@ export async function openProxy(o: {
         resume: o.resume,
         claudePath: o.claudePath,
         ...(o.model !== undefined ? { model: o.model } : {}),
+        ...(o.origin !== undefined ? { origin: o.origin } : {}),
       },
     });
     await waitForTaskRunning(id, () => native.task.enum());

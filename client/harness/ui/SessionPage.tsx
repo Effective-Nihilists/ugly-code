@@ -25,6 +25,7 @@ import {
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 import { UndoConfirm } from './UndoConfirm';
 import { useFavorites } from './useFavorites';
+import { useMediaTools } from './useMediaTools';
 import { SessionPanel } from './SessionPanel';
 import { sessionRunningAgents, shownSubagent } from './subagentModel';
 import { SubagentView } from './SubagentView';
@@ -729,6 +730,7 @@ function Resolving({
 export default function SessionPage(
   props: Record<string, unknown>,
 ): React.ReactElement {
+  useMediaTools();
   const parsed = ParamsSchema.safeParse(props);
   if (!parsed.success) {
     return (

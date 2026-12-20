@@ -1,4 +1,11 @@
-import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +19,7 @@ import { nodeAssetFs } from '../../../client/harness/assetTools/nodeFs';
 import type { AssetToolContext } from '../../../client/harness/assetTools/outcome';
 import { quoteAsset } from '../../../client/harness/assetTools/quote';
 import type { UglyBotRequest } from '../../../client/harness/assetTools/uglybot';
+import { fakeApp, fakeMedia, PNG_BYTES } from '../../helpers/assetMedia';
 
 let base: string;
 let repo: string;
@@ -35,10 +43,14 @@ async function setup(
     new Uint8Array([1, 2, 3]),
 ) {
   let n = 0;
+  const ask = vi.fn(async () => ({
+    kind: 'chosen' as const,
+    optionId: 'cap5',
+  }));
   const budget = await AssetBudget.open({
     sessionId: 's1',
     home: base,
-    ask: vi.fn(async () => ({ kind: 'chosen' as const, optionId: 'cap5' })),
+    ask,
     publish: () => undefined,
     now: () => 1000,
     newId: () => `id${String(++n)}`,
@@ -55,7 +67,7 @@ async function setup(
     beforeWrite: async () => undefined,
     progress,
   };
-  return { ctx, budget, progress };
+  return { ctx, budget, progress, ask };
 }
 const sig = () => new AbortController().signal;
 const fast = {
@@ -366,5 +378,114 @@ describe('generate_3d_model', () => {
     const { ctx, progress } = await setup(request);
     await generateModel3d(ctx, args(), sig(), fast);
     expect(progress).toHaveBeenCalledWith('3D model: preview', 0.01);
+  });
+});
+
+describe('generate_3d_model from an image', () => {
+  async function imageSetup(request: UglyBotRequest) {
+    await mkdir(join(repo, 'art'), { recursive: true });
+    await writeFile(join(repo, 'art/ship.png'), PNG_BYTES);
+    const s = await setup(request);
+    const app = fakeApp();
+    const media = fakeMedia();
+    const ctx: AssetToolContext = {
+      ...s.ctx,
+      app,
+      media,
+      readFile: nodeAssetFs().readFile,
+    };
+    return { ...s, ctx, app };
+  }
+  const imgArgs = (o: Partial<z.input<z.ZodObject<typeof Model3dArgs>>> = {}) =>
+    z
+      .object(Model3dArgs)
+      .parse({ path: 'models/ship.glb', image: 'art/ship.png', ...o });
+
+  it('image-to-3D resumes on taskId', async () => {
+    const seen: unknown[] = [];
+    const quotes: unknown[] = [];
+    const replies = [
+      { taskId: 'i1', pending: true, stage: 'image-to-3d IN_PROGRESS' },
+      { taskId: 'i1', pending: true, progress: 50 },
+      { taskId: 'i1', glbUrl: 'https://x.test/m.glb', costUsd: 0.2 },
+    ];
+    const request = ops({
+      meshQuote: (i) => {
+        quotes.push(i);
+        return { userCostUsd: 0.2, exact: true };
+      },
+      meshyImageTo3d: (i) => {
+        seen.push(i);
+        return replies.shift();
+      },
+    });
+    const { ctx, app, budget } = await imageSetup(request);
+    const out = await generateModel3d(ctx, imgArgs(), sig(), fast);
+    expect(out).toMatchObject({
+      ok: true,
+      path: `${repo}/models/ship.glb`,
+      costUsd: 0.2,
+      provider: 'ugly.bot meshy image-to-3d',
+    });
+    expect(quotes).toEqual([{ op: 'meshyImageTo3d' }]);
+    const url = 'https://cdn.test/temp/u1/1-ref.png';
+    expect(seen).toEqual([
+      { imageUrl: url },
+      { imageUrl: url, taskId: 'i1' },
+      { imageUrl: url, taskId: 'i1' },
+    ]);
+    expect(app.uploads).toHaveLength(1);
+    expect(budget.view().spentUsd).toBeCloseTo(0.2);
+  });
+
+  it('a timed-out image task names its taskId to resume, and a resume sends it', async () => {
+    const request = ops({
+      meshQuote: () => ({ userCostUsd: 0.2, exact: true }),
+      meshyImageTo3d: () => ({ taskId: 'i9', pending: true }),
+    });
+    const { ctx } = await imageSetup(request);
+    const out = await generateModel3d(ctx, imgArgs(), sig(), {
+      ...fast,
+      timeoutMs: 600,
+    });
+    if (out.ok) throw new Error('expected failure');
+    expect(out.message).toContain('taskId i9');
+    expect(out.message).toContain('same image');
+
+    const seen: unknown[] = [];
+    const again = ops({
+      meshQuote: () => ({ userCostUsd: 0.2, exact: true }),
+      meshyImageTo3d: (i) => {
+        seen.push(i);
+        return { taskId: 'i9', glbUrl: 'https://x.test/m.glb', costUsd: 0.2 };
+      },
+    });
+    const s2 = await imageSetup(again);
+    const done = await generateModel3d(
+      s2.ctx,
+      imgArgs({ taskId: 'i9' }),
+      sig(),
+      fast,
+    );
+    expect(done.ok).toBe(true);
+    expect(seen[0]).toMatchObject({ taskId: 'i9' });
+  });
+
+  it('prompt and image together are rejected', async () => {
+    const request = ops({});
+    const { ctx, app, ask } = await imageSetup(request);
+    for (const a of [
+      imgArgs({ prompt: 'a ship' }),
+      z.object(Model3dArgs).parse({ path: 'models/ship.glb' }),
+      imgArgs({ previewId: 'p1' }),
+      imgArgs({ texture: false }),
+      args({ taskId: 't1' }),
+    ]) {
+      const out = await generateModel3d(ctx, a, sig(), fast);
+      expect(out.ok).toBe(false);
+    }
+    expect(request).not.toHaveBeenCalled();
+    expect(app.uploads).toEqual([]);
+    expect(ask).not.toHaveBeenCalled();
   });
 });

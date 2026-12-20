@@ -17,6 +17,9 @@ import {
 import { nodeAssetFs } from '../assetTools/nodeFs';
 import { AssetBudget } from '../assetTools/budget';
 import { createAssetServer } from '../assetTools/server';
+import { nodeMediaRunner } from '../assetTools/mediaBin';
+import type { AppLink } from '../assetTools/outcome';
+import { relayOriginAllowed } from '../../../shared/harness/remote';
 import {
   ApprovalDecisionSchema,
   ProxyParamsSchema,
@@ -98,6 +101,16 @@ async function wireAssetTools(): Promise<void> {
     newId: () => randomUUID(),
   });
   const fs = nodeAssetFs();
+  // A task started with an allowed origin gets the user's session token from Studio
+  // (UGLY_AUTH_TOKEN); reference uploads use both. Without them references are refused.
+  const token = process.env.UGLY_AUTH_TOKEN;
+  const app: AppLink | undefined =
+    params.origin !== undefined &&
+    relayOriginAllowed(params.origin) &&
+    token !== undefined &&
+    token !== ''
+      ? { origin: params.origin, token, fetch: (i, init) => fetch(i, init) }
+      : undefined;
   const { server, allowedTools } = createAssetServer({
     cwd: params.cwd,
     budget,
@@ -116,6 +129,9 @@ async function wireAssetTools(): Promise<void> {
     beforeWrite: (signal) => proxy.turnSnapshotReady(signal),
     // The MCP progress notification is sent per call; the running job is updated by the tool.
     progress: () => undefined,
+    readFile: fs.readFile,
+    media: nodeMediaRunner(),
+    ...(app !== undefined ? { app } : {}),
   });
   // Allowed by rule so no permission mode prompts or denies them (blender_run, which
   // runs code, is not auto-allowed and still asks). The snapshot wait lives in beforeWrite.

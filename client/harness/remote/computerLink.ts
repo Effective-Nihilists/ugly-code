@@ -193,7 +193,15 @@ export function startComputerLink(o: {
       const claudePath = await detectClaudeCli(row.cwd);
       if (claudePath === null)
         throw new Error('Claude Code was not found on this computer.');
-      await openProxy({ sessionId, cwd: row.cwd, resume: true, claudePath });
+      await openProxy({
+        sessionId,
+        cwd: row.cwd,
+        resume: true,
+        claudePath,
+        ...(o.origin !== undefined && relayOriginAllowed(o.origin)
+          ? { origin: o.origin }
+          : {}),
+      });
     },
   };
 

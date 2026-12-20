@@ -11,6 +11,7 @@ import {
   assetToolName,
   isAutoAllowedAssetTool,
 } from '../../../shared/harness/assets';
+import { EditArgs, editImage } from './editImage';
 import { generateImage, ImageArgs } from './generateImage';
 import { generateModel3d, Model3dArgs } from './generateModel3d';
 import { generateSound, MusicArgs, SoundArgs } from './generateSound';
@@ -130,8 +131,16 @@ async function runQuote(
 const IMAGE_DESCRIPTION = [
   'Generate a picture (PNG or JPEG) with AI and save it in the project.',
   "It is paid from the user's ugly.bot account and bounded by this session's spending limit; the first call asks the user for a limit.",
+  'references: up to 4 project images it should follow (a character, a style). transparent: true for a sprite or icon on a transparent background (saved as .png).',
   'The result says where it was saved (the name may differ: an existing file gets -2, a JPEG gets .jpg), what it cost, and whether that cost is an estimate.',
   'If it is refused or fails, tell the user. Never draw the asset by hand (SVG, canvas, CSS) in its place.',
+].join(' ');
+
+const EDIT_DESCRIPTION = [
+  'Edit an existing project picture by instruction with AI (it is sent as a reference) and save the result in the project.',
+  "It is paid from the user's ugly.bot account and bounded by this session's spending limit.",
+  'Save to a new name to keep the original. The result says where it was saved, what it cost, and whether that cost is an estimate.',
+  'If it is refused or fails, tell the user. Never edit the picture by hand in its place.',
 ].join(' ');
 
 const SOUND_DESCRIPTION = [
@@ -149,9 +158,9 @@ const MUSIC_DESCRIPTION = [
 ].join(' ');
 
 const MODEL3D_DESCRIPTION = [
-  'Generate a textured 3D model (.glb) from a text prompt with AI (Meshy) and save it in the project.',
+  'Generate a textured 3D model (.glb) with AI (Meshy) from a text prompt, or from a project picture (image), and save it in the project. Pass exactly one of prompt or image.',
   "It is paid from the user's ugly.bot account and bounded by this session's spending limit. It takes several minutes and reports progress.",
-  "If the wait ends before the model is ready, the error names a previewId and refineId: call again with the same prompt and those ids to resume; a task is billed once. Use ids only from this tool's own result, never invent or reuse others.",
+  "If the wait ends before the model is ready, the error names the ids to resume with (previewId and refineId for a prompt, taskId for an image): call again with the same prompt or image and those ids; a task is billed once. Use ids only from this tool's own result, never invent or reuse others.",
   'If it is refused or fails, tell the user. Never build the model by hand in its place.',
 ].join(' ');
 
@@ -163,6 +172,7 @@ export function createAssetServer(ctx: AssetToolContext): {
   allowedTools: string[];
 } {
   const imageArgs = z.object(ImageArgs);
+  const editArgs = z.object(EditArgs);
   const soundArgs = z.object(SoundArgs);
   const musicArgs = z.object(MusicArgs);
   const model3dArgs = z.object(Model3dArgs);
@@ -174,6 +184,13 @@ export function createAssetServer(ctx: AssetToolContext): {
         const a = imageArgs.parse(args);
         const c = callContext(ctx, extra);
         return generateImage(c.ctx, a, c.signal);
+      }),
+    ),
+    tool('edit_image', EDIT_DESCRIPTION, EditArgs, (args, extra) =>
+      run('edit_image', async () => {
+        const a = editArgs.parse(args);
+        const c = callContext(ctx, extra);
+        return editImage(c.ctx, a, c.signal);
       }),
     ),
     tool('generate_sound', SOUND_DESCRIPTION, SoundArgs, (args, extra) =>
@@ -216,6 +233,7 @@ export function createAssetServer(ctx: AssetToolContext): {
     // The tools that need no prompt; the task passes them as allowedTools.
     allowedTools: [
       'generate_image',
+      'edit_image',
       'generate_sound',
       'generate_music',
       'generate_3d_model',

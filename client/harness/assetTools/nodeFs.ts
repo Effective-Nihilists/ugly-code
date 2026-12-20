@@ -6,6 +6,7 @@ import { randomBytes } from 'node:crypto';
 import {
   lstat,
   mkdir,
+  open,
   realpath,
   rename,
   rm,
@@ -26,6 +27,23 @@ export interface AssetFs {
   exists: (path: string) => Promise<boolean>;
   realpath: (path: string) => Promise<string>;
   mkdirp: (path: string) => Promise<void>;
+  readFile: (path: string, maxBytes: number) => Promise<Uint8Array>;
+}
+
+/** A regular file of at most maxBytes, checked on the open handle (no race with the read). */
+async function readCapped(path: string, maxBytes: number): Promise<Uint8Array> {
+  const fh = await open(path, 'r');
+  try {
+    const st = await fh.stat();
+    if (!st.isFile()) throw new Error('not a regular file');
+    if (st.size > maxBytes)
+      throw new Error(
+        `it is larger than ${String(Math.floor(maxBytes / 1_000_000))} MB`,
+      );
+    return new Uint8Array(await fh.readFile());
+  } finally {
+    await fh.close();
+  }
 }
 
 async function replaceFile(path: string, bytes: Uint8Array): Promise<void> {
@@ -55,5 +73,6 @@ export function nodeAssetFs(): AssetFs {
     mkdirp: async (path) => {
       await mkdir(path, { recursive: true });
     },
+    readFile: readCapped,
   };
 }

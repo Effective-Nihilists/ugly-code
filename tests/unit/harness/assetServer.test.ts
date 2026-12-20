@@ -38,6 +38,7 @@ describe('asset MCP server', () => {
     expect(server.timeout).toBe(ASSET_MCP_TIMEOUT_MS);
     expect(ASSET_MCP_TIMEOUT_MS).toBe(30 * 60_000);
     expect(allowedTools).toContain('mcp__ugly_assets__generate_image');
+    expect(allowedTools).toContain('mcp__ugly_assets__edit_image');
     expect(allowedTools.every((t) => t.startsWith('mcp__ugly_assets__'))).toBe(
       true,
     );

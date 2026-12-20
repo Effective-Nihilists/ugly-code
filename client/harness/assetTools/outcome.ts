@@ -1,6 +1,7 @@
 // What an asset tool returns, and what it runs with. No SDK imports here, so tools stay
 // testable without an MCP server.
 import type { AssetBudget, Reservation } from './budget';
+import type { MediaRunner } from './mediaBin';
 import type { WriteMode } from './nodeFs';
 import type { UglyBotRequest } from './uglybot';
 import type { resolveWriteTarget } from './writeTarget';
@@ -16,6 +17,17 @@ export type ToolOutcome =
     }
   | { ok: false; message: string };
 
+/**
+ * The app server (code.ugly.bot, or the dev server) with the user's session token,
+ * for reference image uploads. Absent when the task was started without them.
+ * The token is a secret: never log it or put it in a message.
+ */
+export interface AppLink {
+  origin: string;
+  token: string;
+  fetch: typeof fetch;
+}
+
 export interface AssetToolContext {
   cwd: string;
   budget: AssetBudget;
@@ -30,6 +42,11 @@ export interface AssetToolContext {
   /** Resolves once the current turn's snapshot is taken (or at once when `signal` aborts); awaited before any file is written. */
   beforeWrite(signal: AbortSignal): Promise<void>;
   progress(message: string, pct?: number): void;
+  /** Reads a file the caller already resolved inside the project; rejects one over maxBytes or not a regular file. */
+  readFile?(path: string, maxBytes: number): Promise<Uint8Array>;
+  /** Bundled ffmpeg / ImageMagick; absent where none can run. */
+  media?: MediaRunner;
+  app?: AppLink;
 }
 
 /**

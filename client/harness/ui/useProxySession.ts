@@ -2,6 +2,7 @@
 // resume), disposed on unmount and whenever any of them changes.
 import React from 'react';
 import { detectClaudeCli } from '../../studio/agent/claudeCliDetect';
+import { PROD_ORIGIN } from '../../../shared/harness/remote';
 import { openProxy } from '../proxy/proxyClient';
 import {
   createSessionController,
@@ -13,7 +14,12 @@ export { prefillComposer } from './sessionController';
 export type { SessionView } from './sessionController';
 
 const realDeps: SessionDeps = {
-  openProxy,
+  // Like the index task: production builds use production, a dev build its own server.
+  openProxy: (o) =>
+    openProxy({
+      ...o,
+      origin: import.meta.env.DEV ? window.location.origin : PROD_ORIGIN,
+    }),
   claudePath: (cwd) => detectClaudeCli(cwd),
 };
 

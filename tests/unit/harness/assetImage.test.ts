@@ -5,6 +5,7 @@ import {
   readFile,
   realpath,
   rm,
+  writeFile,
 } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,6 +28,12 @@ import {
 import { ImageResultSchema } from '../../../client/harness/assetTools/opSchemas';
 import type { ChoiceOutcome } from '../../../shared/harness/types';
 import { z } from 'zod';
+import {
+  editImage,
+  EditArgs,
+} from '../../../client/harness/assetTools/editImage';
+import { MEDIA_MISSING } from '../../../client/harness/assetTools/mediaBin';
+import { fakeApp, fakeMedia, PNG_BYTES } from '../../helpers/assetMedia';
 
 let base: string;
 let repo: string;
@@ -456,5 +463,109 @@ describe('callOp', () => {
       ImageResultSchema,
     );
     expect(r).toMatchObject({ base64: 'AA==', width: 2, height: 3 });
+  });
+});
+
+describe('transparent images and edit_image', () => {
+  const reply = {
+    type: 'base64',
+    base64: PNG.toString('base64'),
+    mime: 'image/jpeg',
+    width: 1,
+    height: 1,
+  };
+  const KEYED = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 9, 9, 9]);
+
+  it('transparent keys out magenta and writes png', async () => {
+    let gen: { prompt?: string } | undefined;
+    const request = vi.fn(async (op: string, input: unknown) => {
+      if (op === 'imageGenQuote') throw new Error('no quote');
+      gen = z.object({ prompt: z.string() }).parse(input);
+      return reply;
+    });
+    const { ctx, budget } = await setup(request);
+    const media = fakeMedia({ output: KEYED });
+    const out = await generateImage(
+      { ...ctx, media },
+      args({ path: 'img/sprite.jpg', transparent: true }),
+      sig(),
+    );
+    expect(gen?.prompt).toBe(
+      'a red fox, isolated on a flat solid #FF00FF background',
+    );
+    const path = `${repo}/img/sprite.png`;
+    expect(out).toMatchObject({ ok: true, path });
+    expect(new Uint8Array(await readFile(path))).toEqual(KEYED);
+    const argv = media.calls[0] ?? [];
+    expect(argv).toEqual(
+      expect.arrayContaining(['-fuzz', '12%', '-transparent', '#FF00FF']),
+    );
+    expect(argv[argv.length - 1]).toMatch(/^png:/);
+    expect(budget.view().entries[0]).toMatchObject({ ok: true, path });
+  });
+
+  it('transparent without magick refuses before spending', async () => {
+    const request = vi.fn(async () => reply);
+    const { ctx, ask } = await setup(request);
+    const out = await generateImage(
+      { ...ctx, media: fakeMedia({ missing: true }) },
+      args({ transparent: true }),
+      sig(),
+    );
+    expect(out).toEqual({
+      ok: false,
+      message: expect.stringContaining(MEDIA_MISSING),
+    });
+    expect(ask).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('a failed key-out after delivery is recorded as charged', async () => {
+    const request = vi.fn(async (op: string) => {
+      if (op === 'imageGenQuote') throw new Error('no quote');
+      return reply;
+    });
+    const { ctx, budget } = await setup(request);
+    const out = await generateImage(
+      { ...ctx, media: fakeMedia({ code: 1 }) },
+      args({ transparent: true }),
+      sig(),
+    );
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.message).toMatch(/charged/);
+    expect(budget.view().spentUsd).toBeCloseTo(FIXED_PRICE_USD.image);
+  });
+
+  it('edit_image sends the source as a reference', async () => {
+    await mkdir(join(repo, 'img'), { recursive: true });
+    await writeFile(join(repo, 'img/logo.png'), PNG_BYTES);
+    let gen: unknown;
+    const request = vi.fn(async (op: string, input: unknown) => {
+      if (op === 'imageGenQuote') return { userCostUsd: 0.05, exact: true };
+      gen = input;
+      return { ...reply, mime: 'image/png' };
+    });
+    const { ctx } = await setup(request);
+    const app = fakeApp();
+    const fs = nodeAssetFs();
+    const out = await editImage(
+      { ...ctx, media: fakeMedia(), app, readFile: fs.readFile },
+      z.object(EditArgs).parse({
+        path: 'img/logo-blue.png',
+        source: 'img/logo.png',
+        instruction: 'make the fox blue',
+      }),
+      sig(),
+    );
+    expect(out).toMatchObject({ ok: true, path: `${repo}/img/logo-blue.png` });
+    expect(app.uploads).toHaveLength(1);
+    expect(gen).toEqual({
+      model: 'seedream',
+      prompt: 'make the fox blue',
+      options: {
+        aspectRatio: 'square',
+        images: ['https://cdn.test/temp/u1/1-ref.png'],
+      },
+    });
   });
 });

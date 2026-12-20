@@ -23,6 +23,7 @@ import { newSessionIds } from './sessionMarks';
 import { useSeen } from './useSeen';
 import { useSessionList } from './useSessionList';
 import { useFavorites } from './useFavorites';
+import { useMediaTools } from './useMediaTools';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
 // Fixed widths for the trailing star and "..." cells, shared by the header row so
@@ -226,6 +227,7 @@ function RowMenu({
 }
 
 export default function HarnessHome(): React.ReactElement {
+  useMediaTools();
   const router = useRouter();
   const mode = useHarnessMode();
   const [query, setQuery] = React.useState('');

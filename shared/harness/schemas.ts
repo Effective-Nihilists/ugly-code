@@ -227,6 +227,8 @@ export const ProxyParamsSchema = z.object({
   resume: z.boolean(),
   claudePath: z.string().min(1),
   model: z.string().optional(),
+  /** The app origin; with it Studio hands the task the user's session token (reference uploads). */
+  origin: z.string().optional(),
 });
 
 /** `lastTurnEndedAt`: epoch ms the proxy's last turn ended (absent until one does). */
