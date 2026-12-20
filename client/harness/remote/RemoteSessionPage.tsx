@@ -171,7 +171,7 @@ function useLiveSession(
     const c = createSessionController(
       { sessionId, cwd: '', resume: true },
       {
-        claudePath: () => Promise.resolve({ path: 'remote' }),
+        cliPath: () => Promise.resolve({ path: 'remote' }),
         openProxy: () =>
           Promise.resolve(
             openRemoteProxy({

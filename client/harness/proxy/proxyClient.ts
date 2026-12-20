@@ -96,17 +96,77 @@ export interface ProxyHandle {
   stopSubagent(toolUseId: string): Promise<{ ok: boolean }>;
 }
 
+/** A Codex proxy started for a new session: the page's id names the task, the thread id
+ *  only exists once Codex started it. */
+const ProxyTaskParamsSeenSchema = z.object({ resume: z.boolean() });
+
+/** Live running tasks with this prefix. */
+async function runningTasks(prefix: string) {
+  return (await native.task.enum()).filter(
+    (t) => t.status === 'running' && t.id.startsWith(prefix),
+  );
+}
+
+/**
+ * The running Codex proxy task for this thread, or null.
+ *
+ * Codex picks its own thread id at `thread/start`, so a new Codex session is opened
+ * with a page-chosen UUID: its task is `harness:codex:<pageId>` with params
+ * `{ sessionId: pageId, resume: false }`, and the proxy reports the real thread id as
+ * `snapshot.sessionId` (attach) and `sessionId` (status). The page then moves its URL to
+ * the thread id. Reopening that id must reach the same task, never start a second
+ * app-server on the thread: so a task named by the thread id wins, else any running
+ * new-session Codex task whose status names this thread.
+ */
+export async function findLiveCodexTask(
+  threadId: string,
+): Promise<string | null> {
+  const direct = proxyTaskId('codex', threadId);
+  const tasks = await runningTasks('harness:codex:');
+  if (tasks.some((t) => t.id === direct)) return direct;
+  const fresh = tasks.filter((t) => {
+    const p = ProxyTaskParamsSeenSchema.safeParse(t.params);
+    return p.success && !p.data.resume;
+  });
+  const hits = await Promise.all(
+    fresh.map(async (t) => {
+      try {
+        const r = StatusSchema.safeParse(
+          await withTimeout(
+            native.task.call(t.id, 'status'),
+            STATUS_TIMEOUT_MS,
+          ),
+        );
+        return r.success && r.data.sessionId === threadId ? t.id : null;
+      } catch (e) {
+        console.warn('harness proxy: status failed for', t.id, e);
+        return null;
+      }
+    }),
+  );
+  return hits.find((x) => x !== null) ?? null;
+}
+
 export async function openProxy(o: {
   sessionId: string;
   cwd: string;
   resume: boolean;
-  claudePath: string;
+  /** Absent: Claude (older callers). */
+  harness?: HarnessKind;
+  /** The harness's CLI by its absolute path. */
+  cliPath: string;
   model?: string;
   /** With it, Studio gives the task the user's session token (UGLY_AUTH_TOKEN), for reference uploads.
    *  Inside a task (no `location`) it is also where the proxy's bundle is loaded from. */
   origin?: string;
 }): Promise<ProxyHandle> {
-  const id = proxyTaskId('claude', o.sessionId);
+  const harness = o.harness ?? 'claude';
+  const canonical = proxyTaskId(harness, o.sessionId);
+  // A Codex thread may already run under the task of the page id it was started with.
+  let id =
+    harness === 'codex'
+      ? ((await findLiveCodexTask(o.sessionId)) ?? canonical)
+      : canonical;
   // A page loads the proxy from its own origin; the index task has no location, so a
   // relative entry would be one Studio cannot load.
   const entry = taskEntryUrl(
@@ -123,7 +183,10 @@ export async function openProxy(o: {
         sessionId: o.sessionId,
         cwd: o.cwd,
         resume: o.resume,
-        claudePath: o.claudePath,
+        harness,
+        cliPath: o.cliPath,
+        // An older proxy bundle knows only claudePath.
+        ...(harness === 'claude' ? { claudePath: o.cliPath } : {}),
         ...(o.model !== undefined ? { model: o.model } : {}),
         ...(o.origin !== undefined ? { origin: o.origin } : {}),
       },
@@ -142,19 +205,22 @@ export async function openProxy(o: {
   const st = StatusSchema.safeParse(raw);
   if (st.success && st.data.state === 'error') {
     await native.task.stop(id);
+    // Start fresh under the session's own id (a Codex page-id task is done with).
+    id = canonical;
     await ensure();
   }
+  const taskId = id;
   return {
-    id,
+    id: taskId,
     async attach() {
       return parseReply(
         ProxySnapshotSchema,
-        await native.task.call(id, 'attach'),
+        await native.task.call(taskId, 'attach'),
         'attach',
       );
     },
     onEvent(cb) {
-      return native.task.listen(id, (event, data) => {
+      return native.task.listen(taskId, (event, data) => {
         if (event !== 'proxy') return;
         const r = ProxyEventSchema.safeParse(data);
         if (!r.success) {
@@ -170,13 +236,13 @@ export async function openProxy(o: {
     async send(text) {
       const r = parseReply(
         SendReplySchema,
-        await native.task.call(id, 'send', { text }),
+        await native.task.call(taskId, 'send', { text }),
         'send',
       );
       return { queued: r.queued === true };
     },
     async answer(approvalId, decision) {
-      const raw = await native.task.call(id, 'answer', {
+      const raw = await native.task.call(taskId, 'answer', {
         approvalId,
         decision,
       });
@@ -187,72 +253,72 @@ export async function openProxy(o: {
       return (
         parseReply(
           InterruptReplySchema,
-          await native.task.call(id, 'interrupt'),
+          await native.task.call(taskId, 'interrupt'),
           'interrupt',
         ).queued ?? []
       );
     },
     async setModel(model) {
-      await native.task.call(id, 'setModel', { model });
+      await native.task.call(taskId, 'setModel', { model });
     },
     async setChoice(c) {
       return parseReply(
         ChoiceResultSchema,
-        await native.task.call(id, 'setChoice', c),
+        await native.task.call(taskId, 'setChoice', c),
         'setChoice',
       );
     },
     async models() {
       return parseReply(
         z.array(ModelOptionSchema),
-        await native.task.call(id, 'models'),
+        await native.task.call(taskId, 'models'),
         'models',
       );
     },
     async undoTurn(turn) {
       return parseReply(
         UndoResultSchema,
-        await native.task.call(id, 'undoTurn', { turn }),
+        await native.task.call(taskId, 'undoTurn', { turn }),
         'undo',
       );
     },
     async undoPreview(turn) {
       return parseReply(
         UndoPreviewSchema,
-        await native.task.call(id, 'undoPreview', { turn }),
+        await native.task.call(taskId, 'undoPreview', { turn }),
         'undo preview',
       );
     },
     async recoveries() {
       return parseReply(
         z.array(RecoveryPointSchema),
-        await native.task.call(id, 'recoveries'),
+        await native.task.call(taskId, 'recoveries'),
         'recoveries',
       );
     },
     async restoreRecovery(ref) {
       return parseReply(
         UndoResultSchema,
-        await native.task.call(id, 'restoreRecovery', { ref }),
+        await native.task.call(taskId, 'restoreRecovery', { ref }),
         'restore',
       );
     },
     async ping(v) {
-      await native.task.call(id, 'ping', v);
+      await native.task.call(taskId, 'ping', v);
     },
     async stop() {
-      await native.task.stop(id);
+      await native.task.stop(taskId);
     },
     async subagent(toolUseId) {
       return parseReply(
         SubagentReplySchema,
-        await native.task.call(id, 'subagent', { toolUseId }),
+        await native.task.call(taskId, 'subagent', { toolUseId }),
         'subagent',
       ).items;
     },
     async stopSubagent(toolUseId) {
       const r = ProxyOkSchema.safeParse(
-        await native.task.call(id, 'stopSubagent', { toolUseId }),
+        await native.task.call(taskId, 'stopSubagent', { toolUseId }),
       );
       return { ok: r.success && r.data.ok };
     },
@@ -262,7 +328,9 @@ export async function openProxy(o: {
 const STATUS_TIMEOUT_MS = 1500;
 
 export interface LiveProxyStatus {
+  /** The session the task runs: for Codex the thread id it reports, else the id in the task id. */
   sessionId: string;
+  harness: HarnessKind;
   state: ProxyState;
   pending: number;
   lastTurnEndedAt?: number;
@@ -283,10 +351,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 /** Status of every running harness proxy task; one that errors or does not
  *  answer within 1500 ms (e.g. still loading a big transcript) is skipped. */
 export async function liveProxyStatuses(): Promise<LiveProxyStatus[]> {
-  const prefix = 'harness:';
-  const running = (await native.task.enum()).filter(
-    (t) => t.status === 'running' && t.id.startsWith(prefix),
-  );
+  const running = await runningTasks('harness:');
   const all = await Promise.all(
     running.map(async (t) => {
       try {
@@ -303,8 +368,17 @@ export async function liveProxyStatuses(): Promise<LiveProxyStatus[]> {
           );
           return null;
         }
-        const s = r.data;
-        return { sessionId: t.id.split(':').slice(2).join(':'), ...s };
+        const { sessionId: reported, ...s } = r.data;
+        const harness: HarnessKind = t.id.startsWith('harness:codex:')
+          ? 'codex'
+          : 'claude';
+        const fromId = t.id.split(':').slice(2).join(':');
+        return {
+          ...s,
+          harness,
+          // A new Codex session's task keeps the page's id; its status names the thread.
+          sessionId: harness === 'codex' ? (reported ?? fromId) : fromId,
+        };
       } catch (e) {
         console.warn('harness proxy: status failed for', t.id, e);
         return null;
@@ -357,6 +431,7 @@ export function applyProxyEvent(
         model: e.choice !== undefined ? e.model : e.model || s.model,
         ...(e.choice !== undefined ? { choice: e.choice } : {}),
         ...(e.cliVersion !== undefined ? { cliVersion: e.cliVersion } : {}),
+        ...(e.sessionId !== undefined ? { sessionId: e.sessionId } : {}),
       };
       if (e.modelPending === null) delete next.modelPending;
       else if (e.modelPending !== undefined) next.modelPending = e.modelPending;

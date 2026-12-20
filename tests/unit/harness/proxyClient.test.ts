@@ -19,6 +19,7 @@ vi.mock('../../../shared/Build', () => ({ buildId: 'b123' }));
 import { native } from 'ugly-app/native';
 import {
   applyProxyEvent,
+  findLiveCodexTask,
   liveProxyStatuses,
   openProxy,
   proxyTaskId,
@@ -181,7 +182,7 @@ describe('openProxy', () => {
       sessionId: 's1',
       cwd: '/r',
       resume: false,
-      claudePath: '/bin/claude',
+      cliPath: '/bin/claude',
     });
     expect(h.id).toBe(proxyTaskId('claude', 's1'));
     expect(task.ensure).toHaveBeenCalledWith({
@@ -192,6 +193,8 @@ describe('openProxy', () => {
         sessionId: 's1',
         cwd: '/r',
         resume: false,
+        harness: 'claude',
+        cliPath: '/bin/claude',
         claudePath: '/bin/claude',
       },
     });
@@ -208,7 +211,7 @@ describe('openProxy', () => {
       sessionId: 's1',
       cwd: '/r',
       resume: false,
-      claudePath: '/c',
+      cliPath: '/c',
       origin: 'https://code.ugly.bot',
     });
     expect(task.ensure).toHaveBeenCalledWith(
@@ -229,7 +232,7 @@ describe('openProxy', () => {
         sessionId: 's1',
         cwd: '/r',
         resume: false,
-        claudePath: '/c',
+        cliPath: '/c',
         origin: 'https://elsewhere.example',
       });
       expect(task.ensure).toHaveBeenCalledWith(
@@ -253,7 +256,7 @@ describe('openProxy', () => {
       sessionId: 's1',
       cwd: '/r',
       resume: true,
-      claudePath: '/c',
+      cliPath: '/c',
     });
     expect(task.stop).toHaveBeenCalledWith('harness:claude:s1');
     expect(task.ensure).toHaveBeenCalledTimes(2);
@@ -269,7 +272,7 @@ describe('openProxy', () => {
       sessionId: 's1',
       cwd: '/r',
       resume: true,
-      claudePath: '/c',
+      cliPath: '/c',
     });
     expect(task.stop).not.toHaveBeenCalled();
     expect(task.ensure).toHaveBeenCalledTimes(1);
@@ -292,7 +295,7 @@ describe('openProxy', () => {
       sessionId: 's1',
       cwd: '/r',
       resume: true,
-      claudePath: '/c',
+      cliPath: '/c',
     });
     const got: unknown[] = [];
     h.onEvent((e) => got.push(e));
@@ -319,7 +322,7 @@ describe('liveProxyStatuses', () => {
     });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     expect(await liveProxyStatuses()).toEqual([
-      { sessionId: 'a', state: 'needs_you', pending: 2 },
+      { sessionId: 'a', harness: 'claude', state: 'needs_you', pending: 2 },
     ]);
     warn.mockRestore();
   });
@@ -342,12 +345,170 @@ describe('liveProxyStatuses', () => {
       const p = liveProxyStatuses();
       await vi.advanceTimersByTimeAsync(1600);
       expect(await p).toEqual([
-        { sessionId: 'fast', state: 'idle', pending: 0 },
+        { sessionId: 'fast', harness: 'claude', state: 'idle', pending: 0 },
       ]);
       expect(warn).toHaveBeenCalled();
       warn.mockRestore();
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('Codex tasks', () => {
+  it('a new Codex session starts harness:codex:<pageId> with the codex cliPath only', async () => {
+    task.enum.mockResolvedValue([
+      { id: 'harness:codex:page1', status: 'running' },
+    ]);
+    task.ensure.mockResolvedValue({ handle: {}, reused: false });
+    task.call.mockResolvedValue({ state: 'starting', pending: 0 });
+    const h = await openProxy({
+      sessionId: 'page1',
+      cwd: '/r',
+      resume: false,
+      harness: 'codex',
+      cliPath: '/opt/codex',
+    });
+    expect(h.id).toBe('harness:codex:page1');
+    expect(task.ensure).toHaveBeenCalledWith({
+      id: 'harness:codex:page1',
+      entry: 'https://app/b123/tasks/harness-proxy.js',
+      kind: 'harness-proxy',
+      params: {
+        sessionId: 'page1',
+        cwd: '/r',
+        resume: false,
+        harness: 'codex',
+        cliPath: '/opt/codex',
+      },
+    });
+  });
+
+  it('reopening the thread id reaches the page-id task that started it, no second app-server', async () => {
+    task.enum.mockResolvedValue([
+      {
+        id: 'harness:codex:page1',
+        status: 'running',
+        params: { sessionId: 'page1', resume: false },
+      },
+      {
+        id: 'harness:codex:page2',
+        status: 'running',
+        params: { sessionId: 'page2', resume: false },
+      },
+      {
+        id: 'harness:codex:thr9',
+        status: 'running',
+        params: { sessionId: 'thr9', resume: true },
+      },
+    ]);
+    task.call.mockImplementation(async (id: string) =>
+      id === 'harness:codex:page2'
+        ? { state: 'idle', pending: 0, sessionId: 'thr1' }
+        : { state: 'idle', pending: 0, sessionId: 'other' },
+    );
+    task.ensure.mockResolvedValue({ handle: {}, reused: true });
+    const h = await openProxy({
+      sessionId: 'thr1',
+      cwd: '/r',
+      resume: true,
+      harness: 'codex',
+      cliPath: '/opt/codex',
+    });
+    expect(h.id).toBe('harness:codex:page2');
+    expect(task.ensure).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'harness:codex:page2' }),
+    );
+    // A resumed task is named by its thread: never asked.
+    expect(task.call).not.toHaveBeenCalledWith('harness:codex:thr9', 'status');
+  });
+
+  it('findLiveCodexTask prefers the task named by the thread id', async () => {
+    task.enum.mockResolvedValue([
+      {
+        id: 'harness:codex:page1',
+        status: 'running',
+        params: { resume: false },
+      },
+      { id: 'harness:codex:thr1', status: 'running', params: { resume: true } },
+    ]);
+    expect(await findLiveCodexTask('thr1')).toBe('harness:codex:thr1');
+    expect(task.call).not.toHaveBeenCalled();
+  });
+
+  it('findLiveCodexTask is null when no live task runs the thread', async () => {
+    task.enum.mockResolvedValue([
+      {
+        id: 'harness:codex:page1',
+        status: 'exited',
+        params: { resume: false },
+      },
+      { id: 'harness:claude:thr1', status: 'running' },
+    ]);
+    expect(await findLiveCodexTask('thr1')).toBeNull();
+  });
+
+  it('a page-id task in error is stopped and the thread resumes under its own id', async () => {
+    task.enum.mockResolvedValue([
+      {
+        id: 'harness:codex:page1',
+        status: 'running',
+        params: { resume: false },
+      },
+      { id: 'harness:codex:thr1', status: 'running' },
+    ]);
+    task.call.mockResolvedValue({
+      state: 'error',
+      pending: 0,
+      sessionId: 'thr1',
+    });
+    task.ensure.mockResolvedValue({ handle: {}, reused: true });
+    task.stop.mockResolvedValue({ stopped: true });
+    // Only the page task exists at first.
+    task.enum.mockResolvedValueOnce([
+      {
+        id: 'harness:codex:page1',
+        status: 'running',
+        params: { resume: false },
+      },
+    ]);
+    const h = await openProxy({
+      sessionId: 'thr1',
+      cwd: '/r',
+      resume: true,
+      harness: 'codex',
+      cliPath: '/opt/codex',
+    });
+    expect(task.stop).toHaveBeenCalledWith('harness:codex:page1');
+    expect(task.ensure).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: 'harness:codex:thr1' }),
+    );
+    expect(h.id).toBe('harness:codex:thr1');
+  });
+
+  it('liveProxyStatuses names a Codex task by the thread its status reports', async () => {
+    task.enum.mockResolvedValue([
+      { id: 'harness:codex:page1', status: 'running' },
+      { id: 'harness:codex:thr2', status: 'running' },
+    ]);
+    task.call.mockImplementation(async (id: string) =>
+      id.endsWith('page1')
+        ? { state: 'running', pending: 0, sessionId: 'thr1' }
+        : { state: 'idle', pending: 0 },
+    );
+    expect(await liveProxyStatuses()).toEqual([
+      { sessionId: 'thr1', harness: 'codex', state: 'running', pending: 0 },
+      { sessionId: 'thr2', harness: 'codex', state: 'idle', pending: 0 },
+    ]);
+  });
+
+  it('meta can carry the thread id into the snapshot', () => {
+    const s = applyProxyEvent(snap({ sessionId: 'page1' }), {
+      type: 'meta',
+      slashCommands: [],
+      model: 'gpt-5',
+      sessionId: 'thr1',
+    });
+    expect(s.sessionId).toBe('thr1');
   });
 });

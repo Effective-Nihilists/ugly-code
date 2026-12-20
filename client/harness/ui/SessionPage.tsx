@@ -5,6 +5,12 @@
 import React from 'react';
 import { repoName } from '../../../shared/harness/paths';
 import { titleFromUserTexts } from '../../../shared/harness/title';
+import {
+  harnessFromQuery,
+  harnessLabel,
+  harnessQuery,
+} from '../../../shared/harness/harnessRoute';
+import type { HarnessKind } from '../../../shared/harness/types';
 import { Button } from 'ugly-app/client';
 import { z } from 'zod';
 import { useRouter } from '../../router';
@@ -47,6 +53,7 @@ import { useSessionRepos } from './useSessionRepos';
 import { markRepoAssets } from '../assets/sessionAssets';
 import {
   appendComposer,
+  hasHandoff,
   prefillComposer,
   stashDraft,
   takeDraft,
@@ -72,6 +79,8 @@ const ParamsSchema = z.object({
     .regex(/^[A-Za-z0-9_-]{1,200}$/)
     .optional()
     .catch(undefined),
+  /** 'codex' for a Codex session; anything else is Claude (harnessFromQuery). */
+  h: z.string().optional(),
 });
 
 /** Wide enough for the session list beside the page. */
@@ -202,6 +211,7 @@ function Frame({
                 sessionId: r.sessionId,
                 cwd: r.cwd,
                 tab: tabRef.current,
+                ...harnessQuery(r.harness),
               });
             }}
           />
@@ -270,6 +280,7 @@ function useIsPhone(): boolean {
 function Loaded({
   sessionId,
   cwd,
+  harness,
   resume,
   isNew,
   initialTab,
@@ -279,6 +290,7 @@ function Loaded({
 }: {
   sessionId: string;
   cwd: string;
+  harness: HarnessKind;
   resume: boolean;
   /** The URL still carries ?new=1. */
   isNew: boolean;
@@ -291,7 +303,8 @@ function Loaded({
   onReopen: () => void;
 }): React.ReactElement {
   const router = useRouter();
-  const view = useProxySession(sessionId, cwd, resume);
+  const view = useProxySession(sessionId, cwd, resume, harness);
+  const h = harnessQuery(harness);
   const { favorites, tabRef } = useFrame();
   const [tab, setTab] = React.useState<SessionTab>(initialTab);
   tabRef.current = tab;
@@ -377,9 +390,14 @@ function Loaded({
     (id: string) => {
       setTab('chat');
       markAgentPushed(id);
-      router.push('s/:sessionId', { sessionId, cwd, agent: id });
+      router.push('s/:sessionId', {
+        sessionId,
+        cwd,
+        agent: id,
+        ...harnessQuery(harness),
+      });
     },
-    [router, sessionId, cwd],
+    [router, sessionId, cwd, harness],
   );
   const agentCard = React.useMemo(() => {
     if (agent === undefined || snap === null) return undefined;
@@ -397,8 +415,36 @@ function Loaded({
   // Once the first message exists the session is on disk: drop ?new=1, so a reopen resumes it.
   const hasUser = snap?.items.some((i) => i.kind === 'user') === true;
   React.useEffect(() => {
-    if (isNew && hasUser) router.replace('s/:sessionId', { sessionId, cwd });
-  }, [isNew, hasUser, router, sessionId, cwd]);
+    if (isNew && hasUser)
+      router.replace('s/:sessionId', {
+        sessionId,
+        cwd,
+        ...harnessQuery(harness),
+      });
+  }, [isNew, hasUser, router, sessionId, cwd, harness]);
+
+  // A new Codex session opens under the page's id; Codex names the thread itself and the
+  // proxy reports it as the snapshot's sessionId. Move the URL to the real id (the one the
+  // index, resume and reopen use) and hand this live view to that page: no second open.
+  const realId = snap?.sessionId;
+  const { handOff } = view;
+  React.useEffect(() => {
+    if (harness !== 'codex' || realId === undefined || realId === sessionId)
+      return;
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(realId)) {
+      console.error('harness: Codex reported an unusable session id', realId);
+      return;
+    }
+    handOff(realId);
+    router.replace('s/:sessionId', {
+      sessionId: realId,
+      cwd,
+      tab: tabRef.current,
+      ...(isNew ? { new: '1' } : {}),
+      ...(agent !== undefined ? { agent } : {}),
+      h: 'codex',
+    });
+  }, [harness, realId, sessionId, cwd, isNew, agent, handOff, router, tabRef]);
 
   React.useEffect(() => {
     if (tab === 'code') setCodeOpened(true);
@@ -431,6 +477,7 @@ function Loaded({
     void listSessionRowsFromTask([])
       .catch(() => [])
       .then((rows) => {
+        const harnessOf = new Map(rows.map((r) => [r.sessionId, r.harness]));
         const sessions = rows
           .filter((r) => r.cwd === cwd && r.sessionId !== sessionId)
           .sort((a, b) => b.lastActive - a.lastActive)
@@ -456,6 +503,7 @@ function Loaded({
                 router.push('s/:sessionId', {
                   sessionId: target.sessionId,
                   cwd: target.cwd,
+                  ...harnessQuery(harnessOf.get(target.sessionId) ?? 'claude'),
                 });
               } else {
                 const np = router.openPopup(
@@ -464,7 +512,7 @@ function Loaded({
                     onClose={() => {
                       np.hide();
                     }}
-                    onStart={(newCwd) => {
+                    onStart={(newCwd, newHarness = 'claude') => {
                       np.hide();
                       const id = sessionIdFromNew();
                       stashDraft(id, rebuild(newCwd) ?? text);
@@ -472,6 +520,7 @@ function Loaded({
                         sessionId: id,
                         cwd: newCwd,
                         new: '1',
+                        ...harnessQuery(newHarness),
                       });
                     }}
                   />,
@@ -516,7 +565,7 @@ function Loaded({
     return (
       <Notice
         id="session-stopped"
-        text="Session stopped. Claude is no longer running for it. Opening it again resumes the conversation."
+        text={`Session stopped. ${harnessLabel(harness)} is no longer running for it. Opening it again resumes the conversation.`}
       >
         <div style={{ display: 'flex', gap: 8 }}>
           <Button data-id="session-reopen" variant="primary" onClick={onReopen}>
@@ -589,7 +638,7 @@ function Loaded({
           favorites.toggle(sessionId);
         }}
         title={title}
-        subtitle={`${repoName(cwd)} · Claude`}
+        subtitle={`${repoName(cwd)} · ${harnessLabel(harness)}`}
         tab={tab}
         onTab={(t) => {
           setTab(t);
@@ -688,7 +737,7 @@ function Loaded({
                 onBack={() => {
                   // Opened from this page: go back, so Back does not land on the agent again.
                   if (takeAgentPushed(agent)) router.back();
-                  else router.replace('s/:sessionId', { sessionId, cwd });
+                  else router.replace('s/:sessionId', { sessionId, cwd, ...h });
                 }}
                 onOpen={openAgent}
               />
@@ -822,19 +871,24 @@ function Loaded({
 function Resolving({
   sessionId,
   cwd,
+  harness,
   isNew,
   tab,
   agent,
 }: {
   sessionId: string;
   cwd: string;
+  harness: HarnessKind;
   isNew: boolean;
   tab: SessionTab;
   agent?: string;
 }): React.ReactElement {
+  // A live view handed over by the page that opened this session under another id
+  // (a new Codex session): it already runs, so there is nothing to resolve.
+  const handedOver = React.useRef(hasHandoff(harness, sessionId, cwd));
   const [resolved, setResolved] = React.useState<
     (ResolvedSession & { resume: boolean }) | null
-  >(null);
+  >(() => (handedOver.current ? { exists: true, resume: true } : null));
   // Read at resolve time only: dropping ?new=1 after the first send must not restart the view.
   const isNewRef = React.useRef(isNew);
   isNewRef.current = isNew;
@@ -843,6 +897,10 @@ function Resolving({
   const [attempt, setAttempt] = React.useState(0);
 
   React.useEffect(() => {
+    if (handedOver.current) {
+      handedOver.current = false;
+      return;
+    }
     let alive = true;
     setResolved(null);
     // Always resolve, even for ?new=1: a reload of a new session must re-attach
@@ -892,6 +950,7 @@ function Resolving({
       key={`${sessionId}:${attempt}`}
       sessionId={sessionId}
       cwd={cwd}
+      harness={harness}
       resume={resolved.resume}
       isNew={isNew}
       initialTab={tab}
@@ -928,12 +987,13 @@ export default function SessionPage(
       </Frame>
     );
   }
-  const { sessionId, cwd, new: isNew, tab, agent } = parsed.data;
+  const { sessionId, cwd, new: isNew, tab, agent, h } = parsed.data;
   return (
     <Frame sessionId={sessionId}>
       <Resolving
         sessionId={sessionId}
         cwd={cwd}
+        harness={harnessFromQuery(h)}
         isNew={isNew === '1'}
         tab={tab ?? 'chat'}
         {...(agent !== undefined ? { agent } : {})}

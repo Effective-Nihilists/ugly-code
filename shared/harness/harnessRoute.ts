@@ -9,3 +9,8 @@ export function harnessFromQuery(q: string | undefined): HarnessKind {
 export function harnessLabel(h: HarnessKind): 'Claude' | 'Codex' {
   return h === 'codex' ? 'Codex' : 'Claude';
 }
+
+/** The route query naming a harness: `{ h: 'codex' }` for Codex, nothing for Claude. */
+export function harnessQuery(h: HarnessKind): { h?: 'codex' } {
+  return h === 'codex' ? { h: 'codex' } : {};
+}

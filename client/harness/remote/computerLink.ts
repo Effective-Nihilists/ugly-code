@@ -343,7 +343,7 @@ export function createHostWorkspace(o: {
         sessionId,
         cwd,
         resume: false,
-        claudePath,
+        cliPath: claudePath,
         ...(o.origin !== undefined && relayOriginAllowed(o.origin)
           ? { origin: o.origin }
           : {}),
@@ -553,7 +553,7 @@ export function startComputerLink(o: {
         sessionId,
         cwd: row.cwd,
         resume: true,
-        claudePath,
+        cliPath: claudePath,
         ...(o.origin !== undefined && relayOriginAllowed(o.origin)
           ? { origin: o.origin }
           : {}),

@@ -4,6 +4,7 @@ import React from 'react';
 import { repoName } from '../../../shared/harness/paths';
 import { Button, Input, Modal, Pressable, ScrollView } from 'ugly-app/client';
 import type { SessionRow } from '../../../shared/harness/types';
+import { harnessQuery } from '../../../shared/harness/harnessRoute';
 import { useRouter } from '../../router';
 import { PhoneAccessRow } from '../remote/PhoneAccessRow';
 import { deleteSessionViaTask } from '../index/indexClient';
@@ -323,12 +324,13 @@ export default function HarnessHome(): React.ReactElement {
         onClose={() => {
           popup.hide();
         }}
-        onStart={(cwd) => {
+        onStart={(cwd, harness = 'claude') => {
           popup.hide();
           router.push('s/:sessionId', {
             sessionId: sessionIdFromNew(),
             cwd,
             new: '1',
+            ...harnessQuery(harness),
           });
         }}
       />,

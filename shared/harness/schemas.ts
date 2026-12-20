@@ -222,6 +222,8 @@ export const ProxyEventSchema = z.discriminatedUnion('type', [
     choice: SessionChoiceSchema.optional(),
     modelPending: z.string().nullable().optional(),
     cliVersion: z.string().optional(),
+    /** A new Codex session's thread id, once Codex has started the thread. */
+    sessionId: z.string().optional(),
   }),
   z.object({
     type: z.literal('subItems'),
@@ -282,6 +284,8 @@ export const StatusSchema = z.object({
   remoteViewers: z.number().optional(),
   needsYouSince: z.number().optional(),
   lastLookedAt: z.number().optional(),
+  /** A Codex proxy's thread id, which a new session's task id (the page's id) is not. */
+  sessionId: z.string().optional(),
 });
 
 export const SessionRowSchema = z.object({

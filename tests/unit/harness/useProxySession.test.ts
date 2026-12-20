@@ -15,6 +15,10 @@ import {
 } from '../../../client/harness/ui/sessionController';
 import type { ProxyHandle } from '../../../client/harness/proxy/proxyClient';
 import { CLAUDE_INSTALLING } from '../../../client/studio/agent/claudeCliInstall';
+import {
+  CODEX_INSTALLING,
+  CODEX_NOT_FOUND,
+} from '../../../client/studio/agent/codexCliCopy';
 import type { ProxyEvent, ProxySnapshot } from '../../../shared/harness/types';
 
 function snap(over: Partial<ProxySnapshot> = {}): ProxySnapshot {
@@ -84,7 +88,7 @@ function setup(
   const views: SessionView[] = [];
   const deps: SessionDeps = {
     openProxy: vi.fn(async () => h.handle),
-    claudePath: vi.fn(async () => ({ path: '/bin/claude' })),
+    cliPath: vi.fn(async () => ({ path: '/bin/claude' })),
     ...over,
   };
   return { views, deps, last: () => views[views.length - 1] };
@@ -121,7 +125,8 @@ describe('createSessionController', () => {
       sessionId: 's1',
       cwd: '/r',
       resume: true,
-      claudePath: '/bin/claude',
+      harness: 'claude',
+      cliPath: '/bin/claude',
     });
     expect(s.last().handle).toBe(h.handle);
     expect(s.last().snap?.items).toHaveLength(1);
@@ -189,7 +194,8 @@ describe('createSessionController', () => {
       sessionId: 's1',
       cwd: '/r',
       resume: false,
-      claudePath: '/bin/claude',
+      harness: 'claude',
+      cliPath: '/bin/claude',
     });
     h.emit({
       type: 'items',
@@ -382,7 +388,7 @@ describe('createSessionController', () => {
   it('reports an error instead of throwing when the proxy cannot open', async () => {
     const h = fakeHandle(async () => snap());
     const s = setup(h, {
-      claudePath: vi.fn(async () => ({
+      cliPath: vi.fn(async () => ({
         path: null,
         failure: 'Claude Code was not found on this computer.',
       })),
@@ -404,8 +410,8 @@ describe('createSessionController installs Claude Code', () => {
     const h = fakeHandle(async () => snap());
     let finish: (r: { path: string | null }) => void = () => undefined;
     const s = setup(h, {
-      claudePath: vi.fn(
-        (_cwd: string, onInstalling: () => void) =>
+      cliPath: vi.fn(
+        (_h: string, _cwd: string, onInstalling: () => void) =>
           new Promise<{ path: string | null }>((resolve) => {
             onInstalling();
             finish = resolve;
@@ -434,7 +440,8 @@ describe('createSessionController installs Claude Code', () => {
       sessionId: 's1',
       cwd: '/r',
       resume: false,
-      claudePath: '/h/.local/bin/claude',
+      harness: 'claude',
+      cliPath: '/h/.local/bin/claude',
     });
     expect(s.last().notice).toBeUndefined();
     expect(s.last().snap).not.toBeNull();
@@ -444,13 +451,15 @@ describe('createSessionController installs Claude Code', () => {
   it('a failed install shows the reason as the error', async () => {
     const h = fakeHandle(async () => snap());
     const s = setup(h, {
-      claudePath: vi.fn(async (_cwd: string, onInstalling: () => void) => {
-        onInstalling();
-        return {
-          path: null,
-          failure: 'Ugly Studio could not install Claude Code: x.',
-        };
-      }),
+      cliPath: vi.fn(
+        async (_h: string, _cwd: string, onInstalling: () => void) => {
+          onInstalling();
+          return {
+            path: null,
+            failure: 'Ugly Studio could not install Claude Code: x.',
+          };
+        },
+      ),
     });
     const c = createSessionController(
       { sessionId: 's1', cwd: '/r', resume: false },
@@ -464,6 +473,79 @@ describe('createSessionController installs Claude Code', () => {
     );
     expect(s.last().notice).toBeUndefined();
     expect(s.deps.openProxy).not.toHaveBeenCalled();
+  });
+});
+
+describe('createSessionController with Codex', () => {
+  it('asks for the codex CLI and opens a codex proxy', async () => {
+    const h = fakeHandle(async () => snap({ harness: 'codex' }));
+    const s = setup(h, {
+      cliPath: vi.fn(async () => ({ path: '/opt/codex' })),
+    });
+    const c = createSessionController(
+      { sessionId: 'p1', cwd: '/r', resume: false, harness: 'codex' },
+      s.deps,
+      (v) => s.views.push(v),
+    );
+    c.start();
+    await flush();
+    expect(s.deps.cliPath).toHaveBeenCalledWith(
+      'codex',
+      '/r',
+      expect.any(Function),
+    );
+    expect(s.deps.openProxy).toHaveBeenCalledWith({
+      sessionId: 'p1',
+      cwd: '/r',
+      resume: false,
+      harness: 'codex',
+      cliPath: '/opt/codex',
+    });
+    c.dispose();
+  });
+
+  it('says Codex while installing and when it is not found', async () => {
+    const h = fakeHandle(async () => snap());
+    const s = setup(h, {
+      cliPath: vi.fn(
+        async (_h: string, _cwd: string, onInstalling: () => void) => {
+          onInstalling();
+          return { path: null };
+        },
+      ),
+    });
+    const c = createSessionController(
+      { sessionId: 'p1', cwd: '/r', resume: false, harness: 'codex' },
+      s.deps,
+      (v) => s.views.push(v),
+    );
+    c.start();
+    await flush();
+    expect(s.views.some((v) => v.notice === CODEX_INSTALLING)).toBe(true);
+    expect(s.last().error).toBe(CODEX_NOT_FOUND);
+    c.dispose();
+  });
+
+  it('adopt moves the live view to another listener without reopening', async () => {
+    const h = fakeHandle(async () => snap({ sessionId: 'thr1' }));
+    const s = setup(h);
+    const c = createSessionController(
+      { sessionId: 'p1', cwd: '/r', resume: false, harness: 'codex' },
+      s.deps,
+      (v) => s.views.push(v),
+    );
+    c.start();
+    await flush();
+    const before = s.views.length;
+    const moved: SessionView[] = [];
+    const now = c.adopt((v) => moved.push(v));
+    expect(now.snap?.sessionId).toBe('thr1');
+    expect(now.handle).toBe(h.handle);
+    h.emit({ type: 'state', state: 'running' });
+    expect(moved.at(-1)?.snap?.state).toBe('running');
+    expect(s.views.length).toBe(before);
+    expect(s.deps.openProxy).toHaveBeenCalledTimes(1);
+    c.dispose();
   });
 });
 

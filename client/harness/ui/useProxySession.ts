@@ -1,11 +1,15 @@
 // React shell over createSessionController: one controller per (sessionId, cwd,
-// resume), disposed on unmount and whenever any of them changes.
+// resume, harness), disposed on unmount and whenever any of them changes, unless it
+// was handed off (handOff below) to the page that shows the same session by its real id.
 import React from 'react';
 import { findOrInstallClaudeCli } from '../../studio/agent/claudeCliInstall';
+import { findOrInstallCodexCli } from '../../studio/agent/codexCliDetect';
 import { PROD_ORIGIN } from '../../../shared/harness/remote';
+import type { HarnessKind } from '../../../shared/harness/types';
 import { openProxy } from '../proxy/proxyClient';
 import {
   createSessionController,
+  type SessionController,
   type SessionDeps,
   type SessionView,
 } from './sessionController';
@@ -25,29 +29,91 @@ const realDeps: SessionDeps = {
       ...o,
       origin: import.meta.env.DEV ? window.location.origin : PROD_ORIGIN,
     }),
-  claudePath: (cwd, onInstalling) => findOrInstallClaudeCli(cwd, onInstalling),
+  cliPath: (harness, cwd, onInstalling) =>
+    harness === 'codex'
+      ? findOrInstallCodexCli(onInstalling)
+      : findOrInstallClaudeCli(cwd, onInstalling),
 };
+
+/** A handed-off controller is disposed if no page takes it within this time. */
+const HANDOFF_MS = 30_000;
+
+/**
+ * Controllers waiting for the page of their session's real id. A new Codex session
+ * opens under a page-chosen id and learns its thread id from the snapshot; the page
+ * then replaces its URL with the thread id, which mounts a new page, and that page
+ * takes this controller instead of opening the proxy again. Page-local state only.
+ */
+const handoffs = new Map<string, SessionController>();
+
+function handoffKey(harness: HarnessKind, sessionId: string, cwd: string) {
+  return `${harness}\u0000${sessionId}\u0000${cwd}`;
+}
+
+/** A controller is waiting for this session (the page can skip resolving it). */
+export function hasHandoff(
+  harness: HarnessKind,
+  sessionId: string,
+  cwd: string,
+): boolean {
+  return handoffs.has(handoffKey(harness, sessionId, cwd));
+}
+
+export interface ProxySessionView extends SessionView {
+  /** Keep this live session for the page that opens it as `sessionId` (same cwd and
+   *  harness); call right before navigating there. */
+  handOff: (sessionId: string) => void;
+}
 
 export function useProxySession(
   sessionId: string,
   cwd: string,
   resume = true,
-): SessionView {
+  harness: HarnessKind = 'claude',
+): ProxySessionView {
   const [view, setView] = React.useState<SessionView>({
     snap: null,
     handle: null,
   });
+  const ctl = React.useRef<{ c: SessionController; handed: boolean } | null>(
+    null,
+  );
   React.useEffect(() => {
-    setView({ snap: null, handle: null });
-    const c = createSessionController(
-      { sessionId, cwd, resume },
-      realDeps,
-      setView,
-    );
-    c.start();
+    const key = handoffKey(harness, sessionId, cwd);
+    let c = handoffs.get(key);
+    if (c !== undefined) {
+      handoffs.delete(key);
+      setView(c.adopt(setView));
+    } else {
+      setView({ snap: null, handle: null });
+      c = createSessionController(
+        { sessionId, cwd, resume, harness },
+        realDeps,
+        setView,
+      );
+      c.start();
+    }
+    const mine = { c, handed: false };
+    ctl.current = mine;
     return () => {
-      c.dispose();
+      if (!mine.handed) mine.c.dispose();
+      if (ctl.current === mine) ctl.current = null;
     };
-  }, [sessionId, cwd, resume]);
-  return view;
+  }, [sessionId, cwd, resume, harness]);
+  const handOff = React.useCallback(
+    (to: string): void => {
+      const mine = ctl.current;
+      if (mine === null || mine.handed) return;
+      mine.handed = true;
+      const key = handoffKey(harness, to, cwd);
+      handoffs.set(key, mine.c);
+      setTimeout(() => {
+        if (handoffs.get(key) !== mine.c) return;
+        handoffs.delete(key);
+        mine.c.dispose();
+      }, HANDOFF_MS);
+    },
+    [harness, cwd],
+  );
+  return React.useMemo(() => ({ ...view, handOff }), [view, handOff]);
 }

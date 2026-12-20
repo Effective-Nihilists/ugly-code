@@ -942,7 +942,7 @@ describe('host workspace (computer link)', () => {
         sessionId: 'new-0001',
         cwd: '/h/app',
         resume: false,
-        claudePath: '/bin/claude',
+        cliPath: '/bin/claude',
         origin: 'https://code.ugly.bot',
       });
     } finally {

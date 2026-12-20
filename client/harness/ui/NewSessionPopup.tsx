@@ -8,6 +8,7 @@ import type {
   FindReposReply,
   FoundRepo,
 } from '../../../shared/harness/folderSchemas';
+import type { HarnessKind } from '../../../shared/harness/types';
 import { detectClaudeCli } from '../../studio/agent/claudeCliDetect';
 import type { FolderListing } from '../index/folderClient';
 import {
@@ -23,7 +24,8 @@ import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 export interface NewSessionPopupProps {
   /** A known session folder, used only to help find the Claude binary. */
   root: string | null;
-  onStart: (cwd: string) => void;
+  /** `harness` absent: Claude. A new Codex session gets h=codex in its route. */
+  onStart: (cwd: string, harness?: HarnessKind) => void;
   onClose: () => void;
   /** Where folders come from; defaults to this computer. */
   folders?: FolderSource;

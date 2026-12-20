@@ -1,19 +1,29 @@
 // Framework-free core of useProxySession, so it can be unit tested without a DOM
 // renderer. A controller owns one session view: it opens (or reuses) the session's
 // proxy task, attaches and folds its events. It is created by the hook per
-// (sessionId, cwd, resume) and disposed on unmount or when any of them changes.
+// (sessionId, cwd, resume, harness) and disposed on unmount or when any of them changes,
+// unless it was handed to the page of the same session under its real id (a new Codex
+// session: see adopt()).
 import { applyProxyEvent, type ProxyHandle } from '../proxy/proxyClient';
-import type { ProxyEvent, ProxySnapshot } from '../../../shared/harness/types';
+import type {
+  HarnessKind,
+  ProxyEvent,
+  ProxySnapshot,
+} from '../../../shared/harness/types';
 import {
   CLAUDE_INSTALLING,
   CLAUDE_NOT_FOUND,
 } from '../../studio/agent/claudeCliCopy';
+import {
+  CODEX_INSTALLING,
+  CODEX_NOT_FOUND,
+} from '../../studio/agent/codexCliCopy';
 
 export interface SessionView {
   snap: ProxySnapshot | null;
   handle: ProxyHandle | null;
   error?: string;
-  /** A neutral status line shown while the session cannot open yet (installing Claude Code). */
+  /** A neutral status line shown while the session cannot open yet (installing its CLI). */
   notice?: string;
 }
 
@@ -22,10 +32,12 @@ export interface SessionDeps {
     sessionId: string;
     cwd: string;
     resume: boolean;
-    claudePath: string;
+    harness: HarnessKind;
+    cliPath: string;
   }) => Promise<ProxyHandle>;
-  /** The CLI to run; `onInstalling` fires when Studio is asked to install it. */
-  claudePath: (
+  /** The harness's CLI to run; `onInstalling` fires when Studio is asked to install it. */
+  cliPath: (
+    harness: HarnessKind,
     cwd: string,
     onInstalling: () => void,
   ) => Promise<{ path: string | null; failure?: string }>;
@@ -62,7 +74,22 @@ export interface SessionArgs {
   sessionId: string;
   cwd: string;
   resume: boolean;
+  /** Absent: Claude. */
+  harness?: HarnessKind;
 }
+
+export interface SessionController {
+  start: () => void;
+  dispose: () => void;
+  /** Hand the live controller to another view: it publishes there from now on, and
+   *  this returns what it shows now. */
+  adopt: (onChange: (v: SessionView) => void) => SessionView;
+}
+
+const COPY: Record<HarnessKind, { installing: string; notFound: string }> = {
+  claude: { installing: CLAUDE_INSTALLING, notFound: CLAUDE_NOT_FOUND },
+  codex: { installing: CODEX_INSTALLING, notFound: CODEX_NOT_FOUND },
+};
 
 /** Live viewers ping the proxy this often, so it knows someone is watching and
  *  whether they are looking (the proxy treats a report as fresh for 40 s). */
@@ -78,7 +105,10 @@ export function createSessionController(
   a: SessionArgs,
   deps: SessionDeps,
   onChange: (v: SessionView) => void,
-): { start: () => void; dispose: () => void } {
+): SessionController {
+  const harness = a.harness ?? 'claude';
+  const copy = COPY[harness];
+  let notify = onChange;
   let disposed = false;
   // A function, so control-flow analysis does not freeze the flag across awaits.
   const dead = (): boolean => disposed;
@@ -90,7 +120,7 @@ export function createSessionController(
   const publish = (next: SessionView): void => {
     if (dead()) return;
     view = next;
-    onChange(view);
+    notify(view);
   };
 
   /** An error replaces any notice: the session is not opening any more. */
@@ -99,13 +129,13 @@ export function createSessionController(
   };
 
   async function startLive(): Promise<void> {
-    const found = await deps.claudePath(a.cwd, () => {
-      publish({ ...view, notice: CLAUDE_INSTALLING });
+    const found = await deps.cliPath(harness, a.cwd, () => {
+      publish({ ...view, notice: copy.installing });
     });
     if (dead()) return;
-    const claude = found.path;
-    if (claude === null) {
-      publishError(found.failure ?? CLAUDE_NOT_FOUND);
+    const cli = found.path;
+    if (cli === null) {
+      publishError(found.failure ?? copy.notFound);
       return;
     }
     // Found: the installing notice is over, back to "Opening session...".
@@ -115,7 +145,8 @@ export function createSessionController(
       sessionId: a.sessionId,
       cwd: a.cwd,
       resume: a.resume,
-      claudePath: claude,
+      harness,
+      cliPath: cli,
     });
     if (dead()) return;
 
@@ -175,6 +206,10 @@ export function createSessionController(
   }
 
   return {
+    adopt(cb) {
+      notify = cb;
+      return view;
+    },
     start() {
       startLive().catch((e: unknown) => {
         publishError(errText(e));

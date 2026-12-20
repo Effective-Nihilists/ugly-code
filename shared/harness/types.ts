@@ -197,6 +197,8 @@ export type ProxyEvent =
       /** Set: the pick is not applied, and why. null: it is. Unset: unchanged. */
       modelPending?: string | null;
       cliVersion?: string;
+      /** A new Codex session's thread id, once Codex has started the thread. */
+      sessionId?: string;
     }
   /** Messages of one sub-agent (keyed by its Agent tool_use id); never part of the main chat. */
   | { type: 'subItems'; toolUseId: string; items: ChatItem[] };
