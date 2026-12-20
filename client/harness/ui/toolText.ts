@@ -1,5 +1,8 @@
 // Short human text for a tool call: what it runs or touches.
-import { ASSET_TOOL_PREFIX } from '../../../shared/harness/assets';
+import {
+  ASSET_TOOL_PREFIX,
+  assetToolName,
+} from '../../../shared/harness/assets';
 export function toolTarget(input: Record<string, unknown>): string {
   for (const k of [
     'command',
@@ -39,6 +42,9 @@ export function toolVerb(name: string): string {
 export function approvalTitle(name: string): string {
   if (name === 'Bash') return 'Run this command?';
   if (EDIT_TOOLS.has(name)) return 'Edit this file?';
+  if (name === assetToolName('blender_run')) return 'Run this Blender script?';
+  const asset = assetToolTitle(name);
+  if (asset !== null) return `${asset}?`;
   return `Allow ${name}?`;
 }
 
