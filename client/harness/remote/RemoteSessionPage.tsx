@@ -4,7 +4,7 @@
 // the desktop. Opened inside Studio on that same computer, the link goes to the
 // local session page instead.
 import React from 'react';
-import { Button } from 'ugly-app/client';
+import { Button, Modal } from 'ugly-app/client';
 import { isNativeAvailable } from 'ugly-app/native';
 import { z } from 'zod';
 import {
@@ -33,8 +33,8 @@ import {
   type SessionView,
 } from '../ui/sessionController';
 import type { ChangesSource } from '../ui/sources';
-import { UndoConfirm } from '../ui/UndoConfirm';
-import { v } from '../ui/theme';
+import { openUndoConfirm, prefillRestored, RecoveryList } from '../ui/undoFlow';
+import { themeVars, useHarnessMode, v } from '../ui/theme';
 import { pageRelay } from './remoteClient';
 import {
   listRemoteSessions,
@@ -226,6 +226,59 @@ function usePhoneRepos(
   return state;
 }
 
+/** The phone's session menu: restore what an undo replaced (the desktop's list). */
+function PhoneSessionMenu({
+  handle,
+  running,
+  onClose,
+  onRestored,
+}: {
+  handle: ProxyHandle;
+  running: boolean;
+  onClose: () => void;
+  onRestored: (paths: string[]) => void;
+}): React.ReactElement {
+  const mode = useHarnessMode();
+  const [note, setNote] = React.useState<string | null>(null);
+  return (
+    <Modal
+      title="Session"
+      onClose={onClose}
+      width={340}
+      data-id="phone-session-menu-popup"
+    >
+      <div
+        style={{
+          ...themeVars(mode),
+          color: v('text'),
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 8,
+        }}
+      >
+        <RecoveryList
+          handle={handle}
+          running={running}
+          buttonHeight={44}
+          onRestored={onRestored}
+          onError={setNote}
+          empty={
+            <Note id="phone-recoveries-empty">
+              Nothing to restore. Each undo saves the files it replaces, and
+              they show up here.
+            </Note>
+          }
+        />
+        {note !== null && (
+          <Note id="phone-menu-note" tone="del">
+            {note}
+          </Note>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
 /** Chat, Changes and Code of a live session (the session runs on the computer). */
 function LiveTabs({
   computerId,
@@ -246,6 +299,9 @@ function LiveTabs({
     undefined,
   );
   const [pendingPrefill, setPendingPrefill] = React.useState<string | null>(
+    null,
+  );
+  const [pendingRestored, setPendingRestored] = React.useState<string[] | null>(
     null,
   );
   const changesSource = React.useMemo(
@@ -289,6 +345,12 @@ function LiveTabs({
     snap.queued.length > 0;
 
   React.useEffect(() => {
+    if (pendingRestored === null || tab !== 'chat') return;
+    setPendingRestored(null);
+    prefillRestored(sessionId, pendingRestored);
+  }, [pendingRestored, tab, sessionId]);
+
+  React.useEffect(() => {
     if (pendingPrefill === null || tab !== 'chat') return;
     setPendingPrefill(null);
     prefillComposer(sessionId, pendingPrefill);
@@ -308,26 +370,22 @@ function LiveTabs({
 
   const askUndo = (turn: number): void => {
     if (handle === null) return;
+    openUndoConfirm(router, handle, sessionId, turn);
+  };
+
+  const openMenu = (): void => {
+    if (handle === null) return;
     const popup = router.openPopup(
-      <UndoConfirm
-        turn={turn}
-        loadPreview={() => handle.undoPreview(turn)}
-        onCancel={() => {
+      <PhoneSessionMenu
+        handle={handle}
+        running={running}
+        onClose={() => {
           popup.hide();
         }}
-        onConfirm={async () => {
-          try {
-            const r = await handle.undoTurn(turn);
-            popup.hide();
-            const files = [...r.restored, ...r.deleted];
-            prefillComposer(
-              sessionId,
-              `I reverted turn ${turn}. These files are back to how they were before it: ${files.join(', ')}.`,
-            );
-            return null;
-          } catch (e) {
-            return e instanceof Error ? e.message : String(e);
-          }
+        onRestored={(paths) => {
+          popup.hide();
+          setTab('chat');
+          setPendingRestored(paths);
         }}
       />,
       { mode: 'transient' },
@@ -336,20 +394,39 @@ function LiveTabs({
 
   return (
     <>
-      <div style={{ padding: '8px 12px 4px' }}>
-        <GlassTabs
-          data-id="phone-tabs"
-          ariaLabel="Session views"
-          idPrefix="phone-tab-"
-          height={44}
-          tabs={[
-            { key: 'chat', label: 'Chat' },
-            { key: 'changes', label: 'Changes' },
-            { key: 'code', label: 'Code' },
-          ]}
-          selected={tab}
-          onSelect={select}
-        />
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          padding: '8px 8px 4px 12px',
+        }}
+      >
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <GlassTabs
+            data-id="phone-tabs"
+            ariaLabel="Session views"
+            idPrefix="phone-tab-"
+            height={44}
+            tabs={[
+              { key: 'chat', label: 'Chat' },
+              { key: 'changes', label: 'Changes' },
+              { key: 'code', label: 'Code' },
+            ]}
+            selected={tab}
+            onSelect={select}
+          />
+        </div>
+        <Button
+          data-id="phone-session-menu"
+          aria-label="Session menu"
+          variant="ghost"
+          disabled={handle === null}
+          style={{ minHeight: 44, minWidth: 44, fontSize: 20 }}
+          onClick={openMenu}
+        >
+          ⋯
+        </Button>
       </div>
       {tab === 'chat' && (
         <>

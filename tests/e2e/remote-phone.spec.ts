@@ -59,6 +59,8 @@ import type {
 const SID = 'e2e-remote-session-1';
 /** The session the phone starts with New session (a scripted proxy answers for it). */
 const NEW_SID = 'e2e-remote-session-new';
+/** When the scripted undo saved its recovery point. */
+const RECOVERY_AT = 1_766_000_000_000;
 const COMPUTER = { id: 'e2e-desk-k3m7q2zp', name: 'E2E Desk' };
 const PHONE = {
   viewport: { width: 390, height: 844 },
@@ -294,6 +296,19 @@ async function startDesktop(
                 ],
                 skipped: [],
               };
+            case 'recoveries':
+              return newCalls.includes('undoTurn')
+                ? [
+                    {
+                      ref: 'refs/ugly-code/e2e/1',
+                      kind: 'undo',
+                      turn: 1,
+                      paths: ['a.ts'],
+                      at: RECOVERY_AT,
+                    },
+                  ]
+                : [];
+            case 'restoreRecovery':
             case 'undoTurn': {
               const r: UndoResult = {
                 recoveryRef: 'refs/ugly-code/e2e/1',
@@ -574,6 +589,24 @@ test.describe('phone access', () => {
     await page.locator('[data-id="undo-turn-confirm"]').click();
     await expect(page.locator('[data-id="undo-turn-modal"]')).toHaveCount(0);
     expect(desktop.newCalls).toContain('undoTurn');
+
+    // Restore what the undo replaced, from the phone's session menu.
+    await page.locator('[data-id="phone-session-menu"]').click();
+    const menu = page.locator('[data-id="phone-session-menu-popup"]');
+    await expect(menu.locator('[data-id="menu-recoveries"]')).toContainText(
+      'Before undo of turn 1',
+    );
+    await menu.locator(`[data-id="menu-restore-${RECOVERY_AT}"]`).click();
+    await expect(menu.locator('[data-id="restore-confirm"]')).toContainText(
+      'a.ts',
+    );
+    await menu.locator('[data-id="restore-confirm-yes"]').click();
+    await expect(menu).toHaveCount(0);
+    expect(desktop.newCalls).toContain('restoreRecovery');
+    await expect(page.locator('[data-id="composer-input"]')).toHaveValue(
+      'I restored files an undo had replaced: a.ts.',
+    );
+    await expectClean(page);
     await ctx.close();
   });
 

@@ -1,12 +1,13 @@
 // The "..." menu: model, interrupt, open in terminal, stop the session, and
-// "Restore what Undo replaced" (each undo saves the files it replaced first).
+// "Restore what Undo replaced" (each undo saves the files it replaced first;
+// the list is shared with the phone, in undoFlow).
 import React from 'react';
 import { Button, Modal } from 'ugly-app/client';
 import { useRouter } from '../../router';
-import type { RecoveryPoint } from '../../../shared/harness/types';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import { PhoneAccessMenuItem } from '../remote/PhoneAccessRow';
 import type { TerminalResult } from './openInTerminal';
+import { RecoveryList } from './undoFlow';
 import { WhatWeAddPopup } from './WhatWeAddPopup';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
@@ -41,28 +42,6 @@ export function SessionMenu({
   const [fallback, setFallback] = React.useState<string | null>(null);
   const [confirming, setConfirming] = React.useState(false);
   const [confirmStop, setConfirmStop] = React.useState(false);
-  const [recoveries, setRecoveries] = React.useState<RecoveryPoint[] | null>(
-    null,
-  );
-  const [confirmRestore, setConfirmRestore] = React.useState<string | null>(
-    null,
-  );
-
-  React.useEffect(() => {
-    let alive = true;
-    handle
-      .recoveries()
-      .then((r) => {
-        if (alive) setRecoveries(r);
-      })
-      .catch((e: unknown) => {
-        console.warn('harness: listing recovery points failed', e);
-        if (alive) setRecoveries([]);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [handle]);
 
   const stop = (): void => {
     handle
@@ -76,18 +55,6 @@ export function SessionMenu({
       });
   };
 
-  const restore = (r: RecoveryPoint): void => {
-    setConfirmRestore(null);
-    handle
-      .restoreRecovery(r.ref)
-      .then(() => {
-        onClose();
-        onRestored(r.paths);
-      })
-      .catch((e: unknown) => {
-        setNote(e instanceof Error ? e.message : String(e));
-      });
-  };
   const run = (p: Promise<unknown>): void => {
     p.then(onClose).catch((e: unknown) => {
       setNote(e instanceof Error ? e.message : String(e));
@@ -236,73 +203,15 @@ export function SessionMenu({
           What ugly-code adds to Claude
         </Button>
         <PhoneAccessMenuItem />
-        {recoveries !== null && recoveries.length > 0 && (
-          <div
-            data-id="menu-recoveries"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6,
-              paddingTop: 6,
-            }}
-          >
-            <span style={{ fontSize: 12.5, color: v('muted') }}>
-              Restore what Undo replaced
-            </span>
-            {recoveries.slice(0, 5).map((r) => (
-              <div
-                key={r.ref}
-                style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span style={{ flex: 1, minWidth: 0, fontSize: 13 }}>
-                    {`${r.kind === 'undo' ? `Before undo of turn ${r.turn ?? '?'}` : 'Before a restore'}, ${new Date(r.at).toLocaleTimeString()}, ${r.paths.length} ${r.paths.length === 1 ? 'file' : 'files'}`}
-                  </span>
-                  <Button
-                    data-id={`menu-restore-${r.at}`}
-                    variant="ghost"
-                    disabled={running}
-                    onClick={() => {
-                      setConfirmRestore(r.ref);
-                    }}
-                  >
-                    Restore
-                  </Button>
-                </div>
-                {confirmRestore === r.ref && (
-                  <div
-                    data-id="restore-confirm"
-                    style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
-                  >
-                    <div style={{ fontSize: 13, lineHeight: 1.45 }}>
-                      {`Put these files back as they were then? Their current version is saved first. ${r.paths.join(', ')}`}
-                    </div>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <Button
-                        data-id="restore-confirm-yes"
-                        variant="primary"
-                        onClick={() => {
-                          restore(r);
-                        }}
-                      >
-                        Restore files
-                      </Button>
-                      <Button
-                        data-id="restore-confirm-cancel"
-                        variant="ghost"
-                        onClick={() => {
-                          setConfirmRestore(null);
-                        }}
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
+        <RecoveryList
+          handle={handle}
+          running={running}
+          onRestored={(paths) => {
+            onClose();
+            onRestored(paths);
+          }}
+          onError={setNote}
+        />
         {note !== null && (
           <div
             data-id="menu-note"

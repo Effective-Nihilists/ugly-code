@@ -26,7 +26,7 @@ import {
   type ResolvedSession,
 } from './sessionMode';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
-import { UndoConfirm } from './UndoConfirm';
+import { openUndoConfirm, prefillRestored } from './undoFlow';
 import { useFavorites } from './useFavorites';
 import { useMediaTools } from './useMediaTools';
 import { SessionPanel } from './SessionPanel';
@@ -472,30 +472,7 @@ function Loaded({
 
   const askUndo = (turn: number): void => {
     if (handle === null) return;
-    const popup = router.openPopup(
-      <UndoConfirm
-        turn={turn}
-        loadPreview={() => handle.undoPreview(turn)}
-        onCancel={() => {
-          popup.hide();
-        }}
-        onConfirm={async () => {
-          try {
-            const r = await handle.undoTurn(turn);
-            popup.hide();
-            const files = [...r.restored, ...r.deleted];
-            prefillComposer(
-              sessionId,
-              `I reverted turn ${turn}. These files are back to how they were before it: ${files.join(', ')}.`,
-            );
-            return null;
-          } catch (e) {
-            return e instanceof Error ? e.message : String(e);
-          }
-        }}
-      />,
-      { mode: 'transient' },
-    );
+    openUndoConfirm(router, handle, sessionId, turn);
   };
 
   const terminal = async (): ReturnType<typeof openInTerminal> => {
@@ -587,10 +564,7 @@ function Loaded({
           setStopped(true);
         }}
         onRestored={(paths) => {
-          prefillComposer(
-            sessionId,
-            `I restored files an undo had replaced: ${paths.join(', ')}.`,
-          );
+          prefillRestored(sessionId, paths);
         }}
         runningAgents={agents}
         onOpenAgent={openAgent}
