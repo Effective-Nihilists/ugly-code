@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { turnWritePaths } from '../../../shared/harness/turnWrites';
 import type { ChatItem } from '../../../shared/harness/types';
+import { AiScanRequestSchema } from '../../../shared/harness/aiCommentSchemas';
 
 describe('turnWritePaths', () => {
   it("groups each turn's written files by turn, resolved against cwd", () => {
@@ -44,5 +45,38 @@ describe('turnWritePaths', () => {
     expect(turnWritePaths(items, '/w')).toEqual([
       { turn: 1, paths: ['/w/src/a.ts', '/w/b.ts'] },
     ]);
+  });
+
+  it('stays inside the scan request caps (5000 turns, 5000 paths a turn), newest kept', () => {
+    const items: ChatItem[] = Array.from({ length: 5002 }, (_, i) => ({
+      kind: 'tool' as const,
+      id: `t${i}`,
+      turn: i + 1,
+      name: 'Write',
+      input: {},
+      status: 'done' as const,
+      paths: [`/w/f${i}.ts`],
+    }));
+    items.push({
+      kind: 'tool',
+      id: 'many',
+      turn: 5002,
+      name: 'Write',
+      input: {},
+      status: 'done',
+      paths: Array.from({ length: 6000 }, (_, i) => `/w/m${i}.ts`),
+    });
+    const out = turnWritePaths(items, '/w');
+    expect(out).toHaveLength(5000);
+    expect(out[0]?.turn).toBe(3);
+    expect(out.at(-1)?.paths).toHaveLength(5000);
+    expect(
+      AiScanRequestSchema.safeParse({
+        cwd: '/w',
+        sessionId: 's',
+        agentPaths: [],
+        turnPaths: out,
+      }).success,
+    ).toBe(true);
   });
 });
