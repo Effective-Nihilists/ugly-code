@@ -240,10 +240,20 @@ try again". It writes with the file's own line endings. A matching
 `removeAiComment` / `editAiComment` exist for the tray and the phone and refuse
 unless the comment lines are unchanged.
 
+**Who writes (Call 15, designer's call).** The `harness-index` task performs every
+insert, edit and remove (it already has the native fs facade); the phone's writes go
+through it over the existing phone link. Each write: read the file and its mtime,
+check `expectLine` (or the unchanged comment lines), write a temp file in the same
+directory, check the mtime again, atomic rename. An mtime change between read and
+write refuses with "File changed, try again". Open Code views on that file take
+their normal changed-on-disk path. (The Code view's own selection insert edits its
+buffer and saves through the editor's existing save path, as described above.)
+
 **While the agent is running** inserts are allowed (Call 6, designer's call: the
 user wants to queue feedback while it works). The agent's edit tools re-read a file
-that changed under them. A comment added mid-turn shows in that turn's diff; the
-`@ai` highlight makes it obvious it is the user's.
+that changed under them. A comment added mid-turn lands inside that turn's diff, so
+by Call 16 it starts unticked as "Added by the agent"; the user ticks it (there is
+no local record of who inserted it, by design).
 
 ### Finding comments: the tray
 
@@ -259,8 +269,15 @@ that changed under them. A comment added mid-turn shows in that turn's diff; the
 - **Who wrote it:** for each match the index task asks git whether the line is
   uncommitted (working tree differs from HEAD at that line, via
   `git diff -U0 HEAD -- <files>`) or committed, and for committed lines the author
-  (`git blame -L n,n --porcelain`, only for those lines). This drives the default
-  ticks (see "The send sheet").
+  (`git blame -L n,n --porcelain`, only for those lines). It also checks whether the
+  agent introduced it: the line falls in an added hunk of any of this session's turn
+  diffs (`turn-<n>` to `turn-<n>-end` refs, mapped to the current line by the
+  comment's text), or the file was written by the agent through a tool call this
+  session (the session's assets list). This drives the default ticks (see "The send
+  sheet").
+- **Identity (Call 18, designer's call):** a comment is identified by its absolute
+  path plus line. The repo-relative form is for display and the message only.
+  Multi-repo sessions map every path by absolute path, never by a relative one.
 - **The tray:** a small neutral pill bottom right of the session page, "4 @ai"
   (hidden at zero). It opens a panel (desktop) or bottom sheet (phone): comments
   grouped by repo and file, each row `path:line`, the body, and a muted origin line
@@ -275,17 +292,23 @@ that changed under them. A comment added mid-turn shows in that turn's diff; the
 
 A popup (`router.openPopup`, transient):
 
-1. **Which comments.** Every found comment with a checkbox. Ticked by default:
-   comments that are uncommitted or were committed by the current git user
-   (`git config user.email`). Unticked by default, under "Written by others": the
-   rest. Call 7, designer's call: a repo's own `@ai` comments from other authors are
-   untrusted instructions; sending them must be a deliberate tick.
+1. **Which comments.** Every found comment with a checkbox. A comment starts
+   ticked only if it is (uncommitted, or committed by the current git user per
+   `git config user.email`) **and** was not introduced by the agent (see "Who wrote
+   it"). Everything else starts unticked, labelled "Added by the agent" or "Written
+   by others". The sheet always shows the full text of every ticked comment, not a
+   cut preview. Calls 7 and 16, designer's calls: `@ai` comments are instructions
+   with the user's permissions; ones the user did not write themselves (another
+   author, or the agent, which could plant one from a fetched page or a dependency)
+   must be a deliberate tick.
 2. **Scope filter:** "All in repo" (default), "Files changed in this session" (turn
    snapshots or the session's assets), "This file" (when opened from Code). Call 8,
    designer's call: the list makes the cost visible and the scan is one git grep, so
    the whole repo is the honest default; the filters cover big repos.
 3. **Target session:** this session by default; other sessions in the repo, or "New
-   session".
+   session". Picking another session opens that session and pre-fills its composer
+   there; "New session" opens the new-session flow with the text as the first
+   message draft. Never auto-sent (Call 17, designer's call).
 4. **The exact text**, read-only with "Edit text". A size line warns past 40 000
    characters (the phone's 48 KB call limit).
 
@@ -328,7 +351,8 @@ sentences: what you changed, your answer, why not, or your question.
 - Call 9, designer's call: the instructions go in every message. Any agent follows
   them with no setup, they survive `/clear` and compaction, and the user sees
   everything the agent is told.
-- Paths are repo-relative to the target session's cwd when inside it, else absolute.
+- Paths are shown repo-relative to the target session's cwd when inside it, else
+  absolute; ugly-code keeps the absolute path behind each number (Call 18).
   Bodies over 300 characters are cut with "(continues in the file)". Continuation
   lines are joined with spaces.
 - The first line is fixed text and the list format is fixed, so ugly-code can
@@ -351,8 +375,13 @@ Everything is derived from the transcript (already on disk) plus a fresh scan:
 
 - **Recognising a sent message:** a user message whose first line is the fixed
   first line; the numbered lines are parsed back into `{ n, path, line, body }`.
-- **Parsing the reply:** in that turn, the last assistant text that contains a fenced
-  block with info string `ai-comments`; its JSON is checked with zod
+- **Anchor (Call 19, designer's call):** the sent user message (its user-turn id) is
+  the anchor. A queued message anchors on when it is actually sent, not when it was
+  queued.
+- **Parsing the reply:** the first assistant text after the anchor that contains a
+  fenced block with info string `ai-comments`, looking only within that turn, up to
+  the next user message. No block by then: the scan fallback below. Its JSON is
+  checked with zod
   (`[{ n: number, status: 'done'|'answered'|'declined'|'needs_you', reply: string }]`).
 - **Checking against the files:** after the turn, a scan looks for each sent comment
   (same path, same body; else same body anywhere in the repo, for moved files).
@@ -380,8 +409,11 @@ instructions already tell it to delete handled comments and only commit when ask
 
 ### Plan review (user decision 13)
 
-- The ExitPlanMode card's actions are **Approve**, **Send for revision** (the
-  existing Deny with a reason, renamed), and Deny.
+- The ExitPlanMode card has two actions: **Approve** and **Send for revision** (the
+  existing deny-with-reason, renamed). Empty text is allowed and means "keep
+  planning". Plain Deny is removed; to abandon a plan the user presses Stop (Call
+  20, designer's call: a plan with no feedback is still a request to keep planning,
+  and Stop already ends the turn).
 - "Send for revision" opens the feedback box. Tapping or selecting any block of the
   rendered plan (heading, paragraph, list item, code block) offers "Quote", which
   adds `> <block text>` and a blank line to the box, so feedback can point at parts
@@ -393,9 +425,11 @@ instructions already tell it to delete handled comments and only commit when ask
   the phone (the plan card is already there and `answer` is already relayed).
 - Codex has no plan mode yet; plan review is Claude-only.
 
-### Phone (Call 14, designer's call: in this phase)
+### Phone (Calls 14 and 21: required in this phase)
 
-The narrow write makes phone feedback cheap, so it lands now:
+The user wants to do all coding from the phone, so the phone work is required for
+this phase, not a cut line. It is ordered last in the build because it reuses every
+desktop piece. The narrow write keeps it cheap:
 
 - **Relay methods** (computer level, same ownership and Phone-access checks as
   `start`): `aiComments.list { sessionId }` (the scan result, paged to fit 90 KB),
@@ -445,6 +479,13 @@ forks land.
 12. Committing open comments warns, does not block. Work in progress is legitimate.
 13. Plan feedback draft is kept in sessionStorage. Survives a reload without a local file.
 14. Phone gets list, insert, edit, remove, send and a read-only file view in this phase. The write is narrow and cheap.
+15. The harness-index task does every insert/edit/remove (phone writes too, via the phone link): read, check mtime and expectLine, temp file in the same dir, atomic rename; an mtime change refuses with "File changed, try again". One writer with the fs facade, no torn files.
+16. A comment starts ticked only if uncommitted or committed by the user AND not introduced by the agent (in a hunk of this session's turn diffs, or in a file the agent wrote by tool call); those start unticked as "Added by the agent", and ticked comments always show in full. Uncommitted is not proof the user wrote it.
+17. Another target session is opened with its composer pre-filled; "New session" opens the new-session flow with the text as the first draft; never auto-sent. The user always presses Send.
+18. A comment's identity is absolute path plus line; repo-relative paths are display only. Multi-repo sessions stay unambiguous.
+19. Outcomes anchor on the sent user message (queued ones on their actual send) and come from the first assistant text with an `ai-comments` block before the next user message; else the scan fallback. One deterministic rule.
+20. The plan card has Approve and Send for revision (empty means keep planning); Deny is removed, Stop abandons. Two clear actions.
+21. Phone work is required for this phase and built last. The user wants all coding from the phone.
 
 ## Questions for the user
 
@@ -463,12 +504,13 @@ the remaining choices are designer's calls listed above.
   syntax table, insert/edit/remove text transforms, message builder, reply parser,
   all unit tested; (3) index task scan and narrow writes; (4) Code and Changes insert
   UI; (5) tray, send sheet, composer append; (6) outcome cards and file checks;
-  (7) commit modal warning; (8) plan card Quote and Send for revision; (9) phone
-  relay methods, file view and sheets; (10) e2e: insert from a turn diff, send,
-  assert the composer text byte for byte, feed a scripted reply with and without the
-  block, assert the outcome cards.
+  (7) commit modal warning; (8) plan card Quote and Send for revision; (9) desktop
+  e2e: insert from a turn diff, send, assert the composer text byte for byte, feed a
+  scripted reply with and without the block, assert the outcome cards; (10) phone
+  relay methods, file view and sheets, with their own e2e. The phone step is last
+  but required for the phase (Call 21), not a cut line.
 - Tests to keep: `@ai-sdk/...` and emails do not match; `*/` in typed text cannot
-  close a comment; `expectLine` mismatch refuses; another author's committed comment
+  close a comment; `expectLine` mismatch and an mtime change refuse; a comment in a turn-diff hunk starts unticked as "Added by the agent"; a queued message anchors on its real send; another author's committed comment
   starts unticked; parser fallback on missing and malformed blocks; "done" with the
   comment still present is flagged.
 
