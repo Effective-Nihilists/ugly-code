@@ -13,24 +13,61 @@ export interface PriceQuote {
   exact: boolean;
 }
 
-/** The price of one picture. Any error (or an unknown op on an older ugly.bot) is the fixed price, not exact. */
+/** How long a quote may take before the fixed price is used instead. */
+export const QUOTE_TIMEOUT_MS = 10_000;
+
+/** The price of one picture. An error, a timeout, or a quote that is not a positive number is the fixed price, not exact. */
 export async function quoteImage(
   ctx: AssetToolContext,
   a: { model: string; aspectRatio: string },
   signal: AbortSignal,
 ): Promise<PriceQuote> {
+  const fallback: PriceQuote = { usd: FIXED_PRICE_USD.image, exact: false };
+  // The request is cut off by the caller's abort or the timeout, whichever comes first.
+  const ac = new AbortController();
+  const onAbort = (): void => {
+    ac.abort();
+  };
+  if (signal.aborted) ac.abort();
+  else signal.addEventListener('abort', onAbort, { once: true });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<PriceQuote>((resolve) => {
+    timer = setTimeout(() => {
+      console.warn(
+        'asset tools: imageGenQuote timed out, using the fixed price',
+      );
+      ac.abort();
+      resolve(fallback);
+    }, QUOTE_TIMEOUT_MS);
+  });
+  const ask = (async (): Promise<PriceQuote> => {
+    try {
+      const q = await callOp(
+        ctx.request,
+        'imageGenQuote',
+        { model: a.model, aspectRatio: a.aspectRatio },
+        QuoteSchema,
+        ac.signal,
+      );
+      if (!Number.isFinite(q.userCostUsd) || q.userCostUsd <= 0) {
+        console.warn('asset tools: imageGenQuote gave no usable price', q);
+        return fallback;
+      }
+      return { usd: q.userCostUsd, exact: q.exact };
+    } catch (e) {
+      console.warn(
+        'asset tools: imageGenQuote failed, using the fixed price',
+        e,
+      );
+      return fallback;
+    }
+  })();
   try {
-    const q = await callOp(
-      ctx.request,
-      'imageGenQuote',
-      { model: a.model, aspectRatio: a.aspectRatio },
-      QuoteSchema,
-      signal,
-    );
-    return { usd: q.userCostUsd, exact: q.exact };
-  } catch (e) {
-    console.warn('asset tools: imageGenQuote failed, using the fixed price', e);
-    return { usd: FIXED_PRICE_USD.image, exact: false };
+    // A response that arrives after the timeout loses the race and is ignored.
+    return await Promise.race([ask, timeout]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', onAbort);
   }
 }
 
