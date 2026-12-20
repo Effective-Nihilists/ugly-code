@@ -55,9 +55,11 @@ export function cliCandidates(
   home: string | null,
   listing: Readonly<Record<string, readonly string[]>>,
 ): string[] {
-  const out = ['/opt/homebrew/bin/claude', '/usr/local/bin/claude'];
-  if (home === null) return out;
-  out.push(`${home}/.local/bin/claude`);
+  // Order is the preference when no version is known: the native installer
+  // (it updates itself) before the Homebrew and /usr/local copies that go stale.
+  const system = ['/opt/homebrew/bin/claude', '/usr/local/bin/claude'];
+  if (home === null) return system;
+  const out = [`${home}/.local/bin/claude`];
   const versions = `${home}/.local/share/claude/versions`;
   for (const v of listing[versions] ?? [])
     if (parseCliVersion(v) !== null) out.push(`${versions}/${v}`);
@@ -67,7 +69,58 @@ export function cliCandidates(
       if (name.startsWith('anthropic.claude-code-'))
         out.push(`${dir}/${name}/resources/native-binary/claude`);
   }
-  return out;
+  return [...out, ...system];
+}
+
+/**
+ * The version an install's path names, without running it: the native
+ * installer's `versions/<v>`, an editor extension's
+ * `anthropic.claude-code-<v>-<platform>` folder, Homebrew's
+ * `Caskroom/claude-code/<v>/`. Null when the path names none.
+ */
+export function versionFromPath(path: string): string | null {
+  const m =
+    /\/claude\/versions\/(\d+\.\d+\.\d+)(?:\/|$)/.exec(path) ??
+    /\/anthropic\.claude-code-(\d+\.\d+\.\d+)(?:-|\/|$)/.exec(path) ??
+    /\/claude-code\/(\d+\.\d+\.\d+)\//.exec(path);
+  return m ? m[1] : null;
+}
+
+export interface CliSeen {
+  path: string;
+  /** The binary is there (it resolved to a file). */
+  exists: boolean;
+  /** From `--version`, else from where it lives; null when unknown. */
+  version: string | null;
+}
+
+export interface CliChoice {
+  path: string;
+  version: string | null;
+  why: string;
+}
+
+/**
+ * Which CLI to run: the newest known version among copies that exist (ties go
+ * to the earlier candidate). A copy whose version is unknown is taken only when
+ * no copy's version is known, and then the first that exists, in
+ * `cliCandidates` order. Null when none exists.
+ */
+export function chooseCli(seen: readonly CliSeen[]): CliChoice | null {
+  const there = seen.filter((s) => s.exists);
+  const best = pickNewestCli(there);
+  if (best !== null)
+    return {
+      ...best,
+      why: `newest known version of ${there.filter((s) => s.version !== null).length} with a version (${there.length} found)`,
+    };
+  if (there.length === 0) return null;
+  const first = there[0];
+  return {
+    path: first.path,
+    version: null,
+    why: `no version known for any of ${there.length} found; first in preference order`,
+  };
 }
 
 /** Folders `cliCandidates` wants listed. */

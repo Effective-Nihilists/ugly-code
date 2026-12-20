@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  chooseCli,
   cliCandidates,
   compareVersions,
   parseCliVersion,
   pickNewestCli,
+  versionFromPath,
 } from '../../../client/studio/agent/claudeCliPick';
 
 describe('Claude Code CLI choice', () => {
@@ -52,5 +54,58 @@ describe('Claude Code CLI choice', () => {
       ]),
     );
     expect(c.some((p) => p.includes('ms-python'))).toBe(false);
+  });
+  it('reads a version from where an install lives, without running it', () => {
+    expect(
+      versionFromPath('/Users/a/.local/share/claude/versions/2.1.353'),
+    ).toBe('2.1.353');
+    expect(
+      versionFromPath(
+        '/Users/a/.vscode/extensions/anthropic.claude-code-2.1.352-darwin-arm64/resources/native-binary/claude',
+      ),
+    ).toBe('2.1.352');
+    expect(
+      versionFromPath('/opt/homebrew/Caskroom/claude-code/2.1.119/claude'),
+    ).toBe('2.1.119');
+    expect(versionFromPath('/opt/homebrew/bin/claude')).toBeNull();
+    expect(versionFromPath('/Users/a/apps/v1.2.3/claude')).toBeNull();
+  });
+  it('lists the native installer before Homebrew and /usr/local', () => {
+    const c = cliCandidates('/Users/a', {});
+    expect(c.indexOf('/Users/a/.local/bin/claude')).toBeLessThan(
+      c.indexOf('/opt/homebrew/bin/claude'),
+    );
+    expect(c.indexOf('/Users/a/.local/bin/claude')).toBeLessThan(
+      c.indexOf('/usr/local/bin/claude'),
+    );
+  });
+  it('chooses a known newer version over an unknown or older copy', () => {
+    expect(
+      chooseCli([
+        { path: '/opt/homebrew/bin/claude', exists: true, version: null },
+        { path: '/old', exists: true, version: '2.1.119' },
+        { path: '/new', exists: true, version: '2.1.352' },
+      ]),
+    ).toMatchObject({ path: '/new', version: '2.1.352' });
+  });
+  it('falls back to the first copy that exists when no version is known', () => {
+    expect(
+      chooseCli([
+        { path: '/gone', exists: false, version: null },
+        { path: '/Users/a/.local/bin/claude', exists: true, version: null },
+        { path: '/opt/homebrew/bin/claude', exists: true, version: null },
+      ]),
+    ).toMatchObject({ path: '/Users/a/.local/bin/claude', version: null });
+    expect(
+      chooseCli([{ path: '/gone', exists: false, version: null }]),
+    ).toBeNull();
+  });
+  it('ignores a version for a copy that is not there', () => {
+    expect(
+      chooseCli([
+        { path: '/gone', exists: false, version: '9.9.9' },
+        { path: '/here', exists: true, version: '2.1.1' },
+      ]),
+    ).toMatchObject({ path: '/here' });
   });
 });
