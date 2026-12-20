@@ -128,6 +128,29 @@ export async function quoteSound(
   return { usd: q.userCostUsd, exact: true };
 }
 
+/** The price of one 3D model; the fixed price, not exact, when meshQuote gives none. */
+export async function quoteModel3d(
+  ctx: AssetToolContext,
+  a: { texture: boolean },
+  signal: AbortSignal,
+): Promise<PriceQuote> {
+  const fallback: PriceQuote = { usd: FIXED_PRICE_USD.model3d, exact: false };
+  return raceQuote('meshQuote', fallback, signal, async (s) => {
+    const q = await callOp(
+      ctx.request,
+      'meshQuote',
+      { op: 'meshyTextTo3d', texture: a.texture },
+      QuoteSchema,
+      s,
+    );
+    if (!Number.isFinite(q.userCostUsd) || q.userCostUsd <= 0) {
+      console.warn('asset tools: meshQuote gave no usable price', q);
+      return fallback;
+    }
+    return { usd: q.userCostUsd, exact: q.exact };
+  });
+}
+
 export const QuoteArgs = {
   kind: z.enum(['image', 'model3d', 'sound', 'music']),
   prompt: z
@@ -148,10 +171,16 @@ export const QuoteArgs = {
     .max(120)
     .optional()
     .describe('Length in seconds (kinds sound and music).'),
+  texture: z
+    .boolean()
+    .default(true)
+    .describe(
+      'Textured model (default) or untextured geometry (kind model3d).',
+    ),
 };
 export type QuoteArgsT = z.infer<z.ZodObject<typeof QuoteArgs>>;
 
-/** Free price check. Images, sounds and music have a quote path; 3D models return the fixed price, not exact. */
+/** Free price check. Every kind has a quote path; a failed quote returns the fixed price, not exact. */
 export async function quoteAsset(
   ctx: AssetToolContext,
   a: QuoteArgsT,
@@ -175,6 +204,6 @@ export async function quoteAsset(
   }
   return {
     ok: true,
-    quote: { usd: FIXED_PRICE_USD[a.kind], exact: false },
+    quote: await quoteModel3d(ctx, { texture: a.texture }, signal),
   };
 }

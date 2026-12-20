@@ -12,6 +12,7 @@ import {
   isAutoAllowedAssetTool,
 } from '../../../shared/harness/assets';
 import { generateImage, ImageArgs } from './generateImage';
+import { generateModel3d, Model3dArgs } from './generateModel3d';
 import { generateSound, MusicArgs, SoundArgs } from './generateSound';
 import { quoteAsset, QuoteArgs } from './quote';
 import type { AssetToolContext, ToolOutcome } from './outcome';
@@ -147,6 +148,13 @@ const MUSIC_DESCRIPTION = [
   'If it is refused or fails, tell the user. Never fake the music by hand in its place.',
 ].join(' ');
 
+const MODEL3D_DESCRIPTION = [
+  'Generate a textured 3D model (.glb) from a text prompt with AI (Meshy) and save it in the project.',
+  "It is paid from the user's ugly.bot account and bounded by this session's spending limit. It takes several minutes and reports progress.",
+  'If the wait ends before the model is ready, the error names a previewId and refineId: call again with the same prompt and those ids to resume without paying twice.',
+  'If it is refused or fails, tell the user. Never build the model by hand in its place.',
+].join(' ');
+
 const QUOTE_DESCRIPTION =
   'Ask what a generated asset would cost, without generating it. Free, and needs no spending limit. exact false means an upper bound. Use it before proposing several paid assets.';
 
@@ -157,6 +165,7 @@ export function createAssetServer(ctx: AssetToolContext): {
   const imageArgs = z.object(ImageArgs);
   const soundArgs = z.object(SoundArgs);
   const musicArgs = z.object(MusicArgs);
+  const model3dArgs = z.object(Model3dArgs);
   const quoteArgs = z.object(QuoteArgs);
   const tools = [
     tool('generate_image', IMAGE_DESCRIPTION, ImageArgs, (args, extra) =>
@@ -181,6 +190,13 @@ export function createAssetServer(ctx: AssetToolContext): {
         return generateSound(c.ctx, 'music', a, c.signal);
       }),
     ),
+    tool('generate_3d_model', MODEL3D_DESCRIPTION, Model3dArgs, (args, extra) =>
+      run('generate_3d_model', async () => {
+        const a = model3dArgs.parse(args);
+        const c = callContext(ctx, extra);
+        return generateModel3d(c.ctx, a, c.signal);
+      }),
+    ),
     tool('quote_asset', QUOTE_DESCRIPTION, QuoteArgs, (args, extra) =>
       runQuote(async () => {
         const a = quoteArgs.parse(args);
@@ -202,6 +218,7 @@ export function createAssetServer(ctx: AssetToolContext): {
       'generate_image',
       'generate_sound',
       'generate_music',
+      'generate_3d_model',
       'quote_asset',
     ]
       .map(assetToolName)

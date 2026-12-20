@@ -8,6 +8,7 @@ export type Preview =
   | { type: 'text'; text: string; truncated: boolean }
   | { type: 'image'; url: string }
   | { type: 'audio'; url: string }
+  | { type: 'model3d'; size: number }
   | { type: 'none'; reason: string };
 
 export const MAX_TEXT_FILE = 5 * 1024 * 1024;
@@ -48,6 +49,8 @@ export async function loadPreview(
     if (!st.isFile) return { type: 'none', reason: 'not a file' };
     if (kind === 'pdf' || kind === 'video')
       return { type: 'none', reason: 'no preview' };
+    // No viewer (three.js rendering is banned): a size line and Open in Studio.
+    if (kind === 'model3d') return { type: 'model3d', size: st.size };
     if (kind === 'audio') {
       if (st.size > MAX_AUDIO_FILE)
         return { type: 'none', reason: 'too large' };

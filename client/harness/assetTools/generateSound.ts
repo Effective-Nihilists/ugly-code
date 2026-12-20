@@ -117,7 +117,7 @@ function withRealExtension(
 }
 
 /** A signal that aborts after `ms`, or when `parent` does; `stop` clears the timer and listener. */
-function bounded(
+export function bounded(
   ms: number,
   parent?: AbortSignal,
 ): { signal: AbortSignal; stop: () => void } {
@@ -137,7 +137,7 @@ function bounded(
   };
 }
 
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
+export function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal.aborted) {
       resolve();

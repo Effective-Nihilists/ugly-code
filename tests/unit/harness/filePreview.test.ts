@@ -94,6 +94,15 @@ describe('loadPreview', () => {
     create.mockRestore();
   });
 
+  it('a 3D model previews as its size, with no read', async () => {
+    fsMock.stat.mockResolvedValue(stat(2048));
+    expect(await loadPreview('/r/m.glb', 'model3d')).toEqual({
+      type: 'model3d',
+      size: 2048,
+    });
+    expect(fsMock.readFileBytes).not.toHaveBeenCalled();
+  });
+
   it('refuses audio over 20 MB', async () => {
     fsMock.stat.mockResolvedValue(stat(21 * 1024 * 1024));
     expect(await loadPreview('/r/p.mp3', 'audio')).toEqual({

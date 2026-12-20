@@ -19,3 +19,15 @@ export const QuoteSchema = z.object({
   exact: z.boolean(),
 });
 export type Quote = z.infer<typeof QuoteSchema>;
+
+/** meshyTextTo3d: resumable. `pending` means no model yet and nothing billed; costUsd rides the delivery. */
+export const MeshyResultSchema = z.object({
+  taskId: z.string(),
+  glbUrl: z.string().optional(),
+  pending: z.boolean().optional(),
+  progress: z.number().optional(),
+  stage: z.string().optional(),
+  previewId: z.string().optional(),
+  refineId: z.string().optional(),
+  costUsd: z.number().nonnegative().optional(),
+});

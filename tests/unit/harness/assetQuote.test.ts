@@ -63,19 +63,25 @@ describe('quote_asset', () => {
     await t.done();
   });
 
-  it('kinds without a quote path return the fixed price, not exact', async () => {
-    const request = vi.fn();
+  it('a 3D quote that fails returns the fixed price, not exact', async () => {
+    const request = vi.fn(async () => {
+      throw new Error('down');
+    });
     const t = await ctxWith(request);
     const out = await quoteAsset(
       t.ctx,
-      { kind: 'model3d', model: 'seedream', aspectRatio: 'square' },
+      {
+        kind: 'model3d',
+        texture: true,
+        model: 'seedream',
+        aspectRatio: 'square',
+      },
       sig(),
     );
     expect(out).toEqual({
       ok: true,
       quote: { usd: FIXED_PRICE_USD.model3d, exact: false },
     });
-    expect(request).not.toHaveBeenCalled();
     await t.done();
   });
 

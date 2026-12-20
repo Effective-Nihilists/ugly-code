@@ -2,6 +2,8 @@
 // text (first lines or whole capped text) or an image from an object URL that is
 // revoked when the preview unmounts.
 import React from 'react';
+import { Button } from 'ugly-app/client';
+import { openInStudioTab } from '../native/openInStudio';
 import { type AssetKind } from '../assets/sessionAssets';
 import { loadPreview, type Preview } from '../native/loadPreview';
 import { MONO, v } from './theme';
@@ -29,6 +31,12 @@ export function usePreview(
     };
   }, [path, kind, maxBytes]);
   return pv;
+}
+
+function formatSize(n: number): string {
+  if (n < 1024) return `${String(n)} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export function FilePreview({
@@ -62,6 +70,28 @@ export function FilePreview({
         style={{ color: v('muted'), fontSize: 13 }}
       >
         No preview ({pv.reason})
+      </div>
+    );
+  }
+  if (pv.type === 'model3d') {
+    return (
+      <div
+        data-id="file-preview-model3d"
+        style={{ display: 'flex', alignItems: 'center', gap: 10 }}
+      >
+        <span style={{ color: v('muted'), fontSize: 13 }}>
+          3D model, {formatSize(pv.size)}
+        </span>
+        <Button
+          data-id="file-preview-model3d-open"
+          aria-label="Open the 3D model in Studio"
+          variant="secondary"
+          onClick={() => {
+            void openInStudioTab(path);
+          }}
+        >
+          Open in Studio
+        </Button>
       </div>
     );
   }

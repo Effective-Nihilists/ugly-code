@@ -44,6 +44,8 @@ describe('assetKind', () => {
       '/a/x.flac',
     ])
       expect(assetKind(p)).toBe('audio');
+    for (const p of ['/a/x.glb', '/a/x.GLTF'])
+      expect(assetKind(p)).toBe('model3d');
     for (const p of ['/a/x.ts', '/a/x.tsx', '/a/x.js', '/a/x.py'])
       expect(assetKind(p)).toBe('code');
     expect(assetKind('/a/x.bin')).toBe('other');

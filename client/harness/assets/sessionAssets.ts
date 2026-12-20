@@ -14,6 +14,7 @@ export type AssetKind =
   | 'pdf'
   | 'video'
   | 'audio'
+  | 'model3d'
   | 'code'
   | 'other';
 
@@ -47,6 +48,8 @@ const KIND_BY_EXT: Record<string, AssetKind> = {
   ogg: 'audio',
   m4a: 'audio',
   flac: 'audio',
+  glb: 'model3d',
+  gltf: 'model3d',
   ts: 'code',
   tsx: 'code',
   js: 'code',
