@@ -125,6 +125,7 @@ const link = startComputerLink({
     globalThis as { process?: { env?: Record<string, string | undefined> } }
   ).process?.env?.UGLY_AUTH_TOKEN,
   listSessionRows: (live) => listSessionRows(deps, live),
+  folders,
 });
 // In memory by design (approved exception to "no module-level Maps"): this task is
 // one process, and the record is lost on restart. Task 13 shares it with the phone link.

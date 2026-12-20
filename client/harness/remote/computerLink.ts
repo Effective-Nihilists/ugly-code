@@ -18,11 +18,25 @@ import {
 } from '../../../shared/harness/remote';
 import {
   ProxyEventSchema,
+  ProxySnapshotSchema,
   StatusSchema,
 } from '../../../shared/harness/schemas';
 import type { ProxyState, SessionRow } from '../../../shared/harness/types';
 import { detectClaudeCli } from '../../studio/agent/claudeCliDetect';
-import { openProxy, proxyTaskId } from '../proxy/proxyClient';
+import { commitFiles } from '../../studio/panels/gitCommit';
+import {
+  handleCommits,
+  handleDiff,
+  handleRepos,
+  handleTurns,
+} from '../git/changesQueries';
+import { listTree } from '../native/listTree';
+import {
+  nativeCodeFs,
+  readCodeFile,
+  type CodeFs,
+} from '../native/readCodeFile';
+import { openProxy, proxyTaskId, sessionIdFromNew } from '../proxy/proxyClient';
 import { z } from 'zod';
 import {
   loadOrCreateComputer,
@@ -35,6 +49,7 @@ import { createRelayLink, nodeWsFactory, type RelayLink } from './relayLink';
 import {
   createRemoteHost,
   type HostTasks,
+  type HostWorkspace,
   type RemoteHost,
 } from './remoteHost';
 import {
@@ -112,6 +127,92 @@ export function remoteRows(
     });
 }
 
+/** A task handler's `{ error }` reply becomes a thrown error. */
+function orThrow<T>(r: T | { error: string }): T {
+  if (typeof r === 'object' && r !== null && 'error' in r)
+    throw new Error(r.error);
+  return r;
+}
+
+/**
+ * The phone's view of this computer's folders and git, over the same handlers the
+ * desktop page calls through this task (folder picker, Changes queries, the Changes
+ * view's commit, the Code view's file reads).
+ */
+export function createHostWorkspace(o: {
+  origin: string | undefined;
+  listSessionRows(live: string[]): Promise<SessionRow[]>;
+  tasks: Pick<HostTasks, 'liveSessions' | 'call'>;
+  folders: HostWorkspace['folders'];
+  fs?: CodeFs;
+}): HostWorkspace {
+  const fs = o.fs ?? nativeCodeFs;
+  /** The live proxy's snapshot, or null when it is not running or answers badly. */
+  const liveSnapshot = async (sessionId: string) => {
+    if (!(await o.tasks.liveSessions()).includes(sessionId)) return null;
+    const r = ProxySnapshotSchema.safeParse(
+      await o.tasks.call(sessionId, 'attach'),
+    );
+    return r.success ? r.data : null;
+  };
+  return {
+    async sessionCwd(sessionId) {
+      const row = (await o.listSessionRows([])).find(
+        (r) => r.sessionId === sessionId,
+      );
+      if (row !== undefined && row.cwd !== '') return row.cwd;
+      // A new session is on disk only after its first message: ask its proxy.
+      const snap = await liveSnapshot(sessionId);
+      return snap !== null && snap.cwd !== '' ? snap.cwd : null;
+    },
+    async sessionRunning(sessionId) {
+      if (!(await o.tasks.liveSessions()).includes(sessionId)) return false;
+      const snap = await liveSnapshot(sessionId);
+      // A proxy that does not answer cleanly might be mid-turn: refuse, never race it.
+      if (snap === null) return true;
+      return (
+        snap.state === 'running' ||
+        snap.state === 'needs_you' ||
+        snap.queued.length > 0
+      );
+    },
+    folders: o.folders,
+    async newSession(cwd) {
+      const sessionId = sessionIdFromNew();
+      const claudePath = await detectClaudeCli(cwd);
+      if (claudePath === null)
+        throw new Error('Claude Code was not found on this computer.');
+      await openProxy({
+        sessionId,
+        cwd,
+        resume: false,
+        claudePath,
+        ...(o.origin !== undefined && relayOriginAllowed(o.origin)
+          ? { origin: o.origin }
+          : {}),
+      });
+      return { sessionId };
+    },
+    async turns(cwd, sessionId) {
+      return orThrow(await handleTurns({ cwd, sessionId }));
+    },
+    async diff(root, sessionId, scope) {
+      const r = orThrow(await handleDiff({ cwd: root, sessionId, scope }));
+      return { diff: r.diff, truncated: r.truncated === true };
+    },
+    async commits(root) {
+      return orThrow(await handleCommits({ cwd: root }));
+    },
+    async repos(cwd, paths) {
+      return orThrow(await handleRepos({ cwd, paths }));
+    },
+    commit: (root, paths, message) =>
+      commitFiles(root, paths, message, { exact: true }),
+    tree: (dir) => listTree(fs, dir),
+    readFile: (path, cwd) => readCodeFile(fs, path, cwd),
+  };
+}
+
 export interface LinkStatus {
   enabled: boolean;
   reason?: string;
@@ -137,6 +238,8 @@ export function startComputerLink(o: {
   origin: string | undefined;
   token: string | undefined;
   listSessionRows(live: string[]): Promise<SessionRow[]>;
+  /** The task's folder picker service (the desktop's New session uses the same one). */
+  folders: HostWorkspace['folders'];
 }): ComputerLinkHandle {
   const home = homedir();
   let current: Computer | null = null;
@@ -205,6 +308,13 @@ export function startComputerLink(o: {
     },
   };
 
+  const workspace = createHostWorkspace({
+    origin: o.origin,
+    listSessionRows: (live) => o.listSessionRows(live),
+    tasks,
+    folders: o.folders,
+  });
+
   const liveStatuses = async (): Promise<LiveStatus[]> => {
     const ids = await liveSessions();
     const all = await Promise.all(
@@ -267,6 +377,7 @@ export function startComputerLink(o: {
           link: l,
           computer: () => current ?? c,
           tasks,
+          workspace,
           async listRows() {
             const live = await liveStatuses();
             return remoteRows(

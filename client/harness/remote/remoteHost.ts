@@ -5,10 +5,22 @@
 // waited with nobody looking. All I/O is injected so it is tested with fakes.
 import {
   AnswerPayloadSchema,
+  CommitPayloadSchema,
+  CommitsPayloadSchema,
+  DiffPayloadSchema,
+  FindReposPayloadSchema,
+  ListDirPayloadSchema,
   MAX_FRAME_BYTES,
+  NewSessionPayloadSchema,
+  PHONE_TEXT_MAX,
   PingPayloadSchema,
+  ReadFilePayloadSchema,
+  ReposPayloadSchema,
+  RestoreRecoveryPayloadSchema,
   SendPayloadSchema,
   StartPayloadSchema,
+  TreePayloadSchema,
+  UndoPayloadSchema,
   jsonBytes,
   trimItem,
   trimPending,
@@ -25,6 +37,18 @@ import type {
   PendingApproval,
   ProxyEvent,
 } from '../../../shared/harness/types';
+import type {
+  FindReposReply,
+  PickerStartReply,
+} from '../../../shared/harness/folderSchemas';
+import { capDiff } from '../git/changesQueries';
+import type { CommitInfo } from '../git/commitLog';
+import type { DiffScope } from '../git/turnSnapshots';
+import type { FolderListing } from '../index/folderScan';
+import type { SessionReposInfo } from '../index/indexClient';
+import { resolveInside, type Realpath } from '../native/containment';
+import type { TreeEntry } from '../native/listTree';
+import type { CodeFileResult } from '../native/readCodeFile';
 import { createNotifyPolicy, type LivePresence } from './notifyPolicy';
 import type { LinkTransport } from './relayLink';
 import type { Computer } from './computerIdentity';
@@ -38,6 +62,62 @@ export interface HostTasks {
   /** Start (or reuse) the session's proxy, resuming its transcript. */
   start(sessionId: string): Promise<void>;
 }
+
+/**
+ * The desktop's own folders and git, for a phone's new session, Changes and Code.
+ * Every method takes paths the host already resolved from the session's own cwd;
+ * the same code the desktop page calls does the work.
+ */
+export interface HostWorkspace {
+  /** The session's folder from this computer's own records (never from the phone). */
+  sessionCwd(sessionId: string): Promise<string | null>;
+  /** A turn is running, waiting on an answer, or queued (the desktop's canCommit rule). */
+  sessionRunning(sessionId: string): Promise<boolean>;
+  folders: {
+    pickerStart(): Promise<PickerStartReply>;
+    listDir(path: string): Promise<FolderListing>;
+    findRepos(refresh?: boolean): Promise<FindReposReply>;
+  };
+  newSession(cwd: string): Promise<{ sessionId: string }>;
+  turns(cwd: string, sessionId: string): Promise<number[]>;
+  diff(
+    root: string,
+    sessionId: string,
+    scope: DiffScope,
+  ): Promise<{ diff: string | null; truncated: boolean }>;
+  commits(root: string): Promise<CommitInfo[]>;
+  repos(cwd: string, paths: string[]): Promise<SessionReposInfo>;
+  commit(
+    root: string,
+    paths: string[],
+    message: string,
+  ): Promise<{ ok: boolean; out: string }>;
+  tree(dir: string): Promise<TreeEntry[]>;
+  readFile(path: string, cwd: string): Promise<CodeFileResult>;
+}
+
+/** Computer methods beyond list and start: the New session folder picker. */
+const PICKER_METHODS = new Set<string>([
+  'pickerStart',
+  'listDir',
+  'findRepos',
+  'newSession',
+]);
+
+/** Session methods answered from the session's folder: they work while it is not running. */
+const WORKSPACE_METHODS = new Set<string>([
+  'turns',
+  'diff',
+  'commits',
+  'repos',
+  'commit',
+  'tree',
+  'readFile',
+]);
+
+export const FOREIGN_REPO = 'That repository is not part of this session.';
+export const COMMIT_WHILE_RUNNING =
+  'Wait for Claude to finish before committing.';
 
 export const TOO_LARGE =
   'This is too large to show on the phone. Open it on the computer.';
@@ -92,7 +172,10 @@ export function createRemoteHost(o: {
   link: LinkTransport;
   computer: () => Computer;
   tasks: HostTasks;
+  workspace: HostWorkspace;
   listRows(): Promise<RemoteSessionRow[]>;
+  /** Real paths for the containment checks (UglyNative's by default). */
+  realpath?: Realpath;
   /** This run's id (sequence numbers restart with each run). */
   run?: string;
   now(): number;
@@ -234,10 +317,86 @@ export function createRemoteHost(o: {
   const notRunning = (): string =>
     `This session is not running on ${o.computer().name}.`;
 
+  const ws = o.workspace;
+  const inside = (path: string, cwd: string): Promise<string | null> =>
+    o.realpath !== undefined
+      ? resolveInside(path, cwd, o.realpath)
+      : resolveInside(path, cwd);
+
+  /** A repo root the phone names must be one this computer found for the session. */
+  const checkRoot = async (cwd: string, root: string): Promise<void> => {
+    const r = await ws.repos(cwd, []);
+    const roots = r.kind === 'single' ? [r.root] : r.repos.map((x) => x.root);
+    if (!roots.includes(root)) throw new Error(FOREIGN_REPO);
+  };
+
+  const handleWorkspace = async (
+    f: Extract<RelayFrame, { kind: 'call' }>,
+    sessionId: string,
+  ): Promise<unknown> => {
+    const cwd = await ws.sessionCwd(sessionId);
+    if (cwd === null || cwd === '')
+      throw new Error('That session is not on this computer.');
+    switch (f.method) {
+      case 'turns':
+        return ws.turns(cwd, sessionId);
+      case 'diff': {
+        const p = DiffPayloadSchema.safeParse(f.payload);
+        if (!p.success) throw new Error('Bad diff request');
+        await checkRoot(cwd, p.data.root);
+        const d = await ws.diff(p.data.root, sessionId, p.data.scope);
+        if (d.diff === null) return d;
+        const c = capDiff(d.diff, PHONE_TEXT_MAX);
+        return { diff: c.diff, truncated: d.truncated || c.truncated === true };
+      }
+      case 'commits': {
+        const p = CommitsPayloadSchema.safeParse(f.payload);
+        if (!p.success) throw new Error('Bad commits request');
+        await checkRoot(cwd, p.data.root);
+        return ws.commits(p.data.root);
+      }
+      case 'repos': {
+        const p = ReposPayloadSchema.safeParse(f.payload);
+        if (!p.success) throw new Error('Bad repos request');
+        return ws.repos(cwd, p.data.paths);
+      }
+      case 'commit': {
+        const p = CommitPayloadSchema.safeParse(f.payload);
+        if (!p.success) throw new Error('Bad commit request');
+        await checkRoot(cwd, p.data.root);
+        // The desktop's rule: committing under a turn would race Claude's writes.
+        if (await ws.sessionRunning(sessionId))
+          throw new Error(COMMIT_WHILE_RUNNING);
+        return ws.commit(p.data.root, p.data.paths, p.data.message);
+      }
+      case 'tree': {
+        const p = TreePayloadSchema.safeParse(f.payload);
+        if (!p.success) throw new Error('Bad tree request');
+        if ((await inside(p.data.dir, cwd)) === null)
+          throw new Error('That folder is outside this session.');
+        return ws.tree(p.data.dir);
+      }
+      case 'readFile': {
+        const p = ReadFilePayloadSchema.safeParse(f.payload);
+        if (!p.success) throw new Error('Bad readFile request');
+        if ((await inside(p.data.path, cwd)) === null) {
+          const out: CodeFileResult = { kind: 'blocked', reason: 'outside' };
+          return out;
+        }
+        const r = await ws.readFile(p.data.path, cwd);
+        if (r.kind !== 'text' || r.text.length <= PHONE_TEXT_MAX) return r;
+        return { ...r, text: r.text.slice(0, PHONE_TEXT_MAX), truncated: true };
+      }
+      default:
+        throw new Error(`Unknown session method: ${f.method}`);
+    }
+  };
+
   const handleSession = async (
     f: Extract<RelayFrame, { kind: 'call' }>,
     sessionId: string,
   ): Promise<unknown> => {
+    if (WORKSPACE_METHODS.has(f.method)) return handleWorkspace(f, sessionId);
     const live = await o.tasks.liveSessions();
     if (!live.includes(sessionId)) throw new Error(notRunning());
     switch (f.method) {
@@ -297,8 +456,49 @@ export function createRemoteHost(o: {
         });
         return { ok: true };
       }
+      case 'undoTurn':
+      case 'undoPreview': {
+        const p = UndoPayloadSchema.safeParse(f.payload);
+        if (!p.success) throw new Error(`Bad ${f.method} request`);
+        return o.tasks.call(sessionId, f.method, { turn: p.data.turn });
+      }
+      case 'recoveries':
+        return o.tasks.call(sessionId, 'recoveries');
+      case 'restoreRecovery': {
+        const p = RestoreRecoveryPayloadSchema.safeParse(f.payload);
+        if (!p.success) throw new Error('Bad restoreRecovery request');
+        return o.tasks.call(sessionId, 'restoreRecovery', { ref: p.data.ref });
+      }
       default:
         throw new Error(`Unknown session method: ${f.method}`);
+    }
+  };
+
+  const handleComputer = async (
+    f: Extract<RelayFrame, { kind: 'call' }>,
+  ): Promise<unknown> => {
+    switch (f.method) {
+      case 'pickerStart':
+        return ws.folders.pickerStart();
+      case 'listDir': {
+        const p = ListDirPayloadSchema.safeParse(f.payload);
+        if (!p.success) throw new Error('Bad listDir request');
+        return ws.folders.listDir(p.data.path);
+      }
+      case 'findRepos': {
+        const p = FindReposPayloadSchema.safeParse(f.payload);
+        if (!p.success) throw new Error('Bad findRepos request');
+        return ws.folders.findRepos(p.data?.refresh);
+      }
+      case 'newSession': {
+        const p = NewSessionPayloadSchema.safeParse(f.payload);
+        if (!p.success) throw new Error('Bad newSession request');
+        // The picker's own rules decide which folders exist and can be opened.
+        const listing = await ws.folders.listDir(p.data.cwd);
+        return ws.newSession(listing.path);
+      }
+      default:
+        throw new Error(`Unknown computer method: ${f.method}`);
     }
   };
 
@@ -318,6 +518,8 @@ export function createRemoteHost(o: {
         if (!p.success) throw new Error('Bad start request');
         await o.tasks.start(p.data.sessionId);
         result = { ok: true };
+      } else if (PICKER_METHODS.has(f.method)) {
+        result = await handleComputer(f);
       } else {
         if (f.sessionId === undefined)
           throw new Error(`${f.method} needs a session`);

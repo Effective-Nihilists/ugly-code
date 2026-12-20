@@ -13,7 +13,12 @@ import { isInside, type Asset } from '../assets/sessionAssets';
 import { resolveInside } from '../native/containment';
 import { openInStudioTab } from '../native/openInStudio';
 import { shouldApplyReload } from '../native/reloadDecision';
-import { decodeFile, LOCKED_NOTE } from '../native/textDecode';
+import {
+  nativeCodeFs,
+  readCodeFile,
+  type CodeFileResult,
+} from '../native/readCodeFile';
+import { LOCKED_NOTE } from '../native/textDecode';
 import { useRouter } from '../../router';
 import { selectionPrompt } from './askAboutSelection';
 import { CodeTree } from './CodeTree';
@@ -21,37 +26,13 @@ import { ConfirmPopup } from './ConfirmPopup';
 import { useOpenFilePopup } from './FileLink';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
-export const MAX_CODE_FILE_BYTES = 2 * 1024 * 1024;
 const BAR_H = 46;
 const BAR_GAP = 6;
 
-type Loaded =
-  | { kind: 'loading' }
-  | { kind: 'text'; text: string; mtime: number; editable: boolean }
-  | { kind: 'blocked'; reason: 'binary' | 'large' | 'unreadable' | 'outside' };
+type Loaded = { kind: 'loading' } | CodeFileResult;
 
-async function loadCodeFile(path: string, cwd: string): Promise<Loaded> {
-  try {
-    // A link that resolves outside the project is never read.
-    if ((await resolveInside(path, cwd)) === null)
-      return { kind: 'blocked', reason: 'outside' };
-    const st = await native.fs.stat(path);
-    if (!st.isFile) return { kind: 'blocked', reason: 'unreadable' };
-    if (st.size > MAX_CODE_FILE_BYTES)
-      return { kind: 'blocked', reason: 'large' };
-    const bytes = await native.fs.readFileBytes(path);
-    if (bytes.includes(0)) return { kind: 'blocked', reason: 'binary' };
-    const d = decodeFile(bytes);
-    return {
-      kind: 'text',
-      text: d.text,
-      mtime: st.mtimeMs,
-      editable: d.editable,
-    };
-  } catch {
-    return { kind: 'blocked', reason: 'unreadable' };
-  }
-}
+const loadCodeFile = (path: string, cwd: string): Promise<CodeFileResult> =>
+  readCodeFile(nativeCodeFs, path, cwd);
 
 function relTo(path: string, cwd: string): string {
   const root = cwd.replace(/\/+$/, '');

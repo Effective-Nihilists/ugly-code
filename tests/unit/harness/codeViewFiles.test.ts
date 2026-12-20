@@ -1,8 +1,23 @@
-import { mkdtemp, mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import {
+  lstat,
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
+import { describe, expect, it, vi } from 'vitest';
 import { resolveInside } from '../../../client/harness/native/containment';
+import { listTree } from '../../../client/harness/native/listTree';
+import {
+  MAX_CODE_FILE_BYTES,
+  readCodeFile,
+  type CodeFs,
+} from '../../../client/harness/native/readCodeFile';
 import { decodeFile } from '../../../client/harness/native/textDecode';
 
 describe('resolveInside (real-path containment)', () => {
@@ -70,5 +85,109 @@ describe('decodeFile (when editing is safe)', () => {
   });
   it('CRLF endings open read-only', () => {
     expect(decodeFile(enc('a\r\nb\r\n')).editable).toBe(false);
+  });
+});
+
+/** CodeFs over the real disk, with every call recorded. */
+function diskFs(): CodeFs & { reads: string[] } {
+  const reads: string[] = [];
+  return {
+    reads,
+    realpath: (p) => realpath(p),
+    stat: async (p) => {
+      const s = await lstat(await realpath(p));
+      return { isFile: s.isFile(), size: s.size, mtimeMs: s.mtimeMs };
+    },
+    readFileBytes: async (p) => {
+      reads.push(p);
+      return new Uint8Array(await readFile(p));
+    },
+    readdir: async (p) =>
+      (await readdir(p, { withFileTypes: true })).map((e) => ({
+        name: e.name,
+        isDirectory: e.isDirectory(),
+      })),
+  };
+}
+
+describe('readCodeFile (shared by the Code view and the phone)', () => {
+  it('reads a text file inside the cwd', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'ugly-read-'));
+    await writeFile(join(repo, 'a.ts'), 'const a = 1;\n');
+    const r = await readCodeFile(diskFs(), join(repo, 'a.ts'), repo);
+    expect(r).toMatchObject({
+      kind: 'text',
+      text: 'const a = 1;\n',
+      editable: true,
+    });
+  });
+
+  it('readFile outside the session is blocked: .. and a symlink out are never read', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'ugly-read-'));
+    const repo = join(base, 'repo');
+    await mkdir(repo);
+    await writeFile(join(base, 'x'), 'secret');
+    await symlink(join(base, 'x'), join(repo, 'link'));
+    const fs = diskFs();
+    const readSpy = vi.spyOn(fs, 'readFileBytes');
+    expect(await readCodeFile(fs, `${repo}/../x`, repo)).toEqual({
+      kind: 'blocked',
+      reason: 'outside',
+    });
+    expect(await readCodeFile(fs, join(repo, 'link'), repo)).toEqual({
+      kind: 'blocked',
+      reason: 'outside',
+    });
+    expect(readSpy).not.toHaveBeenCalled();
+  });
+
+  it('NUL bytes mean binary, over the limit means large, a folder is unreadable', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'ugly-read-'));
+    await writeFile(join(repo, 'b.bin'), new Uint8Array([0x61, 0, 0x62]));
+    await mkdir(join(repo, 'dir'));
+    const fs = diskFs();
+    expect(await readCodeFile(fs, join(repo, 'b.bin'), repo)).toEqual({
+      kind: 'blocked',
+      reason: 'binary',
+    });
+    expect(await readCodeFile(fs, join(repo, 'dir'), repo)).toEqual({
+      kind: 'blocked',
+      reason: 'unreadable',
+    });
+    const big: CodeFs = {
+      ...fs,
+      stat: async () => ({
+        isFile: true,
+        size: MAX_CODE_FILE_BYTES + 1,
+        mtimeMs: 1,
+      }),
+    };
+    await writeFile(join(repo, 'big.txt'), 'x');
+    expect(await readCodeFile(big, join(repo, 'big.txt'), repo)).toEqual({
+      kind: 'blocked',
+      reason: 'large',
+    });
+  });
+});
+
+describe('listTree (shared by the Code tree and the phone)', () => {
+  it('skips the ignored names and lists folders first, then by name', async () => {
+    const fs: Pick<CodeFs, 'readdir'> = {
+      readdir: async () => [
+        { name: 'b.ts', isDirectory: false },
+        { name: 'node_modules', isDirectory: true },
+        { name: 'src', isDirectory: true },
+        { name: '.git', isDirectory: true },
+        { name: 'a.ts', isDirectory: false },
+        { name: '.DS_Store', isDirectory: false },
+        { name: 'docs', isDirectory: true },
+      ],
+    };
+    expect(await listTree(fs, '/r')).toEqual([
+      { name: 'docs', path: '/r/docs', isDir: true },
+      { name: 'src', path: '/r/src', isDir: true },
+      { name: 'a.ts', path: '/r/a.ts', isDir: false },
+      { name: 'b.ts', path: '/r/b.ts', isDir: false },
+    ]);
   });
 });

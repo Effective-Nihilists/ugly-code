@@ -110,7 +110,7 @@ describe('relay link', () => {
       'message',
       JSON.stringify({
         type: 'pushNotification',
-        data: { ...frame, method: 'undoTurn' },
+        data: { ...frame, method: 'setModel' },
       }),
     );
     sockets[0].fire('message', 'not json');

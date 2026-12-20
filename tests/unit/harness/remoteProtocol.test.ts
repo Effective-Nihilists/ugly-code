@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CommitPayloadSchema,
+  COMPUTER_METHODS,
+  DiffPayloadSchema,
+  NewSessionPayloadSchema,
+  PHONE_TEXT_MAX,
+  ReadFilePayloadSchema,
+  ReposPayloadSchema,
+  RestoreRecoveryPayloadSchema,
+  SESSION_METHODS,
+  TreePayloadSchema,
+  UndoPayloadSchema,
   RELAY_TAG,
   RelayFrameSchema,
   RemoteCallInputSchema,
@@ -63,7 +74,7 @@ describe('relay protocol', () => {
 
   it('refuses an unknown method and a frame without the tag', () => {
     expect(
-      RemoteCallInputSchema.safeParse({ ...ids, method: 'undoTurn' }).success,
+      RemoteCallInputSchema.safeParse({ ...ids, method: 'setModel' }).success,
     ).toBe(false);
     expect(
       RemoteCallInputSchema.safeParse({ ...ids, method: 'list' }).success,
@@ -206,5 +217,113 @@ describe('relay protocol', () => {
     expect(relayOriginAllowed('http://code.ugly.bot')).toBe(false);
     expect(relayOriginAllowed('http://localhost.evil.example')).toBe(false);
     expect(relayOriginAllowed('not a url')).toBe(false);
+  });
+});
+
+describe('phone methods for new session, Changes, Code and undo', () => {
+  it('lists the new methods', () => {
+    expect(COMPUTER_METHODS).toEqual([
+      'list',
+      'start',
+      'pickerStart',
+      'listDir',
+      'findRepos',
+      'newSession',
+    ]);
+    expect(SESSION_METHODS).toEqual([
+      'attach',
+      'send',
+      'answer',
+      'interrupt',
+      'ping',
+      'turns',
+      'diff',
+      'commits',
+      'repos',
+      'commit',
+      'tree',
+      'readFile',
+      'undoTurn',
+      'undoPreview',
+      'recoveries',
+      'restoreRecovery',
+    ]);
+    expect(PHONE_TEXT_MAX).toBe(60_000);
+  });
+
+  it('each new method round-trips through RemoteCallInputSchema', () => {
+    const calls: [string, unknown][] = [
+      ['pickerStart', undefined],
+      ['listDir', { path: '/Users/me' }],
+      ['findRepos', { refresh: true }],
+      ['newSession', { cwd: '/Users/me/app' }],
+      ['turns', undefined],
+      ['diff', { root: '/r', scope: { kind: 'lastTurn' } }],
+      ['commits', { root: '/r' }],
+      ['repos', { paths: ['/r/a.ts'] }],
+      ['commit', { root: '/r', paths: ['a.ts'], message: 'Fix' }],
+      ['tree', { dir: '/r/src' }],
+      ['readFile', { path: '/r/a.ts' }],
+      ['undoTurn', { turn: 2 }],
+      ['undoPreview', { turn: 2 }],
+      ['recoveries', undefined],
+      ['restoreRecovery', { ref: 'refs/ugly-code/s1/recovery-1' }],
+    ];
+    for (const [method, payload] of calls) {
+      const input = {
+        ...ids,
+        ...(COMPUTER_METHODS.includes(method as never)
+          ? {}
+          : { sessionId: 's1' }),
+        method,
+        ...(payload !== undefined ? { payload } : {}),
+      };
+      expect(RemoteCallInputSchema.parse(input)).toEqual(input);
+      const frame = { r: RELAY_TAG, kind: 'call', ...input };
+      expect(RelayFrameSchema.parse(frame)).toEqual(frame);
+    }
+  });
+
+  it('validates the new payloads', () => {
+    expect(NewSessionPayloadSchema.safeParse({ cwd: '' }).success).toBe(false);
+    expect(
+      DiffPayloadSchema.safeParse({ root: '/r', scope: { kind: 'turn' } })
+        .success,
+    ).toBe(false);
+    expect(
+      ReposPayloadSchema.safeParse({ paths: Array(5001).fill('/a') }).success,
+    ).toBe(false);
+    expect(
+      ReposPayloadSchema.safeParse({ paths: Array(5000).fill('/a') }).success,
+    ).toBe(true);
+    const commit = { root: '/r', paths: ['a.ts'], message: 'Fix' };
+    expect(CommitPayloadSchema.safeParse(commit).success).toBe(true);
+    expect(
+      CommitPayloadSchema.safeParse({ ...commit, paths: [] }).success,
+    ).toBe(false);
+    expect(
+      CommitPayloadSchema.safeParse({
+        ...commit,
+        paths: Array(2001).fill('a'),
+      }).success,
+    ).toBe(false);
+    expect(
+      CommitPayloadSchema.safeParse({ ...commit, message: '' }).success,
+    ).toBe(false);
+    expect(
+      CommitPayloadSchema.safeParse({
+        ...commit,
+        message: 'x'.repeat(5001),
+      }).success,
+    ).toBe(false);
+    expect(TreePayloadSchema.safeParse({ dir: '' }).success).toBe(false);
+    expect(ReadFilePayloadSchema.safeParse({ path: '/r/a' }).success).toBe(
+      true,
+    );
+    expect(UndoPayloadSchema.safeParse({ turn: -1 }).success).toBe(false);
+    expect(UndoPayloadSchema.safeParse({ turn: 1.5 }).success).toBe(false);
+    expect(RestoreRecoveryPayloadSchema.safeParse({ ref: '' }).success).toBe(
+      false,
+    );
   });
 });

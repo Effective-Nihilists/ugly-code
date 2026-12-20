@@ -10,8 +10,9 @@ vi.mock('ugly-app/native', () => ({
       stop: vi.fn(),
     },
   },
-  taskEntryUrl: (name: string, buildId: string) =>
-    `https://app/${buildId}/tasks/${name}.js`,
+  // Like the real one: an explicit origin wins; 'https://app' stands for the page's location.
+  taskEntryUrl: (name: string, buildId: string, origin?: string) =>
+    `${origin ?? 'https://app'}/${buildId}/tasks/${name}.js`,
 }));
 vi.mock('../../../shared/Build', () => ({ buildId: 'b123' }));
 
@@ -176,6 +177,50 @@ describe('openProxy', () => {
       },
     });
     expect(order).toEqual(['ensure', 'enum']);
+  });
+
+  it('inside a task (no location) the entry uses the origin it was given', async () => {
+    expect(typeof location).toBe('undefined');
+    task.ensure.mockResolvedValue({ handle: {}, reused: false });
+    task.enum.mockResolvedValue([
+      { id: 'harness:claude:s1', status: 'running' },
+    ]);
+    await openProxy({
+      sessionId: 's1',
+      cwd: '/r',
+      resume: false,
+      claudePath: '/c',
+      origin: 'https://code.ugly.bot',
+    });
+    expect(task.ensure).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entry: 'https://code.ugly.bot/b123/tasks/harness-proxy.js',
+      }),
+    );
+  });
+
+  it('on a page the entry stays on the page origin', async () => {
+    vi.stubGlobal('location', { origin: 'https://app' });
+    try {
+      task.ensure.mockResolvedValue({ handle: {}, reused: false });
+      task.enum.mockResolvedValue([
+        { id: 'harness:claude:s1', status: 'running' },
+      ]);
+      await openProxy({
+        sessionId: 's1',
+        cwd: '/r',
+        resume: false,
+        claudePath: '/c',
+        origin: 'https://elsewhere.example',
+      });
+      expect(task.ensure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          entry: 'https://app/b123/tasks/harness-proxy.js',
+        }),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('a proxy parked in error is stopped and started fresh, never reused', async () => {

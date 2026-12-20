@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import {
   ApprovalDecisionSchema,
+  DiffScopeSchema,
   ProxyEventSchema,
   ProxySnapshotSchema,
 } from './schemas';
@@ -14,14 +15,33 @@ import type { ChatItem, PendingApproval, ProxySnapshot } from './types';
 export const RELAY_TAG = 'ugly-code/1';
 
 /** Calls on the computer itself (no session). */
-export const COMPUTER_METHODS = ['list', 'start'] as const;
-/** Calls on one session's proxy. The phone can do nothing else. */
+export const COMPUTER_METHODS = [
+  'list',
+  'start',
+  'pickerStart',
+  'listDir',
+  'findRepos',
+  'newSession',
+] as const;
+/** Calls on one session: its proxy, or its folder (Changes and Code, resolved on the
+ *  desktop from the session's own cwd). The phone can do nothing else. */
 export const SESSION_METHODS = [
   'attach',
   'send',
   'answer',
   'interrupt',
   'ping',
+  'turns',
+  'diff',
+  'commits',
+  'repos',
+  'commit',
+  'tree',
+  'readFile',
+  'undoTurn',
+  'undoPreview',
+  'recoveries',
+  'restoreRecovery',
 ] as const;
 export type ComputerMethod = (typeof COMPUTER_METHODS)[number];
 export type SessionMethod = (typeof SESSION_METHODS)[number];
@@ -96,6 +116,37 @@ export const AnswerPayloadSchema = z.object({
 });
 export const PingPayloadSchema = z.object({ visible: z.boolean() });
 export const StartPayloadSchema = z.object({ sessionId: SessionIdSchema });
+
+/** Diff and file text sent to a phone is cut to this many characters (marked truncated). */
+export const PHONE_TEXT_MAX = 60_000;
+
+const PathSchema = z.string().min(1).max(4096);
+export const ListDirPayloadSchema = z.object({ path: PathSchema });
+export const FindReposPayloadSchema = z
+  .object({ refresh: z.boolean().optional() })
+  .optional();
+export const NewSessionPayloadSchema = z.object({ cwd: PathSchema });
+export const DiffPayloadSchema = z.object({
+  root: PathSchema,
+  scope: DiffScopeSchema,
+});
+export const CommitsPayloadSchema = z.object({ root: PathSchema });
+export const ReposPayloadSchema = z.object({
+  paths: z.array(PathSchema).max(5000),
+});
+export const CommitPayloadSchema = z.object({
+  root: PathSchema,
+  paths: z.array(PathSchema).min(1).max(2000),
+  message: z.string().min(1).max(5000),
+});
+export const TreePayloadSchema = z.object({ dir: PathSchema });
+export const ReadFilePayloadSchema = z.object({ path: PathSchema });
+export const UndoPayloadSchema = z.object({
+  turn: z.number().int().nonnegative(),
+});
+export const RestoreRecoveryPayloadSchema = z.object({
+  ref: z.string().min(1).max(200),
+});
 
 /** What a view tells the proxy about itself. */
 export const ViewerPingSchema = z.object({

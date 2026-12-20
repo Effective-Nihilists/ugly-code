@@ -3,39 +3,14 @@
 // at the cwd and every folder it expands is checked by real path (files are checked again when opened).
 import React from 'react';
 import { Pressable } from 'ugly-app/client';
-import { native } from 'ugly-app/native';
 import { resolveInside } from '../native/containment';
+import { listTree, type TreeEntry } from '../native/listTree';
+import { nativeCodeFs } from '../native/readCodeFile';
 import { MONO, v } from './theme';
 
-const IGNORED = new Set([
-  '.git',
-  'node_modules',
-  '.next',
-  'dist',
-  '.turbo',
-  '.cache',
-  '.DS_Store',
-]);
+type Entry = TreeEntry;
 
-interface Entry {
-  name: string;
-  path: string;
-  isDir: boolean;
-}
-
-async function list(dir: string): Promise<Entry[]> {
-  const ents = await native.fs.readdir(dir);
-  return ents
-    .filter((e) => !IGNORED.has(e.name))
-    .map((e) => ({
-      name: e.name,
-      path: `${dir}/${e.name}`,
-      isDir: e.isDirectory,
-    }))
-    .sort((a, b) =>
-      a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1,
-    );
-}
+const list = (dir: string): Promise<Entry[]> => listTree(nativeCodeFs, dir);
 
 export function CodeTree({
   root,

@@ -91,14 +91,22 @@ export async function openProxy(o: {
   resume: boolean;
   claudePath: string;
   model?: string;
-  /** With it, Studio gives the task the user's session token (UGLY_AUTH_TOKEN), for reference uploads. */
+  /** With it, Studio gives the task the user's session token (UGLY_AUTH_TOKEN), for reference uploads.
+   *  Inside a task (no `location`) it is also where the proxy's bundle is loaded from. */
   origin?: string;
 }): Promise<ProxyHandle> {
   const id = proxyTaskId('claude', o.sessionId);
+  // A page loads the proxy from its own origin; the index task has no location, so a
+  // relative entry would be one Studio cannot load.
+  const entry = taskEntryUrl(
+    'harness-proxy',
+    buildId,
+    typeof location === 'undefined' ? o.origin : undefined,
+  );
   const ensure = async (): Promise<void> => {
     await native.task.ensure({
       id,
-      entry: taskEntryUrl('harness-proxy', buildId),
+      entry,
       kind: 'harness-proxy',
       params: {
         sessionId: o.sessionId,
