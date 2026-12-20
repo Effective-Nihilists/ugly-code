@@ -56,6 +56,17 @@ export function canEditFile(readOnly: boolean, loaded: Loaded): boolean {
   return !readOnly && loaded.kind === 'text' && loaded.editable;
 }
 
+/** What a typed comment does: a read-only view or a locked file only ever asks Claude. */
+export function commentPlan(
+  readOnly: boolean,
+  loaded: Loaded,
+  ...args: Parameters<typeof codeInsertPlan>
+): ReturnType<typeof codeInsertPlan> {
+  return canEditFile(readOnly, loaded)
+    ? codeInsertPlan(...args)
+    : { kind: 'ask' };
+}
+
 function relTo(path: string, cwd: string): string {
   const root = cwd.replace(/\/+$/, '');
   return path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path;
@@ -320,6 +331,7 @@ export function CodeView({
 
   const save = async (): Promise<void> => {
     if (
+      readOnly ||
       selected === null ||
       loaded.kind !== 'text' ||
       dirty === null ||
@@ -369,8 +381,8 @@ export function CodeView({
     if (!pane || !box) return;
     const text = dirty ?? loaded.text;
     const askOpener =
-      loaded.editable &&
-      codeInsertPlan(selected, text, startLine, endLine, 'x').kind === 'pick';
+      commentPlan(readOnly, loaded, selected, text, startLine, endLine, 'x')
+        .kind === 'pick';
     const top = Math.max(
       0,
       Math.min(box.bottom - pane.top + BAR_GAP, pane.height - 120),
@@ -394,9 +406,16 @@ export function CodeView({
     const { startLine, endLine } = compose;
     const text = dirty ?? loaded.text;
     // A locked file (CRLF, BOM, outside the folder) never gets an inserted comment.
-    const plan = loaded.editable
-      ? codeInsertPlan(selected, text, startLine, endLine, typed, opener)
-      : ({ kind: 'ask' } as const);
+    const plan = commentPlan(
+      readOnly,
+      loaded,
+      selected,
+      text,
+      startLine,
+      endLine,
+      typed,
+      opener,
+    );
     if (plan.kind === 'ask') {
       onAsk(
         selectionPrompt(
@@ -430,7 +449,7 @@ export function CodeView({
   // A comment inserted into a clean buffer is saved as soon as the buffer reports it.
   React.useEffect(() => {
     const p = pendingNote.current;
-    if (p === null || !p.saveNow || !hasDirty) return;
+    if (readOnly || p === null || !p.saveNow || !hasDirty) return;
     p.saveNow = false;
     void save();
   }, [hasDirty]);

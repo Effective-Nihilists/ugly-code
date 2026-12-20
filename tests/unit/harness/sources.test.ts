@@ -5,7 +5,7 @@ const commitFiles = vi.hoisted(() =>
 );
 vi.mock('../../../client/studio/panels/gitCommit', () => ({ commitFiles }));
 
-import { canEditFile } from '../../../client/harness/ui/CodeView';
+import { canEditFile, commentPlan } from '../../../client/harness/ui/CodeView';
 import { localChangesSource } from '../../../client/harness/ui/sources';
 
 describe('localChangesSource', () => {
@@ -29,5 +29,24 @@ describe('canEditFile', () => {
   });
   it('hides Edit and Save when the view is read-only', () => {
     expect(canEditFile(true, text)).toBe(false);
+  });
+});
+
+describe('commentPlan', () => {
+  const loaded = {
+    kind: 'text',
+    text: 'const a = 1;\n',
+    mtime: 1,
+    editable: true,
+  } as const;
+  it('inserts into an editable file in a writable view', () => {
+    expect(
+      commentPlan(false, loaded, '/p/a.ts', loaded.text, 1, 1, 'why').kind,
+    ).not.toBe('ask');
+  });
+  it('only asks Claude in a read-only view, so nothing is written', () => {
+    expect(
+      commentPlan(true, loaded, '/p/a.ts', loaded.text, 1, 1, 'why'),
+    ).toEqual({ kind: 'ask' });
   });
 });

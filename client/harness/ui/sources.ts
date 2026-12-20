@@ -22,6 +22,7 @@ import {
   readScopeDiff,
   type SessionReposInfo,
 } from '../index/indexClient';
+import { resolveInside } from '../native/containment';
 import { listTree, type TreeEntry } from '../native/listTree';
 import {
   nativeCodeFs,
@@ -54,7 +55,8 @@ export interface ChangesSource {
 }
 
 export interface FileSource {
-  tree(dir: string): Promise<TreeEntry[]>;
+  /** `root`, when given, is the project folder `dir` must stay inside. */
+  tree(dir: string, root?: string): Promise<TreeEntry[]>;
   read(path: string, cwd: string): Promise<CodeFileResult>;
 }
 
@@ -77,6 +79,11 @@ export function localChangesSource(sessionId: string): ChangesSource {
 }
 
 export const localFileSource: FileSource = {
-  tree: (dir) => listTree(nativeCodeFs, dir),
+  tree: async (dir, root) => {
+    // A folder link that resolves outside the root is refused, not listed.
+    if (root !== undefined && (await resolveInside(dir, root)) === null)
+      throw new Error('That folder leads outside this project.');
+    return listTree(nativeCodeFs, dir);
+  },
   read: (path, cwd) => readCodeFile(nativeCodeFs, path, cwd),
 };

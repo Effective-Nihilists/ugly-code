@@ -3,7 +3,6 @@
 // at the cwd and every folder it expands is checked by real path (files are checked again when opened).
 import React from 'react';
 import { Pressable } from 'ugly-app/client';
-import { resolveInside } from '../native/containment';
 import type { TreeEntry } from '../native/listTree';
 import { AiCountChip } from './AiCountChip';
 import { localFileSource, type FileSource } from './sources';
@@ -52,10 +51,15 @@ export function CodeTree({
   }, [base, files]);
 
   const toggle = async (dir: string): Promise<void> => {
-    // A folder link that resolves outside the root is refused, not listed.
-    if ((await resolveInside(dir, base)) === null) {
-      setError('That folder leads outside this project.');
-      return;
+    // The source refuses a folder that resolves outside the root; it stays closed.
+    if (open[dir] === undefined) {
+      try {
+        const ents = await files.tree(dir, base);
+        setOpen((prev) => ({ ...prev, [dir]: ents }));
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+        return;
+      }
     }
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -63,16 +67,6 @@ export function CodeTree({
       else next.add(dir);
       return next;
     });
-    if (open[dir] === undefined) {
-      files
-        .tree(dir)
-        .then((ents) => {
-          setOpen((prev) => ({ ...prev, [dir]: ents }));
-        })
-        .catch((e: unknown) => {
-          setError(e instanceof Error ? e.message : String(e));
-        });
-    }
   };
 
   const render = (dir: string, depth: number): React.ReactNode =>
