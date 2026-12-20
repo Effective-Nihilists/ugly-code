@@ -7,14 +7,18 @@
 //
 // Turn diffs: for each turn n, `git diff -U0 turn-n <end>` where <end> is `turn-n-end`
 // when that ref exists, else the working tree (a running turn). The added lines of each
-// file are collected as trimmed text. A comment counts as in a turn hunk when its first
-// raw line (trimmed) equals an added line of the same file in ANY turn diff of the
-// session. That maps an old hunk onto the comment's current line without line math.
+// file are collected as trimmed text. A comment counts as in a turn hunk when ANY of its
+// raw lines (trimmed) equals an added line of the same file in ANY turn diff of the
+// session, so a continuation the agent appended to the user's comment counts too. That maps an old hunk onto the comment's current line without line math.
 // A file new in the working tree (untracked, so absent from `git diff <ref>`) and
 // missing from the turn-n tree counts as wholly added.
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
-import { findAiComments } from '../../../shared/harness/aiComments';
+import { codeBeforeOpener } from '../../../shared/harness/aiCommentEdits';
+import {
+  commentStyleFor,
+  findAiComments,
+} from '../../../shared/harness/aiComments';
 import type {
   AiComment,
   AiOrigin,
@@ -122,6 +126,7 @@ interface RawComment {
   opener: AiComment['opener'];
   body: string;
   rawLines: string[];
+  noEdit: boolean;
 }
 
 async function readComments(
@@ -131,6 +136,7 @@ async function readComments(
   try {
     if ((await stat(abs)).size > MAX_FILE_BYTES) return null;
     const text = await readFile(abs, 'utf8');
+    const lines = text.split(/\r?\n/);
     const comments = findAiComments(text).map((m) => ({
       rel,
       abs,
@@ -139,8 +145,13 @@ async function readComments(
       opener: m.opener,
       body: m.body,
       rawLines: m.rawLines,
+      // Code before the opener (maybe a string) or a file that cannot hold comments:
+      // ugly-code never edits or removes it; the user does that in the file.
+      noEdit:
+        codeBeforeOpener(m.rawLines[0] ?? '') ||
+        commentStyleFor(abs, lines, m.line) === 'none',
     }));
-    return { comments, lines: text.split(/\r?\n/) };
+    return { comments, lines };
   } catch {
     return null;
   }
@@ -257,6 +268,7 @@ function build(
     insertedHere:
       c.inserted.has(m.abs, m.body) || c.inserted.has(sessionForm, m.body),
     inSessionChange,
+    ...(m.noEdit ? { noEdit: true } : {}),
   };
 }
 
@@ -370,25 +382,26 @@ async function resolveOrigins(
     }
   }
 
-  // One blame per file, with every committed comment line as its own -L range.
+  // Any line of the comment (opener or continuation) inside an added range is uncommitted.
+  const inRanges = (m: RawComment): boolean =>
+    (ranges.get(m.rel) ?? []).some(([a, z]) => m.line <= z && m.endLine >= a);
+
+  // One blame per file, with every committed comment as its own -L range (all its lines).
   const blamed = new Map<
     string,
     { author: string; mail: string; at: number } | 'uncommitted'
   >();
-  const need = new Map<string, number[]>();
+  const need = new Map<string, [number, number][]>();
   for (const m of found) {
     if (headFailed.has(m.rel)) continue;
-    const uncommitted =
-      !hasHead ||
-      !tracked.has(m.rel) ||
-      (ranges.get(m.rel) ?? []).some(([a, z]) => m.line >= a && m.line <= z);
+    const uncommitted = !hasHead || !tracked.has(m.rel) || inRanges(m);
     if (uncommitted) continue;
-    need.set(m.rel, [...(need.get(m.rel) ?? []), m.line]);
+    need.set(m.rel, [...(need.get(m.rel) ?? []), [m.line, m.endLine]]);
   }
-  for (const [rel, lines] of need) {
+  for (const [rel, spans] of need) {
     if (expired(c)) return null;
     const args = ['blame', '--porcelain'];
-    for (const n of lines) args.push('-L', `${n},${n}`);
+    for (const [a, z] of spans) args.push('-L', `${a},${z}`);
     const b = await git(root, [...args, '--', rel]);
     if (b.code !== 0) {
       c.errors.push(`${join(root, rel)}: git blame failed`);
@@ -434,31 +447,51 @@ async function resolveOrigins(
   const done: AiComment[] = [];
   for (const m of found) {
     if (expired(c)) return null;
-    const bl = blamed.get(`${m.rel}\0${m.line}`);
+    // Every line is blamed: the comment is mine only if every line is.
+    const bls = Array.from({ length: m.endLine - m.line + 1 }, (_, i) =>
+      blamed.get(`${m.rel}\0${m.line + i}`),
+    );
     const unc =
       !headFailed.has(m.rel) &&
-      (bl === 'uncommitted' ||
+      (bls.some((b) => b === 'uncommitted') ||
         !hasHead ||
         !tracked.has(m.rel) ||
-        (ranges.get(m.rel) ?? []).some(([a, z]) => m.line >= a && m.line <= z));
+        inRanges(m));
     let origin: AiOrigin;
     if (unc) origin = { kind: 'uncommitted' };
-    else if (bl === undefined || bl === 'uncommitted') origin = UNKNOWN;
-    else
-      origin = {
-        kind: 'committed',
-        author: bl.author,
-        at: bl.at,
-        mine: email !== '' && bl.mail === email,
-      };
-    const first = (m.rawLines[0] ?? '').trim();
+    else if (bls.some((b) => b === undefined || b === 'uncommitted'))
+      origin = UNKNOWN;
+    else {
+      const known = bls.filter(
+        (b): b is { author: string; mail: string; at: number } =>
+          typeof b === 'object',
+      );
+      const isMine = (b: { mail: string }): boolean =>
+        email !== '' && b.mail === email;
+      // Show the first line that is not mine (if any), so the label names who else wrote it.
+      const shown = known.find((b) => !isMine(b)) ?? known.at(0);
+      origin =
+        shown === undefined
+          ? UNKNOWN
+          : {
+              kind: 'committed',
+              author: shown.author,
+              at: shown.at,
+              mine: known.every(isMine),
+            };
+    }
     const failed = turnFailed.has(m.rel);
-    const byAgent = hasSnapshots
-      ? failed || turnAdded.get(m.rel)?.has(first) === true
-      : c.agentSet.has(m.abs);
+    const added = turnAdded.get(m.rel);
+    const inHunk =
+      added !== undefined && m.rawLines.some((l) => added.has(l.trim()));
+    // An agent-written file that no turn diff covers (a turn sent without a snapshot) counts too.
+    const agentOnly = c.agentSet.has(m.abs) && !turnFiles.has(m.rel);
+    // No snapshots: the agent paths are the only signal; unknown ones fail closed.
+    const agentFile = c.r.agentPathsUnknown === true || c.agentSet.has(m.abs);
+    const byAgent = hasSnapshots ? failed || inHunk || agentOnly : agentFile;
     const inSessionChange = hasSnapshots
-      ? failed || turnFiles.has(m.rel)
-      : c.agentSet.has(m.abs);
+      ? failed || turnFiles.has(m.rel) || agentOnly
+      : agentFile;
     done.push(build(c, root, m, origin, byAgent, inSessionChange));
   }
   return done;

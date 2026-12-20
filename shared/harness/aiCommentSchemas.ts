@@ -111,6 +111,9 @@ export const AiScanRequestSchema = z.object({
   sessionId: z.string().min(1),
   /** Files the session wrote through tool calls; decides "by the agent" only where there are no turn snapshots. */
   agentPaths: z.array(z.string()).max(5000),
+  /** The host could not learn the session's agent paths (the phone, a session it cannot
+   *  read): where they would decide, every comment counts as the agent's (fail closed). */
+  agentPathsUnknown: z.literal(true).optional(),
 });
 export type AiScanRequest = z.infer<typeof AiScanRequestSchema>;
 
@@ -141,6 +144,9 @@ export const AiCommentSchema = z.object({
   inSessionChange: z.boolean(),
   /** Phone only: body or raw lines were cut to fit a frame, so edit and remove are not offered. */
   clipped: z.boolean().optional(),
+  /** Code before the opener (it may sit in a string) or a file that cannot hold comments:
+   *  found and sent, but never edited or removed by ugly-code (the user edits the file). */
+  noEdit: z.boolean().optional(),
 });
 export type AiComment = z.infer<typeof AiCommentSchema>;
 
