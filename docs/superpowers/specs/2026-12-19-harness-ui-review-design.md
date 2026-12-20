@@ -1,9 +1,12 @@
-# Harness UI: Review (notes, send sheet, plan review)
+# Harness UI: Review (`@ai` comments, send, outcomes, plan review)
 
 Date: 2026-12-19
-Status: Draft, awaiting the user's answers (see "Questions for the user")
+Status: Draft. The user's answers to the first draft are recorded below and this
+version is rebuilt around them; no open questions remain.
 Parent spec: `2026-12-19-harness-ui-redesign-design.md` (section "Notes (review
 comments)", "Plans and forks", goal 9). Follow-ups: `plans/2026-12-19-harness-ui-phase-1-followups.md`.
+This design **replaces** the parent spec's "Notes (review comments)" section (the
+`~/.ugly-code/reviews/<repo-key>.json` notes file is dropped).
 
 ## Why
 
@@ -11,547 +14,468 @@ ugly-code's promise is "the harness writes the code, ugly-code makes it easy to 
 at the result and send considered feedback back". Phase 1 shipped the looking part
 (turn snapshots, Changes with scopes, Code view, Explain/Ask on a selection, commit,
 ExitPlanMode cards). What is missing is the considered feedback: today every remark
-is a one-off chat message typed while reading, so a review of a big change is either
-a wall of text written from memory or ten interrupting messages.
+is a one-off chat message typed while reading.
 
-Review gives the user a place to collect remarks on exact lines (Claude's diff, their
-own code, a plan), over hours or days and across sessions, and then hand them to
-the harness as one clean prompt they have read before it goes. The beginner uses the
-same thing to ask "is this a good way to do it?" about code they wrote; the
-professional uses it to review a large turn without losing their place.
+Review makes feedback a comment in the code itself: `// @ai make this a hook`,
+`# @ai why is this slow?`, `<!-- @ai add Windows steps -->`. Every language already
+has comments, every coding agent can read and delete them, git already tracks them,
+and they move with the code for free. ugly-code's job is to make adding them one
+click from any diff or file, list them, send one clean message asking the agent to
+handle them, and show what happened to each one.
 
-## Decisions already made by the user (binding)
+## Decisions by the user (binding)
 
-1. Notes are not sent when written. They live in a local JSON file so work on them
-   can span sessions. Sending pre-fills the composer in a clean format; the user
-   reads exactly what will go and presses the normal Send.
-2. Users write code themselves and put comments in it asking Claude for feedback;
-   there must be an easy way to add such comments and send them. This has to work
-   for unstructured learning. Learning mode is noted, not built.
-3. Either the user or Claude may commit. Worktree contention is Claude's job.
-4. Local state lives under `~/.ugly-code/`; nothing goes to ugly-code's server; no
-   server-side history.
-5. One background proxy task per active session; any number of webviews attach; no
+From the original brief:
+
+1. Feedback is not sent when written; it can be worked on across sessions. Sending
+   pre-fills the composer; the user reads exactly what will go and presses Send.
+2. Users write code themselves and ask for feedback on it, including unstructured
+   learning. Learning mode is noted, not built.
+3. Either the user or the agent may commit. Worktree contention is the agent's job.
+4. Local state lives under `~/.ugly-code/`; nothing goes to ugly-code's server.
+5. One background proxy task per active session; any number of webviews; no
    read-only mode.
 6. Light, calm, minimal look; amber only for "needs you"; no em dashes anywhere.
-7. Phone parity matters; the user wants to code from the phone eventually.
+7. Phone parity matters.
+
+Answers to the first draft (2026-12-19):
+
+8. **The marker is `@ai`** (only), so it works for every coding agent: Claude now,
+   Codex later.
+9. **Comments live in the files, in each language's own comment syntax. There is no
+   notes file.** No `~/.ugly-code/reviews/`, no quoted-line anchoring, no per-repo
+   JSON. Git and the files are the only storage.
+10. Adding feedback from a diff, the Code view or the phone means ugly-code inserts an
+    `@ai` comment into the file at that spot. The user can also just type one.
+11. Sending is a short message asking the agent to handle the listed `@ai` comments,
+    with instructions and an exact reply format, so ugly-code can parse the reply
+    and show each comment's outcome. Still pre-filled into the composer.
+12. **The agent deletes each `@ai` comment once it has handled it** (first-draft Q2,
+    option b).
+13. **A pending plan is revised through the plan card's own feedback box**, "Send for
+    revision" (first-draft Q1, option a). Plans are not files; plan feedback is
+    typed text.
+14. Outcomes are shown in the UI (first-draft Q3), via the reply format, with a
+    graceful fallback when the reply does not parse.
+15. Phone feedback uses the same mechanism (first-draft Q4).
 
 ## Goals
 
-1. Add a note to any line range in: a diff in Changes (any scope), a file in Code,
-   a plan. Also a note on a whole file, and a general note with no location.
-2. Notes survive reloads, Studio restarts, session switches, commits (by the user or
-   by Claude) and edits that move the lines.
-3. Comments the user types in their own code with a marker (`@claude`) are found and
-   offered for sending next to the notes, with no extra step.
-4. A send sheet shows the open notes, lets the user tick which go, shows the exact
-   prompt (editable), picks the session, and puts the prompt in that session's
+1. Add an `@ai` comment at any line from Changes (any scope), Code, or the phone, in
+   the file's own comment syntax, in one step.
+2. A live list of the open `@ai` comments in the session's repos (the tray).
+3. A send sheet that picks which comments go and puts one clear, exact message in the
    composer. The user presses Send.
-5. After sending, each note shows it was sent (where and when), shows when the code
-   it points at changed afterwards, and can be resolved, reopened or resent.
-6. Plan review: notes on a pending plan, and a one-step "revise with these notes".
-7. Phone: see the notes, send them, and note a plan from the phone in this phase.
-8. Turns reopened from history get their Review and Undo row back (open follow-up,
-   and Review is the main entry point to notes).
+4. After the agent's turn, each sent comment shows its outcome (done, answered,
+   declined, needs you) with the agent's one-line reply, checked against the files.
+5. Plan review through the plan card's feedback box, with an easy way to quote a part
+   of the plan.
+6. Phone: list, add, edit, remove and send `@ai` comments in this phase.
+7. Turns reopened from history get their Review and Undo row back (open follow-up).
 
 ## Non-goals
 
+- Any stored notes outside the files (user decision 9).
 - Forks and the compare view (moved to their own phase, see "Forks").
-- Learning mode (still deferred; this phase only makes the unstructured version work).
-- Syncing notes between computers or to the server.
-- A code review bot: ugly-code does not generate review comments itself.
-- Notes on images, PDFs or rendered HTML (text files and plans only).
-- Changing how Claude commits or uses worktrees.
+- Learning mode (deferred; this phase makes the unstructured version work).
+- Comments on images, binaries or plain JSON (see "Files without comments").
+- A review bot: ugly-code never writes comments on its own initiative.
+- Teaching other sessions' agents to ignore `@ai` comments they come across.
 
 ## Anti-goals (failure even if it works)
 
-- Anything reaches the harness without the user having seen the exact text.
-- Review notes written into the repo (`git status` must not change because of a
-  note; only the user's own typed marker comments live in the repo).
-- A note silently pointing at the wrong lines after the code moved. Showing "could
-  not find these lines, here is what you quoted" is fine; guessing wrong is not.
-- An IDE-style review panel with threads, avatars, badges and filters everywhere.
-  The default view is the code with a few quiet note cards and one small tray pill.
-- Note UI coloured amber. Amber stays "needs you".
+- Anything reaches the agent without the user having seen the exact text.
+- ugly-code inserting a comment that breaks the file (a `//` line inside JSX markup,
+  a comment in plain JSON, a comment that splits a string).
+- Sending `@ai` comments someone else wrote (a cloned repo, a teammate's commit)
+  without the user deliberately choosing them. A repo comment is otherwise a prompt
+  injection with the user's permissions.
+- An outcome card that claims "done" while the comment is still in the file, without
+  saying so.
+- IDE-style review chrome. The default is the code, a quiet highlight on `@ai`
+  lines, and one small tray pill. Amber stays "needs you" (session waiting), not
+  "an agent asked something in a reply".
 
-## Constraints and verified facts (from the code on main, 5564132)
+## Constraints and verified facts (from the code on main, 803585b)
 
-- Composer pre-fill exists: `prefillComposer(sessionId, text)` in
-  `client/harness/ui/sessionController.ts` is a module-level bus per webview and
-  **replaces** the composer text. It is local to one webview: a pre-fill on the
-  desktop does not appear on the phone, and the proxy knows nothing about drafts.
-  `SessionPage` already has a `pendingPrefill` path that switches to Chat first.
-- `SessionProxy.send` **queues** a message while the session is running or in
-  `needs_you`. So while an ExitPlanMode approval is pending, a composer Send does not
-  reach Claude until that approval is answered.
-- ExitPlanMode renders in `QuestionCards.tsx` as the full plan markdown
-  (`MdastViewer`) with Approve and "Deny..." plus a reason box; the reason goes back
-  as the denial message.
-- Code view (`CodeView.tsx`) uses `CodeMirrorFileEditor`; a selection shows a bar
-  with an input, Explain and Ask, which pre-fill via `selectionPrompt` in
-  `askAboutSelection.ts` (fences sized to the code, caps of 400 lines / 20 000 chars,
-  repo-relative paths, language from extension). Reuse it for note quotes.
-- Changes (`ChangesView.tsx`) has scope pills (turn, session, uncommitted, commit),
-  per-file "reviewed" checkboxes, a commit modal, "ask Claude to commit". Diffs are
-  parsed by `diffModel.ts` into files/hunks/lines with `oldNo`/`newNo`.
-- Turn snapshots: `refs/ugly-code/<sid>/turn-<n>` (before the prompt) and
-  `turn-<n>-end`, plus `recovery-<ts>`; refs are never overwritten and are pruned on
-  session delete (`client/harness/git/turnSnapshots.ts`). Turn diffs are therefore
-  immutable, which makes them good anchors.
-- Local files: the `harness-index` task owns `~/.ugly-code/favorites.json` and
-  `seen.json` with injected fs, temp-file-and-rename writes, and a corrupt file moved
-  to `.bak` (`client/harness/index/seen.ts`, `favorites.ts`); views call it through
-  `indexClient.ts`. Notes follow the same pattern.
-- Phone relay: `shared/harness/remote.ts` allows only `list`, `start` on the computer
-  and `attach`, `send`, `answer`, `interrupt`, `ping` on a session. Calls are capped
-  at 48 KB (`MAX_CALL_BYTES`), frames at 90 KB. The phone has chat only; the
-  unattended-desktop design adds read-only Code and Changes to the phone later.
-- Sessions can span several repos ("folder of repos" in `sessionRepos.ts` and the
-  repo pills in Changes).
-- Claude Code also writes plans to `~/.claude/plans/<name>.md`; the ExitPlanMode
-  input carries the plan text, which is what we anchor to.
+- Composer pre-fill: `prefillComposer(sessionId, text)` in
+  `client/harness/ui/sessionController.ts` is a per-webview bus and **replaces** the
+  text; `SessionPage` has a `pendingPrefill` path that switches to Chat first. The
+  proxy knows nothing about drafts, so a desktop pre-fill does not reach the phone.
+- `SessionProxy.send` queues a message while the session is running or in
+  `needs_you`.
+- ExitPlanMode renders in `QuestionCards.tsx` as the full plan (`MdastViewer`) with
+  Approve and "Deny..." plus a reason box; the reason goes back as the denial.
+- Code view (`CodeView.tsx`, `CodeMirrorFileEditor`) is editable while a session
+  runs. Saves follow `editableFile.ts`: write only inside the session folder by real
+  path (`containment.ts`), read-only for bytes the editor cannot round-trip (invalid
+  UTF-8, BOM, CRLF), confirm before overwriting a file whose mtime moved. The
+  selection bar has an input, Explain and Ask (`askAboutSelection.ts` builds the
+  prompt: repo-relative paths, fences sized to the code, language by extension).
+- Changes (`ChangesView.tsx`) has scopes (turn, session, uncommitted, commit),
+  per-file "reviewed" checkboxes, a commit modal and "ask Claude to commit"; diffs are
+  parsed by `diffModel.ts` with `oldNo`/`newNo` per line.
+- Turn snapshots `refs/ugly-code/<sid>/turn-<n>` and `turn-<n>-end` are immutable;
+  `TurnEndRow` shows Review and Undo (absent on the phone).
+- The `harness-index` task (one per desktop) runs git for the views
+  (`readScopeDiff`, `listRecentCommits` in `indexClient.ts`).
+- Phone relay (`shared/harness/remote.ts`): computer methods `list`, `start`; session
+  methods `attach`, `send`, `answer`, `interrupt`, `ping`. Calls capped at 48 KB,
+  frames at 90 KB. The phone has chat only today; the unattended-desktop design adds
+  read-only Code and Changes later.
+- Sessions may span several repos (`sessionRepos.ts`).
+- `@ai` is also the start of real npm scopes (`@ai-sdk/openai`) and appears in
+  emails and URLs, so a bare text search over-matches.
 
 ## Approaches
 
-**A. Local notes file per repo, anchored by quote and context, shown as overlays,
-sent through the composer (recommended).** Notes live in
-`~/.ugly-code/reviews/<repo-key>.json`, owned by the index task. Each note stores the
-quoted lines plus a little context so it can be re-found when code moves. Code and
-Changes draw them as small cards; a tray collects them; the send sheet builds the
-prompt. Matches every binding decision, works for diffs of deleted lines, commits and
-plans, never touches the repo. Cost: a re-anchoring routine and its tests.
+**A. Notes in a local JSON file per repo, anchored by quoted lines (rejected by the
+user).** The first draft. It kept the repo untouched and could note deleted lines,
+commits and plans, but it needed its own store, a writer task, a re-anchoring
+routine with four states, and a relay API for the phone. The user rejected it: code
+comments already exist in every language, move with the code, survive commits and
+work for every agent with no extra machinery.
 
-**B. Every note becomes a marker comment written into the file.** Claude would see
-notes simply by reading the code, and anchoring is free. But it writes into the repo
-(anti-goal), notes can get committed by Claude or the user, it cannot express a note
-on a deleted line, a past commit or a plan, and a note on a file the harness is
-editing races with the harness. Rejected as the main store; kept only for the
-comments the user chooses to type themselves (goal 3).
+**B. `@ai` comments in the files, read live with git grep, one message to handle
+them, a parseable reply (chosen).** Storage, anchoring, history and sharing between
+worktrees come from git. ugly-code adds: inserting a comment in the right syntax,
+finding open comments, the message, and parsing the outcome. Costs: comments show in
+`git status` and diffs (they are real edits by the user), can be committed before
+they are handled, and repo comments written by others must not be sent blindly.
 
-**C. Store notes in git (git notes or hidden refs).** Travels with the repo, but git
-notes attach to commits, not lines or the working tree, the phone cannot read them,
-and it writes review data into `.git` where other tools see it. Rejected.
-
-Recommendation: A, with the user's own typed `@claude` comments read live from the
-files (not copied into the JSON) so B's one good property is kept where it is wanted.
+**C. Instructions installed once (an `AGENTS.md` / `CLAUDE.md` rule or a skill)
+instead of in each message.** Shorter messages, but it writes ugly-code's protocol
+into the user's repo or config, differs per agent, and the user would not see the
+instructions that drive the reply. Rejected; the instructions travel in the message
+(Call 9).
 
 ## The design
 
-### Where notes live
+### What counts as an `@ai` comment
 
-- **One file per repo:** `~/.ugly-code/reviews/<repo-key>.json`.
-  `<repo-key>` = basename of the repo root, a dash, and the first 12 hex chars of
-  sha1 of the realpath of `git rev-parse --git-common-dir`. Call 1 (designer's call):
-  keying on the common dir puts a repo and all its worktrees in one file, so notes
-  made while Claude works in a worktree are not lost when it merges back.
-- Each note records the worktree root it was made in. Views show notes for their own
-  worktree in place; notes from other worktrees of the same repo appear in the tray
-  under "Other worktrees" and still send fine (the prompt uses the full path in that
-  case).
-- **Writer:** only the `harness-index` task reads and writes the file (one task per
-  desktop, so no two writers). Views and the phone call it with small operations
-  (`add`, `update`, `remove`, `markSent`, `resolve`), never a whole-file write, so
-  two views editing different notes do not clobber each other. Writes are atomic
-  (temp file and rename), a corrupt file is moved to `.bak` and a fresh one started,
-  same as `seen.json`. The file carries a `rev` counter; views refresh when it
-  changes (the index task's `listen()` stream, or a cheap poll; builder's choice).
-- A session whose cwd is not in a git repo keys its file on the realpath of the cwd
-  (`nogit-<basename>-<hash>`); notes work the same, minus diff scopes and renames.
-- A session that spans several repos shows the notes of all of them in its tray,
-  grouped by repo; the send sheet can mix repos in one prompt.
+- A line where a comment opener is followed (after optional spaces) by `@ai` and then
+  a space, a colon, or end of line. Openers: `//`, `#`, `--`, `;`, `%`, `/*`, `{/*`,
+  `<!--`. The text after `@ai` (and an optional `:`) is the comment body.
+  `@ai-sdk/...`, `foo@ai.dev` and `"@ai"` without an opener do not match.
+- **Continuation:** following lines that are the same single-line comment kind with
+  no code (`// more text`) belong to the comment; a block comment (`/* ... */`,
+  `<!-- ... -->`, `{/* ... */}`) runs to its close. Capped at 20 lines.
+- **What it is about:** the code right below it (up to the next blank line), or the
+  whole file when it is at the top of the file before any code. This is a convention
+  told to the agent, not something ugly-code enforces.
+- **Inside strings:** a match inside a string literal (for example a test fixture
+  containing `"// @ai ..."`) is possible because the scan is line-based. Call 1
+  (designer's call): accept it; the send sheet shows every comment's text and file,
+  so the user unticks the odd one, and a full parser per language is not worth it.
 
-### JSON shape (v1)
+### Comment syntax by file type (Call 2, designer's call)
 
-```jsonc
-{
-  "v": 1,
-  "rev": 17,
-  "repo": { "root": "/Users/me/chat-app", "commonDir": "/Users/me/chat-app/.git" },
-  "notes": [
-    {
-      "id": "n_k3f9a2",                // random, stable
-      "createdAt": 1797800000000,
-      "updatedAt": 1797800000000,
-      "text": "Why a Map here and not the DB? Is this safe with two servers?",
-      "status": "open",                // "open" | "sent" | "resolved"
-      "target": {
-        "kind": "lines",               // "lines" | "file" | "plan" | "general"
-        "worktree": "/Users/me/chat-app",
-        "path": "server/rooms.ts",     // repo-relative, forward slashes
-        "side": "new",                 // "new" (the code as it is / was added) | "old" (a removed line)
-        "startLine": 42,
-        "endLine": 45,
-        "quote": "const rooms = new Map<string, Room>();\n...",
-        "before": ["import { Room } from './types';", ""],   // up to 3 lines
-        "after": ["", "export function join(id: string) {"], // up to 3 lines
-        "madeOn": {                    // what the user was looking at
-          "kind": "worktree",          // "worktree" | "turn" | "commit"
-          "sessionId": "abc",          // turn only
-          "turn": 3,                   // turn only
-          "sha": "9f1c..."             // commit only (or the turn-end commit)
-        }
-      },
-      "anchor": { "startLine": 44, "endLine": 47, "state": "moved", "checkedAt": 1797800100000 },
-      "sends": [
-        { "at": 1797800200000, "sessionId": "abc", "number": 2, "turn": 5, "quoteHash": "a41c..." }
-      ],
-      "changedAfterSend": false,
-      "resolvedAt": null
-    }
-  ],
-  "markers": {
-    // typed @claude comments the user already sent, keyed by sha1(path + "\n" + comment text)
-    "5e1b...": { "sentAt": 1797800200000, "sessionId": "abc", "path": "client/Chat.tsx" }
-  }
-}
-```
+A table in `shared/harness/aiComments.ts`, by extension and well-known file names:
 
-- `kind: "file"`: `path` only, no lines ("review this whole file").
-- `kind: "general"`: no location ("is the overall design OK?").
-- `kind: "plan"`: `sessionId`, `toolUseId` of the ExitPlanMode call, `planHash`
-  (sha1 of the plan text), `planTitle` (first heading), `startLine`/`endLine` in the
-  plan's markdown source, `quote`. Plan notes also go into the repo file of the
-  session's cwd.
-- Caps (Call 2, designer's call: keeps the phone's 48 KB call limit safe and the
-  file small): `quote` at most 40 lines or 4 000 chars (longer selections keep the
-  first and last 15 lines with a "(N lines omitted)" line); `text` at most 4 000
-  chars; at most 500 notes per file (the tray warns at 400).
-- Resolved notes are kept 30 days, then dropped by the index task on its next write
-  (Call 3, designer's call: a short "Resolved" history is useful, an endless one is
-  noise).
-- Schema in `shared/harness/schemas.ts` as zod, parsed with `safeParse`; unknown
-  fields kept on rewrite so a newer build's fields survive an older one.
+| Files | Inserted as |
+| --- | --- |
+| ts, js, mjs, cjs, go, rs, java, kt, swift, c, h, cpp, cs, dart, php, scss, less, jsonc, json5 | `// @ai ...` |
+| tsx, jsx | `// @ai ...`, or `{/* @ai ... */}` when the target line is inside JSX markup (it starts with `<`, `</`, `{` or the line above ends a JSX tag) |
+| py, rb, sh, bash, zsh, yaml, yml, toml, r, pl, Dockerfile, Makefile, .gitignore, .env.example, ini, conf | `# @ai ...` |
+| sql, lua, hs | `-- @ai ...` |
+| css | `/* @ai ... */` |
+| md, mdx, html, htm, xml, svg, vue and svelte templates | `<!-- @ai ... -->` (vue/svelte use `//` inside `<script>`) |
+| clj, lisp, el, asm | `; @ai ...` |
+| tex, erl, m (matlab) | `% @ai ...` |
+| tsconfig*.json, jsconfig.json, .vscode/*.json, devcontainer.json | `// @ai ...` (JSONC) |
 
-### Anchoring: keeping notes on the right lines
+- The inserted line copies the target line's indentation.
+- Multi-line text typed in the UI becomes continuation lines (`//` kinds) or one
+  block comment (block kinds). A `*/` or `-->` in the text is broken up (`* /`,
+  `-- >`) so the comment cannot close early.
+- Unknown extensions: the UI offers the openers above as a one-time pick ("How do
+  comments start in this file?"), not remembered (no local file).
 
-A pure function `reanchor(target, currentText) -> { startLine, endLine, state }`,
-run in the client whenever a file is shown and in the index task before a send:
+### Files without comments (Call 3, designer's call)
 
-1. **exact:** the quote is still at the stored lines (compare with trailing
-   whitespace trimmed per line).
-2. **moved:** the quote occurs elsewhere in the file. Pick the occurrence nearest the
-   old position; when the quote occurs more than once, require at least one of the
-   `before`/`after` context lines to match as well, else go to step 4.
-3. **fuzzy:** the quote is not there, but the `before` and `after` context both
-   match with the region between them no longer than the old quote plus 20 lines.
-   The note points at that region and the card says "The code here changed since
-   your note."
-4. **detached:** none of the above. The card moves to the top of the file (or the
-   tray, if the file is gone) with the original quote shown and "Could not find these
-   lines any more". It can still be sent: the prompt then says "(this code has since
-   changed; original below)".
+Plain JSON, lockfiles, CSV, images, PDFs, binaries and files the editor treats as
+read-only (`editableFile.ts` rules) get no inserted comment. Their "Add @ai comment"
+action is replaced by **Ask in chat**: it pre-fills the composer with the path, line
+and selected text (the existing `selectionPrompt`), for the user to finish and send.
+Why: writing a comment would break the file, and a sidecar store is exactly what the
+user ruled out.
 
-- **Renames:** if `path` no longer exists, run `git diff -M --name-status` from the
-  note's `madeOn` commit (or HEAD) to the working tree; if a rename maps it, update
-  `path` and anchor in the new file.
-- **Diff notes on immutable diffs** (`madeOn.kind` = `turn` or `commit`): inside that
-  diff the note is always exact (the refs never change). Outside it (Code view, the
-  Uncommitted scope, the prompt) it is re-anchored against the working tree like any
-  other note. Notes on `side: "old"` (removed lines) only ever show inside a diff
-  that contains that removal, and in the prompt as "removed lines".
-- Never silently "fix" a note: `anchor` is cached in the file for speed, but the
-  stored `target` (what the user actually quoted) is never rewritten except for a
-  rename. Call 4 (designer's call): the quote is the user's evidence of what they
-  meant; overwriting it with drifted code would make a wrong anchor permanent.
+### Adding a comment
 
-### Adding notes
+One action, "Add @ai comment", in three places. It opens a one-line input (grows to a
+few lines) anchored at the line; Enter (Cmd/Ctrl-Enter for multi-line) inserts.
 
-**In Changes (any scope).** Hovering a diff line shows a small "+" in the gutter;
-click for one line, drag (or shift-click) for a range. A compact inline editor opens
-under the range: text box, "Save note" (Cmd/Ctrl-Enter), "Cancel". Saved notes show
-as quiet cards under their lines (neutral surface, small indigo dot, the first two
-lines of the text, click to expand/edit/delete/resolve). Notes from other scopes whose
-anchor lands in the visible lines show too.
+- **Code view.** The selection bar gains "@ai" next to Explain and Ask; also a "+"
+  in the gutter on hover. Keyboard: Mod-Shift-A with a selection (Call 4,
+  designer's call: Code is editable, so a bare letter would type into the file). The
+  comment goes **above the first selected line**; for a range of more than one line
+  it ends with ` (next N lines)` so the agent knows the extent. It is inserted
+  through the editor so it joins the editor's undo. If the buffer had no unsaved
+  edits it is saved right away with the normal save rules; if it did, the comment
+  stays in the buffer with "Save to include it" (never save the user's unfinished
+  edits for them). Inserts from the tray, Changes or the phone go through the index
+  task; an open editor on that file then shows its existing "This file changed on
+  disk" banner.
+- **Changes view.** "+" in the gutter on hover of any line, click or drag a range.
+  The insert targets the **working file**:
+  - Uncommitted scope, or a turn/session scope whose end side equals the working
+    tree for that file: the line numbers map directly.
+  - Otherwise (a past turn, a commit): find the target line's text in the working
+    file, using the two lines around it to choose between repeats. If found, insert
+    there; if not, say "This code is no longer in the file" and offer Ask in chat.
+- **Deleted lines** (the `-` side of a diff): the comment goes at the place the lines
+  were removed (above the next surviving line), with the first removed line quoted:
+  `// @ai (about removed: "const cache = new Map()") bring this back?` (quote cut at
+  60 characters). Call 5, designer's call: the gap is the only place in the file that
+  refers to the deletion.
+- **Typing one by hand** anywhere, in any editor, works the same; ugly-code finds it
+  on the next scan.
 
-**In Code.** The existing selection bar gains "Note" next to Explain and Ask
-(keyboard: Mod-Shift-M while a selection exists; Call 5, designer's call: the Code
-view is an editable CodeMirror, so a bare letter would replace the selection; in
-Changes, which is read-only, plain `N` works too). Notes show as a gutter
-dot plus the same inline card (CodeMirror line widget). The file tree shows a small
-count on files with open notes. "Note this file" in the Code view's file header makes
-a `file` note.
+**Safety of every insert** (desktop and phone): one narrow operation
+`insertAiComment { repo, path, beforeLine, expectLine, text }` run by the index task:
+the real path must be inside one of the session's repos, not gitignored, editable by
+the `editableFile.ts` rules, under 2 MB; `expectLine` (the target line's current
+text) must still match, or the insert is refused with "The file changed; reload and
+try again". It writes with the file's own line endings. A matching
+`removeAiComment` / `editAiComment` exist for the tray and the phone and refuse
+unless the comment lines are unchanged.
 
-**On a plan.** See "Plan review".
+**While the agent is running** inserts are allowed (Call 6, designer's call: the
+user wants to queue feedback while it works). The agent's edit tools re-read a file
+that changed under them. A comment added mid-turn shows in that turn's diff; the
+`@ai` highlight makes it obvious it is the user's.
 
-**General note.** "New note" in the tray, no location.
+### Finding comments: the tray
 
-**Typed comments in the user's own code (`@claude` markers).** For the beginner who
-writes code and wants feedback, and for anyone who thinks better in the editor:
-
-- A comment containing `@claude` (case-insensitive, also `@ai` so the same habit works
-  for Codex sessions; Call 6, designer's call) in any common comment syntax (`//`,
-  `#`, `--`, `/* */`, `<!-- -->`, `;`) is a marker. Example:
-  `// @claude is it OK to keep the socket in a global here?`
-- Found by the index task scanning files that are modified or untracked in
-  `git status` (cheap, and that is where new code is), plus a "Scan whole repo" link
-  in the tray that runs `git grep -n -i -E '@(claude|ai)\b'`. Markers are read live;
-  they are not copied into the notes file except for their sent state (`markers`).
-- The Code view highlights marker lines like notes (same dot, label "Your comment").
-  The Code editor's existing editing (Code view can edit files) is the "easy way to add
-  comments": the user just types one; there is also "Insert @claude comment" in the
-  selection bar, which inserts a comment line in the file's syntax above the
-  selection and puts the cursor in it (this is the user's own edit to their file).
-- In the prompt, a marker sends its path and line, the comment text, and the code it
-  sits on: the following lines up to the next blank line, at most 30 (Call 7,
-  designer's call: a comment usually describes the block right below it; Claude can
-  open the file for more).
-- After sending, a marker shows as "sent" (by its hash) and is not offered again
-  unless its text changes. What happens to the comment itself is Question 2.
-
-### The tray
-
-- A small pill at the bottom right of the session page, above the composer on
-  narrow screens: "3 notes" (plus "2 comments" when markers exist). Neutral or indigo,
-  never amber. Hidden when there is nothing open.
-- Opens a side panel (desktop) / bottom sheet (phone): open notes grouped by file in
-  file order, then general and plan notes, then "Comments in your code", then "Sent"
-  (collapsed), "Other worktrees" (collapsed), and a "Resolved" link. Each row: path
-  and line, first line of the text, anchor state if not exact, click to jump to it in
-  Code (or Changes for `old`-side notes).
-- One primary action: "Review and send".
+- **Scan:** the index task runs, per session repo,
+  `git grep -n -I -F --untracked -e '@ai' -- . ':!*.min.*' ':!**/vendor/**' ':!**/third_party/**' ':!**/pnpm-lock.yaml' ':!**/package-lock.json' ':!**/yarn.lock' ':!**/Cargo.lock' ':!**/poetry.lock'`
+  then applies the comment regex in JS. `--untracked` adds new files but still skips
+  gitignored ones (node_modules, dist and build output are normally ignored). Name
+  lockfiles exactly: a `*lock*` glob would also drop `clock.ts` and `block.tsx`. Timeout 10 s; past 500 matches it
+  stops and says so. Outside a git repo it scans only the session's assets.
+- **When:** on opening the tray, on turn end, after an insert/edit/remove, when the
+  session page regains focus, and every 30 s while the tray is open. No cache file;
+  results live in memory in the view.
+- **Who wrote it:** for each match the index task asks git whether the line is
+  uncommitted (working tree differs from HEAD at that line, via
+  `git diff -U0 HEAD -- <files>`) or committed, and for committed lines the author
+  (`git blame -L n,n --porcelain`, only for those lines). This drives the default
+  ticks (see "The send sheet").
+- **The tray:** a small neutral pill bottom right of the session page, "4 @ai"
+  (hidden at zero). It opens a panel (desktop) or bottom sheet (phone): comments
+  grouped by repo and file, each row `path:line`, the body, and a muted origin line
+  ("yours, not committed" / "committed by Sam, 3 days ago"). Row actions: open (Code
+  view at the line), edit, remove. If a comment was in a message sent in this session
+  and is still there, the row shows that outcome ("Needs you: Postgres or SQLite?").
+  One primary action: "Send to <agent>".
+- Code view highlights `@ai` lines (soft indigo background on the comment lines);
+  the file tree shows a count per file.
 
 ### The send sheet
 
-A popup (`router.openPopup`, transient) with three parts:
+A popup (`router.openPopup`, transient):
 
-1. **What goes.** Checkboxes for every open note and every unsent marker in the
-   session's repos, all ticked by default (Call 8, designer's call: the common case is
-   "send everything I wrote"; unticking is one click). Sent notes are listed unticked
-   under "Send again".
-2. **To which session.** Defaults to the session the sheet was opened from. Other
-   sessions in the same repo (running first, then recent) are listed, plus "New
-   session". Choosing another session navigates there and pre-fills its composer via
-   the existing `pendingPrefill` path.
-3. **The exact text.** A read-only preview of the prompt, with "Edit text" turning it
-   into a textarea. Edits change only what is sent, not the notes. A size line shows
-   the character count; past 40 000 characters it warns and suggests sending in two
-   batches (phone sends must stay under 48 KB).
+1. **Which comments.** Every found comment with a checkbox. Ticked by default:
+   comments that are uncommitted or were committed by the current git user
+   (`git config user.email`). Unticked by default, under "Written by others": the
+   rest. Call 7, designer's call: a repo's own `@ai` comments from other authors are
+   untrusted instructions; sending them must be a deliberate tick.
+2. **Scope filter:** "All in repo" (default), "Files changed in this session" (turn
+   snapshots or the session's assets), "This file" (when opened from Code). Call 8,
+   designer's call: the list makes the cost visible and the scan is one git grep, so
+   the whole repo is the honest default; the filters cover big repos.
+3. **Target session:** this session by default; other sessions in the repo, or "New
+   session".
+4. **The exact text**, read-only with "Edit text". A size line warns past 40 000
+   characters (the phone's 48 KB call limit).
 
-Button: "Put in chat box". The sheet closes, the composer holds the text, and a
-small chip above the composer reads "From 4 notes" with an x to detach it. Nothing is
-sent until the user presses Send.
+"Put in chat box" closes the sheet and pre-fills the composer. If the composer has
+text, the message is appended after a blank line (Call 10, designer's call: never
+lose a half-written message; the undo pre-fill keeps replacing). Nothing is sent
+until Send.
 
-**Composer change.** Pre-fill currently replaces the text. For notes it **appends**
-after a blank line when the composer is not empty (Call 9, designer's call: losing a
-half-written message is worse than an extra paragraph; the undo pre-fill keeps its
-replace behaviour). The pre-fill carries a batch `{ batchId, noteIds, markerKeys }`.
-When the composer's Send is accepted (sent or queued) with the chip still attached,
-the composer calls the index task's `markSent(batch, sessionId, turn)`. If the user
-clears the box or removes the chip, nothing is marked. Notes go from `open` to `sent`
-only then.
+### The message
 
-### Prompt format
-
-Plain markdown the harness reads well and the user can read at a glance. Numbered so
-Claude can answer per item.
+Short list first, fixed instructions after. Numbered, each with location and the
+comment's own text, so the agent can find it even if lines moved, and the reply can
+refer to numbers.
 
 ````text
-Review notes (3). Please go through them in order. For each, change the code if it
-needs it, then reply with the number and either what you changed or why you left it.
-Only change what the notes ask for.
+Please handle these @ai comments. Each one is a request or a question from me,
+written as a code comment about the code right below it.
 
-1. server/rooms.ts:44-47
-```ts
-const rooms = new Map<string, Room>();
+1. server/rooms.ts:44 "Why a Map here and not the DB? Is this safe with two servers?"
+2. client/Chat.tsx:12 "make the socket a hook"
+3. README.md:5 "add setup steps for Windows"
+
+How to handle them:
+- A request: make the change, then delete the comment.
+- A question: answer it in your reply, then delete the comment. Change code only if
+  the answer shows a bug I would want fixed, and say so.
+- If you think it should not be done: leave the comment and the code as they are,
+  and say why.
+- If you need a decision from me: leave the comment and ask.
+- Only touch the @ai comments listed here; leave any others. Do not commit unless a
+  comment asks you to.
+- End your reply with this block, one entry per number:
+```ai-comments
+[{"n":1,"status":"answered","reply":"..."},{"n":2,"status":"done","reply":"..."}]
 ```
-Why a Map here and not the DB? Is this safe with two servers?
-
-2. client/Chat.tsx:12 (my comment in the code)
-```tsx
-// @claude is it OK to keep the socket in a global here?
-let socket: WebSocket | null = null;
-```
-
-3. General
-Is the overall split between client and server sensible for a beginner project?
+status is one of: done, answered, declined, needs_you. reply is one or two
+sentences: what you changed, your answer, why not, or your question.
 ````
 
-Rules for the builder:
+- Call 9, designer's call: the instructions go in every message. Any agent follows
+  them with no setup, they survive `/clear` and compaction, and the user sees
+  everything the agent is told.
+- Paths are repo-relative to the target session's cwd when inside it, else absolute.
+  Bodies over 300 characters are cut with "(continues in the file)". Continuation
+  lines are joined with spaces.
+- The first line is fixed text and the list format is fixed, so ugly-code can
+  recognise a sent message in the transcript (see "Outcomes").
+- The same builder function (`aiCommentsMessage` in `shared/harness/aiComments.ts`)
+  runs on desktop and phone, so both send the same string.
 
-- Paths repo-relative to the target session's cwd when inside it, else absolute
-  (reuse `displayPath`/`fenceFor`/`languageForExt` from `askAboutSelection.ts`).
-- Line numbers are the **current** anchored lines. Detached notes say
-  `(this code has since changed; this is what I was looking at)` and show the quote.
-  `old`-side notes say `(lines removed in turn 3)` or `(lines removed in commit 9f1c2ab)`.
-- `madeOn` turn/commit is mentioned only when it helps: `(in your turn 3 change)`
-  for a note made on a turn diff, `(in commit 9f1c2ab)` for a commit diff.
-- File notes: `N. path (whole file)` with no code block. Plan notes in a non-pending
-  plan: `N. Plan "<title>", section "<nearest heading>"` with the quoted lines.
-- Marker items include the comment and the code under it, no separate text line.
-- Items sorted by repo, then path, then line; general notes last.
-- The header sentence is one fixed string (no model-specific wording), so Codex gets
-  the same text.
+### Question vs request (Call 11, designer's call)
 
-### After sending
+The agent decides from the wording, as a person would. Questions are answered in the
+reply and the comment deleted (user decision 12); the answer stays readable in the
+outcome card and in the chat. A question that reveals a bug is answered and the fix
+is offered, not made silently, unless the comment also asks for it. Declined and
+needs-you comments stay in the file and so stay in the tray; the user answers by
+editing the comment (`// @ai yes, use Postgres`) and sending again.
 
-- Sent notes stay visible on the code with a muted "Sent to <session title>, turn 5"
-  line, and move to the tray's "Sent" group.
-- Each send stores `quoteHash`, the hash of the anchored lines as they were sent.
-  When the note is listed and the anchored lines now hash differently (or the note
-  went detached), the index task sets `changedAfterSend` and the card says "Changed
-  after you sent this". This catches Claude's edits and the user's own alike, with no
-  turn bookkeeping. It is a hint, not a verdict.
-- `sends[].turn` is the turn the message started, filled in when known; a message
-  that was queued gets it when the proxy reports the turn start (or stays null, and
-  the link goes to the first user message after `at`).
-- Resolve: per note ("Resolve"), or "Resolve all sent" in the tray. Reopen and
-  "Send again" put a note back to `open`. No automatic resolving (Call 10,
-  designer's call: "Claude touched the lines" is not "the remark was addressed",
-  and a wrong auto-resolve hides feedback).
-- Each sent note links to the chat turn it was sent in (`sends[].turn`), so the user
-  can read Claude's numbered reply. Whether the reply also shows on the note is
-  Question 3.
+### Outcomes (no new storage)
 
-### Plan review
+Everything is derived from the transcript (already on disk) plus a fresh scan:
 
-Today the plan arrives as an ExitPlanMode card with the full markdown, Approve and
-Deny with a reason.
+- **Recognising a sent message:** a user message whose first line is the fixed
+  first line; the numbered lines are parsed back into `{ n, path, line, body }`.
+- **Parsing the reply:** in that turn, the last assistant text that contains a fenced
+  block with info string `ai-comments`; its JSON is checked with zod
+  (`[{ n: number, status: 'done'|'answered'|'declined'|'needs_you', reply: string }]`).
+- **Checking against the files:** after the turn, a scan looks for each sent comment
+  (same path, same body; else same body anywhere in the repo, for moved files).
+  `done`/`answered` with the comment still present shows "Still in the file";
+  `declined`/`needs_you` with the comment gone shows "Comment was removed".
+- If the user edited the list lines before sending so they no longer parse, the
+  message is treated as a normal message (no outcome cards).
+- **Fallback:** no block, bad JSON, or numbers missing: each comment shows only the
+  file-based result ("Removed" or "Still in the file"), plus a muted line "The reply
+  had no summary block; read it above". The reply text itself always renders.
+- **Display:** in chat, the sent message renders as a compact card ("3 @ai comments
+  sent", the list, "Show full text"); the reply's `ai-comments` block is replaced by
+  an outcome list: one row per comment with `path:line`, the body, a status pill
+  (Done, Answered, Declined, Needs you; neutral and indigo tones, no amber), the
+  reply, and links to the file in Code and to the turn's diff. The `TurnEndRow`
+  summary adds "2 done, 1 needs you". The phone renders the same cards.
+- Because it all comes from the transcript, reopened sessions show outcomes too.
 
-- The card gets "Review plan" which opens the plan as a document view (full height
-  on the session page, `MdastViewer`). Notes anchor to **blocks** (paragraph, list
-  item, heading, code block): hover or tap a block, "+ Note". Block anchoring works
-  the same with a mouse and a thumb, so plan review is identical on the phone (Call
-  11, designer's call). Anchors use the block's source lines and text as the quote.
-- The card shows "2 notes on this plan" once there are any, and its actions become
-  **Approve**, **Revise with notes**, and **Deny...**.
-- "Revise with notes" builds the same prompt format (plan items only, header "Plan
-  notes (2). Please revise the plan to address them, then present it again.") and
-  shows it in the place where it will go, for the user to read and send. Where that
-  is (the plan card's reason box, or the composer acting as the reply to the plan) is
-  Question 1, because a normal composer Send queues behind a pending approval.
-- When the plan is answered (approved, denied, revised) its notes are marked sent
-  (if sent) and stay in the file; a revised plan has a new `planHash`, so old plan
-  notes show in the tray under that plan's title, not on the new plan.
-- Plans that were already approved can still be opened from their card in history
-  and noted; those notes go through the normal send sheet.
-- Codex: no plan mode yet, so plan review is Claude-only (as in the parent spec).
+### Committing with open comments
+
+The commit modal lists `@ai` comments in the files being committed ("2 @ai comments
+will be committed") with "Commit anyway" (Call 12, designer's call: a warning, not a
+block; the user may want to commit work in progress). When the agent commits, the
+instructions already tell it to delete handled comments and only commit when asked.
+
+### Plan review (user decision 13)
+
+- The ExitPlanMode card's actions are **Approve**, **Send for revision** (the
+  existing Deny with a reason, renamed), and Deny.
+- "Send for revision" opens the feedback box. Tapping or selecting any block of the
+  rendered plan (heading, paragraph, list item, code block) offers "Quote", which
+  adds `> <block text>` and a blank line to the box, so feedback can point at parts
+  of the plan. The box text is kept in the view's `sessionStorage` keyed by the
+  tool-use id, so a reload does not lose it (Call 13, designer's call: the plan is
+  pending in the proxy anyway; no local file).
+- The user reads the box and presses Send for revision; the text goes back as the
+  denial message, and Claude revises and presents the plan again. Works the same on
+  the phone (the plan card is already there and `answer` is already relayed).
+- Codex has no plan mode yet; plan review is Claude-only.
+
+### Phone (Call 14, designer's call: in this phase)
+
+The narrow write makes phone feedback cheap, so it lands now:
+
+- **Relay methods** (computer level, same ownership and Phone-access checks as
+  `start`): `aiComments.list { sessionId }` (the scan result, paged to fit 90 KB),
+  `aiComments.insert`, `aiComments.edit`, `aiComments.remove` (the index task's
+  operations above, with the same `expectLine` checks), `aiComments.message` (the
+  builder output for the ticked set), and `file.read { sessionId, path }` (text files
+  inside the session repos only, capped at 256 KB, read-only).
+- **Phone UI:** the tray as a bottom sheet; the send sheet; outcome cards in chat;
+  and a plain read-only file view reached from any file link in chat, any tray row,
+  or an outcome row. Long-press a line, "Add @ai comment", type, done. No tree, no
+  diffs, no editing beyond `@ai` comments; full phone Code and Changes stay in the
+  unattended-desktop phase and reuse these pieces.
 
 ### Turn rows after a reopen (prerequisite)
 
 Open follow-up: turns loaded from history get no turn-end row, so no Review or Undo.
-This phase rebuilds them: when the proxy loads history, it lists
-`refs/ugly-code/<sid>/turn-*` and emits a `turnEnd` item after each turn that has a
-`turn-<n>-end` ref (paths from the turn diff). Turns without refs get no row (the
-session was started outside ugly-code, or the snapshot failed).
-
-### Phone
-
-- **This phase:** the tray (as a bottom sheet), the send sheet (target is the
-  current session, "New session" excluded), the composer chip and batch marking,
-  resolving and editing notes, and full plan review (block notes, Revise with notes)
-  because plan cards are already on the phone.
-- **Relay:** add computer-level methods `notes.list` (by session's repos, returns
-  open and sent notes with their cached anchors and quotes, capped to the 90 KB
-  frame; paged by file if larger), `notes.add` (plan and general notes only from the
-  phone in this phase), `notes.update`, `notes.resolve`, `notes.markSent`, and
-  `notes.prompt` (the index task builds the prompt text so desktop and phone produce
-  exactly the same string). Each is checked like `start`: the computer belongs to the
-  caller and Phone access is on. Note text and code quotes pass through the relay
-  like chat text already does (never stored, never logged).
-- **Later (with phone Code/Changes from the unattended-desktop design):** line notes
-  on the phone. The note card, editor and anchoring are built as shared components
-  now so that phase only wires them in. Touch: long-press a line, drag handles to
-  extend, "Note". Whether to pull this forward is Question 4.
+When the proxy loads history it lists `refs/ugly-code/<sid>/turn-*` and emits a
+`turnEnd` item after each turn that has a `turn-<n>-end` ref (paths from the turn
+diff). Turns without refs get no row.
 
 ### Codex
 
-Notes, markers, the tray and the send sheet are harness-neutral and work for Codex
-sessions at once (the prompt is plain text). Plan review waits for Codex plan mode.
+Comments, the tray, the message and outcomes are plain text and work for Codex
+sessions once Codex sessions exist. Plan review waits for Codex plan mode.
 
 ## Forks: not in this phase
 
-The parent spec groups "plan review and forks". Forks are moved to their own phase
-(Call 12, designer's call), because:
-
-- They share almost nothing with notes: forks are session branching (SDK
-  `forkSession`), a compare view, "Keep A / Keep B", and interplay with Claude's
-  worktrees; notes are a local file, anchoring and a composer pre-fill.
-- Codex fork support is still an open question in the parent spec.
-- Review is already a full phase, and its pieces (anchoring, prompt builder) are what
-  a compare view would reuse ("Diff A against B" with notes on it).
-- Notes are per repo, not per session, so forks get notes for free later.
-
-The plan card keeps only Approve, Revise with notes and Deny in this phase; "Fork"
-appears when forks land.
+Forks (SDK `forkSession`, compare view, Keep A / Keep B, worktree interplay) share
+nothing with comments, Codex fork support is still open in the parent spec, and the
+Review phase is full. They get their own phase. `@ai` comments live in the files, so
+a fork's worktree carries them with no extra work. The plan card gets "Fork" when
+forks land.
 
 ## Calls made (designer's calls, to check)
 
-1. Notes file keyed by the git common dir, so worktrees share one file. Notes made in a worktree survive its merge.
-2. Caps: quote 40 lines / 4 000 chars, text 4 000, 500 notes per file, prompt warning at 40 000 chars. Keeps phone calls under 48 KB.
-3. Resolved notes kept 30 days. Useful history without clutter.
-4. The stored quote is never rewritten (except a rename). It is the record of what the user meant.
-5. Mod-Shift-M adds a note on a selection (plain `N` too in read-only Changes). A bare letter would type into the editable Code view.
-6. Markers are `@claude` and `@ai` in any common comment syntax. Same habit across harnesses.
-7. A marker sends the code under it up to a blank line, max 30 lines. Comments describe the block below.
-8. Send sheet ticks everything open by default. The usual intent is "send all".
-9. Notes pre-fill appends to a non-empty composer. Never destroy a half-written message.
-10. No automatic resolve; "changed after you sent this" is only a hint. Touched lines are not proof of a fix.
-11. Plan notes anchor to markdown blocks. Same interaction on desktop and phone.
-12. Forks move to their own phase. Unrelated machinery, open Codex question.
-13. The index task builds the prompt (`notes.prompt`) for both desktop and phone. One string, one place to test.
-14. Rebuilding turn-end rows from refs is part of this phase. Review is the entry point to diff notes.
+1. A line-based match can hit `@ai` inside a string; accepted, since the user sees and ticks every comment.
+2. The syntax table above, with a JSX-aware form for tsx/jsx and JSONC for known config files. Inserts must never break a file.
+3. Files without comments (plain JSON, binaries, read-only files) get "Ask in chat" instead. No sidecar storage.
+4. Mod-Shift-A adds a comment from a selection in Code. Code is editable, so no bare key.
+5. A comment on deleted lines goes at the gap with the first removed line quoted. The only place that refers to the deletion.
+6. Inserts are allowed while the agent runs. Users queue feedback while it works.
+7. Comments by other authors are unticked by default. Repo comments are otherwise a prompt injection.
+8. Default scope is the whole repo, with "changed in this session" and "this file" filters. One git grep, cost visible in the list.
+9. Instructions go in every message. Agent-neutral, survives compaction, fully visible.
+10. The message is appended to a non-empty composer. Never lose a half-written message.
+11. The agent tells questions from requests by wording; declined and needs-you comments stay in the file. The tray keeps them visible until answered.
+12. Committing open comments warns, does not block. Work in progress is legitimate.
+13. Plan feedback draft is kept in sessionStorage. Survives a reload without a local file.
+14. Phone gets list, insert, edit, remove, send and a read-only file view in this phase. The write is narrow and cheap.
 
 ## Questions for the user
 
-1. **How does "Revise with notes" send on a pending plan?** A normal composer Send
-   waits behind the pending plan approval, so it cannot just use the composer as is.
-   - (a) The plan card's own reason box is pre-filled with the notes; the user reads
-     it and presses "Send for revision" (this is the plan's Deny-with-feedback).
-   - (b) While a plan is waiting, the composer becomes the reply to the plan: notes
-     pre-fill the composer, and its Send button reads "Send (revise plan)" and
-     answers the plan with that text. Typing in the composer without notes does the
-     same, like "No, keep planning" in the CLI.
-   - Build impact of (b): while an ExitPlanMode approval is pending, the composer's
-     Send calls the proxy's existing `answer` (deny with the text as the message)
-     instead of `send`; the phone already has `answer`, so it works there too.
-   - Recommendation: (b). It keeps "pre-fill the composer, press the normal Send"
-     true everywhere, and lets the user revise a plan with plain words too.
-2. **What happens to a typed `@claude` comment once it is sent?**
-   - (a) Leave it; ugly-code dims it as "sent" and offers "Remove answered comments"
-     (one click, the user's own edit).
-   - (b) The prompt asks Claude to delete each marker comment when it has handled it.
-   - (c) Leave it and do nothing; the user deletes it by hand.
-   - Recommendation: (a). The user's file only changes when they say so, and a
-     learner may want to keep the question next to the code for a while.
-3. **Should Claude's answer to each note show on the note?**
-   - (a) No: the note links to the chat turn, and the answer is read there.
-   - (b) Yes: ugly-code finds Claude's numbered reply ("2. ...") in the next turn and
-     shows that paragraph under the note, making each note a two-message thread.
-   - Recommendation: (a) now, (b) as a follow-up. (b) is nice for learning but depends
-     on Claude following the numbering, and a mis-split reply on the wrong note is
-     worse than a link.
-4. **Phone line notes: now or with phone Code/Changes?**
-   - (a) This phase: phone gets tray, send, edit, resolve and plan notes; adding notes
-     on code lines comes when phone Code/Changes lands (unattended-desktop design).
-   - (b) Pull read-only phone Changes into this phase so the phone can note diff lines
-     now.
-   - Recommendation: (a). Phone Changes needs diff relaying and paging that the
-     unattended-desktop phase already plans; the note components are built shared so
-     it is wiring, not a redesign.
+None. The first draft's four questions are answered above (decisions 8 to 15), and
+the remaining choices are designer's calls listed above.
 
 ## Left to the builder
 
-- Index task operation names and payloads beyond those listed; how views learn of a
-  new `rev` (listen stream or poll).
-- The repo-key hash details, temp-file naming, `.bak` handling (copy `seen.ts`).
-- CodeMirror line-widget and gutter implementation; the diff gutter "+" and range
-  drag in Changes; exact card styling within the light theme.
-- The comment-syntax table for markers and the `git grep` pattern details.
-- Paging `notes.list` over the relay when a repo has many notes.
-- Task order inside the phase. Suggested: (1) turn rows from refs; (2) notes store,
-  schema and `reanchor` with unit tests; (3) notes in Changes and Code; (4) tray, send
-  sheet, prompt builder, composer chip and `markSent`; (5) markers; (6) plan review;
-  (7) phone relay methods and phone UI; (8) e2e: add notes on a turn diff, edit the
-  file so lines move, send, check the composer text byte for byte, press Send, check
-  notes are `sent`.
-- Tests to keep: `reanchor` on exact / moved / duplicate quote / fuzzy / detached /
-  rename; prompt builder snapshots (including fences inside quoted code, removed
-  lines, detached notes, multiple repos); `markSent` only after an accepted send;
-  file corruption recovery; relay ownership checks for every new method.
+- Exact regexes and the full extension table; tests per language for match and for
+  insert (including JSX, vue/svelte sections, CRLF files, tabs).
+- `git grep` / `git blame` batching and the uncommitted-line check for large repos.
+- The relay payload shapes and paging; the index task operation names.
+- Gutter "+" and range drag in Changes; the inline input; the Code view highlight.
+- Rendering the `ai-comments` block as outcome cards in `Markdown.tsx` / chat items.
+- Task order. Suggested: (1) turn rows from refs; (2) `aiComments.ts`: matcher,
+  syntax table, insert/edit/remove text transforms, message builder, reply parser,
+  all unit tested; (3) index task scan and narrow writes; (4) Code and Changes insert
+  UI; (5) tray, send sheet, composer append; (6) outcome cards and file checks;
+  (7) commit modal warning; (8) plan card Quote and Send for revision; (9) phone
+  relay methods, file view and sheets; (10) e2e: insert from a turn diff, send,
+  assert the composer text byte for byte, feed a scripted reply with and without the
+  block, assert the outcome cards.
+- Tests to keep: `@ai-sdk/...` and emails do not match; `*/` in typed text cannot
+  close a comment; `expectLine` mismatch refuses; another author's committed comment
+  starts unticked; parser fallback on missing and malformed blocks; "done" with the
+  comment still present is flagged.
 
 ## Deferred: learning mode
 
 Still not built. This phase makes the unstructured version work end to end: ask
-"what are the steps to build a chat app?", write code, leave `@claude` comments or
-notes asking for design feedback, send them, read the numbered answers. A structured
-mode (stubs, hints, "Check my code") would build on the same notes and prompt format.
+"what are the steps to build a chat app?", write code, leave `// @ai is this a good
+way to keep the socket?`, send, read the answer in the outcome card. A structured
+mode (stubs, hints, "Check my code") would build on the same comments and reply
+format.
