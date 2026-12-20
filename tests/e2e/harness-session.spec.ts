@@ -580,6 +580,17 @@ test('ExitPlanMode shows the whole plan, not 200 characters', async ({
   );
   await expect(page.locator('[data-id="plan-deny"]')).toHaveCount(0);
   await page.locator('[data-id="plan-revise"]').click();
+  // Drag-selecting text in a block ends in a click, which must not toggle Quote.
+  const rect = await page.locator('[data-id="plan-block-1"]').boundingBox();
+  if (!rect) throw new Error('plan block 1 has no box');
+  await page.mouse.move(rect.x + 4, rect.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(rect.x + rect.width - 20, rect.y + 8, { steps: 8 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => window.getSelection()?.toString())).not.toBe(
+    '',
+  );
+  await expect(page.locator('[data-id="plan-quote-1"]')).toHaveCount(0);
   await page.locator('[data-id="plan-block-0"]').click();
   await page.locator('[data-id="plan-quote-0"]').click();
   const box = page.locator('[data-id="plan-revise-text"]');

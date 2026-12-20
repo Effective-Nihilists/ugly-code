@@ -6,6 +6,7 @@ import {
   planBlocks,
   quoteBlock,
   revisionMessage,
+  shouldToggleQuote,
 } from '../../../client/harness/ui/planBlocks';
 
 describe('planBlocks', () => {
@@ -72,5 +73,18 @@ describe('appendQuote', () => {
     expect(appendQuote('note', 'a')).toBe('note\n\n> a\n\n');
     expect(appendQuote('note\n', 'a')).toBe('note\n\n> a\n\n');
     expect(appendQuote('> x\n\n', 'a')).toBe('> x\n\n> a\n\n');
+  });
+});
+
+describe('shouldToggleQuote', () => {
+  const plain = { closest: () => null };
+  const link = { closest: () => ({}) };
+  it('toggles on a plain tap', () => {
+    expect(shouldToggleQuote(plain, '')).toBe(true);
+    expect(shouldToggleQuote(null, '')).toBe(true);
+  });
+  it('does not toggle on a link or with text selected', () => {
+    expect(shouldToggleQuote(link, '')).toBe(false);
+    expect(shouldToggleQuote(plain, 'some text')).toBe(false);
   });
 });

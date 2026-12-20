@@ -94,3 +94,15 @@ export function appendQuote(box: string, block: string): string {
   if (box === '' || box.endsWith('\n\n')) return box + q;
   return box + (box.endsWith('\n') ? '\n' : '\n\n') + q;
 }
+
+/**
+ * Whether a click on a plan block should toggle its Quote pill: not when the click landed on
+ * a link, and not when the user has text selected (a drag-select ends in a click too).
+ */
+export function shouldToggleQuote(
+  target: { closest: (selector: string) => unknown } | null,
+  selectedText: string,
+): boolean {
+  if (selectedText !== '') return false;
+  return target?.closest('a') == null;
+}

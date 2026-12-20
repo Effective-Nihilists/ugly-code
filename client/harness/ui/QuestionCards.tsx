@@ -15,6 +15,7 @@ import {
   PLAN_DRAFT_KEY,
   planBlocks,
   revisionMessage,
+  shouldToggleQuote,
 } from './planBlocks';
 import { useHarnessMode, v } from './theme';
 
@@ -428,10 +429,19 @@ export function PlanCard({
                   data-id={`plan-block-${i}`}
                   aria-label={`Plan part ${String(i + 1)}`}
                   aria-pressed={open === i}
-                  onPress={() => {
+                  activeOpacity={1}
+                  onPress={(e?: React.MouseEvent) => {
+                    const t = e?.target;
+                    const sel = window.getSelection()?.toString() ?? '';
+                    if (
+                      !shouldToggleQuote(t instanceof Element ? t : null, sel)
+                    )
+                      return;
                     setOpen(open === i ? null : i);
                   }}
                   style={{
+                    userSelect: 'text',
+                    WebkitUserSelect: 'text',
                     display: 'block',
                     width: '100%',
                     borderRadius: 8,
