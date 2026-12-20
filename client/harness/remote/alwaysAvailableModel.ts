@@ -29,6 +29,15 @@ const USERS = `${PANE}com.apple.Users-Groups-Settings.extension`;
 const PRIVACY = `${PANE}com.apple.settings.PrivacySecurity.extension`;
 
 const NOT_CHECKED = 'Not checked on this system';
+/** Studio's setting is on, but the index task is not one of its boot tasks yet. */
+export const STUDIO_ON_NOT_LINKED =
+  'On, but Phone access does not start with it';
+const FILEVAULT_WHY: Record<'off' | 'unknown' | 'unsupported', string> = {
+  off: 'Nothing waits for a password after a power cut.',
+  unknown: 'Could not check FileVault.',
+  // The state already says "Not checked on this system".
+  unsupported: '',
+};
 
 const STATE_TEXT: Record<CheckState, string> = {
   ok: 'On',
@@ -75,8 +84,10 @@ function studio(
     id,
     label,
     why,
-    state: o.alwaysOnError ?? STATE_TEXT[s],
-    tone: s === 'unsupported' || s === 'ok' ? TONE[s] : 'needs',
+    state:
+      o.alwaysOnError ?? (s === 'ok' ? STUDIO_ON_NOT_LINKED : STATE_TEXT[s]),
+    tone:
+      o.alwaysOnError === undefined && s === 'unsupported' ? 'info' : 'needs',
     action: 'turn-on',
   };
 }
@@ -114,7 +125,7 @@ export function checklistRows(
       : {
           id: 'fileVault',
           label: 'FileVault',
-          why: 'explains the limit',
+          why: FILEVAULT_WHY[c.fileVault],
           state: c.fileVault === 'off' ? 'Off' : STATE_TEXT[c.fileVault],
           tone: c.fileVault === 'off' ? 'ok' : 'info',
         };

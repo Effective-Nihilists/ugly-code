@@ -4,6 +4,7 @@ import {
   AUTOLOGIN_WITH_FILEVAULT,
   FILEVAULT_COPY,
   LEFT_ON_NOTE,
+  STUDIO_ON_NOT_LINKED,
   checklistRows,
   studioLeftOn,
 } from '../../../client/harness/remote/alwaysAvailableModel';
@@ -113,6 +114,47 @@ describe('checklistRows', () => {
     );
   });
 
+  it('a Studio setting that is on but not linked needs you, with Turn on', () => {
+    const rows = checklistRows(ALL_OK, { alwaysOn: false });
+    for (const id of ['loginItem', 'background']) {
+      const r = row(rows, id);
+      expect(r.state).toBe('On, but Phone access does not start with it');
+      expect(r.state).toBe(STUDIO_ON_NOT_LINKED);
+      expect(r.tone).toBe('needs');
+      expect(r.action).toBe('turn-on');
+    }
+  });
+
+  it('an always-on error needs you whatever the check reads', () => {
+    for (const s of ['ok', 'off', 'unknown', 'unsupported'] as const) {
+      const r = row(
+        checklistRows(
+          { ...ALL_OK, loginItem: s },
+          { alwaysOn: false, alwaysOnError: 'Host error.' },
+        ),
+        'loginItem',
+      );
+      expect(r.state).toBe('Host error.');
+      expect(r.tone).toBe('needs');
+    }
+  });
+
+  it('FileVault off and unknown say what they mean', () => {
+    expect(
+      row(checklistRows(ALL_OK, { alwaysOn: true }), 'fileVault'),
+    ).toMatchObject({
+      why: 'Nothing waits for a password after a power cut.',
+      state: 'Off',
+      tone: 'ok',
+    });
+    expect(
+      row(
+        checklistRows({ ...ALL_OK, fileVault: 'unknown' }, { alwaysOn: true }),
+        'fileVault',
+      ),
+    ).toMatchObject({ why: 'Could not check FileVault.', tone: 'info' });
+  });
+
   it('reads Studio state from the checks, not from the saved answer', () => {
     const r = row(
       checklistRows({ ...ALL_OK, loginItem: 'off' }, { alwaysOn: true }),
@@ -157,6 +199,7 @@ describe('checklistRows', () => {
       FILEVAULT_COPY,
       AUTOLOGIN_WITH_FILEVAULT,
       LEFT_ON_NOTE,
+      STUDIO_ON_NOT_LINKED,
       ...checklistRows(
         { ...ALL_OK, fileVault: 'on', noSleep: 'off' },
         { alwaysOn: false, alwaysOnError: 'x' },

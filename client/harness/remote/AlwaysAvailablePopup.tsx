@@ -72,9 +72,11 @@ function Row({
         >
           {row.state}
         </div>
-        <div style={{ fontSize: 12.5, lineHeight: 1.45, color: v('muted') }}>
-          {row.why}
-        </div>
+        {row.why !== '' && (
+          <div style={{ fontSize: 12.5, lineHeight: 1.45, color: v('muted') }}>
+            {row.why}
+          </div>
+        )}
       </div>
       {row.action === 'turn-on' && (
         <Button
