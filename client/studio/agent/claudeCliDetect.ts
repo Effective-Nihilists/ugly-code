@@ -105,8 +105,13 @@ async function listNames(dir: string): Promise<string[]> {
 
 /** Where `path` really is (its link target), or null when it isn't there. */
 async function resolveFile(path: string): Promise<string | null> {
+  let real = path;
   try {
-    const real = await native.fs.realpath(path);
+    real = await native.fs.realpath(path);
+  } catch {
+    // A bridge without realpath: the path itself, if it is there.
+  }
+  try {
     return (await native.fs.stat(real)).isFile ? real : null;
   } catch {
     return null;
@@ -150,20 +155,19 @@ export async function detectClaudeCli(
       ]),
     ];
     const real = await Promise.all(paths.map(resolveFile));
-    const probed = await probeVersions(
-      paths.filter((_, i) => real[i] !== null),
-    );
-    const seen: CliSeen[] = paths.map((path, i) => {
+    // Where an install lives names its version for most copies; run only the rest.
+    const named = paths.map((path, i) => {
       const r = real[i] ?? null;
-      return {
-        path,
-        exists: r !== null,
-        version:
-          probed.get(path) ??
-          versionFromPath(path) ??
-          (r === null ? null : versionFromPath(r)),
-      };
+      return versionFromPath(path) ?? (r === null ? null : versionFromPath(r));
     });
+    const probed = await probeVersions(
+      paths.filter((_, i) => real[i] !== null && named[i] === null),
+    );
+    const seen: CliSeen[] = paths.map((path, i) => ({
+      path,
+      exists: real[i] !== null,
+      version: probed.get(path) ?? named[i] ?? null,
+    }));
     const choice = chooseCli(seen);
     cachedInfo =
       choice?.version != null

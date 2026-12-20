@@ -110,15 +110,27 @@ export function modelPendingNote(
   options: readonly ModelOption[],
 ): string | null {
   const want = c.model;
-  if (want === undefined || reported === '') return null;
+  // No model list (it failed to load): nothing to say for sure.
+  if (want === undefined || reported === '' || options.length === 0)
+    return null;
   const option = options.find(
     (o) => o.value === want || o.resolvedModel === want,
   );
+  // The id itself, a dated id ("-20251001") or a variant ("[1m]").
   const runs = (id: string): boolean =>
-    reported === id || reported.startsWith(`${id}[`);
+    reported === id ||
+    reported.startsWith(`${id}[`) ||
+    new RegExp(
+      `^${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-\\d{8}(?:\\[|$)`,
+    ).test(reported);
   if (runs(want)) return null;
-  if (option?.resolvedModel !== undefined && runs(option.resolvedModel))
-    return null;
+  if (option !== undefined) {
+    // An alias whose id the CLI did not say: it may well be the running one.
+    if (option.resolvedModel === undefined && !want.startsWith('claude-'))
+      return null;
+    if (option.resolvedModel !== undefined && runs(option.resolvedModel))
+      return null;
+  }
   if (option === undefined)
     return `This session runs Claude Code${cliVersion !== undefined ? ` ${cliVersion}` : ''}, which doesn't have ${modelName(want)}. Restart the session to use it.`;
   return `This session still runs ${reported}, not ${option.displayName}. Restart the session to use it.`;

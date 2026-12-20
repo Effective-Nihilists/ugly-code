@@ -140,6 +140,38 @@ describe('detectClaudeCli through a gated bridge', () => {
     expect(r.info?.version).toBe('2.1.353');
   });
 
+  it('runs only the copies whose version their path does not name', async () => {
+    const probed: string[] = [];
+    await detect({
+      ...MAC,
+      spawn: (cmd, args) => {
+        if (cmd === 'bash' && (args[1] ?? '').includes('--version'))
+          probed.push(...args.slice(3));
+        return cmd === 'bash' ? { out: '' } : denied(cmd);
+      },
+    });
+    expect(probed).toContain('/opt/homebrew/bin/claude');
+    expect(probed.some((p) => p.startsWith(VERSIONS))).toBe(false);
+    expect(probed).not.toContain(EXT);
+  });
+
+  it('still finds copies when the bridge cannot resolve links', async () => {
+    vi.resetModules();
+    const n = fakeNative({
+      files: ['/opt/homebrew/bin/claude', `${HOME}/.local/bin/claude`],
+      spawn: (cmd) => denied(cmd),
+    });
+    n.fs.realpath = async () => {
+      throw new Error('NativeUnavailable: fs.realpath');
+    };
+    vi.doMock('ugly-app/native', () => ({ native: n }));
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    const m = await import('../../../client/studio/agent/claudeCliDetect');
+    expect(await m.detectClaudeCli(`${HOME}/p`)).toBe(
+      `${HOME}/.local/bin/claude`,
+    );
+  });
+
   it('prefers the native installer over Homebrew when no version is known', async () => {
     const r = await detect({
       files: ['/opt/homebrew/bin/claude', `${HOME}/.local/bin/claude`],

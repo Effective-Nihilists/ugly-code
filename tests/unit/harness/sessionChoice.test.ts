@@ -212,6 +212,26 @@ describe('modelPendingNote (the pick vs the model the CLI reports)', () => {
       ]),
     ).toBeNull();
   });
+  it('claims nothing it cannot tell: no model list, or an alias with no resolved id', () => {
+    expect(
+      modelPendingNote({ model: 'sonnet' }, 'claude-opus-4-7', '2', []),
+    ).toBeNull();
+    expect(
+      modelPendingNote({ model: 'opus' }, 'claude-opus-5-5', '2', [
+        { value: 'opus', displayName: 'Opus', effortLevels: [] },
+      ]),
+    ).toBeNull();
+  });
+  it('counts a dated id as the pick', () => {
+    expect(
+      modelPendingNote(
+        { model: 'claude-haiku-4-5' },
+        'claude-haiku-4-5-20251001',
+        '2',
+        [{ value: 'haiku', displayName: 'Haiku', effortLevels: [] }],
+      ),
+    ).toBeNull();
+  });
   it('is null with no pick or before the CLI reports a model', () => {
     expect(modelPendingNote({}, 'claude-opus-4-7', '2', old)).toBeNull();
     expect(

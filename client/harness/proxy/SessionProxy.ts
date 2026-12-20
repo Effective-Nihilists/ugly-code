@@ -1084,7 +1084,10 @@ export class SessionProxy {
     }
     this.d.emit(e);
     // The CLI said which model it runs: does the pick match it?
-    if (e.type === 'meta' && e.model) void this.checkModelPending();
+    if (e.type === 'meta' && e.model)
+      this.checkModelPending().catch((err: unknown) => {
+        console.warn('SessionProxy: checking the model pick failed', err);
+      });
   }
 
   /** Compare the pick with the model the CLI reports; say so when it differs. */
