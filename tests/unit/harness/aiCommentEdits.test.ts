@@ -213,4 +213,28 @@ describe('editAiComment and removeAiComment', () => {
     expect(r).toMatchObject({ text: '<!-- @ai b -->\n' });
     expect(styleFromOpener(o).kind).toBe('block');
   });
+
+  it('keeps code after the closer of a multi-line block', () => {
+    const f = 'foo(); /* @ai a\n * b */ g();\nz\n';
+    const at = { line: 1, rawLines: ['foo(); /* @ai a', ' * b */ g();'] };
+    expect(removeAiComment(f, at)).toMatchObject({
+      ok: true,
+      text: 'foo(); g();\nz\n',
+    });
+    expect(editAiComment(f, at, 'n')).toMatchObject({
+      ok: true,
+      text: 'foo(); /* @ai n */ g();\nz\n',
+    });
+  });
+  it('refuses a block whose closer is past the 20 line cap', () => {
+    const rows = [
+      '/* @ai x',
+      ...Array.from({ length: 24 }, (_, i) => ` * r${i}`),
+      ' */',
+    ];
+    const f = rows.join('\n') + '\n';
+    const at = { line: 1, rawLines: rows.slice(0, 20) };
+    expect(removeAiComment(f, at)).toEqual({ ok: false, reason: 'changed' });
+    expect(editAiComment(f, at, 'n')).toEqual({ ok: false, reason: 'changed' });
+  });
 });

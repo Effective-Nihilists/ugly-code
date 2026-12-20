@@ -183,9 +183,14 @@ function locate(
   const style = styleFromOpener(found.opener);
   const prefix = first.slice(0, m.index + m[1].length);
   let suffix = '';
-  if (style.kind === 'block' && at.rawLines.length === 1) {
-    const c = first.indexOf(style.close, m.index + m[0].length);
-    if (c >= 0) suffix = first.slice(c + style.close.length);
+  if (style.kind === 'block') {
+    // The scanner caps a block at 20 lines; an unclosed prefix is not a whole comment.
+    const lastIdx = at.rawLines.length - 1;
+    const last = at.rawLines[lastIdx] ?? '';
+    const from = lastIdx === 0 ? m.index + m[0].length : 0;
+    const c = last.indexOf(style.close, from);
+    if (c < 0) return null;
+    suffix = last.slice(c + style.close.length);
   }
   return { start, first, prefix, suffix, style };
 }
