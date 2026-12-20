@@ -58,7 +58,12 @@ async function setup(
   return { ctx, budget, progress };
 }
 const sig = () => new AbortController().signal;
-const fast = { pollMs: 1, timeoutMs: 2000, downloadTimeoutMs: 2000 };
+const fast = {
+  pollMs: 1,
+  timeoutMs: 2000,
+  callTimeoutMs: 500,
+  downloadTimeoutMs: 2000,
+};
 const quoteOp = () => ({ userCostUsd: 0.6, exact: true });
 
 function ops(handlers: Record<string, (i: unknown) => unknown>) {
@@ -215,7 +220,8 @@ describe('generate_3d_model', () => {
     const { ctx, budget } = await setup(request);
     const out = await generateModel3d(ctx, args(), sig(), {
       ...fast,
-      timeoutMs: 30,
+      timeoutMs: 40,
+      callTimeoutMs: 5,
     });
     expect(out.ok).toBe(false);
     if (!out.ok) {
@@ -253,5 +259,112 @@ describe('generate_3d_model', () => {
       expect.anything(),
     );
     expect(out).toEqual({ ok: true, quote: { usd: 0.1, exact: true } });
+  });
+
+  it('an aborted round says nothing was recorded, not that nothing was charged', async () => {
+    const ac = new AbortController();
+    const request = ops({
+      meshQuote: quoteOp,
+      meshyTextTo3d: () => {
+        ac.abort();
+        throw new Error('aborted');
+      },
+    });
+    const { ctx } = await setup(request);
+    const out = await generateModel3d(ctx, args(), ac.signal, fast);
+    if (out.ok) throw new Error('expected failure');
+    expect(out.message).toContain('Nothing was recorded');
+    expect(out.message).toContain('may have been charged');
+    expect(out.message).not.toContain('Nothing was charged');
+  });
+
+  it('every round pending keeps "Nothing was charged"', async () => {
+    const request = ops({
+      meshQuote: quoteOp,
+      meshyTextTo3d: () => pending({ stage: 'preview', previewId: 'p1' }),
+    });
+    const { ctx } = await setup(request);
+    const out = await generateModel3d(ctx, args(), sig(), {
+      ...fast,
+      timeoutMs: 40,
+      callTimeoutMs: 5,
+    });
+    if (out.ok) throw new Error('expected failure');
+    expect(out.message).toContain('Nothing was charged');
+  });
+
+  it('a failing first round with no ids is retried once, not three times', async () => {
+    let calls = 0;
+    const request = ops({
+      meshQuote: quoteOp,
+      meshyTextTo3d: () => {
+        calls++;
+        throw new Error('boom');
+      },
+    });
+    const { ctx } = await setup(request);
+    const out = await generateModel3d(ctx, args(), sig(), fast);
+    expect(out.ok).toBe(false);
+    expect(calls).toBe(2);
+  });
+
+  it('a failing round that carries ids is retried up to three times', async () => {
+    let calls = 0;
+    const request = ops({
+      meshQuote: quoteOp,
+      meshyTextTo3d: () => {
+        calls++;
+        throw new Error('boom');
+      },
+    });
+    const { ctx } = await setup(request);
+    await generateModel3d(ctx, args({ previewId: 'p1' }), sig(), fast);
+    expect(calls).toBe(3);
+  });
+
+  it('does not start a round that could not finish before the deadline', async () => {
+    const request = ops({
+      meshQuote: quoteOp,
+      meshyTextTo3d: () => {
+        throw new Error('should not be called');
+      },
+    });
+    const { ctx } = await setup(request);
+    const out = await generateModel3d(ctx, args(), sig(), {
+      ...fast,
+      timeoutMs: 100,
+      callTimeoutMs: 500,
+    });
+    expect(out.ok).toBe(false);
+    expect(request).not.toHaveBeenCalledWith(
+      'meshyTextTo3d',
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
+  it('rejects refineId with texture false', async () => {
+    const request = ops({ meshQuote: quoteOp });
+    const { ctx } = await setup(request);
+    const out = await generateModel3d(
+      ctx,
+      args({ texture: false, refineId: 'r1' }),
+      sig(),
+      fast,
+    );
+    if (out.ok) throw new Error('expected failure');
+    expect(out.message).toContain('refineId');
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('Meshy progress 1 is 1%, not 100%', async () => {
+    const replies = [pending({ stage: 'preview', progress: 1 }), DELIVERED];
+    const request = ops({
+      meshQuote: quoteOp,
+      meshyTextTo3d: () => replies.shift(),
+    });
+    const { ctx, progress } = await setup(request);
+    await generateModel3d(ctx, args(), sig(), fast);
+    expect(progress).toHaveBeenCalledWith('3D model: preview', 0.01);
   });
 });

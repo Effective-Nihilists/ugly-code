@@ -70,10 +70,10 @@ export interface Model3dOptions {
   downloadTimeoutMs?: number;
 }
 
-/** Meshy reports 0-100; the spend view and MCP progress take 0-1. */
+/** Meshy reports integer percent 0-100; the spend view and MCP progress take 0-1. */
 function fraction(p: number | undefined): number | undefined {
   if (p === undefined || !Number.isFinite(p)) return undefined;
-  return Math.min(1, Math.max(0, p > 1 ? p / 100 : p));
+  return Math.min(1, Math.max(0, p / 100));
 }
 
 /** The requested path forced to .glb, with a note when that changed it. */
@@ -101,6 +101,12 @@ export async function generateModel3d(
   });
   const checked = checkRequestedPath(a.path, ctx.cwd);
   if (!checked.ok) return checked;
+  if (a.refineId !== undefined && !a.texture)
+    return {
+      ok: false,
+      message:
+        'Not generated: refineId resumes a textured model, so it cannot be combined with texture false (it would be billed as a textured refine). Pass texture true, or drop refineId.',
+    };
   const q = await quoteModel3d(ctx, { texture: a.texture }, signal);
   const r = await ctx.budget.reserve(
     { kind: 'model3d', priceUsd: q.usd, label: a.prompt },
@@ -131,6 +137,8 @@ export async function generateModel3d(
     let previewId = a.previewId;
     let refineId = a.refineId;
     let bad = 0;
+    // A round that threw may have been billed without us seeing the answer.
+    let uncertain = false;
     let giveUp = '';
     let last = '';
     const stopped = (): boolean => signal.aborted;
@@ -141,17 +149,13 @@ export async function generateModel3d(
         giveUp = 'the turn was stopped';
         break;
       }
-      if (Date.now() >= deadline) {
+      // Never start a round that the deadline would cut off; a started round runs to its own timeout.
+      const roundMs = opts.callTimeoutMs ?? MODEL3D_CALL_TIMEOUT_MS;
+      if (deadline - Date.now() < roundMs) {
         giveUp = 'it took too long';
         break;
       }
-      const call = bounded(
-        Math.min(
-          opts.callTimeoutMs ?? MODEL3D_CALL_TIMEOUT_MS,
-          deadline - Date.now(),
-        ),
-        signal,
-      );
+      const call = bounded(roundMs, signal);
       try {
         const res = await callOp(
           ctx.request,
@@ -176,10 +180,13 @@ export async function generateModel3d(
         last = res.stage ?? last;
         progress(`3D model: ${res.stage ?? 'working'}`, fraction(res.progress));
       } catch (e) {
+        uncertain = true;
         if (stopped()) continue;
         bad++;
         console.warn('asset tools: meshyTextTo3d failed', e);
-        if (bad >= CALL_FAILURES) {
+        // Without ids a retry would submit a new preview task: allow that once only.
+        const limit = previewId === undefined ? 2 : CALL_FAILURES;
+        if (bad >= limit) {
           giveUp =
             e instanceof AssetOpError && e.kind === 'shape'
               ? "ugly.bot's response could not be read"
@@ -198,10 +205,13 @@ export async function generateModel3d(
         previewId !== undefined ? `previewId ${previewId}` : undefined,
         refineId !== undefined ? `refineId ${refineId}` : undefined,
       ].filter((x): x is string => x !== undefined);
+      const none = uncertain
+        ? ' Nothing was recorded; a round in flight may have been charged.'
+        : ' Nothing was charged.';
       const resume =
         ids.length > 0
-          ? ` Nothing was charged. Meshy may still be working (${last === '' ? 'stage unknown' : last}); call generate_3d_model again with the same prompt and ${ids.join(' and ')} to resume it.`
-          : ' Nothing was charged.';
+          ? `${none} Meshy may still be working (${last === '' ? 'stage unknown' : last}); call generate_3d_model again with the same prompt and ${ids.join(' and ')} to resume it (resuming with these ids will not charge again).`
+          : none;
       const base = fail(giveUp);
       return base.ok ? base : { ok: false, message: base.message + resume };
     }

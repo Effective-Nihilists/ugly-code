@@ -151,7 +151,7 @@ const MUSIC_DESCRIPTION = [
 const MODEL3D_DESCRIPTION = [
   'Generate a textured 3D model (.glb) from a text prompt with AI (Meshy) and save it in the project.',
   "It is paid from the user's ugly.bot account and bounded by this session's spending limit. It takes several minutes and reports progress.",
-  'If the wait ends before the model is ready, the error names a previewId and refineId: call again with the same prompt and those ids to resume without paying twice.',
+  "If the wait ends before the model is ready, the error names a previewId and refineId: call again with the same prompt and those ids to resume; a task is billed once. Use ids only from this tool's own result, never invent or reuse others.",
   'If it is refused or fails, tell the user. Never build the model by hand in its place.',
 ].join(' ');
 
