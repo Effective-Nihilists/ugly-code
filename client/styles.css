@@ -1392,6 +1392,21 @@ textarea,
   -webkit-user-select: text;
 }
 
+/* The harness pages (session, home, phone) are reading surfaces: chat text, tool
+   rows, paths, the Files and side panels must all be selectable. Pressable sets
+   user-select none on the pressable element itself; the text spans inside opt back
+   in. Icons and images stay unselectable. */
+[data-harness-root] * {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+[data-harness-root] svg,
+[data-harness-root] img {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 .coding-chat-selectable,
 .coding-chat-selectable * {
   user-select: text;

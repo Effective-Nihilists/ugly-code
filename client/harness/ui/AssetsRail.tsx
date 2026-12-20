@@ -332,7 +332,10 @@ export function AssetsRail({
         width: 280,
         flexShrink: 0,
         overflowY: 'auto',
-        padding: '22px 20px',
+        paddingTop: 'calc(22px + var(--safe-area-inset-top))',
+        paddingBottom: 'calc(22px + var(--safe-area-inset-bottom))',
+        paddingLeft: 20,
+        paddingRight: 'calc(20px + var(--safe-area-inset-right))',
         borderLeft: `1px solid ${v('line')}`,
         boxSizing: 'border-box',
       }}

@@ -539,7 +539,12 @@ function LiveTabs({
             }}
           />
           {handle !== null && (
-            <Composer sessionId={sessionId} snap={snap} handle={handle} />
+            <Composer
+              sessionId={sessionId}
+              snap={snap}
+              handle={handle}
+              inset={14}
+            />
           )}
         </>
       )}

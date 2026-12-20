@@ -452,6 +452,7 @@ export default function HarnessHome(): React.ReactElement {
   return (
     <div
       data-id="harness-home"
+      data-harness-root=""
       style={{
         ...themeVars(mode),
         height: '100%',

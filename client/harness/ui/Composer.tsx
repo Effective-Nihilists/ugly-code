@@ -58,6 +58,7 @@ export function Composer({
   handle,
   onSent,
   canPickModel = false,
+  inset = 32,
 }: {
   sessionId: string;
   snap: ProxySnapshot;
@@ -66,6 +67,8 @@ export function Composer({
   onSent?: () => void;
   /** The model chip opens the picker (the computer); off, it only shows the model (the phone). */
   canPickModel?: boolean;
+  /** Side padding: matches the message list's, so both share one column. */
+  inset?: number;
 }): React.ReactElement {
   const router = useRouter();
   const [text, setText] = React.useState('');
@@ -171,8 +174,9 @@ export function Composer({
 
   return (
     <div
+      data-id="composer"
       style={{
-        padding: '0 32px 28px',
+        padding: `0 ${inset}px 28px`,
         maxWidth: 760,
         width: '100%',
         margin: '0 auto',
@@ -187,8 +191,8 @@ export function Composer({
           data-id="slash-menu"
           style={{
             position: 'absolute',
-            left: 32,
-            right: 32,
+            left: inset,
+            right: inset,
             bottom: '100%',
             marginBottom: -20,
             background: v('surface'),

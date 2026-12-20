@@ -15,6 +15,7 @@ export function PhoneShell({
   return (
     <div
       data-id={id}
+      data-harness-root=""
       style={{
         ...themeVars(mode),
         height: '100%',

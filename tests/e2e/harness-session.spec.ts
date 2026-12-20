@@ -1463,3 +1463,103 @@ test('the model chip opens a picker: model, effort and ultracode apply and survi
     'claude-haiku-5-5 · Ultracode',
   );
 });
+
+// The composer and the message list share one column: same left and right edge.
+async function columnEdges(page: Page): Promise<{
+  list: { left: number; right: number };
+  composer: { left: number; right: number };
+}> {
+  return page.evaluate(() => {
+    const content = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      return {
+        left: r.left + parseFloat(cs.paddingLeft),
+        right: r.right - parseFloat(cs.paddingRight),
+      };
+    };
+    const list = document.querySelector('[data-id="chat-list"]')!;
+    const composer = document.querySelector('[data-id="composer"]')!;
+    const r = list.getBoundingClientRect();
+    return {
+      list: { left: r.left, right: r.right },
+      composer: content(composer),
+    };
+  });
+}
+
+async function expectAligned(page: Page): Promise<void> {
+  await expect(page.locator('[data-id="chat-list"]')).toBeVisible();
+  await expect(page.locator('[data-id="composer"]')).toBeVisible();
+  await page.waitForTimeout(300);
+  const { list, composer } = await columnEdges(page);
+  expect(Math.abs(list.left - composer.left)).toBeLessThanOrEqual(2);
+  expect(Math.abs(list.right - composer.right)).toBeLessThanOrEqual(2);
+}
+
+test('the composer lines up with the message column in every layout', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await expect(page.locator('[data-id="assets-rail"]')).toBeVisible();
+  // Side panel open (if this run starts with it) and the Files panel visible.
+  const panel = page.locator('[data-id="session-panel"]');
+  if ((await panel.count()) === 0) {
+    await page.locator('[data-id="panel-toggle"]').click();
+  }
+  await expect(panel).toBeVisible();
+  await page.screenshot({ path: 'test-results/align-panel-open.png' });
+  await expectAligned(page);
+  // The Files panel runs the full height of the page, beside header and composer alike.
+  const railBox = await page.locator('[data-id="assets-rail"]').boundingBox();
+  expect(railBox!.y).toBeLessThanOrEqual(1);
+  expect(Math.abs(railBox!.y + railBox!.height - 800)).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: 'test-results/align-panel-open.png' });
+
+  // Side panel collapsed.
+  await page.locator('[data-id="panel-collapse"]').click();
+  await expect(panel).toHaveCount(0);
+  await expectAligned(page);
+  await page.screenshot({ path: 'test-results/align-panel-closed.png' });
+
+  // Narrow window: the Files panel folds away, the column fills the width.
+  await page.setViewportSize({ width: 640, height: 800 });
+  await expect(page.locator('[data-id="assets-rail"]')).toHaveCount(0);
+  await expectAligned(page);
+});
+
+test('chat text, tool rows and panels can be selected', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  for (const id of [
+    'assistant-a1',
+    'user-u1',
+    'tool-t1',
+    'assets-rail',
+    'session-panel',
+  ]) {
+    const el = page.locator(`[data-id="${id}"]`).first();
+    await expect(el).toBeVisible();
+    const selectable = await el.evaluate((node) => {
+      const w = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      let n = w.nextNode();
+      while (n && !n.textContent?.trim()) n = w.nextNode();
+      if (!n) return false;
+      return getComputedStyle(n.parentElement!).userSelect !== 'none';
+    });
+    expect(selectable, id).toBe(true);
+  }
+  // Drag across the message, as a reader does.
+  const box = (await page.locator('[data-id="assistant-a1"]').boundingBox())!;
+  await page.mouse.move(box.x + 2, box.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 4, box.y + box.height - 4, {
+    steps: 8,
+  });
+  await page.mouse.up();
+  const picked = await page.evaluate(() => window.getSelection()?.toString());
+  expect(picked).toContain('added a check');
+});

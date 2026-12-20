@@ -96,12 +96,20 @@ function takeAgentPushed(id: string): boolean {
   }
 }
 
-/** The page beside the side panel. Theme and safe area come from the Frame around it. */
+/**
+ * The page beside the side panel. Theme comes from the Frame around it. Each
+ * surface (side panel, main column, optional right-hand `aside`) paints its own
+ * background up into the safe-area insets and pads only its content, so no strip
+ * of bare page colour shows at the top or bottom edge.
+ */
 function Shell({
   children,
+  aside,
 }: {
   children: React.ReactNode;
+  aside?: React.ReactNode;
 }): React.ReactElement {
+  const frame = React.useContext(SessionFrameContext);
   return (
     <div
       data-id="session-page"
@@ -110,10 +118,26 @@ function Shell({
         minWidth: 0,
         minHeight: 0,
         display: 'flex',
-        flexDirection: 'column',
       }}
     >
-      {children}
+      <div
+        style={{
+          flex: 1,
+          minWidth: 0,
+          minHeight: 0,
+          display: 'flex',
+          flexDirection: 'column',
+          boxSizing: 'border-box',
+          paddingTop: 'var(--safe-area-inset-top)',
+          paddingBottom: 'var(--safe-area-inset-bottom)',
+          paddingLeft:
+            frame?.panelOpen === true ? 0 : 'var(--safe-area-inset-left)',
+          paddingRight: aside ? 0 : 'var(--safe-area-inset-right)',
+        }}
+      >
+        {children}
+      </div>
+      {aside}
     </div>
   );
 }
@@ -151,6 +175,7 @@ function Frame({
     <SessionFrameContext.Provider value={frame}>
       <div
         data-id="session-frame"
+        data-harness-root=""
         style={{
           ...themeVars(mode),
           height: '100%',
@@ -158,10 +183,6 @@ function Frame({
           color: v('text'),
           fontFamily: SANS,
           boxSizing: 'border-box',
-          paddingTop: 'var(--safe-area-inset-top)',
-          paddingLeft: 'var(--safe-area-inset-left)',
-          paddingRight: 'var(--safe-area-inset-right)',
-          paddingBottom: 'var(--safe-area-inset-bottom)',
           display: 'flex',
         }}
       >
@@ -541,8 +562,21 @@ function Loaded({
     );
   }
 
+  const showRail =
+    snap !== null && tab === 'chat' && agent === undefined && !compact;
   return (
-    <Shell>
+    <Shell
+      aside={
+        showRail ? (
+          <AssetsRail
+            assets={assets}
+            cwd={cwd}
+            compact={false}
+            generated={generated}
+          />
+        ) : undefined
+      }
+    >
       <SessionHeader
         sessionId={sessionId}
         favorite={favorites.ids.has(sessionId)}
@@ -704,14 +738,6 @@ function Loaded({
                   }}
                 />
               </div>
-              {!compact && (
-                <AssetsRail
-                  assets={assets}
-                  cwd={cwd}
-                  compact={false}
-                  generated={generated}
-                />
-              )}
             </div>
             {handle !== null && (
               <Composer

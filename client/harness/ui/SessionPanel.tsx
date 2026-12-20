@@ -184,6 +184,10 @@ export function SessionPanel({
         borderRight: `1px solid ${v('line')}`,
         background: v('surface'),
         minHeight: 0,
+        boxSizing: 'border-box',
+        paddingTop: 'var(--safe-area-inset-top)',
+        paddingBottom: 'var(--safe-area-inset-bottom)',
+        paddingLeft: 'var(--safe-area-inset-left)',
       }}
     >
       <style>{PANEL_CSS}</style>
