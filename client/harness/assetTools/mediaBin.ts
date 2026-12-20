@@ -104,6 +104,30 @@ export function sniffRaster(b: Uint8Array): RasterFormat | null {
  * `ops`, and the output read back. Formats are named explicitly on both sides
  * (`png:in.png`), so magick never guesses a coder from the content. Throws on failure.
  */
+/** Whether a PNG has no transparent pixel at all (ImageMagick's %[opaque]). Null when it cannot tell. */
+export async function magickIsOpaque(
+  media: MediaRunner,
+  bin: string,
+  png: Uint8Array,
+  signal: AbortSignal,
+): Promise<boolean | null> {
+  const dir = await mkdtemp(join(tmpdir(), 'ugly-code-media-'));
+  try {
+    const src = join(dir, 'in.png');
+    await writeFile(src, png);
+    const r = await media.run(
+      bin,
+      [`png:${src}`, '-format', '%[opaque]', 'info:'],
+      { cwd: dir, timeoutMs: MAGICK_TIMEOUT_MS, signal },
+    );
+    if (r.code !== 0) return null;
+    const v = r.stdout.trim().toLowerCase();
+    return v === 'true' ? true : v === 'false' ? false : null;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 export async function magickConvert(
   media: MediaRunner,
   bin: string,

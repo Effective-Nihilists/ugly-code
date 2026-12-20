@@ -12,13 +12,15 @@ export const JPEG_BYTES = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
 
 /**
  * A fake magick: records every argv and writes `output` (default: a small PNG) to the
- * last argument's path (`fmt:/path`), as the real one would.
+ * last argument's path (`fmt:/path`), as the real one would. An `info:` run writes
+ * nothing and prints `info` (default: "False", the answer for a picture with transparency).
  */
 export function fakeMedia(
   o: {
     missing?: boolean;
     output?: Uint8Array;
     code?: number;
+    info?: string;
   } = {},
 ): MediaRunner & { calls: string[][] } {
   const calls: string[][] = [];
@@ -28,6 +30,8 @@ export function fakeMedia(
     run: vi.fn(async (_bin: string, argv: string[]) => {
       calls.push(argv);
       const last = argv[argv.length - 1] ?? '';
+      if (last === 'info:')
+        return { code: o.code ?? 0, stdout: o.info ?? 'False', stderr: '' };
       const out = last.slice(last.indexOf(':') + 1);
       if ((o.code ?? 0) === 0) await writeFile(out, o.output ?? PNG_BYTES);
       return { code: o.code ?? 0, stdout: '', stderr: o.code ? 'boom' : '' };

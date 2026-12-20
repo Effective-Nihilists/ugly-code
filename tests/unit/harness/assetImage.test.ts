@@ -502,6 +502,36 @@ describe('transparent images and edit_image', () => {
     );
     expect(argv[argv.length - 1]).toMatch(/^png:/);
     expect(budget.view().entries[0]).toMatchObject({ ok: true, path });
+    // The keyed picture is checked for transparency; this one has some, so only the
+    // rename note.
+    expect(media.calls[1]).toEqual(
+      expect.arrayContaining(['-format', '%[opaque]', 'info:']),
+    );
+    if (out.ok) expect(out.note).not.toMatch(/background could not be removed/);
+  });
+
+  it('a key-out that leaves the picture opaque saves it and says so', async () => {
+    // Seen live: seedream drew a pink gradient with a long shadow instead of flat
+    // #FF00FF, so nothing was keyed out and the tool still reported a transparent sprite.
+    const request = vi.fn(async (op: string) => {
+      if (op === 'imageGenQuote') throw new Error('no quote');
+      return reply;
+    });
+    const { ctx, budget } = await setup(request);
+    const media = fakeMedia({ output: KEYED, info: 'True' });
+    const out = await generateImage(
+      { ...ctx, media },
+      args({ path: 'img/sprite.png', transparent: true }),
+      sig(),
+    );
+    const path = `${repo}/img/sprite.png`;
+    expect(out).toMatchObject({ ok: true, path });
+    if (out.ok) {
+      expect(out.note).toMatch(/background could not be removed/);
+      expect(out.note).toMatch(/opaque/);
+    }
+    expect(new Uint8Array(await readFile(path))).toEqual(KEYED);
+    expect(budget.view().entries[0]).toMatchObject({ ok: true, path });
   });
 
   it('transparent without magick refuses before spending', async () => {

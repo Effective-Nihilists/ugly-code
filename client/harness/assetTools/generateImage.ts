@@ -4,7 +4,12 @@ import { z } from 'zod';
 import { ImageResultSchema } from './opSchemas';
 import { runJob, type AssetToolContext, type ToolOutcome } from './outcome';
 import { IMAGE_MODELS, SIZES } from './imageOptions';
-import { magickConvert, MEDIA_MISSING, sniffRaster } from './mediaBin';
+import {
+  magickConvert,
+  magickIsOpaque,
+  MEDIA_MISSING,
+  sniffRaster,
+} from './mediaBin';
 import { quoteImage } from './quote';
 import { uploadReferences } from './references';
 import { AssetOpError, callOp } from './uglybot';
@@ -260,6 +265,20 @@ export async function renderImage(
         false,
         'a transparent picture is always a PNG',
       );
+      // The model does not always draw the flat magenta it was asked for (seen live: a pink
+      // gradient with a shadow), and then nothing is keyed out. Say so instead of claiming
+      // a transparent picture.
+      const opaque = await magickIsOpaque(
+        ctx.media,
+        args.keyOutWith,
+        bytes,
+        signal,
+      ).catch(() => null);
+      if (opaque === true)
+        want = {
+          ...want,
+          note: `${want.note === undefined ? '' : `${want.note} `}The background could not be removed: the picture did not come back on a flat magenta background, so it is saved opaque. Tell the user; do not cut it out by hand instead.`,
+        };
     }
     progress('Saving the picture', 0.9);
     // A turn Claude started by itself is snapshotted before any of its files change.
