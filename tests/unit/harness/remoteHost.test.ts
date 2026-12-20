@@ -1533,7 +1533,13 @@ describe('remote host: heartbeat and going away', () => {
     expect(beats(h)).toEqual([]);
   });
 
-  for (const reason of ['quit', 'update', 'shutdown', 'signed-out'] as const)
+  for (const reason of [
+    'quit',
+    'update',
+    'shutdown',
+    'signed-out',
+    'off',
+  ] as const)
     it(`goingAway sends one away heartbeat and stops the heartbeat (${reason})`, async () => {
       const h = setup();
       await h.host.register();
@@ -1561,6 +1567,26 @@ describe('remote host: heartbeat and going away', () => {
       away: 'sleep',
     });
     h.advance(HEARTBEAT_MS);
+    await h.host.tick();
+    expect(beats(h)).toHaveLength(3);
+    expect(beats(h)[2]).toEqual({ computerId: ME, health: HEALTH });
+  });
+
+  it('goingAway(sleep) restarts the interval: a tick seconds later sends no plain beat', async () => {
+    const h = setup();
+    await h.host.register();
+    await h.host.tick(); // a beat at t0
+    h.advance(HEARTBEAT_MS - 5000);
+    await h.host.goingAway('sleep');
+    // The old interval is due now, but the next plain beat is a full minute away.
+    h.advance(10_000);
+    await h.host.tick();
+    expect(beats(h)).toHaveLength(2);
+    expect(beats(h)[1]).toMatchObject({ away: 'sleep' });
+    h.advance(HEARTBEAT_MS - 10_000 - 1000);
+    await h.host.tick();
+    expect(beats(h)).toHaveLength(2);
+    h.advance(1000);
     await h.host.tick();
     expect(beats(h)).toHaveLength(3);
     expect(beats(h)[2]).toEqual({ computerId: ME, health: HEALTH });
@@ -1616,6 +1642,62 @@ describe('remote host: heartbeat and going away', () => {
     expect(beats(h)[0]?.health).toMatchObject({
       checks: { noSleep: 'unknown', fileVault: 'unknown' },
       claude: 'unknown',
+    });
+  });
+
+  describe('awayWithin (turning Phone access off)', () => {
+    const load = async () => {
+      vi.doMock('ugly-app/native', () => ({
+        native: {},
+        taskEntryUrl: () => '',
+      }));
+      return (await import('../../../client/harness/remote/computerLink'))
+        .awayWithin;
+    };
+
+    it('sends one off heartbeat, then the heartbeat stays stopped', async () => {
+      const awayWithin = await load();
+      const h = setup();
+      await h.host.register();
+      await h.host.tick();
+      await awayWithin(h.host, 'off', 1200);
+      expect(beats(h)[1]).toEqual({
+        computerId: ME,
+        health: HEALTH,
+        away: 'off',
+      });
+      h.advance(HEARTBEAT_MS * 3);
+      await h.host.tick();
+      expect(beats(h)).toHaveLength(2);
+    });
+
+    it('a hung post does not hold the switch past the budget', async () => {
+      const awayWithin = await load();
+      const h = setup();
+      await h.host.register();
+      vi.mocked(h.link.post).mockImplementationOnce(
+        () => new Promise<unknown>(() => undefined),
+      );
+      let done = false;
+      void awayWithin(h.host, 'off', 1200).then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(1199);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(done).toBe(true);
+    });
+
+    it('never throws, and does nothing without a host', async () => {
+      const awayWithin = await load();
+      await expect(awayWithin(null, 'off', 1200)).resolves.toBeUndefined();
+      await expect(
+        awayWithin(
+          { goingAway: () => Promise.reject(new Error('boom')) },
+          'off',
+          1200,
+        ),
+      ).resolves.toBeUndefined();
     });
   });
 

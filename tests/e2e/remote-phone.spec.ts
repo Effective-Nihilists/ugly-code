@@ -52,6 +52,7 @@ import {
   nodeWriteFs,
 } from '../../client/harness/index/aiCommentWrite';
 import { insertedRecord } from '../../client/harness/index/aiInserted';
+import { unknownHealth } from '../../client/harness/remote/machineChecks';
 
 const ASK_TEXT = 'why does sum start at zero';
 import { findAiComments } from '../../shared/harness/aiComments';
@@ -301,6 +302,8 @@ async function startDesktop(
     realpath: (p) => realpath(p),
     computer: () => COMPUTER,
     now: () => Date.now(),
+    // No machine checks in the spec: the heartbeat sends "unknown" for each.
+    health: () => Promise.resolve(unknownHealth('UTC')),
     workspace: {
       sessionCwd: (sid) =>
         Promise.resolve(sid === NEW_SID ? repo : sid === SID ? aiRepo : null),
@@ -877,7 +880,8 @@ test.describe('phone access', () => {
   });
 
   test('phone access off: the computer shows Offline', async ({ browser }) => {
-    // The desktop switch stops the link and its host, exactly like this.
+    // The desktop switch also sends an `off` heartbeat first (the unit tests
+    // cover that); a link that just stops, as here, goes silent and reads Offline.
     desktop.stop();
     const { ctx, page } = await phonePage(browser, owner);
     await page.goto('/remote');

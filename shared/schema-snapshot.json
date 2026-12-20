@@ -382,7 +382,8 @@
               "update",
               "shutdown",
               "sleep",
-              "signed-out"
+              "signed-out",
+              "off"
             ],
             "required": true
           }

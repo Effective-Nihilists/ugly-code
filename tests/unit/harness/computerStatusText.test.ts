@@ -57,6 +57,14 @@ describe('computerStatusText', () => {
     });
   });
 
+  it('off is muted and says how to turn Phone access back on', () => {
+    expect(computerStatusText({ ...base, reason: 'off' }, fmt)).toStrictEqual({
+      pill: 'Phone access is off',
+      tone: 'muted',
+      hint: 'Turn on Phone access in ugly-code on your Mac.',
+    });
+  });
+
   it('offline without a reason uses the phone clock for lastSeen', () => {
     expect(computerStatusText(base, fmt)).toStrictEqual({
       pill: 'Offline since 03:12',

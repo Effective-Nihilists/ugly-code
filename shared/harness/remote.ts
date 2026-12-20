@@ -268,7 +268,14 @@ export const RemoteComputerSchema = z.object({
   lastSeen: z.number(),
   status: z.enum(['online', 'offline']),
   reason: z
-    .enum(['asleep', 'signed_out', 'claude_signin', 'restarting', 'quit'])
+    .enum([
+      'asleep',
+      'signed_out',
+      'claude_signin',
+      'restarting',
+      'quit',
+      'off',
+    ])
     .optional(),
   /** The computer's time zone, for "since 03:12" on the phone. */
   tz: z.string().optional(),
@@ -301,14 +308,20 @@ export const ComputerHealthSchema = z.object({
   tz: z.string().max(64),
   studio: z.string().max(40).optional(),
 });
-/** Why the computer link is leaving (the same values as ugly-app's HostGoingAwayReason). */
+/**
+ * Why the computer link is leaving: ugly-app's HostGoingAwayReason values, plus
+ * ugly-code's own `off` (the user switched Phone access off on the desktop).
+ */
 export const AwayReasonSchema = z.enum([
   'quit',
   'update',
   'shutdown',
   'sleep',
   'signed-out',
+  'off',
 ]);
+/** The desktop re-registers (bumping lastSeen) this often while connected. */
+export const REGISTER_EVERY_MS = 30 * 60_000;
 export const RemoteHeartbeatInputSchema = z.object({
   computerId: ComputerIdSchema,
   health: ComputerHealthSchema,

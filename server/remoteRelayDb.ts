@@ -22,7 +22,7 @@ function toRow(d: HarnessComputer): ComputerRow {
 /** The DB half of the offline sweep (cron), for either entry. */
 export function sweepDbDeps(
   getDb: () => TypedDB,
-): Pick<SweepDeps, 'listSilentSince' | 'putComputer'> {
+): Pick<SweepDeps, 'listSilentSince' | 'getComputer' | 'putComputer'> {
   return {
     async listSilentSince(cutoff) {
       const docs: HarnessComputer[] = await getDb().getDocs(
@@ -30,6 +30,10 @@ export function sweepDbDeps(
         { lastSeen: { $lt: cutoff } },
       );
       return docs.map(toRow);
+    },
+    async getComputer(id) {
+      const d = await getDb().getDoc(collections.harnessComputer, id);
+      return d ? toRow(d) : null;
     },
     async putComputer(row) {
       await getDb().setDoc(collections.harnessComputer, {

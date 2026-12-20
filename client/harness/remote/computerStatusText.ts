@@ -36,6 +36,12 @@ export function computerStatusText(
       return { pill: 'Restarting', tone: 'muted' };
     case 'quit':
       return { pill: 'Ugly Studio was quit', tone: 'muted' };
+    case 'off':
+      return {
+        pill: 'Phone access is off',
+        tone: 'muted',
+        hint: 'Turn on Phone access in ugly-code on your Mac.',
+      };
     case undefined:
       break;
   }

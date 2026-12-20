@@ -231,7 +231,7 @@ function noticeDeps(): NoticeDeps {
 
 const cronHandlers: WorkerHandlers<typeof cronTasks> = {
   remoteOfflineSweep: async () => {
-    await sweepOffline(
+    const n = await sweepOffline(
       {
         ...sweepDbDeps(() => cronDb),
         notify: (userId, t) =>
@@ -239,6 +239,7 @@ const cronHandlers: WorkerHandlers<typeof cronTasks> = {
       },
       Date.now(),
     );
+    if (n > 0) console.log(`[Cron] remoteOfflineSweep: told ${n} user(s)`);
   },
   dailyCleanup: async () => {
     // Portable sweep of old completed todos (works on D1 AND Neon). Matches the

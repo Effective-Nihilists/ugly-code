@@ -348,6 +348,21 @@ describe('remote relay: heartbeat', () => {
     expect(rows.get(ID)?.lastSeen).toBe(3000);
   });
 
+  it('an off heartbeat is stored and lists the computer as off', async () => {
+    const { h, rows, clock } = await linked();
+    clock.now = 2000;
+    await h.remoteHeartbeat('alice', {
+      computerId: ID,
+      health: HEALTH,
+      away: 'off',
+    });
+    expect(rows.get(ID)?.away).toEqual({ reason: 'off', at: 2000 });
+    expect((await h.remoteComputers('alice')).computers[0]).toMatchObject({
+      status: 'offline',
+      reason: 'off',
+    });
+  });
+
   it('register keeps the stored health and away', async () => {
     const { h, rows } = await linked();
     await h.remoteHeartbeat('alice', {

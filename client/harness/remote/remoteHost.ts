@@ -19,6 +19,7 @@ import {
   NewSessionPayloadSchema,
   PHONE_TEXT_MAX,
   PingPayloadSchema,
+  REGISTER_EVERY_MS,
   ReadFilePayloadSchema,
   ReposPayloadSchema,
   RestoreRecoveryPayloadSchema,
@@ -170,8 +171,6 @@ export const LEASE_MS = 45_000;
 /** Streaming text goes out at most this often (two a second per session keeps a few
  *  streaming sessions well under the relay's per-user event rate limit). */
 export const STREAM_EVERY_MS = 500;
-/** Re-register (updates lastSeen) this often while connected. */
-const REGISTER_EVERY_MS = 30 * 60_000;
 /** A heartbeat with this computer's health goes out this often while connected. */
 export const HEARTBEAT_MS = 60_000;
 
@@ -835,6 +834,9 @@ export function createRemoteHost(o: {
     async goingAway(reason) {
       if (reason !== 'sleep') beatStopped = true;
       awayCount++;
+      // The next periodic beat is a full interval away, so a tick in the seconds
+      // before the Mac sleeps cannot send a plain beat that clears "Asleep".
+      lastBeat = o.now();
       try {
         // No time to run the checks inside Studio's budget: send what is known.
         const health = lastHealth ?? unknownHealth(timeZone());

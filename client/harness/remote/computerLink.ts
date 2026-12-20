@@ -420,6 +420,23 @@ const WhoAmISchema = z.object({
   buildId: z.string().optional(),
 });
 
+/** One last away heartbeat, given at most `budgetMs`. Never throws. */
+export async function awayWithin(
+  h: Pick<RemoteHost, 'goingAway'> | null,
+  reason: AwayReason,
+  budgetMs: number,
+): Promise<void> {
+  if (h === null) return;
+  let budgetTimer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    h.goingAway(reason).catch(() => undefined),
+    new Promise<void>((resolve) => {
+      budgetTimer = setTimeout(resolve, budgetMs);
+    }),
+  ]);
+  clearTimeout(budgetTimer);
+}
+
 export function startComputerLink(o: {
   origin: string | undefined;
   token: string | undefined;
@@ -711,6 +728,9 @@ export function startComputerLink(o: {
         claim = true;
         start();
       } else {
+        // Tell the server first (bounded), so the offline sweep never reports a
+        // computer the user switched off as down.
+        await awayWithin(host, 'off', GOING_AWAY_BUDGET_MS);
         stop('Phone access is off.');
       }
       // Off forgets the boot task (the saved answer stays); Studio's login item
@@ -720,17 +740,6 @@ export function startComputerLink(o: {
     },
     status,
     machineChecks: () => healthCache.refresh(),
-    async goingAway(reason) {
-      const h = host;
-      if (h === null) return;
-      let budgetTimer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([
-        h.goingAway(reason),
-        new Promise<void>((resolve) => {
-          budgetTimer = setTimeout(resolve, GOING_AWAY_BUDGET_MS);
-        }),
-      ]);
-      clearTimeout(budgetTimer);
-    },
+    goingAway: (reason) => awayWithin(host, reason, GOING_AWAY_BUDGET_MS),
   };
 }
