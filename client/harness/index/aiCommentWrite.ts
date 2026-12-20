@@ -171,6 +171,7 @@ export async function aiInsert(
   const err = await commit(fs, l, t.text);
   if (err) return err;
   inserted.note(r.path, body, Date.now());
+  inserted.note(l.real, body, Date.now());
   return { ok: true, line: r.beforeLine };
 }
 
@@ -190,6 +191,7 @@ export async function aiEdit(
   const err = await commit(fs, l, t.text);
   if (err) return err;
   inserted.note(r.path, r.text, Date.now());
+  inserted.note(l.real, r.text, Date.now());
   return { ok: true, line: r.line };
 }
 

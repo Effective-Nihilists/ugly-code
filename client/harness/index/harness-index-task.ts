@@ -10,6 +10,7 @@ import {
   mkdir,
   readFile,
   readdir,
+  realpath,
   rename,
   rm,
   writeFile,
@@ -251,10 +252,13 @@ defineTask({
       if (!r.success) return { ok: false, error: 'Invalid aiRemove request' };
       return aiRemove(writeFs, r.data).catch(writeErr);
     },
-    aiNote: (p: unknown) => {
+    aiNote: async (p: unknown) => {
       const r = AiNoteRequestSchema.safeParse(p);
       if (!r.success) return { ok: false, error: 'Invalid aiNote request' };
       insertedRecord.note(r.data.path, r.data.body, Date.now());
+      // The scan reports real paths: note under the resolved one too.
+      const real = await realpath(r.data.path).catch(() => null);
+      if (real !== null) insertedRecord.note(real, r.data.body, Date.now());
       return { ok: true };
     },
     aiScan: async (p: unknown) => {

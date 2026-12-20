@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -261,6 +262,119 @@ describe('scanAiComments', () => {
     const s = await scanAiComments(req(d), rec(), { timeoutMs: 1 });
     expect(s.timedOut).toBe(true);
     expect(AiScanSchema.safeParse(s).success).toBe(true);
+  });
+
+  it('a unicode file name the agent created in a turn is byAgent', async () => {
+    const d = mkRepo();
+    put(d, 'a.ts', 'x\n');
+    commit(d, ME, 'Me');
+    await takeTurnSnapshot(d, 's1', 1);
+    put(d, 'café.ts', '// @ai from the agent\n');
+    await takeTurnEndSnapshot(d, 's1', 1);
+    const s = await scanAiComments(req(d), rec());
+    expect(s.comments).toHaveLength(1);
+    expect(s.comments[0]).toMatchObject({
+      relPath: 'café.ts',
+      byAgent: true,
+      inSessionChange: true,
+    });
+    expect(s.comments[0] && defaultTicked(s.comments[0])).toBe(false);
+  });
+
+  it('a tracked unicode file with a new comment is uncommitted, not "Not Committed Yet"', async () => {
+    const d = mkRepo();
+    put(d, 'café.ts', 'x\n');
+    commit(d, ME, 'Me');
+    put(d, 'café.ts', 'x\n// @ai new\n');
+    const s = await scanAiComments(req(d), rec());
+    expect(s.comments[0]?.origin).toEqual({ kind: 'uncommitted' });
+  });
+
+  it('a git name that needs quoting (a double quote) still maps', async () => {
+    const d = mkRepo();
+    put(d, 'a.ts', 'x\n');
+    commit(d, ME, 'Me');
+    await takeTurnSnapshot(d, 's1', 1);
+    put(d, 'q"uote.ts', '// @ai quoted\n');
+    await takeTurnEndSnapshot(d, 's1', 1);
+    const s = await scanAiComments(req(d), rec());
+    expect(s.comments[0]).toMatchObject({ byAgent: true });
+  });
+
+  it('a failing turn diff marks the files byAgent and reports an error', async () => {
+    const d = mkRepo();
+    const p = put(d, 'a.ts', '// @ai mine\n');
+    commit(d, ME, 'Me');
+    const blob = sh(d, 'hash-object', '-w', p).trim();
+    sh(d, 'update-ref', 'refs/ugly-code/s1/turn-1', blob);
+    const s = await scanAiComments(req(d), rec());
+    expect(s.errors.length).toBeGreaterThan(0);
+    expect(s.comments[0]).toMatchObject({ byAgent: true });
+    expect(s.comments[0] && defaultTicked(s.comments[0])).toBe(false);
+  });
+
+  it('works in a SHA-256 repo', async () => {
+    const d = tmp();
+    try {
+      sh(d, 'init', '-q', '--object-format=sha256');
+    } catch {
+      return; // this git has no sha256 support
+    }
+    sh(d, 'config', 'user.email', ME);
+    put(d, 'a.ts', '// @ai hash\n');
+    commit(d, 'sam@example.com', 'Sam');
+    const s = await scanAiComments(req(d), rec());
+    expect(s.comments[0]?.origin).toMatchObject({
+      kind: 'committed',
+      author: 'Sam',
+    });
+  });
+
+  it('a symlinked cwd: agentPaths and the inserted record match the real paths, once', async () => {
+    const real = tmp();
+    sh(real, 'init', '-q');
+    sh(real, 'config', 'user.email', ME);
+    put(real, 'a.ts', '// @ai plain\n');
+    commit(real, ME, 'Me');
+    const holder = tmp();
+    const link = join(holder, 'link');
+    symlinkSync(real, link);
+    const b = put(link, 'b.ts', '// @ai agent file\n');
+    const t = put(link, 'c.ts', '// @ai from tray\n');
+    const r = rec();
+    r.note(t, 'from tray', 1);
+    const s = await scanAiComments(req(link, [b]), r);
+    expect(s.comments).toHaveLength(3);
+    expect(s.comments.find((c) => c.relPath === 'b.ts')?.byAgent).toBe(true);
+    expect(s.comments.find((c) => c.relPath === 'a.ts')?.byAgent).toBe(false);
+    expect(s.comments.find((c) => c.relPath === 'c.ts')?.insertedHere).toBe(
+      true,
+    );
+  });
+
+  it('on timeout, found comments are kept with origins that never start ticked', async () => {
+    const d = mkRepo();
+    put(d, 'a.ts', '// @ai hi\n');
+    commit(d, ME, 'Me');
+    let t = 0;
+    // expires right after the files are read
+    const now = () => (t++ < 4 ? 0 : 1_000_000);
+    const s = await scanAiComments(req(d), rec(), { now, timeoutMs: 10 });
+    expect(s.timedOut).toBe(true);
+    for (const c of s.comments) expect(defaultTicked(c)).toBe(false);
+  });
+
+  it('truncated only when a 501st match exists', async () => {
+    const d = mkRepo();
+    put(
+      d,
+      'f.ts',
+      Array.from({ length: MAX_MATCHES }, (_, k) => `// @ai c${k}\n`).join(''),
+    );
+    commit(d, ME, 'Me');
+    const s = await scanAiComments(req(d), rec());
+    expect(s.comments).toHaveLength(MAX_MATCHES);
+    expect(s.truncated).toBe(false);
   });
 
   it('multi-repo folder scans each repo and keys by absolute path', async () => {

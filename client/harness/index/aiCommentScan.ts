@@ -12,7 +12,7 @@
 // session. That maps an old hunk onto the comment's current line without line math.
 // A file new in the working tree (untracked, so absent from `git diff <ref>`) and
 // missing from the turn-n tree counts as wholly added.
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { findAiComments } from '../../../shared/harness/aiComments';
 import type {
@@ -21,7 +21,7 @@ import type {
   AiScan,
   AiScanRequest,
 } from '../../../shared/harness/aiCommentSchemas';
-import { git } from '../../studio/agent/finish/gitExec';
+import { git as rawGit } from '../../studio/agent/finish/gitExec';
 import { listTurnSnapshots, turnEndRef, turnRef } from '../git/turnSnapshots';
 import { discoverSessionRepos } from '../git/sessionRepos';
 import type { AiInsertedRecord } from './aiInserted';
@@ -46,7 +46,53 @@ const EXCLUDED =
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const BATCH = 100;
 
+/** Every git call runs with quotePath off, so non-ASCII names print as themselves. */
+const git = (cwd: string, args: string[]) =>
+  rawGit(cwd, ['-c', 'core.quotePath=false', ...args]);
+
+const UNKNOWN: AiOrigin = {
+  kind: 'committed',
+  author: 'unknown',
+  at: 0,
+  mine: false,
+};
+
+/** Decode a C-quoted git path (`"caf\303\251"`); git always quotes `"`, `\` and control characters. */
+function unquoteC(q: string): string {
+  const bytes: number[] = [];
+  const body = q.slice(1, -1);
+  const simple: Record<string, number> = {
+    'n': 10,
+    't': 9,
+    'r': 13,
+    'a': 7,
+    'b': 8,
+    'f': 12,
+    'v': 11,
+    '"': 34,
+    '\\': 92,
+  };
+  for (let i = 0; i < body.length; i++) {
+    const ch = body.charAt(i);
+    if (ch !== '\\') {
+      bytes.push(...Buffer.from(ch, 'utf8'));
+      continue;
+    }
+    const oct = /^[0-7]{3}/.exec(body.slice(i + 1));
+    if (oct) {
+      bytes.push(parseInt(oct[0], 8));
+      i += 3;
+    } else {
+      bytes.push(simple[body.charAt(i + 1)] ?? body.charCodeAt(i + 1));
+      i += 1;
+    }
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
+
 interface Ctx {
+  agentSet: Set<string>;
+  realCwd: string;
   r: AiScanRequest;
   inserted: AiInsertedRecord;
   now: () => number;
@@ -112,7 +158,10 @@ function parseDiff(
   let newNo = 0;
   for (const l of out.split('\n')) {
     if (l.startsWith('+++ ')) {
-      const p = l.slice(4).replace(/\t.*$/, '');
+      let p = l.slice(4);
+      p = p.startsWith('"')
+        ? unquoteC(p.replace(/\t.*$/, ''))
+        : p.replace(/\t.*$/, '');
       if (p.startsWith('b/')) {
         cur = { ranges: [], added: new Set() };
         files.set(p.slice(2), cur);
@@ -158,11 +207,7 @@ async function scanRepo(c: Ctx, root: string): Promise<void> {
   const found: RawComment[] = [];
   const linesOf = new Map<string, string[]>();
   for (const rel of rels) {
-    if (expired(c)) return;
-    if (c.out.length + found.length >= MAX_MATCHES) {
-      c.state.truncated = true;
-      break;
-    }
+    if (expired(c)) break;
     const f = await readComments(join(root, rel), rel);
     if (f === null || f.comments.length === 0) continue;
     linesOf.set(rel, f.lines);
@@ -173,11 +218,55 @@ async function scanRepo(c: Ctx, root: string): Promise<void> {
       }
       found.push(m);
     }
+    if (c.state.truncated) break;
   }
   if (found.length === 0) return;
   const files = [...new Set(found.map((m) => m.rel))];
-  if (expired(c)) return;
+  const done = expired(c)
+    ? null
+    : await resolveOrigins(c, root, found, linesOf, files);
+  // Out of time: keep the comments, but with origins that never start ticked.
+  c.out.push(
+    ...(done ?? found.map((m) => build(c, root, m, UNKNOWN, true, true))),
+  );
+}
 
+function build(
+  c: Ctx,
+  root: string,
+  m: RawComment,
+  origin: AiOrigin,
+  byAgent: boolean,
+  inSessionChange: boolean,
+): AiComment {
+  const sessionForm =
+    m.abs === c.realCwd || m.abs.startsWith(c.realCwd + sep)
+      ? join(c.r.cwd, relative(c.realCwd, m.abs))
+      : m.abs;
+  return {
+    absPath: m.abs,
+    repo: root,
+    relPath: m.rel,
+    line: m.line,
+    endLine: m.endLine,
+    opener: m.opener,
+    body: m.body,
+    rawLines: m.rawLines,
+    origin,
+    byAgent,
+    insertedHere:
+      c.inserted.has(m.abs, m.body) || c.inserted.has(sessionForm, m.body),
+    inSessionChange,
+  };
+}
+
+async function resolveOrigins(
+  c: Ctx,
+  root: string,
+  found: RawComment[],
+  linesOf: Map<string, string[]>,
+  files: string[],
+): Promise<AiComment[] | null> {
   const email = (await git(root, ['config', 'user.email'])).stdout
     .trim()
     .toLowerCase();
@@ -188,9 +277,10 @@ async function scanRepo(c: Ctx, root: string): Promise<void> {
   // Uncommitted: added ranges against HEAD, plus untracked files, or everything on an unborn HEAD.
   const ranges = new Map<string, [number, number][]>();
   const tracked = new Set<string>();
+  const headFailed = new Set<string>();
   if (hasHead) {
     for (const b of chunks(files, BATCH)) {
-      if (expired(c)) return;
+      if (expired(c)) return null;
       const d = await git(root, [
         'diff',
         '-U0',
@@ -199,8 +289,13 @@ async function scanRepo(c: Ctx, root: string): Promise<void> {
         '--',
         ...b.map(lit),
       ]);
-      for (const [f, v] of parseDiff(d.stdout)) ranges.set(f, v.ranges);
       const t = await git(root, ['ls-files', '-z', '--', ...b.map(lit)]);
+      if (d.code !== 0 || t.code !== 0) {
+        c.errors.push(`${root}: git diff/ls-files against HEAD failed`);
+        for (const f of b) headFailed.add(f);
+        continue;
+      }
+      for (const [f, v] of parseDiff(d.stdout)) ranges.set(f, v.ranges);
       for (const f of t.stdout.split('\0')) if (f !== '') tracked.add(f);
     }
   }
@@ -210,8 +305,9 @@ async function scanRepo(c: Ctx, root: string): Promise<void> {
   const hasSnapshots = turns.length > 0;
   const turnAdded = new Map<string, Set<string>>();
   const turnFiles = new Set<string>();
+  const turnFailed = new Set<string>();
   for (const n of turns) {
-    if (expired(c)) return;
+    if (expired(c)) return null;
     const endExists =
       (
         await git(root, [
@@ -224,7 +320,7 @@ async function scanRepo(c: Ctx, root: string): Promise<void> {
     const start = turnRef(c.r.sessionId, n);
     const end = endExists ? [turnEndRef(c.r.sessionId, n)] : [];
     for (const b of chunks(files, BATCH)) {
-      if (expired(c)) return;
+      if (expired(c)) return null;
       const d = await git(root, [
         'diff',
         '-U0',
@@ -234,6 +330,11 @@ async function scanRepo(c: Ctx, root: string): Promise<void> {
         '--',
         ...b.map(lit),
       ]);
+      if (d.code !== 0) {
+        c.errors.push(`${root}: git diff for turn ${n} failed`);
+        for (const f of b) turnFailed.add(f);
+        continue;
+      }
       const parsed = parseDiff(d.stdout);
       for (const [f, v] of parsed) {
         turnFiles.add(f);
@@ -252,6 +353,11 @@ async function scanRepo(c: Ctx, root: string): Promise<void> {
           '--',
           ...b.map(lit),
         ]);
+        if (inTree.code !== 0) {
+          c.errors.push(`${root}: git ls-tree for turn ${n} failed`);
+          for (const f of b) turnFailed.add(f);
+          continue;
+        }
         const had = new Set(inTree.stdout.split('\0'));
         for (const f of b) {
           if (had.has(f) || parsed.has(f)) continue;
@@ -267,10 +373,11 @@ async function scanRepo(c: Ctx, root: string): Promise<void> {
   // One blame per file, with every committed comment line as its own -L range.
   const blamed = new Map<
     string,
-    { author: string; mail: string; at: number }
+    { author: string; mail: string; at: number } | 'uncommitted'
   >();
   const need = new Map<string, number[]>();
   for (const m of found) {
+    if (headFailed.has(m.rel)) continue;
     const uncommitted =
       !hasHead ||
       !tracked.has(m.rel) ||
@@ -279,13 +386,13 @@ async function scanRepo(c: Ctx, root: string): Promise<void> {
     need.set(m.rel, [...(need.get(m.rel) ?? []), m.line]);
   }
   for (const [rel, lines] of need) {
-    if (expired(c)) return;
+    if (expired(c)) return null;
     const args = ['blame', '--porcelain'];
     for (const n of lines) args.push('-L', `${n},${n}`);
     const b = await git(root, [...args, '--', rel]);
     if (b.code !== 0) {
       c.errors.push(`${join(root, rel)}: git blame failed`);
-      continue;
+      continue; // no entry: the comment gets the unknown, never-ticked origin
     }
     const info = new Map<
       string,
@@ -294,7 +401,7 @@ async function scanRepo(c: Ctx, root: string): Promise<void> {
     let sha = '';
     let finalNo = 0;
     for (const l of b.stdout.split('\n')) {
-      const h = /^([0-9a-f]{40}) \d+ (\d+)/.exec(l);
+      const h = /^([0-9a-f]{40,64}) \d+ (\d+)/.exec(l);
       const g1 = h?.at(1);
       const g2 = h?.at(2);
       if (g1 !== undefined && g2 !== undefined) {
@@ -315,82 +422,60 @@ async function scanRepo(c: Ctx, root: string): Promise<void> {
         cur.author !== undefined &&
         cur.at !== undefined
       )
-        blamed.set(`${rel}\0${finalNo}`, {
-          author: cur.author,
-          mail: cur.mail ?? '',
-          at: cur.at,
-        });
+        blamed.set(
+          `${rel}\0${finalNo}`,
+          /^0+$/.test(sha)
+            ? 'uncommitted'
+            : { author: cur.author, mail: cur.mail ?? '', at: cur.at },
+        );
     }
   }
 
   const done: AiComment[] = [];
   for (const m of found) {
-    if (expired(c)) return;
-    const abs = m.abs;
+    if (expired(c)) return null;
     const bl = blamed.get(`${m.rel}\0${m.line}`);
-    const origin: AiOrigin =
-      bl === undefined
-        ? { kind: 'uncommitted' }
-        : {
-            kind: 'committed',
-            author: bl.author,
-            at: bl.at,
-            mine: email !== '' && bl.mail === email,
-          };
+    const unc =
+      !headFailed.has(m.rel) &&
+      (bl === 'uncommitted' ||
+        !hasHead ||
+        !tracked.has(m.rel) ||
+        (ranges.get(m.rel) ?? []).some(([a, z]) => m.line >= a && m.line <= z));
+    let origin: AiOrigin;
+    if (unc) origin = { kind: 'uncommitted' };
+    else if (bl === undefined || bl === 'uncommitted') origin = UNKNOWN;
+    else
+      origin = {
+        kind: 'committed',
+        author: bl.author,
+        at: bl.at,
+        mine: email !== '' && bl.mail === email,
+      };
     const first = (m.rawLines[0] ?? '').trim();
+    const failed = turnFailed.has(m.rel);
     const byAgent = hasSnapshots
-      ? turnAdded.get(m.rel)?.has(first) === true
-      : c.r.agentPaths.includes(abs);
+      ? failed || turnAdded.get(m.rel)?.has(first) === true
+      : c.agentSet.has(m.abs);
     const inSessionChange = hasSnapshots
-      ? turnFiles.has(m.rel)
-      : c.r.agentPaths.includes(abs);
-    done.push({
-      absPath: abs,
-      repo: root,
-      relPath: m.rel,
-      line: m.line,
-      endLine: m.endLine,
-      opener: m.opener,
-      body: m.body,
-      rawLines: m.rawLines,
-      origin,
-      byAgent,
-      insertedHere: c.inserted.has(abs, m.body),
-      inSessionChange,
-    });
+      ? failed || turnFiles.has(m.rel)
+      : c.agentSet.has(m.abs);
+    done.push(build(c, root, m, origin, byAgent, inSessionChange));
   }
-  c.out.push(...done);
+  return done;
 }
 
 /** Files outside any repo (a non-git folder): only the session's own files are read. */
-async function scanLoose(c: Ctx, cwd: string, files: string[]): Promise<void> {
+async function scanLoose(c: Ctx, files: string[]): Promise<void> {
   for (const abs of files) {
     if (expired(c)) return;
-    if (c.out.length >= MAX_MATCHES) {
-      c.state.truncated = true;
-      return;
-    }
-    const f = await readComments(abs, relative(cwd, abs));
+    const f = await readComments(abs, relative(c.realCwd, abs));
     if (f === null) continue;
     for (const m of f.comments) {
       if (c.out.length >= MAX_MATCHES) {
         c.state.truncated = true;
         return;
       }
-      c.out.push({
-        absPath: abs,
-        repo: cwd,
-        relPath: m.rel,
-        line: m.line,
-        endLine: m.endLine,
-        opener: m.opener,
-        body: m.body,
-        rawLines: m.rawLines,
-        origin: { kind: 'uncommitted' },
-        byAgent: true,
-        insertedHere: c.inserted.has(abs, m.body),
-        inSessionChange: true,
-      });
+      c.out.push(build(c, c.realCwd, m, { kind: 'uncommitted' }, true, true));
     }
   }
 }
@@ -401,7 +486,13 @@ export async function scanAiComments(
   o: { now?: () => number; timeoutMs?: number } = {},
 ): Promise<AiScan> {
   const now = o.now ?? Date.now;
+  // Git reports real paths; the session may hold symlinked ones. Compare on both forms.
+  const real = (p: string): Promise<string> => realpath(p).catch(() => p);
+  const realCwd = await real(r.cwd);
+  const realAgent = await Promise.all(r.agentPaths.map(real));
   const c: Ctx = {
+    agentSet: new Set([...r.agentPaths, ...realAgent]),
+    realCwd,
     r,
     inserted,
     now,
@@ -428,12 +519,12 @@ export async function scanAiComments(
         if (expired(c)) break;
         await scanRepo(c, root);
       }
-      const loose = r.agentPaths.filter(
+      const loose = [...new Set(realAgent)].filter(
         (p) =>
           isAbsolute(p) &&
           !roots.some((root) => p === root || p.startsWith(root + sep)),
       );
-      await scanLoose(c, r.cwd, loose);
+      await scanLoose(c, loose);
     }
   } catch (e) {
     c.errors.push(e instanceof Error ? e.message : String(e));
