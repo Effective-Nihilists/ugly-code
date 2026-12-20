@@ -37,6 +37,7 @@ import {
   takeTurnSnapshot,
   undoPreview,
 } from '../git/turnSnapshots';
+import { takeEnvSecret } from './envSecret';
 import { ERROR_EXIT_MS, SessionProxy, type ProxyDeps } from './SessionProxy';
 
 const g = globalThis as typeof globalThis & { UglyNative?: unknown };
@@ -51,6 +52,11 @@ if (!parsed.success) {
   );
 }
 const params = parsed.data;
+
+// The user's code.ugly.bot session token (Studio sets it for a task started with an
+// allowed origin). Taken out of process.env before Claude starts, so no process the
+// session runs inherits it; reference uploads keep it in memory only.
+const appToken = takeEnvSecret(process.env, 'UGLY_AUTH_TOKEN');
 
 const deps: ProxyDeps = {
   startQuery: (prompt, options) => query({ prompt, options }),
@@ -106,15 +112,16 @@ async function wireAssetTools(): Promise<void> {
     newId: () => randomUUID(),
   });
   const fs = nodeAssetFs();
-  // A task started with an allowed origin gets the user's session token from Studio
-  // (UGLY_AUTH_TOKEN); reference uploads use both. Without them references are refused.
-  const token = process.env.UGLY_AUTH_TOKEN;
+  // Reference uploads need an allowed origin and the session token; without them references are refused.
   const app: AppLink | undefined =
     params.origin !== undefined &&
     relayOriginAllowed(params.origin) &&
-    token !== undefined &&
-    token !== ''
-      ? { origin: params.origin, token, fetch: (i, init) => fetch(i, init) }
+    appToken !== undefined
+      ? {
+          origin: params.origin,
+          token: appToken,
+          fetch: (i, init) => fetch(i, init),
+        }
       : undefined;
   const { server, allowedTools } = createAssetServer({
     cwd: params.cwd,

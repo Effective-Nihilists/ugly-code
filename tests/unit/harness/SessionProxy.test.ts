@@ -1501,6 +1501,8 @@ describe('SessionProxy choices', () => {
       sessionId: 'other',
       model: 'haiku',
       permissionMode: 'bypassPermissions',
+      // An env would replace the scrubbed process.env the CLI inherits.
+      env: { UGLY_AUTH_TOKEN: 'fake-token' },
     };
     h.deps.queryOptions = () => extra;
     await h.proxy.start();
@@ -1510,6 +1512,7 @@ describe('SessionProxy choices', () => {
     expect(o.resume).toBeUndefined();
     expect(o.model).toBeUndefined();
     expect(o.permissionMode).toBeUndefined();
+    expect(o.env).toBeUndefined();
     expect(o.canUseTool).not.toBe(rogue);
     expect(o.mcpServers).toEqual({});
   });
