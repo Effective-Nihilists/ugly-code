@@ -21,10 +21,12 @@ import {
   createWorkersApp,
   getAppContext,
   pushToUserSockets,
+  sendEmailToUser,
 } from 'ugly-app/server/adapter/workers';
 import { pages } from '../shared/pages';
 import { makeRemoteRelayHandlers } from './remoteRelay';
 import { computerDbDeps } from './remoteRelayDb';
+import { makeRemoteNotice } from './remoteNotice';
 import type { RequestHandlers } from 'ugly-app';
 import type { TypedDB } from 'ugly-app/server';
 import type { WorkerHandlers } from 'ugly-app/shared';
@@ -181,6 +183,19 @@ const requestHandlers: Partial<RequestHandlers<typeof requests>> = {
         return false;
       }
     },
+    // Phone access notices open the Phone access page; email when no push went out.
+    notify: makeRemoteNotice({
+      push: (userId, t) =>
+        app.pushSend({
+          targetUserId: userId,
+          title: t.title,
+          body: t.body,
+          page: 'remote' as const,
+          query: {},
+          requireAuth: true,
+        }),
+      email: (userId, mail) => sendEmailToUser(userId, mail),
+    }),
     forbidden: (m) => new Error(m),
     now: () => Date.now(),
   }),

@@ -267,6 +267,52 @@ export const RemoteComputerSchema = z.object({
 });
 export type RemoteComputer = z.infer<typeof RemoteComputerSchema>;
 
+// ---- health and heartbeat ----
+// Status only: each check is a state, never the value it read (no user name, no
+// Claude account email or org).
+
+export const CheckStateSchema = z.enum(['ok', 'off', 'unknown', 'unsupported']);
+export const MachineChecksSchema = z.object({
+  loginItem: CheckStateSchema,
+  background: CheckStateSchema,
+  noSleep: CheckStateSchema,
+  autoRestart: CheckStateSchema,
+  wakeOnNetwork: CheckStateSchema,
+  autoLogin: CheckStateSchema,
+  fileVault: z.enum(['on', 'off', 'unknown', 'unsupported']),
+});
+export const ClaudeSignInSchema = z.enum([
+  'signed_in',
+  'signed_out',
+  'missing',
+  'unknown',
+]);
+export const ComputerHealthSchema = z.object({
+  checks: MachineChecksSchema,
+  claude: ClaudeSignInSchema,
+  tz: z.string().max(64),
+  studio: z.string().max(40).optional(),
+});
+/** Why the computer link is leaving (the same values as ugly-app's HostGoingAwayReason). */
+export const AwayReasonSchema = z.enum([
+  'quit',
+  'update',
+  'shutdown',
+  'sleep',
+  'signed-out',
+]);
+export const RemoteHeartbeatInputSchema = z.object({
+  computerId: ComputerIdSchema,
+  health: ComputerHealthSchema,
+  away: AwayReasonSchema.optional(),
+});
+export type CheckState = z.infer<typeof CheckStateSchema>;
+export type MachineChecks = z.infer<typeof MachineChecksSchema>;
+export type ClaudeSignIn = z.infer<typeof ClaudeSignInSchema>;
+export type ComputerHealth = z.infer<typeof ComputerHealthSchema>;
+export type AwayReason = z.infer<typeof AwayReasonSchema>;
+export type RemoteHeartbeatInput = z.infer<typeof RemoteHeartbeatInputSchema>;
+
 // ---- helpers ----
 
 /** Readable, stable computer id: hostname slug plus 8 random base32 characters. */

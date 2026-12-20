@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createRemoteHost,
+  HEARTBEAT_MS,
   LEASE_MS,
   type HostTasks,
   type HostWorkspace,
@@ -10,11 +11,27 @@ import { aiCommentsMessage } from '../../../shared/harness/aiCommentsMessage';
 import {
   jsonBytes,
   MAX_FRAME_BYTES,
+  type ComputerHealth,
   type RelayFrame,
 } from '../../../shared/harness/remote';
 import type { ProxyEvent, ProxySnapshot } from '../../../shared/harness/types';
 
 const ME = 'mbp-abcd1234';
+
+const HEALTH: ComputerHealth = {
+  checks: {
+    loginItem: 'ok',
+    background: 'ok',
+    noSleep: 'ok',
+    autoRestart: 'ok',
+    wakeOnNetwork: 'ok',
+    autoLogin: 'off',
+    fileVault: 'off',
+  },
+  claude: 'signed_in',
+  tz: 'Europe/London',
+  studio: '0.1.233',
+};
 
 function snap(over: Partial<ProxySnapshot> = {}): ProxySnapshot {
   return {
@@ -51,6 +68,7 @@ function setup(
     workspace?: Partial<HostWorkspace>;
     /** Real paths for containment checks (identity when absent). */
     links?: Record<string, string>;
+    health?: () => Promise<ComputerHealth>;
   } = {},
 ) {
   let clock = 1_000_000;
@@ -163,6 +181,7 @@ function setup(
             },
           ]) as never,
     run: 'run-0001',
+    health: opts.health ?? (async () => HEALTH),
     now: () => clock,
     log: () => undefined,
   });
@@ -185,6 +204,7 @@ function setup(
     posts.filter((p) => p.name === 'remoteEvent').map((p) => p.input);
   return {
     host,
+    link,
     tasks,
     workspace,
     calls,
@@ -1378,5 +1398,96 @@ describe('remoteRows', () => {
         pending: 0,
       },
     ]);
+  });
+});
+
+describe('remote host: heartbeat and going away', () => {
+  const beats = (h: ReturnType<typeof setup>) =>
+    h.posts.filter((p) => p.name === 'remoteHeartbeat').map((p) => p.input);
+
+  it('sends a heartbeat with health after registering on open, then every 60 s', async () => {
+    const h = setup();
+    h.openCbs.forEach((cb) => cb());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.posts.map((p) => p.name).slice(0, 2)).toEqual([
+      'remoteRegisterComputer',
+      'remoteHeartbeat',
+    ]);
+    expect(beats(h)).toEqual([{ computerId: ME, health: HEALTH }]);
+    // Ticks inside the minute send nothing more.
+    h.advance(HEARTBEAT_MS - 1000);
+    await h.host.tick();
+    expect(beats(h)).toHaveLength(1);
+    h.advance(1000);
+    await h.host.tick();
+    expect(beats(h)).toHaveLength(2);
+    h.advance(HEARTBEAT_MS);
+    await h.host.tick();
+    expect(beats(h)).toHaveLength(3);
+  });
+
+  it('a host created after the link opened beats on its first tick', async () => {
+    const h = setup();
+    await h.host.register();
+    await h.host.tick();
+    expect(beats(h)).toEqual([{ computerId: ME, health: HEALTH }]);
+  });
+
+  it('a failing health check skips the beat and never throws', async () => {
+    const h = setup({ health: () => Promise.reject(new Error('no spawn')) });
+    await h.host.register();
+    await expect(h.host.tick()).resolves.toBeUndefined();
+    expect(beats(h)).toEqual([]);
+  });
+
+  for (const reason of ['quit', 'update', 'shutdown', 'signed-out'] as const)
+    it(`goingAway sends one away heartbeat and stops the heartbeat (${reason})`, async () => {
+      const h = setup();
+      await h.host.register();
+      await h.host.tick();
+      await h.host.goingAway(reason);
+      expect(beats(h)).toEqual([
+        { computerId: ME, health: HEALTH },
+        { computerId: ME, health: HEALTH, away: reason },
+      ]);
+      h.advance(HEARTBEAT_MS * 3);
+      await h.host.tick();
+      h.openCbs.forEach((cb) => cb());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(beats(h)).toHaveLength(2);
+    });
+
+  it('sleep sends the away heartbeat but keeps the timer; the next beat has no away', async () => {
+    const h = setup();
+    await h.host.register();
+    await h.host.tick();
+    await h.host.goingAway('sleep');
+    expect(beats(h)[1]).toEqual({
+      computerId: ME,
+      health: HEALTH,
+      away: 'sleep',
+    });
+    h.advance(HEARTBEAT_MS);
+    await h.host.tick();
+    expect(beats(h)).toHaveLength(3);
+    expect(beats(h)[2]).toEqual({ computerId: ME, health: HEALTH });
+  });
+
+  it('goingAway uses the last health it sent, without running the checks again', async () => {
+    const health = vi.fn(async () => HEALTH);
+    const h = setup({ health });
+    await h.host.register();
+    await h.host.tick();
+    expect(health).toHaveBeenCalledTimes(1);
+    await h.host.goingAway('quit');
+    expect(health).toHaveBeenCalledTimes(1);
+  });
+
+  it('goingAway never throws when the post fails', async () => {
+    const h = setup();
+    await h.host.register();
+    await h.host.tick();
+    vi.mocked(h.link.post).mockRejectedValueOnce(new Error('offline'));
+    await expect(h.host.goingAway('quit')).resolves.toBeUndefined();
   });
 });

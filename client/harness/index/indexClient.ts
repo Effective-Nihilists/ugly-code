@@ -14,7 +14,11 @@ import {
   type AiRemoveRequest,
   type AiScanRequest,
 } from '../../../shared/harness/aiCommentSchemas';
-import { PROD_ORIGIN } from '../../../shared/harness/remote';
+import {
+  ComputerHealthSchema,
+  PROD_ORIGIN,
+  type ComputerHealth,
+} from '../../../shared/harness/remote';
 import {
   ChangedSinceReplySchema,
   ChangesCommitsReplySchema,
@@ -344,6 +348,15 @@ export async function setPhoneAccess(
       ...(alwaysOn !== undefined ? { alwaysOn } : {}),
     }),
     'phone access',
+  );
+}
+
+/** Run this computer's read-only health checks now (the desktop checklist). */
+export async function machineChecks(): Promise<ComputerHealth> {
+  return parseReply(
+    ComputerHealthSchema,
+    await callFresh('machineChecks'),
+    'machine checks',
   );
 }
 

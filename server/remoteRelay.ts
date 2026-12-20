@@ -10,10 +10,13 @@ import {
   MAX_FRAME_BYTES,
   RELAY_TAG,
   jsonBytes,
+  type AwayReason,
+  type ComputerHealth,
   type RelayFrame,
   type RemoteCallInput,
   type RemoteComputer,
   type RemoteEventInput,
+  type RemoteHeartbeatInput,
   type RemoteReplyInput,
 } from '../shared/harness/remote';
 
@@ -22,6 +25,17 @@ export interface ComputerRow {
   userId: string;
   name: string;
   lastSeen: number;
+  /** The last heartbeat's checks (states only). */
+  health?: ComputerHealth;
+  /** The computer said why it left; cleared by its next plain heartbeat. */
+  away?: { reason: AwayReason; at: number };
+  /** When the user was told it went offline; the next plain heartbeat says it is back. */
+  offlineNotifiedAt?: number;
+}
+
+export interface NoticeText {
+  title: string;
+  body: string;
 }
 
 export interface PushText {
@@ -46,6 +60,8 @@ export interface RelayDeps {
   deliver(userId: string, frame: RelayFrame): Promise<number | null>;
   /** Out-of-band push to this user's devices. */
   push(userId: string, text: PushText): Promise<boolean>;
+  /** A notice about phone access itself (push, else email). Resolves to whether it went out. */
+  notify(userId: string, text: NoticeText): Promise<boolean>;
   /** The error a refused caller gets (its message reaches the client). */
   forbidden(message: string): Error;
   now(): number;
@@ -106,7 +122,9 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
         ))
           await d.deleteComputer(old._id);
       }
+      // Keep the stored health, away and offline notice: only a heartbeat changes them.
       await d.putComputer({
+        ...(row ?? {}),
         _id: input.computerId,
         userId,
         name: input.name,
@@ -145,6 +163,34 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
           }))
           .sort((a, b) => b.lastSeen - a.lastSeen),
       };
+    },
+
+    async remoteHeartbeat(
+      userId: string,
+      input: RemoteHeartbeatInput,
+    ): Promise<{ ok: boolean }> {
+      const row = await owned(userId, input.computerId);
+      const now = d.now();
+      const back =
+        input.away === undefined && row.offlineNotifiedAt !== undefined;
+      const { away: _away, offlineNotifiedAt, ...rest } = row;
+      await d.putComputer({
+        ...rest,
+        lastSeen: now,
+        health: input.health,
+        ...(input.away !== undefined
+          ? { away: { reason: input.away, at: now } }
+          : {}),
+        ...(offlineNotifiedAt !== undefined && !back
+          ? { offlineNotifiedAt }
+          : {}),
+      });
+      if (back)
+        await d.notify(userId, {
+          title: 'Phone access is back',
+          body: `${row.name} is back online.`,
+        });
+      return { ok: true };
     },
 
     async remoteCall(

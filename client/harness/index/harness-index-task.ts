@@ -1,9 +1,15 @@
 // Singleton Studio task `harness-index`: lists every local Claude session with its
 // disk size, from local files only; never reads transcript contents. Every payload
 // is safeParsed.
-import { defineTask, createNodeUglyNative, taskContext } from 'ugly-app/native';
+import {
+  HOST_GOING_AWAY_METHOD,
+  defineTask,
+  createNodeUglyNative,
+  taskContext,
+} from 'ugly-app/native';
 import { z } from 'zod';
 import { startComputerLink } from '../remote/computerLink';
+import { AwayReasonSchema } from '../../../shared/harness/remote';
 import { deleteSession, listSessions } from '@anthropic-ai/claude-agent-sdk';
 import {
   lstat,
@@ -139,6 +145,7 @@ function writeErr(e: unknown) {
 const RenamePayloadSchema = z.object({
   name: z.string().trim().min(1).max(60),
 });
+const GoingAwayPayloadSchema = z.object({ reason: AwayReasonSchema });
 const PhoneAccessPayloadSchema = z.object({
   enabled: z.boolean(),
   alwaysOn: z.boolean().optional(),
@@ -286,6 +293,18 @@ defineTask({
       return link.rename(r.data.name);
     },
     remoteStatus: () => link.status(),
+    machineChecks: () => link.machineChecks(),
+    // Studio is leaving (1.5 s budget): one last heartbeat with the reason. Never throws.
+    [HOST_GOING_AWAY_METHOD]: async (p: unknown) => {
+      const r = GoingAwayPayloadSchema.safeParse(p);
+      if (!r.success) return { ok: false };
+      try {
+        await link.goingAway(r.data.reason);
+        return { ok: true };
+      } catch {
+        return { ok: false };
+      }
+    },
     setPhoneAccess: async (p: unknown) => {
       const r = PhoneAccessPayloadSchema.safeParse(p);
       if (!r.success)

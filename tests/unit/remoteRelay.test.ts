@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { makeRemoteNotice } from '../../server/remoteNotice';
 import {
   FORBIDDEN_COMPUTER,
   makeRemoteRelayHandlers,
@@ -6,7 +7,7 @@ import {
   type PushText,
 } from '../../server/remoteRelay';
 import { buildId } from '../../shared/Build';
-import type { RelayFrame } from '../../shared/harness/remote';
+import type { ComputerHealth, RelayFrame } from '../../shared/harness/remote';
 
 class Forbidden extends Error {}
 
@@ -15,6 +16,7 @@ function setup() {
   const rows = new Map<string, ComputerRow>();
   const delivered: { userId: string; frame: RelayFrame }[] = [];
   const pushes: { userId: string; text: PushText }[] = [];
+  const notices: { userId: string; title: string; body: string }[] = [];
   const h = makeRemoteRelayHandlers({
     getComputer: (id) => Promise.resolve(rows.get(id) ?? null),
     putComputer: (r) => {
@@ -35,10 +37,14 @@ function setup() {
       pushes.push({ userId, text });
       return Promise.resolve(true);
     },
+    notify: (userId, t) => {
+      notices.push({ userId, ...t });
+      return Promise.resolve(true);
+    },
     forbidden: (m) => new Forbidden(m),
     now: () => clock.now,
   });
-  return { h, rows, delivered, pushes, clock };
+  return { h, rows, delivered, pushes, notices, clock };
 }
 
 const CALL = {
@@ -266,5 +272,167 @@ describe('remote relay', () => {
       name: 'Renamed',
     });
     expect((await h.remoteComputers('alice')).computers).toHaveLength(20);
+  });
+});
+
+const HEALTH: ComputerHealth = {
+  checks: {
+    loginItem: 'ok',
+    background: 'ok',
+    noSleep: 'ok',
+    autoRestart: 'unknown',
+    wakeOnNetwork: 'ok',
+    autoLogin: 'off',
+    fileVault: 'on',
+  },
+  claude: 'signed_in',
+  tz: 'America/New_York',
+};
+
+describe('remote relay: heartbeat', () => {
+  const ID = 'mbp-abcd1234';
+  async function linked() {
+    const s = setup();
+    await s.h.remoteRegisterComputer('alice', {
+      computerId: ID,
+      name: 'Work Mac',
+    });
+    return s;
+  }
+
+  it('refuses another user’s heartbeat and writes nothing', async () => {
+    const { h, rows, clock } = await linked();
+    clock.now = 5000;
+    await expect(
+      h.remoteHeartbeat('bob', { computerId: ID, health: HEALTH }),
+    ).rejects.toBeInstanceOf(Forbidden);
+    await expect(
+      h.remoteHeartbeat('bob', { computerId: 'nope-12345678', health: HEALTH }),
+    ).rejects.toBeInstanceOf(Forbidden);
+    expect(rows.get(ID)?.lastSeen).toBe(1000);
+    expect(rows.get(ID)?.health).toBeUndefined();
+  });
+
+  it('writes lastSeen and health', async () => {
+    const { h, rows, clock } = await linked();
+    clock.now = 61_000;
+    expect(
+      await h.remoteHeartbeat('alice', { computerId: ID, health: HEALTH }),
+    ).toEqual({ ok: true });
+    expect(rows.get(ID)).toMatchObject({
+      userId: 'alice',
+      name: 'Work Mac',
+      lastSeen: 61_000,
+      health: HEALTH,
+    });
+    expect(rows.get(ID)?.away).toBeUndefined();
+  });
+
+  it('stores away with the time and clears it on the next plain heartbeat', async () => {
+    const { h, rows, clock } = await linked();
+    clock.now = 2000;
+    await h.remoteHeartbeat('alice', {
+      computerId: ID,
+      health: HEALTH,
+      away: 'sleep',
+    });
+    expect(rows.get(ID)?.away).toEqual({ reason: 'sleep', at: 2000 });
+    clock.now = 3000;
+    await h.remoteHeartbeat('alice', { computerId: ID, health: HEALTH });
+    expect(rows.get(ID)?.away).toBeUndefined();
+    expect(rows.get(ID)?.lastSeen).toBe(3000);
+  });
+
+  it('register keeps the stored health and away', async () => {
+    const { h, rows } = await linked();
+    await h.remoteHeartbeat('alice', {
+      computerId: ID,
+      health: HEALTH,
+      away: 'quit',
+    });
+    await h.remoteRegisterComputer('alice', {
+      computerId: ID,
+      name: 'Renamed',
+    });
+    expect(rows.get(ID)).toMatchObject({
+      name: 'Renamed',
+      health: HEALTH,
+      away: { reason: 'quit', at: 1000 },
+    });
+  });
+
+  it('sends the back-online notice once, then clears offlineNotifiedAt', async () => {
+    const { h, rows, notices } = await linked();
+    const row = rows.get(ID);
+    if (!row) throw new Error('no row');
+    rows.set(ID, { ...row, offlineNotifiedAt: 500 });
+    // An away heartbeat is not "back".
+    await h.remoteHeartbeat('alice', {
+      computerId: ID,
+      health: HEALTH,
+      away: 'update',
+    });
+    expect(notices).toEqual([]);
+    expect(rows.get(ID)?.offlineNotifiedAt).toBe(500);
+    await h.remoteHeartbeat('alice', { computerId: ID, health: HEALTH });
+    await h.remoteHeartbeat('alice', { computerId: ID, health: HEALTH });
+    expect(notices).toEqual([
+      {
+        userId: 'alice',
+        title: 'Phone access is back',
+        body: 'Work Mac is back online.',
+      },
+    ]);
+    expect(rows.get(ID)?.offlineNotifiedAt).toBeUndefined();
+  });
+
+  it('no notice when the computer was never reported offline', async () => {
+    const { h, notices } = await linked();
+    await h.remoteHeartbeat('alice', { computerId: ID, health: HEALTH });
+    expect(notices).toEqual([]);
+  });
+});
+
+describe('remote notice (push, else email)', () => {
+  const T = { title: 'Phone access is back', body: 'Work Mac is back online.' };
+
+  it('a push that went out sends no email', async () => {
+    const mails: unknown[] = [];
+    const notify = makeRemoteNotice({
+      push: () => Promise.resolve({ sent: true }),
+      email: (_u, m) => {
+        mails.push(m);
+        return Promise.resolve({ accepted: true });
+      },
+    });
+    expect(await notify('alice', T)).toBe(true);
+    expect(mails).toEqual([]);
+  });
+
+  it('no push (or a failed one) falls back to email with the same text', async () => {
+    const mails: { userId: string; subject: string; text: string }[] = [];
+    const email = (userId: string, m: { subject: string; text: string }) => {
+      mails.push({ userId, subject: m.subject, text: m.text });
+      return Promise.resolve({ accepted: true });
+    };
+    expect(
+      await makeRemoteNotice({
+        push: () => Promise.resolve({ sent: false }),
+        email,
+      })('alice', T),
+    ).toBe(true);
+    const errSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    expect(
+      await makeRemoteNotice({
+        push: () => Promise.reject(new Error('no devices')),
+        email: () => Promise.resolve({ accepted: false }),
+      })('alice', T),
+    ).toBe(false);
+    errSpy.mockRestore();
+    expect(mails).toEqual([
+      { userId: 'alice', subject: T.title, text: T.body },
+    ]);
   });
 });

@@ -20,6 +20,7 @@ import {
   RemoteCallInputSchema,
   RemoteComputerSchema,
   RemoteEventInputSchema,
+  RemoteHeartbeatInputSchema,
   RemoteReplyInputSchema,
   SessionIdSchema,
 } from './harness/remote';
@@ -427,6 +428,12 @@ export const requests = defineRequests({
     input: z.object({}),
     output: z.object({ userId: z.string(), buildId: z.string() }),
     rateLimit: { max: 30, window: 60 },
+  }),
+  // Every 60 s from the computer link (status only), plus one when it goes away.
+  remoteHeartbeat: authReq({
+    input: RemoteHeartbeatInputSchema,
+    output: z.object({ ok: z.boolean() }),
+    rateLimit: { max: 6, window: 60 },
   }),
   remoteNotify: authReq({
     input: z.object({

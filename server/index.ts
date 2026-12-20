@@ -10,10 +10,15 @@ import {
   type RequestHandlers,
   type TypedDB,
 } from 'ugly-app';
-import { natsPublish, type PushSendResult } from 'ugly-app/server';
+import {
+  natsPublish,
+  sendEmailToUser,
+  type PushSendResult,
+} from 'ugly-app/server';
 import { nanoid } from 'nanoid';
 import { makeRemoteRelayHandlers } from './remoteRelay';
 import { computerDbDeps } from './remoteRelayDb';
+import { makeRemoteNotice } from './remoteNotice';
 import { enableConversations } from 'ugly-app/conversation/server';
 import { enableCollab } from 'ugly-app/collab/server';
 import type { WorkerHandlers } from 'ugly-app/shared';
@@ -285,6 +290,19 @@ const app = createApp(
           return false;
         }
       },
+      // Phone access notices open the Phone access page; email when no push went out.
+      notify: makeRemoteNotice({
+        push: (userId, t): Promise<PushSendResult> =>
+          app.pushSend({
+            targetUserId: userId,
+            title: t.title,
+            body: t.body,
+            page: 'remote' as const,
+            query: {},
+            requireAuth: true,
+          }),
+        email: (userId, mail) => sendEmailToUser(userId, mail),
+      }),
       forbidden: (m) => new ForbiddenError(m),
       now: () => Date.now(),
     }),

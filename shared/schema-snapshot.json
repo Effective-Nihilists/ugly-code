@@ -368,6 +368,127 @@
   },
   "harnessComputer": {
     "fields": {
+      "away": {
+        "type": "object",
+        "fields": {
+          "at": {
+            "type": "number",
+            "required": true
+          },
+          "reason": {
+            "type": "enum",
+            "values": [
+              "quit",
+              "update",
+              "shutdown",
+              "sleep",
+              "signed-out"
+            ],
+            "required": true
+          }
+        },
+        "required": false
+      },
+      "health": {
+        "type": "object",
+        "fields": {
+          "checks": {
+            "type": "object",
+            "fields": {
+              "autoLogin": {
+                "type": "enum",
+                "values": [
+                  "ok",
+                  "off",
+                  "unknown",
+                  "unsupported"
+                ],
+                "required": true
+              },
+              "autoRestart": {
+                "type": "enum",
+                "values": [
+                  "ok",
+                  "off",
+                  "unknown",
+                  "unsupported"
+                ],
+                "required": true
+              },
+              "background": {
+                "type": "enum",
+                "values": [
+                  "ok",
+                  "off",
+                  "unknown",
+                  "unsupported"
+                ],
+                "required": true
+              },
+              "fileVault": {
+                "type": "enum",
+                "values": [
+                  "on",
+                  "off",
+                  "unknown",
+                  "unsupported"
+                ],
+                "required": true
+              },
+              "loginItem": {
+                "type": "enum",
+                "values": [
+                  "ok",
+                  "off",
+                  "unknown",
+                  "unsupported"
+                ],
+                "required": true
+              },
+              "noSleep": {
+                "type": "enum",
+                "values": [
+                  "ok",
+                  "off",
+                  "unknown",
+                  "unsupported"
+                ],
+                "required": true
+              },
+              "wakeOnNetwork": {
+                "type": "enum",
+                "values": [
+                  "ok",
+                  "off",
+                  "unknown",
+                  "unsupported"
+                ],
+                "required": true
+              }
+            },
+            "required": true
+          },
+          "claude": {
+            "type": "enum",
+            "values": [
+              "signed_in",
+              "signed_out",
+              "missing",
+              "unknown"
+            ],
+            "required": true
+          },
+          "studio": {
+            "type": "string",
+            "required": false
+          },
+          "tz": {
+            "type": "string",
+            "required": true
+          }
+        },
+        "required": false
+      },
       "lastSeen": {
         "type": "number",
         "required": true
@@ -375,6 +496,10 @@
       "name": {
         "type": "string",
         "required": true
+      },
+      "offlineNotifiedAt": {
+        "type": "number",
+        "required": false
       },
       "userId": {
         "type": "string",
@@ -385,6 +510,11 @@
       {
         "fields": {
           "userId": 1
+        }
+      },
+      {
+        "fields": {
+          "lastSeen": 1
         }
       }
     ]

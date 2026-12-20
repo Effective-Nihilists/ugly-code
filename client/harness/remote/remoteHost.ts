@@ -30,6 +30,8 @@ import {
   trimItem,
   trimPending,
   trimSnapshot,
+  type AwayReason,
+  type ComputerHealth,
   type RelayFrame,
   type RemoteSessionRow,
   type RemoteSnapshot,
@@ -167,6 +169,8 @@ export const LEASE_MS = 45_000;
 export const STREAM_EVERY_MS = 500;
 /** Re-register (updates lastSeen) this often while connected. */
 const REGISTER_EVERY_MS = 30 * 60_000;
+/** A heartbeat with this computer's health goes out this often while connected. */
+export const HEARTBEAT_MS = 60_000;
 
 interface Lease {
   viewers: Map<string, number>;
@@ -179,6 +183,12 @@ export interface RemoteHost {
   tick(): Promise<void>;
   /** Register (again) with the server, e.g. after a rename. */
   register(): Promise<void>;
+  /**
+   * One last heartbeat saying why this computer is leaving. Every reason but
+   * `sleep` also stops the heartbeat (after a sleep, the next plain beat clears
+   * it). Never throws.
+   */
+  goingAway(reason: AwayReason): Promise<void>;
   stop(): void;
   status(): {
     connected: boolean;
@@ -233,6 +243,8 @@ export function createRemoteHost(o: {
   tasks: HostTasks;
   workspace: HostWorkspace;
   listRows(): Promise<RemoteSessionRow[]>;
+  /** This computer's health for the heartbeat (the link caches the checks). */
+  health(): Promise<ComputerHealth>;
   /** Real paths for the containment checks (UglyNative's by default). */
   realpath?: Realpath;
   /** This run's id (sequence numbers restart with each run). */
@@ -255,6 +267,12 @@ export function createRemoteHost(o: {
   let lastRegister = 0;
   let error: string | undefined;
   let stopped = false;
+  let lastBeat = 0;
+  let beating = false;
+  /** Set by goingAway for every reason but sleep. */
+  let beatStopped = false;
+  /** The health in the last beat: goingAway reuses it rather than run the checks again. */
+  let lastHealth: ComputerHealth | null = null;
 
   const register = async (): Promise<void> => {
     const c = o.computer();
@@ -270,6 +288,27 @@ export function createRemoteHost(o: {
       registered = false;
       error = errText(e);
       log(`remote: registering this computer failed: ${error}`);
+    }
+  };
+
+  /** goingAway or stop ran (they can, while a beat awaits its health). */
+  const halted = (): boolean => beatStopped || stopped;
+  const heartbeat = async (): Promise<void> => {
+    if (beating || halted()) return;
+    beating = true;
+    try {
+      const health = await o.health();
+      if (halted()) return;
+      lastHealth = health;
+      lastBeat = o.now();
+      await o.link.post('remoteHeartbeat', {
+        computerId: o.computer().id,
+        health,
+      });
+    } catch (e) {
+      log(`remote: heartbeat failed: ${errText(e)}`);
+    } finally {
+      beating = false;
     }
   };
 
@@ -716,7 +755,7 @@ export function createRemoteHost(o: {
     void handleCall(f);
   });
   const offOpen = o.link.onOpen(() => {
-    void register();
+    void register().then(() => (registered ? heartbeat() : undefined));
   });
 
   return {
@@ -734,6 +773,12 @@ export function createRemoteHost(o: {
         (!registered || now - lastRegister > REGISTER_EVERY_MS)
       )
         await register();
+      if (
+        o.link.state() === 'open' &&
+        registered &&
+        now - lastBeat >= HEARTBEAT_MS
+      )
+        await heartbeat();
       // Push decisions from every live proxy's presence.
       let live: string[];
       try {
@@ -777,6 +822,19 @@ export function createRemoteHost(o: {
       }
     },
     register,
+    async goingAway(reason) {
+      if (reason !== 'sleep') beatStopped = true;
+      try {
+        const health = lastHealth ?? (await o.health());
+        await o.link.post('remoteHeartbeat', {
+          computerId: o.computer().id,
+          health,
+          away: reason,
+        });
+      } catch (e) {
+        log(`remote: the going-away heartbeat failed: ${errText(e)}`);
+      }
+    },
     stop() {
       stopped = true;
       offFrame();

@@ -9,12 +9,14 @@
 // from a browser: there is no per-phone pairing.
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { homedir, hostname } from 'node:os';
+import { homedir, hostname, platform } from 'node:os';
 import { native } from 'ugly-app/native';
 import { buildId as bundleBuildId } from '../../../shared/Build';
 import { repoName } from '../../../shared/harness/paths';
 import {
   relayOriginAllowed,
+  type AwayReason,
+  type ComputerHealth,
   type RemoteSessionRow,
 } from '../../../shared/harness/remote';
 import {
@@ -64,6 +66,12 @@ import {
   type BootNative,
 } from './bootRegistration';
 import {
+  checkClaudeSignIn,
+  createHealthCache,
+  runMachineChecks,
+  type RunCommand,
+} from './machineChecks';
+import {
   createRemoteHost,
   type HostTasks,
   type HostWorkspace,
@@ -81,6 +89,93 @@ const TICK_MS = 3000;
 /** Re-check the token's account this often (and on every reconnect). */
 const VERIFY_EVERY_MS = 5 * 60_000;
 const MAX_ROWS = 60;
+/** Studio gives a going-away call 1.5 s: the last heartbeat gets this much of it. */
+const GOING_AWAY_BUDGET_MS = 1200;
+/** A health command that has not finished by now reads as unknown. */
+const CHECK_TIMEOUT_MS = 10_000;
+
+/** One read-only command through UglyNative; code null when it could not run or hung. */
+const runCommand: RunCommand = (cmd, args) =>
+  new Promise((resolve) => {
+    let out = '';
+    let done = false;
+    let proc: ReturnType<typeof native.process.spawn> | undefined;
+    const finish = (code: number | null): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve({ code, out });
+    };
+    const timer = setTimeout(() => {
+      try {
+        proc?.kill();
+      } catch {
+        /* already gone */
+      }
+      finish(null);
+    }, CHECK_TIMEOUT_MS);
+    try {
+      proc = native.process.spawn(cmd, args);
+      proc.onStdout((c) => {
+        if (out.length < 64 * 1024) out += c;
+      });
+      proc.onError(() => {
+        finish(null);
+      });
+      proc.onExit((code) => {
+        finish(code);
+      });
+    } catch {
+      finish(null);
+    }
+  });
+
+const BackgroundStatusSchema = z.object({
+  openAtLogin: z.boolean(),
+  backgroundMode: z.boolean(),
+  version: z.string(),
+});
+
+/** Studio's login item, background mode and version; null on a Studio before 0.1.233. */
+async function backgroundStatus(): Promise<z.infer<
+  typeof BackgroundStatusSchema
+> | null> {
+  try {
+    const r = BackgroundStatusSchema.safeParse(
+      await native.background.status(),
+    );
+    return r.success ? r.data : null;
+  } catch {
+    return null;
+  }
+}
+
+function timeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone.slice(0, 64);
+  } catch {
+    return '';
+  }
+}
+
+/** This computer's checks, Claude sign-in, time zone and Studio version (states only). */
+async function collectHealth(home: string): Promise<ComputerHealth> {
+  const bg = await backgroundStatus();
+  const [checks, claude] = await Promise.all([
+    runMachineChecks({
+      platform: platform(),
+      run: runCommand,
+      background: () => Promise.resolve(bg),
+    }),
+    checkClaudeSignIn({ detect: () => detectClaudeCli(home), run: runCommand }),
+  ]);
+  return {
+    checks,
+    claude,
+    tz: timeZone(),
+    ...(bg !== null ? { studio: bg.version.slice(0, 40) } : {}),
+  };
+}
 
 const B32 = 'abcdefghijklmnopqrstuvwxyz234567';
 function random8(): string {
@@ -293,6 +388,10 @@ export interface ComputerLinkHandle {
    */
   setEnabled(on: boolean, alwaysOn?: boolean): Promise<LinkStatus>;
   status(): LinkStatus;
+  /** Run the machine checks now (the desktop checklist); the heartbeat gets them too. */
+  machineChecks(): Promise<ComputerHealth>;
+  /** Studio is quitting, updating, shutting down, sleeping or signed out: tell the server. Never throws. */
+  goingAway(reason: AwayReason): Promise<void>;
 }
 
 const WhoAmISchema = z.object({
@@ -323,6 +422,10 @@ export function startComputerLink(o: {
     },
   );
   const settingsP: Promise<RemoteSettings> = createRemoteSettings(fs, home);
+  const healthCache = createHealthCache({
+    collect: () => collectHealth(home),
+    now: () => Date.now(),
+  });
 
   let host: RemoteHost | null = null;
   let link: RelayLink | null = null;
@@ -479,6 +582,7 @@ export function startComputerLink(o: {
               live,
             );
           },
+          health: () => healthCache.get(),
           now: () => Date.now(),
         });
       }
@@ -595,5 +699,18 @@ export function startComputerLink(o: {
       return status();
     },
     status,
+    machineChecks: () => healthCache.refresh(),
+    async goingAway(reason) {
+      const h = host;
+      if (h === null) return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        h.goingAway(reason),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, GOING_AWAY_BUDGET_MS);
+        }),
+      ]);
+      clearTimeout(timer);
+    },
   };
 }

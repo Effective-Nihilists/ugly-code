@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { InferDocType, IndexDef } from 'ugly-app/shared';
 import { defineCollections, d1 } from 'ugly-app/shared';
 import { codingCollections } from './codingCollections';
+import { AwayReasonSchema, ComputerHealthSchema } from './harness/remote';
 import type {
   CodingSession,
   CodingSessionMessage,
@@ -70,6 +71,10 @@ export const HarnessComputerSchema = z.object({
   userId: z.string(),
   name: z.string(),
   lastSeen: z.number(),
+  // The last heartbeat's checks: states only, never a user name or account.
+  health: ComputerHealthSchema.optional(),
+  away: z.object({ reason: AwayReasonSchema, at: z.number() }).optional(),
+  offlineNotifiedAt: z.number().optional(),
 });
 export type HarnessComputer = InferDocType<typeof HarnessComputerSchema>;
 
@@ -120,6 +125,8 @@ const recentProjectIndexes: { fields: Record<string, 1 | -1> }[] = [
 const harnessComputerIndexes: { fields: Record<string, 1 | -1> }[] = [
   // Phone Home lists a user's computers.
   { fields: { userId: 1 } },
+  // The offline sweep finds computers that stopped beating.
+  { fields: { lastSeen: 1 } },
 ];
 
 const baseCollections = defineCollections({

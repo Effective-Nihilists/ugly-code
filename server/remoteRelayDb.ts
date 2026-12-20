@@ -15,6 +15,11 @@ export function computerDbDeps(
     userId: d.userId,
     name: d.name,
     lastSeen: d.lastSeen,
+    ...(d.health !== undefined ? { health: d.health } : {}),
+    ...(d.away !== undefined ? { away: d.away } : {}),
+    ...(d.offlineNotifiedAt !== undefined
+      ? { offlineNotifiedAt: d.offlineNotifiedAt }
+      : {}),
   });
   return {
     async getComputer(id) {
