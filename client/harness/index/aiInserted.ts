@@ -27,3 +27,10 @@ export function createInsertedRecord(max = 2000): AiInsertedRecord {
     has: (absPath, body) => seen.has(keyOf(absPath, body)),
   };
 }
+
+/**
+ * The one record of this task: the desktop's index calls and the phone link share it,
+ * so a comment inserted from a phone starts ticked on the desk too. In memory by design
+ * (approved exception to "no module-level Maps"): one process, lost on restart.
+ */
+export const insertedRecord = createInsertedRecord();

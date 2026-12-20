@@ -30,6 +30,14 @@ import {
   handleRepos,
   handleTurns,
 } from '../git/changesQueries';
+import {
+  aiEdit,
+  aiInsert,
+  aiRemove,
+  nodeWriteFs,
+} from '../index/aiCommentWrite';
+import { scanAiComments } from '../index/aiCommentScan';
+import { insertedRecord } from '../index/aiInserted';
 import { listTree } from '../native/listTree';
 import {
   nativeCodeFs,
@@ -134,6 +142,25 @@ function orThrow<T>(r: T | { error: string }): T {
   return r;
 }
 
+/** Tools whose file paths mean "the agent wrote this" for the @ai scan. */
+const AGENT_WRITE_TOOLS = new Set([
+  'Write',
+  'Edit',
+  'MultiEdit',
+  'NotebookEdit',
+]);
+
+let sharedWriteFs: ReturnType<typeof nodeWriteFs> | undefined;
+function writeFs(): ReturnType<typeof nodeWriteFs> {
+  sharedWriteFs ??= nodeWriteFs();
+  return sharedWriteFs;
+}
+
+/** A narrow write that throws (disk error) still answers the phone with its message. */
+function writeErr(e: unknown): { ok: false; error: string } {
+  return { ok: false, error: e instanceof Error ? e.message : String(e) };
+}
+
 /**
  * The phone's view of this computer's folders and git, over the same handlers the
  * desktop page calls through this task (folder picker, Changes queries, the Changes
@@ -210,6 +237,21 @@ export function createHostWorkspace(o: {
       commitFiles(root, paths, message, { exact: true }),
     tree: (dir) => listTree(fs, dir),
     readFile: (path, cwd) => readCodeFile(fs, path, cwd),
+    ai: {
+      async agentPaths(sessionId) {
+        const snap = await liveSnapshot(sessionId);
+        if (snap === null) return [];
+        const out = new Set<string>();
+        for (const it of snap.items)
+          if (it.kind === 'tool' && AGENT_WRITE_TOOLS.has(it.name))
+            for (const p of it.paths) out.add(p);
+        return [...out];
+      },
+      scan: (r) => scanAiComments(r, insertedRecord),
+      insert: (r) => aiInsert(writeFs(), r, insertedRecord).catch(writeErr),
+      edit: (r) => aiEdit(writeFs(), r, insertedRecord).catch(writeErr),
+      remove: (r) => aiRemove(writeFs(), r).catch(writeErr),
+    },
   };
 }
 

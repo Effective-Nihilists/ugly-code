@@ -5,6 +5,12 @@
 // with these schemas on the server, on the desktop and on the phone.
 import { z } from 'zod';
 import {
+  AiCommentSchema,
+  AiEditRequestSchema,
+  AiInsertRequestSchema,
+  AiRemoveRequestSchema,
+} from './aiCommentSchemas';
+import {
   ApprovalDecisionSchema,
   DiffScopeSchema,
   ProxyEventSchema,
@@ -42,6 +48,11 @@ export const SESSION_METHODS = [
   'undoPreview',
   'recoveries',
   'restoreRecovery',
+  'aiComments.list',
+  'aiComments.insert',
+  'aiComments.edit',
+  'aiComments.remove',
+  'aiComments.message',
 ] as const;
 export type ComputerMethod = (typeof COMPUTER_METHODS)[number];
 export type SessionMethod = (typeof SESSION_METHODS)[number];
@@ -108,7 +119,7 @@ export type RelayFrame = z.infer<typeof RelayFrameSchema>;
 // ---- method payloads and results ----
 
 export const SendPayloadSchema = z.object({
-  text: z.string().min(1).max(16_000),
+  text: z.string().min(1).max(40_000),
 });
 export const AnswerPayloadSchema = z.object({
   approvalId: z.string().min(1).max(200),
@@ -147,6 +158,34 @@ export const UndoPayloadSchema = z.object({
 export const RestoreRecoveryPayloadSchema = z.object({
   ref: z.string().min(1).max(200),
 });
+
+/**
+ * @ai comments from a phone. The session is the call's target and its folder comes
+ * from this computer's own records, so none of these carry a `cwd` (a phone-sent one
+ * is dropped by the parse).
+ */
+export const AiListPayloadSchema = z.object({
+  scanId: z.string().min(1).max(100).optional(),
+  cursor: z.number().int().min(0).optional(),
+});
+export const AiListResultSchema = z.object({
+  scanId: z.string(),
+  comments: z.array(AiCommentSchema),
+  /** Index of the next page's first comment, null on the last page. */
+  next: z.number().int().nullable(),
+  truncated: z.boolean(),
+  timedOut: z.boolean(),
+});
+export type AiListResult = z.infer<typeof AiListResultSchema>;
+export const AiPhoneInsertSchema = AiInsertRequestSchema.omit({ cwd: true });
+export const AiPhoneEditSchema = AiEditRequestSchema.omit({ cwd: true });
+export const AiPhoneRemoveSchema = AiRemoveRequestSchema.omit({ cwd: true });
+export const AiMessagePayloadSchema = z.object({
+  keys: z
+    .array(z.object({ absPath: PathSchema, line: z.number().int().min(1) }))
+    .max(500),
+});
+export const AiMessageResultSchema = z.object({ text: z.string() });
 
 /** What a view tells the proxy about itself. */
 export const ViewerPingSchema = z.object({

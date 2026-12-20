@@ -4,7 +4,11 @@ import {
   COMPUTER_METHODS,
   DiffPayloadSchema,
   NewSessionPayloadSchema,
+  AiListPayloadSchema,
+  AiMessagePayloadSchema,
+  AiPhoneInsertSchema,
   PHONE_TEXT_MAX,
+  SendPayloadSchema,
   ReadFilePayloadSchema,
   ReposPayloadSchema,
   RestoreRecoveryPayloadSchema,
@@ -247,6 +251,11 @@ describe('phone methods for new session, Changes, Code and undo', () => {
       'undoPreview',
       'recoveries',
       'restoreRecovery',
+      'aiComments.list',
+      'aiComments.insert',
+      'aiComments.edit',
+      'aiComments.remove',
+      'aiComments.message',
     ]);
     expect(PHONE_TEXT_MAX).toBe(60_000);
   });
@@ -325,5 +334,51 @@ describe('phone methods for new session, Changes, Code and undo', () => {
     expect(RestoreRecoveryPayloadSchema.safeParse({ ref: '' }).success).toBe(
       false,
     );
+  });
+});
+
+describe('relay protocol: @ai comment methods', () => {
+  it('new methods parse in RemoteCallInputSchema', () => {
+    for (const method of [
+      'aiComments.list',
+      'aiComments.insert',
+      'aiComments.edit',
+      'aiComments.remove',
+      'aiComments.message',
+    ])
+      expect(
+        RemoteCallInputSchema.safeParse({ ...ids, sessionId: 's1', method })
+          .success,
+      ).toBe(true);
+  });
+
+  it('send accepts 40000 characters and refuses 40001', () => {
+    expect(
+      SendPayloadSchema.safeParse({ text: 'a'.repeat(40_000) }).success,
+    ).toBe(true);
+    expect(
+      SendPayloadSchema.safeParse({ text: 'a'.repeat(40_001) }).success,
+    ).toBe(false);
+  });
+
+  it('payload schemas bound their inputs and drop a phone-sent cwd', () => {
+    expect(AiListPayloadSchema.safeParse({ cursor: -1 }).success).toBe(false);
+    expect(AiListPayloadSchema.safeParse({}).success).toBe(true);
+    const keys = Array.from({ length: 501 }, (_, i) => ({
+      absPath: '/w/a.ts',
+      line: i + 1,
+    }));
+    expect(AiMessagePayloadSchema.safeParse({ keys }).success).toBe(false);
+    expect(
+      AiMessagePayloadSchema.safeParse({ keys: keys.slice(0, 500) }).success,
+    ).toBe(true);
+    const p = AiPhoneInsertSchema.parse({
+      cwd: '/etc',
+      path: '/w/a.ts',
+      beforeLine: 1,
+      expectLine: 'x',
+      text: 'hi',
+    });
+    expect('cwd' in p).toBe(false);
   });
 });

@@ -42,7 +42,7 @@ import {
   aiRemove,
   nodeWriteFs,
 } from './aiCommentWrite';
-import { createInsertedRecord } from './aiInserted';
+import { insertedRecord } from './aiInserted';
 import { scanAiComments } from './aiCommentScan';
 import {
   AiEditRequestSchema,
@@ -130,9 +130,6 @@ const link = startComputerLink({
   listSessionRows: (live) => listSessionRows(deps, live),
   folders,
 });
-// In memory by design (approved exception to "no module-level Maps"): this task is
-// one process, and the record is lost on restart. Task 13 shares it with the phone link.
-export const insertedRecord = createInsertedRecord();
 const writeFs = nodeWriteFs();
 
 function writeErr(e: unknown) {

@@ -4,6 +4,11 @@
 // relay while a phone holds a lease, and pushes a notification when a session has
 // waited with nobody looking. All I/O is injected so it is tested with fakes.
 import {
+  AiListPayloadSchema,
+  AiMessagePayloadSchema,
+  AiPhoneEditSchema,
+  AiPhoneInsertSchema,
+  AiPhoneRemoveSchema,
   AnswerPayloadSchema,
   CommitPayloadSchema,
   CommitsPayloadSchema,
@@ -33,6 +38,16 @@ import {
   ProxySnapshotSchema,
   StatusSchema,
 } from '../../../shared/harness/schemas';
+import { aiCommentsMessage } from '../../../shared/harness/aiCommentsMessage';
+import type {
+  AiComment,
+  AiEditRequest,
+  AiInsertRequest,
+  AiRemoveRequest,
+  AiScan,
+  AiScanRequest,
+  AiWriteResult,
+} from '../../../shared/harness/aiCommentSchemas';
 import type {
   PendingApproval,
   ProxyEvent,
@@ -94,6 +109,15 @@ export interface HostWorkspace {
   ): Promise<{ ok: boolean; out: string }>;
   tree(dir: string): Promise<TreeEntry[]>;
   readFile(path: string, cwd: string): Promise<CodeFileResult>;
+  /** The @ai comment scan and the narrow writes (the same code the desktop page calls). */
+  ai: {
+    /** Files the session's Write/Edit tools touched, from its live proxy; [] when not running. */
+    agentPaths(sessionId: string): Promise<string[]>;
+    scan(r: AiScanRequest): Promise<AiScan>;
+    insert(r: AiInsertRequest): Promise<AiWriteResult>;
+    edit(r: AiEditRequest): Promise<AiWriteResult>;
+    remove(r: AiRemoveRequest): Promise<AiWriteResult>;
+  };
 }
 
 /** Computer methods beyond list and start: the New session folder picker. */
@@ -113,7 +137,18 @@ const WORKSPACE_METHODS = new Set<string>([
   'commit',
   'tree',
   'readFile',
+  'aiComments.list',
+  'aiComments.insert',
+  'aiComments.edit',
+  'aiComments.remove',
+  'aiComments.message',
 ]);
+
+/** A scan a phone pages through or builds a message from stays this long. */
+export const AI_SCAN_TTL_MS = 60_000;
+/** Room left in a relayed frame for the reply's envelope around one page. */
+const AI_PAGE_BUDGET = MAX_FRAME_BYTES - 4096;
+const OUTSIDE_FILE = 'That file is outside this session.';
 
 export const FOREIGN_REPO = 'That repository is not part of this session.';
 export const COMMIT_WHILE_RUNNING =
@@ -330,6 +365,108 @@ export function createRemoteHost(o: {
     if (!roots.includes(root)) throw new Error(FOREIGN_REPO);
   };
 
+  /** The last @ai scan per session (in memory: one desktop process). */
+  const aiScans = new Map<
+    string,
+    { scanId: string; at: number; scan: AiScan }
+  >();
+
+  const freshScan = (sessionId: string, scanId?: string) => {
+    const c = aiScans.get(sessionId);
+    if (c === undefined || o.now() - c.at >= AI_SCAN_TTL_MS) return null;
+    return scanId === undefined || scanId === c.scanId ? c : null;
+  };
+
+  const scanSession = async (sessionId: string, cwd: string) => {
+    const scan = await ws.ai.scan({
+      cwd,
+      sessionId,
+      agentPaths: await ws.ai.agentPaths(sessionId),
+    });
+    const now = o.now();
+    for (const [id, c] of aiScans)
+      if (now - c.at >= AI_SCAN_TTL_MS) aiScans.delete(id);
+    const entry = { scanId: globalThis.crypto.randomUUID(), at: now, scan };
+    aiScans.set(sessionId, entry);
+    return entry;
+  };
+
+  const handleAi = async (
+    f: Extract<RelayFrame, { kind: 'call' }>,
+    sessionId: string,
+    cwd: string,
+  ): Promise<unknown> => {
+    switch (f.method) {
+      case 'aiComments.list': {
+        const p = AiListPayloadSchema.safeParse(f.payload ?? {});
+        if (!p.success) throw new Error('Bad aiComments.list request');
+        // A page of an earlier scan, or a fresh scan from the start.
+        const cached =
+          p.data.scanId === undefined
+            ? null
+            : freshScan(sessionId, p.data.scanId);
+        const entry = cached ?? (await scanSession(sessionId, cwd));
+        const all = entry.scan.comments;
+        const start = cached === null ? 0 : (p.data.cursor ?? 0);
+        const page: AiComment[] = [];
+        let bytes = 0;
+        let i = start;
+        for (; i < all.length; i++) {
+          const b = jsonBytes(all[i]) + 1;
+          if (page.length > 0 && bytes + b > AI_PAGE_BUDGET) break;
+          page.push(all[i]);
+          bytes += b;
+        }
+        return {
+          scanId: entry.scanId,
+          comments: page,
+          next: i < all.length ? i : null,
+          truncated: entry.scan.truncated,
+          timedOut: entry.scan.timedOut,
+        };
+      }
+      case 'aiComments.message': {
+        const p = AiMessagePayloadSchema.safeParse(f.payload);
+        if (!p.success) throw new Error('Bad aiComments.message request');
+        const entry =
+          freshScan(sessionId) ?? (await scanSession(sessionId, cwd));
+        const byKey = new Map(
+          entry.scan.comments.map((c) => [`${c.absPath}\u0000${c.line}`, c]),
+        );
+        const picked: AiComment[] = [];
+        for (const k of p.data.keys) {
+          const c = byKey.get(`${k.absPath}\u0000${k.line}`);
+          if (c !== undefined) picked.push(c);
+        }
+        return { text: aiCommentsMessage(picked, cwd).text };
+      }
+      case 'aiComments.insert': {
+        const p = AiPhoneInsertSchema.safeParse(f.payload);
+        if (!p.success) throw new Error('Bad aiComments.insert request');
+        if ((await inside(p.data.path, cwd)) === null)
+          throw new Error(OUTSIDE_FILE);
+        aiScans.delete(sessionId);
+        return ws.ai.insert({ ...p.data, cwd });
+      }
+      case 'aiComments.edit': {
+        const p = AiPhoneEditSchema.safeParse(f.payload);
+        if (!p.success) throw new Error('Bad aiComments.edit request');
+        if ((await inside(p.data.path, cwd)) === null)
+          throw new Error(OUTSIDE_FILE);
+        aiScans.delete(sessionId);
+        return ws.ai.edit({ ...p.data, cwd });
+      }
+      default: {
+        const p = AiPhoneRemoveSchema.safeParse(f.payload);
+        if (!p.success) throw new Error('Bad aiComments.remove request');
+        if ((await inside(p.data.path, cwd)) === null)
+          throw new Error(OUTSIDE_FILE);
+        aiScans.delete(sessionId);
+        return ws.ai.remove({ ...p.data, cwd });
+      }
+    }
+  };
+
   const handleWorkspace = async (
     f: Extract<RelayFrame, { kind: 'call' }>,
     sessionId: string,
@@ -337,6 +474,7 @@ export function createRemoteHost(o: {
     const cwd = await ws.sessionCwd(sessionId);
     if (cwd === null || cwd === '')
       throw new Error('That session is not on this computer.');
+    if (f.method.startsWith('aiComments.')) return handleAi(f, sessionId, cwd);
     switch (f.method) {
       case 'turns':
         return ws.turns(cwd, sessionId);

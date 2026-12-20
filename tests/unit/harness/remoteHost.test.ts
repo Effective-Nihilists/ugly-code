@@ -6,7 +6,12 @@ import {
   type HostWorkspace,
 } from '../../../client/harness/remote/remoteHost';
 import type { LinkTransport } from '../../../client/harness/remote/relayLink';
-import type { RelayFrame } from '../../../shared/harness/remote';
+import { aiCommentsMessage } from '../../../shared/harness/aiCommentsMessage';
+import {
+  jsonBytes,
+  MAX_FRAME_BYTES,
+  type RelayFrame,
+} from '../../../shared/harness/remote';
 import type { ProxyEvent, ProxySnapshot } from '../../../shared/harness/types';
 
 const ME = 'mbp-abcd1234';
@@ -122,6 +127,19 @@ function setup(
       mtime: 1,
       editable: true,
     })),
+    ai: {
+      agentPaths: vi.fn(async () => [] as string[]),
+      scan: vi.fn(async () => ({
+        comments: [],
+        truncated: false,
+        timedOut: false,
+        scannedAt: 1,
+        errors: [],
+      })),
+      insert: vi.fn(async () => ({ ok: true as const, line: 3 })),
+      edit: vi.fn(async () => ({ ok: true as const, line: 3 })),
+      remove: vi.fn(async () => ({ ok: true as const, line: 3 })),
+    },
     ...opts.workspace,
   };
   const links = opts.links ?? {};
@@ -893,6 +911,389 @@ describe('host workspace (computer link)', () => {
       state = 'idle';
       queued = ['next'];
       expect(await ws.sessionRunning('fresh')).toBe(true);
+    } finally {
+      vi.resetModules();
+    }
+  });
+});
+
+function aiComment(i: number, bodyLen = 10) {
+  return {
+    absPath: `/w/f${i}.ts`,
+    repo: '/w',
+    relPath: `f${i}.ts`,
+    line: i + 1,
+    endLine: i + 1,
+    opener: '//' as const,
+    body: 'b'.repeat(bodyLen),
+    rawLines: [`// @ai ${'b'.repeat(bodyLen)}`],
+    origin: { kind: 'uncommitted' as const },
+    byAgent: false,
+    insertedHere: false,
+    inSessionChange: false,
+  };
+}
+
+function scanOf(comments: ReturnType<typeof aiComment>[]) {
+  return {
+    comments,
+    truncated: false,
+    timedOut: false,
+    scannedAt: 1,
+    errors: [],
+  };
+}
+
+describe('remote host: @ai comments', () => {
+  const last = (h: ReturnType<typeof setup>) => h.replies().at(-1);
+  const result = (h: ReturnType<typeof setup>) =>
+    (last(h) as { result: Record<string, unknown> }).result;
+
+  it('aiComments.list pages under the frame cap and the next page continues', async () => {
+    const all = Array.from({ length: 60 }, (_, i) => aiComment(i, 3000));
+    const scan = vi.fn(async () => scanOf(all));
+    const h = setup({
+      workspace: {
+        ai: {
+          agentPaths: vi.fn(async () => ['/w/a.ts']),
+          scan,
+          insert: vi.fn(),
+          edit: vi.fn(),
+          remove: vi.fn(),
+        },
+      },
+    });
+    await h.call({ method: 'aiComments.list', sessionId: 's1', payload: {} });
+    expect(scan).toHaveBeenCalledWith({
+      cwd: '/w',
+      sessionId: 's1',
+      agentPaths: ['/w/a.ts'],
+    });
+    const first = result(h) as {
+      scanId: string;
+      comments: unknown[];
+      next: number | null;
+    };
+    expect(first.comments.length).toBeGreaterThan(0);
+    expect(first.comments.length).toBeLessThan(60);
+    expect(first.next).toBe(first.comments.length);
+    expect(jsonBytes(last(h))).toBeLessThan(MAX_FRAME_BYTES);
+    // The page replied: no "too large" error.
+    expect(last(h)).toMatchObject({ ok: true });
+    let got = first.comments.length;
+    let next = first.next;
+    while (next !== null) {
+      await h.call({
+        method: 'aiComments.list',
+        sessionId: 's1',
+        payload: { scanId: first.scanId, cursor: next },
+      });
+      const page = result(h) as typeof first;
+      expect(page.scanId).toBe(first.scanId);
+      got += page.comments.length;
+      next = page.next;
+    }
+    expect(got).toBe(60);
+    expect(scan).toHaveBeenCalledTimes(1);
+  });
+
+  it('an expired or unknown scanId rescans and starts from cursor 0', async () => {
+    const scan = vi.fn(async () => scanOf([aiComment(0), aiComment(1)]));
+    const h = setup({
+      workspace: {
+        ai: {
+          agentPaths: vi.fn(async () => []),
+          scan,
+          insert: vi.fn(),
+          edit: vi.fn(),
+          remove: vi.fn(),
+        },
+      },
+    });
+    await h.call({ method: 'aiComments.list', sessionId: 's1', payload: {} });
+    const a = result(h) as { scanId: string };
+    h.advance(61_000);
+    await h.call({
+      method: 'aiComments.list',
+      sessionId: 's1',
+      payload: { scanId: a.scanId, cursor: 1 },
+    });
+    const b = result(h) as { scanId: string; comments: unknown[] };
+    expect(b.scanId).not.toBe(a.scanId);
+    expect(b.comments).toHaveLength(2);
+    expect(scan).toHaveBeenCalledTimes(2);
+    await h.call({
+      method: 'aiComments.list',
+      sessionId: 's1',
+      payload: { scanId: 'not-a-scan', cursor: 1 },
+    });
+    expect((result(h) as { comments: unknown[] }).comments).toHaveLength(2);
+    expect(scan).toHaveBeenCalledTimes(3);
+  });
+
+  it('insert uses the session cwd, not a phone-sent one', async () => {
+    const h = setup();
+    await h.call({
+      method: 'aiComments.insert',
+      sessionId: 's1',
+      payload: {
+        cwd: '/etc',
+        path: '/w/a.ts',
+        beforeLine: 2,
+        expectLine: 'x',
+        text: 'why?',
+      },
+    });
+    expect(last(h)).toMatchObject({ ok: true, result: { ok: true, line: 3 } });
+    expect(h.workspace.ai.insert).toHaveBeenCalledWith({
+      cwd: '/w',
+      path: '/w/a.ts',
+      beforeLine: 2,
+      expectLine: 'x',
+      text: 'why?',
+    });
+  });
+
+  it('aiComments.insert refuses a path outside the session', async () => {
+    const h = setup({ links: { '/w/link': '/etc/passwd' } });
+    for (const path of ['/w/../x', '/w/link', '/etc/passwd']) {
+      await h.call({
+        method: 'aiComments.insert',
+        sessionId: 's1',
+        payload: { path, beforeLine: 1, expectLine: 'x', text: 'hi' },
+      });
+      expect(last(h)).toMatchObject({ ok: false });
+    }
+    await h.call({
+      method: 'aiComments.edit',
+      sessionId: 's1',
+      payload: {
+        path: '/etc/passwd',
+        line: 1,
+        rawLines: ['// @ai a'],
+        text: 'b',
+      },
+    });
+    await h.call({
+      method: 'aiComments.remove',
+      sessionId: 's1',
+      payload: { path: '/etc/passwd', line: 1, rawLines: ['// @ai a'] },
+    });
+    expect(last(h)).toMatchObject({ ok: false });
+    expect(h.workspace.ai.insert).not.toHaveBeenCalled();
+    expect(h.workspace.ai.edit).not.toHaveBeenCalled();
+    expect(h.workspace.ai.remove).not.toHaveBeenCalled();
+  });
+
+  it('edit and remove use the session cwd; a failed write replies with the exact error', async () => {
+    const h = setup({
+      workspace: {
+        ai: {
+          agentPaths: vi.fn(async () => []),
+          scan: vi.fn(),
+          insert: vi.fn(async () => ({
+            ok: false as const,
+            error: 'The file changed; reload and try again.',
+          })),
+          edit: vi.fn(async () => ({ ok: true as const, line: 4 })),
+          remove: vi.fn(async () => ({ ok: true as const, line: 4 })),
+        },
+      },
+    });
+    await h.call({
+      method: 'aiComments.edit',
+      sessionId: 's1',
+      payload: {
+        cwd: '/etc',
+        path: '/w/a.ts',
+        line: 4,
+        rawLines: ['// @ai a'],
+        text: 'b',
+      },
+    });
+    expect(h.workspace.ai.edit).toHaveBeenCalledWith({
+      cwd: '/w',
+      path: '/w/a.ts',
+      line: 4,
+      rawLines: ['// @ai a'],
+      text: 'b',
+    });
+    await h.call({
+      method: 'aiComments.remove',
+      sessionId: 's1',
+      payload: {
+        cwd: '/etc',
+        path: '/w/a.ts',
+        line: 4,
+        rawLines: ['// @ai a'],
+      },
+    });
+    expect(h.workspace.ai.remove).toHaveBeenCalledWith({
+      cwd: '/w',
+      path: '/w/a.ts',
+      line: 4,
+      rawLines: ['// @ai a'],
+    });
+    await h.call({
+      method: 'aiComments.insert',
+      sessionId: 's1',
+      payload: { path: '/w/a.ts', beforeLine: 1, expectLine: 'x', text: 'hi' },
+    });
+    expect(last(h)).toMatchObject({
+      ok: true,
+      result: {
+        ok: false,
+        error: 'The file changed; reload and try again.',
+      },
+    });
+  });
+
+  it('a write drops the cached scan so the next list rescans', async () => {
+    const scan = vi.fn(async () => scanOf([aiComment(0)]));
+    const h = setup({
+      workspace: {
+        ai: {
+          agentPaths: vi.fn(async () => []),
+          scan,
+          insert: vi.fn(async () => ({ ok: true as const, line: 1 })),
+          edit: vi.fn(),
+          remove: vi.fn(),
+        },
+      },
+    });
+    await h.call({ method: 'aiComments.list', sessionId: 's1', payload: {} });
+    const a = result(h) as { scanId: string };
+    await h.call({
+      method: 'aiComments.insert',
+      sessionId: 's1',
+      payload: { path: '/w/a.ts', beforeLine: 1, expectLine: 'x', text: 'hi' },
+    });
+    await h.call({
+      method: 'aiComments.list',
+      sessionId: 's1',
+      payload: { scanId: a.scanId, cursor: 0 },
+    });
+    expect(scan).toHaveBeenCalledTimes(2);
+  });
+
+  it('aiComments.message builds the same string as the desktop builder', async () => {
+    const all = [aiComment(0), aiComment(1), aiComment(2)];
+    const scan = vi.fn(async () => scanOf(all));
+    const h = setup({
+      workspace: {
+        ai: {
+          agentPaths: vi.fn(async () => []),
+          scan,
+          insert: vi.fn(),
+          edit: vi.fn(),
+          remove: vi.fn(),
+        },
+      },
+    });
+    await h.call({
+      method: 'aiComments.message',
+      sessionId: 's1',
+      payload: {
+        keys: [
+          { absPath: '/w/f2.ts', line: 3 },
+          { absPath: '/w/nope.ts', line: 1 },
+          { absPath: '/w/f0.ts', line: 1 },
+        ],
+      },
+    });
+    const want = aiCommentsMessage(
+      [all[2], all[0]].map((c) => ({
+        absPath: c.absPath,
+        line: c.line,
+        body: c.body,
+      })),
+      '/w',
+    ).text;
+    expect(result(h)).toEqual({ text: want });
+    // A second call inside 60 s reuses the scan.
+    await h.call({
+      method: 'aiComments.message',
+      sessionId: 's1',
+      payload: { keys: [{ absPath: '/w/f1.ts', line: 2 }] },
+    });
+    expect(scan).toHaveBeenCalledTimes(1);
+  });
+
+  it('unknown session is refused for every ai method', async () => {
+    const h = setup();
+    for (const [method, payload] of [
+      ['aiComments.list', {}],
+      ['aiComments.message', { keys: [] }],
+      [
+        'aiComments.insert',
+        { path: '/w/a.ts', beforeLine: 1, expectLine: '', text: 'x' },
+      ],
+    ] as const) {
+      await h.call({ method, sessionId: 'other', payload });
+      expect(last(h)).toMatchObject({
+        ok: false,
+        error: 'That session is not on this computer.',
+      });
+    }
+    expect(h.workspace.ai.scan).not.toHaveBeenCalled();
+    expect(h.workspace.ai.insert).not.toHaveBeenCalled();
+  });
+
+  it('a bad payload is refused', async () => {
+    const h = setup();
+    await h.call({
+      method: 'aiComments.list',
+      sessionId: 's1',
+      payload: { cursor: -2 },
+    });
+    expect(last(h)).toMatchObject({ ok: false });
+    expect(h.workspace.ai.scan).not.toHaveBeenCalled();
+  });
+});
+
+describe('host workspace ai (computer link)', () => {
+  it('agentPaths lists the Write and Edit paths of a live session, else []', async () => {
+    vi.resetModules();
+    vi.doMock('ugly-app/native', () => ({
+      native: {},
+      taskEntryUrl: () => '',
+    }));
+    try {
+      const { createHostWorkspace } =
+        await import('../../../client/harness/remote/computerLink');
+      const tool = (id: string, name: string, paths: string[]) => ({
+        kind: 'tool' as const,
+        id,
+        turn: 1,
+        name,
+        input: {},
+        status: 'done' as const,
+        paths,
+      });
+      const ws = createHostWorkspace({
+        origin: undefined,
+        listSessionRows: async () => [],
+        tasks: {
+          liveSessions: async () => ['live'],
+          call: async () =>
+            snap({
+              items: [
+                tool('1', 'Write', ['/w/a.ts']),
+                tool('2', 'Edit', ['/w/b.ts']),
+                tool('3', 'Bash', []),
+                tool('4', 'NotebookEdit', ['/w/n.ipynb']),
+                tool('5', 'Edit', ['/w/a.ts']),
+              ],
+            }),
+        },
+        folders: {} as HostWorkspace['folders'],
+      });
+      expect(await ws.ai.agentPaths('live')).toEqual([
+        '/w/a.ts',
+        '/w/b.ts',
+        '/w/n.ipynb',
+      ]);
+      expect(await ws.ai.agentPaths('gone')).toEqual([]);
     } finally {
       vi.resetModules();
     }
