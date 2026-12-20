@@ -19,6 +19,16 @@ import { browserRelayIo, pageRelay } from './remoteClient';
 import { listRemoteSessions } from './remoteProxy';
 import { remoteFolderSource, startNewRemoteSession } from './remoteSources';
 import { Note, PhoneShell, StatusPill } from './phoneUi';
+import { computerStatusText } from './computerStatusText';
+
+/** Phone local time, "03:12". */
+function formatClock(ms: number): string {
+  return new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(ms);
+}
 
 const ComputersSchema = z.object({ computers: z.array(RemoteComputerSchema) });
 const REFRESH_MS = 10_000;
@@ -48,6 +58,8 @@ async function loadAll(): Promise<ComputerView[]> {
   if (!r.success) throw new Error('The server sent a malformed computer list.');
   return Promise.all(
     r.data.computers.map(async (c): Promise<ComputerView> => {
+      // The server already knows it is down: do not wait on a call that cannot land.
+      if (c.status === 'offline') return { ...c, sessions: null };
       try {
         const list = await listRemoteSessions(pageRelay(), c.computerId);
         return { ...c, name: list.computer.name, sessions: list.sessions };
@@ -251,6 +263,14 @@ function ComputerCard({
           (a, b) =>
             order[a.status] - order[b.status] || b.lastActive - a.lastActive,
         );
+  // Online is the server's word and a session list that came back; a list that
+  // failed on a computer the server calls online reads as offline.
+  const status = computerStatusText(
+    c.sessions === null && c.status === 'online'
+      ? { ...c, status: 'offline' }
+      : c,
+    formatClock,
+  );
   return (
     <div
       data-id={`remote-computer-${c.computerId}`}
@@ -279,10 +299,16 @@ function ComputerCard({
           data-id="remote-computer-state"
           style={{
             fontSize: 13,
-            color: c.sessions === null ? v('muted') : v('ok'),
+            fontWeight: status.tone === 'needs' ? 600 : undefined,
+            color:
+              status.tone === 'needs'
+                ? v('warn')
+                : status.tone === 'ok'
+                  ? v('ok')
+                  : v('muted'),
           }}
         >
-          {c.sessions !== null ? 'Online' : 'Offline'}
+          {status.pill}
         </div>
         <Button
           data-id="remote-computer-forget"
@@ -301,11 +327,14 @@ function ComputerCard({
           </Note>
         </div>
       )}
-      {sessions === null && (
+      {status.hint !== undefined && (
         <div style={{ padding: '0 16px 14px' }}>
-          <Note id="remote-computer-offline">
-            {c.error ?? 'Not connected.'}
-          </Note>
+          <Note id="remote-computer-hint">{status.hint}</Note>
+        </div>
+      )}
+      {sessions === null && c.error !== undefined && (
+        <div style={{ padding: '0 16px 14px' }}>
+          <Note id="remote-computer-offline">{c.error}</Note>
         </div>
       )}
       {sessions?.length === 0 && (

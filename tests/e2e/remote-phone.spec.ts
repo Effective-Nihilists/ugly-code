@@ -516,6 +516,34 @@ async function startDesktop(
   };
 }
 
+const HEALTH = {
+  checks: {
+    loginItem: 'ok',
+    background: 'ok',
+    noSleep: 'off',
+    autoRestart: 'unknown',
+    wakeOnNetwork: 'unknown',
+    autoLogin: 'unknown',
+    fileVault: 'unknown',
+  },
+  claude: 'signed_in',
+  tz: 'UTC',
+};
+
+/** A heartbeat for the e2e computer; without `away` it also clears an earlier one. */
+async function beat(page: Page, away?: string): Promise<void> {
+  const res = await page.request.post('/api/remoteHeartbeat', {
+    data: {
+      input: {
+        computerId: COMPUTER.id,
+        health: HEALTH,
+        ...(away === undefined ? {} : { away }),
+      },
+    },
+  });
+  expect(res.status()).toBe(200);
+}
+
 async function phonePage(
   browser: Browser,
   acct: TestAccount,
@@ -543,12 +571,16 @@ test.describe('phone access', () => {
   let repo: string;
   let aiRepo = '';
 
-  test.beforeAll(async ({ baseURL }) => {
+  test.beforeAll(async ({ baseURL, browser }) => {
     owner = await testAccount('ugly-code-remote-owner');
     stranger = await testAccount('ugly-code-remote-stranger');
     repo = makeRepo();
     aiRepo = makeAiRepo();
     desktop = await startDesktop(baseURL ?? '', owner, repo, aiRepo);
+    // An aborted earlier run may have left the computer marked as going away.
+    const { ctx, page } = await phonePage(browser, owner);
+    await beat(page);
+    await ctx.close();
   });
 
   test.afterAll(() => {
@@ -815,6 +847,35 @@ test.describe('phone access', () => {
     await ctx.close();
   });
 
+  test('a heartbeat that says the Mac is going to sleep makes the card read Asleep', async ({
+    browser,
+  }) => {
+    const { ctx, page } = await phonePage(browser, owner);
+    try {
+      await beat(page, 'sleep');
+      await page.goto('/remote');
+      const computer = page.locator(
+        `[data-id="remote-computer-${COMPUTER.id}"]`,
+      );
+      const state = computer.locator('[data-id="remote-computer-state"]');
+      await expect(state).toHaveText('Asleep');
+      await expect(
+        computer.locator('[data-id="remote-computer-hint"]'),
+      ).toContainText('Wake the Mac');
+      // An offline computer is not asked for sessions and cannot start one.
+      await expect(
+        computer.locator(`[data-id="phone-new-session-${COMPUTER.id}"]`),
+      ).toHaveCount(0);
+      // A heartbeat without `away` is the Mac coming back.
+      await beat(page);
+      await page.reload();
+      await expect(state).toHaveText('Online');
+    } finally {
+      await beat(page); // never leave the shared computer asleep
+      await ctx.close();
+    }
+  });
+
   test('phone access off: the computer shows Offline', async ({ browser }) => {
     // The desktop switch stops the link and its host, exactly like this.
     desktop.stop();
@@ -823,7 +884,7 @@ test.describe('phone access', () => {
     const computer = page.locator(`[data-id="remote-computer-${COMPUTER.id}"]`);
     await expect(
       computer.locator('[data-id="remote-computer-state"]'),
-    ).toHaveText('Offline', { timeout: 30_000 });
+    ).toContainText('Offline since', { timeout: 30_000 });
     await expect(page.locator(`[data-id="remote-session-${SID}"]`)).toHaveCount(
       0,
     );
