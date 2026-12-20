@@ -59,12 +59,70 @@ export type ChatItem =
     }
   | SubagentItem;
 
+/** A question with labelled options that only the user can answer (e.g. the spending-limit card). */
+export interface PendingChoice {
+  title: string;
+  body: string;
+  options: { id: string; label: string }[];
+}
+
+/** How a choice card ended: an option was picked, it was declined, or nobody waits for it anymore. */
+export type ChoiceOutcome =
+  | { kind: 'chosen'; optionId: string }
+  | { kind: 'declined' }
+  | { kind: 'cancelled' };
+
 export interface PendingApproval {
   id: string;
   toolName: string;
   input: Record<string, unknown>;
   askedAt: number;
   canAlwaysAllow: boolean;
+  /** Set on a choice card (toolName ASSET_BUDGET_TOOL, input {}); answered with answers.choice = option id. */
+  choice?: PendingChoice;
+}
+
+export type PaidAssetKind = 'image' | 'model3d' | 'sound' | 'music';
+
+/** The session's spending limit for paid assets. unset: not asked yet; off: "Don't generate". */
+export type BudgetCap =
+  | { kind: 'unset' }
+  | { kind: 'usd'; usd: number }
+  | { kind: 'unlimited' }
+  | { kind: 'off' };
+
+/** One paid call: what ugly.bot charged (estimated until the kind reports costUsd). */
+export interface AssetSpendEntry {
+  id: string;
+  kind: PaidAssetKind;
+  /** Repo-relative path of the written file, when one was written. */
+  path?: string;
+  costUsd: number;
+  estimated: boolean;
+  provider: string;
+  /** Epoch ms. */
+  at: number;
+  ok: boolean;
+}
+
+/** A paid call still running. */
+export interface AssetJob {
+  id: string;
+  kind: PaidAssetKind;
+  label: string;
+  /** 0..1 when known. */
+  progress?: number;
+  stage?: string;
+  /** Epoch ms. */
+  startedAt: number;
+}
+
+export interface AssetSpendView {
+  cap: BudgetCap;
+  spentUsd: number;
+  /** Newest first, at most 50. */
+  entries: AssetSpendEntry[];
+  running: AssetJob[];
 }
 
 export type ApprovalDecision =
@@ -84,6 +142,8 @@ export interface UsageInfo {
   fiveHourResetsAt?: number;
   /** Epoch seconds when the weekly window resets. */
   weekResetsAt?: number;
+  /** Paid asset spend of this session; replaced whole on merge. */
+  assets?: AssetSpendView;
 }
 
 export type ProxyState =

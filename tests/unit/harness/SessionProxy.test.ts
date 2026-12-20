@@ -13,7 +13,21 @@ import {
   type ProxyDeps,
   type QueryLike,
 } from '../../../client/harness/proxy/SessionProxy';
-import type { ProxyEvent, ProxyState } from '../../../shared/harness/types';
+import {
+  ASSET_BUDGET_TOOL,
+  assetToolName,
+  isAutoAllowedAssetTool,
+} from '../../../shared/harness/assets';
+import {
+  BudgetCapSchema,
+  ProxySnapshotSchema,
+} from '../../../shared/harness/schemas';
+import type {
+  AssetSpendView,
+  PendingChoice,
+  ProxyEvent,
+  ProxyState,
+} from '../../../shared/harness/types';
 
 type CanUse = NonNullable<Options['canUseTool']>;
 
@@ -1225,5 +1239,278 @@ describe('SessionProxy sub-agents: review fixes', () => {
     await flush();
     expect(h.proxy.subagent('T0').items).toEqual([]);
     expect(h.proxy.subagent('T11').items.length).toBe(1);
+  });
+});
+
+describe('SessionProxy choices', () => {
+  const budget: PendingChoice = {
+    title: 'Spending limit for generated assets',
+    body: 'Pick a limit for this session.',
+    options: [
+      { id: 'cap5', label: '$5' },
+      { id: 'cap10', label: '$10' },
+    ],
+  };
+
+  it('a choice is pending, counts as needs_you and is in attach()', async () => {
+    const h = harness();
+    await h.proxy.start();
+    void h.proxy.askChoice(budget, sig());
+    const snap = h.proxy.attach();
+    expect(snap.state).toBe('needs_you');
+    expect(snap.pending).toHaveLength(1);
+    expect(snap.pending[0]).toMatchObject({
+      toolName: ASSET_BUDGET_TOOL,
+      input: {},
+      canAlwaysAllow: false,
+      choice: budget,
+    });
+    expect(h.taskSnaps.at(-1)).toEqual({ state: 'needs_you', pending: 1 });
+    expect(h.proxy.presence(5000).needsYouSince).toBe(1000);
+    const last = h.events.filter((e) => e.type === 'pending').at(-1);
+    expect(last).toMatchObject({ pending: [{ choice: budget }] });
+  });
+
+  it('answering with answers.choice resolves chosen and clears it', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const p = h.proxy.askChoice(budget, sig());
+    const id = h.proxy.attach().pending[0]?.id ?? '';
+    expect(
+      h.proxy.answer(id, { behavior: 'allow', answers: { choice: 'cap10' } }),
+    ).toEqual({ ok: true });
+    expect(await p).toEqual({ kind: 'chosen', optionId: 'cap10' });
+    expect(h.proxy.attach().pending).toHaveLength(0);
+    expect(h.proxy.attach().state).toBe('idle');
+    expect(h.proxy.answer(id, { behavior: 'deny', message: 'x' })).toEqual({
+      ok: false,
+    });
+  });
+
+  it('an unknown option id returns ok false and keeps the card', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const p = h.proxy.askChoice(budget, sig());
+    const id = h.proxy.attach().pending[0]?.id ?? '';
+    expect(
+      h.proxy.answer(id, { behavior: 'allow', answers: { choice: 'cap99' } }),
+    ).toEqual({ ok: false });
+    expect(h.proxy.answer(id, { behavior: 'allow' })).toEqual({ ok: false });
+    expect(h.proxy.attach().pending).toHaveLength(1);
+    expect(h.proxy.attach().state).toBe('needs_you');
+    h.proxy.answer(id, { behavior: 'allow', answers: { choice: 'cap5' } });
+    expect(await p).toEqual({ kind: 'chosen', optionId: 'cap5' });
+  });
+
+  it('deny resolves declined', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const p = h.proxy.askChoice(budget, sig());
+    const id = h.proxy.attach().pending[0]?.id ?? '';
+    expect(h.proxy.answer(id, { behavior: 'deny', message: 'no' })).toEqual({
+      ok: true,
+    });
+    expect(await p).toEqual({ kind: 'declined' });
+    expect(h.proxy.attach().pending).toHaveLength(0);
+  });
+
+  it('aborting the signal removes the card', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const ac = new AbortController();
+    const p = h.proxy.askChoice(budget, ac.signal);
+    const id = h.proxy.attach().pending[0]?.id ?? '';
+    ac.abort();
+    expect(await p).toEqual({ kind: 'cancelled' });
+    expect(h.proxy.attach().pending).toHaveLength(0);
+    expect(h.proxy.attach().state).toBe('idle');
+    expect(h.proxy.answer(id, { behavior: 'deny', message: 'x' })).toEqual({
+      ok: false,
+    });
+    // An already aborted signal never shows a card.
+    const done = new AbortController();
+    done.abort();
+    expect(await h.proxy.askChoice(budget, done.signal)).toEqual({
+      kind: 'cancelled',
+    });
+    expect(h.proxy.attach().pending).toHaveLength(0);
+  });
+
+  it('interrupt cancels a waiting choice and frees send', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('make a logo');
+    // A tool approval waits next to the choice; Stop must leave it to the SDK.
+    const ac = new AbortController();
+    const tool = h.canUse()('Bash', {}, { signal: ac.signal, toolUseID: 't1' });
+    const p = h.proxy.askChoice(budget, sig());
+    expect(h.proxy.attach().pending).toHaveLength(2);
+    expect(await h.proxy.interrupt()).toEqual([]);
+    expect(await p).toEqual({ kind: 'cancelled' });
+    expect(h.proxy.attach().pending.map((x) => x.id)).toEqual(['t1']);
+    ac.abort(); // the SDK aborts its own permission requests
+    await tool;
+    expect(h.proxy.attach().pending).toHaveLength(0);
+    expect(h.proxy.attach().state).not.toBe('needs_you');
+    h.feed(result({ subtype: 'error_during_execution' }));
+    await flush();
+    expect(h.proxy.attach().state).toBe('idle');
+    expect(await h.proxy.send('next')).toEqual({ queued: false });
+    expect(h.prompts).toHaveLength(2);
+  });
+
+  it('interrupt while idle cancels the choice and the next send is not queued', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const p = h.proxy.askChoice(budget, sig());
+    await h.proxy.interrupt();
+    expect(await p).toEqual({ kind: 'cancelled' });
+    expect(h.proxy.attach().state).toBe('idle');
+    expect(h.taskSnaps.at(-1)).toEqual({ state: 'idle', pending: 0 });
+    expect(await h.proxy.send('next')).toEqual({ queued: false });
+  });
+
+  it('session end cancels choices', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const p = h.proxy.askChoice(budget, sig());
+    const tool = h.canUse()('Bash', {}, { signal: sig(), toolUseID: 't1' });
+    h.endNow();
+    await flush();
+    expect(await p).toEqual({ kind: 'cancelled' });
+    expect(await tool).toMatchObject({
+      behavior: 'deny',
+      message: 'Session ended',
+    });
+    expect(h.proxy.attach().pending).toHaveLength(0);
+    // Asking after the end never shows a card.
+    expect(await h.proxy.askChoice(budget, sig())).toEqual({
+      kind: 'cancelled',
+    });
+    expect(h.proxy.attach().pending).toHaveLength(0);
+  });
+
+  it('queryOptions are merged into the start options', async () => {
+    const h = harness();
+    h.deps.queryOptions = () => ({
+      allowedTools: [assetToolName('generate_image')],
+      model: 'opus',
+    });
+    await h.proxy.start();
+    expect(h.options().allowedTools).toEqual([
+      'mcp__ugly_assets__generate_image',
+    ]);
+    expect(h.options().model).toBe('opus');
+    expect(h.options().cwd).toBe('/w');
+    expect(typeof h.options().canUseTool).toBe('function');
+  });
+
+  it('asset tools are allowed without a pending entry, blender_run still asks', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const input = { prompt: 'a red fox' };
+    expect(
+      await h.canUse()(assetToolName('generate_image'), input, {
+        signal: sig(),
+        toolUseID: 'a1',
+      }),
+    ).toEqual({ behavior: 'allow', updatedInput: input });
+    expect(h.events.filter((e) => e.type === 'pending')).toHaveLength(0);
+    void h.canUse()(
+      assetToolName('blender_run'),
+      { script: 'x' },
+      { signal: sig(), toolUseID: 'b1' },
+    );
+    expect(h.proxy.attach().pending.map((x) => x.id)).toEqual(['b1']);
+    expect(isAutoAllowedAssetTool('mcp__ugly_assets__convert_media')).toBe(
+      true,
+    );
+    expect(isAutoAllowedAssetTool('mcp__other__generate_image')).toBe(false);
+    expect(isAutoAllowedAssetTool('Bash')).toBe(false);
+  });
+
+  it('an asset tool in a Claude-started turn still waits for its snapshot', async () => {
+    let release: (() => void) | undefined;
+    const h = harness({
+      snapshot: () => new Promise<void>((r) => (release = r)),
+    });
+    await h.proxy.start();
+    let settled = false;
+    const p = h
+      .canUse()(
+        assetToolName('generate_image'),
+        {},
+        {
+          signal: sig(),
+          toolUseID: 'a1',
+        },
+      )
+      .then((r) => {
+        settled = true;
+        return r;
+      });
+    await flush();
+    expect(settled).toBe(false);
+    release?.();
+    expect(await p).toMatchObject({ behavior: 'allow' });
+  });
+
+  it('setAssetSpend emits a usage event and attach() carries usage.assets', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const view: AssetSpendView = {
+      cap: { kind: 'usd', usd: 5 },
+      spentUsd: 0.4,
+      entries: [
+        {
+          id: 'e1',
+          kind: 'image',
+          path: 'assets/logo.png',
+          costUsd: 0.4,
+          estimated: false,
+          provider: 'imageGen',
+          at: 1000,
+          ok: true,
+        },
+      ],
+      running: [],
+    };
+    h.proxy.setAssetSpend(view);
+    expect(h.events.at(-1)).toEqual({ type: 'usage', usage: { assets: view } });
+    expect(h.proxy.attach().usage.assets).toEqual(view);
+    // A later view replaces the whole spend view.
+    h.proxy.setAssetSpend({ ...view, entries: [], spentUsd: 0 });
+    expect(h.proxy.attach().usage.assets?.entries).toEqual([]);
+  });
+
+  it('ProxySnapshotSchema keeps pending[0].choice and usage.assets', async () => {
+    const h = harness();
+    await h.proxy.start();
+    void h.proxy.askChoice(budget, sig());
+    h.proxy.setAssetSpend({
+      cap: { kind: 'unset' },
+      spentUsd: 0,
+      entries: [],
+      running: [
+        {
+          id: 'j1',
+          kind: 'model3d',
+          label: 'chair',
+          progress: 0.5,
+          startedAt: 1,
+        },
+      ],
+    });
+    const snap = h.proxy.attach();
+    const parsed = ProxySnapshotSchema.parse(JSON.parse(JSON.stringify(snap)));
+    expect(parsed.pending[0]?.choice).toEqual(budget);
+    expect(parsed.usage.assets).toEqual(snap.usage.assets);
+    for (const cap of [
+      { kind: 'off' },
+      { kind: 'unlimited' },
+      { kind: 'usd', usd: 10 },
+    ])
+      expect(BudgetCapSchema.parse(cap)).toEqual(cap);
+    expect(BudgetCapSchema.safeParse({ kind: 'usd' }).success).toBe(false);
   });
 });

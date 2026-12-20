@@ -1,5 +1,5 @@
 // Owns one Claude Agent SDK query() in streaming-input mode plus every pending
-// tool approval. Pure-ish: all side effects (SDK, git snapshots, task
+// tool approval and choice card. Pure-ish: all side effects (SDK, git snapshots, task
 // publishing) are injected through ProxyDeps. Types only from the SDK.
 import type {
   Options,
@@ -9,10 +9,17 @@ import type {
   SDKUserMessage,
   SessionMessage,
 } from '@anthropic-ai/claude-agent-sdk';
+import {
+  ASSET_BUDGET_TOOL,
+  isAutoAllowedAssetTool,
+} from '../../../shared/harness/assets';
 import type {
   ApprovalDecision,
+  AssetSpendView,
   ChatItem,
+  ChoiceOutcome,
   PendingApproval,
+  PendingChoice,
   ProxyEvent,
   ProxySnapshot,
   ProxyState,
@@ -66,6 +73,8 @@ export interface ProxyDeps {
   emit(e: ProxyEvent): void;
   setTaskSnapshot(s: { state: ProxyState; pending: number }): void;
   now(): number;
+  /** Extra query options (MCP servers, allowed tools, system prompt), merged over the base ones. */
+  queryOptions?(): Partial<Options>;
 }
 
 /** Stop the proxy after this long with nothing running, nothing pending and no viewer pinging. */
@@ -93,12 +102,15 @@ export interface Presence {
 /** After the session ends, stay up this long so attached viewers see why. */
 export const ERROR_EXIT_MS = 3000;
 
+/** A tool approval or a choice card: both are "needs you" and share the pending map. */
 interface PendingEntry {
   approval: PendingApproval;
-  suggestions: PermissionSuggestions;
-  input: Record<string, unknown>;
-  resolve: (r: PermissionResult) => void;
-  cleanup: () => void;
+  /** Resolve with the user's answer; false when the answer does not fit (the card stays). */
+  settle(dec: ApprovalDecision): boolean;
+  /** Resolve as refused because nobody waits anymore (Stop, session end). */
+  cancel(): void;
+  /** Detach listeners; called once the entry leaves the map. */
+  cleanup(): void;
 }
 type PermissionSuggestions = PermissionResultAllow['updatedPermissions'];
 type PermissionResultAllow = Extract<PermissionResult, { behavior: 'allow' }>;
@@ -206,8 +218,18 @@ export class SessionProxy {
       turn: Math.max(historyTurn, maxSnap),
       cwd: this.p.cwd,
     };
-    const { sessionId, resume } = this.p;
     this.query = this.d.startQuery(this.prompt, {
+      ...this.baseOptions(),
+      ...this.d.queryOptions?.(),
+    });
+    this.state = 'idle';
+    this.publishState();
+    void this.consume(this.query);
+  }
+
+  private baseOptions(): Options {
+    const { sessionId, resume } = this.p;
+    return {
       cwd: this.p.cwd,
       resume: resume ? sessionId : undefined,
       sessionId: resume ? undefined : sessionId,
@@ -216,10 +238,7 @@ export class SessionProxy {
       includePartialMessages: true,
       canUseTool: (toolName, input, o) => this.canUseTool(toolName, input, o),
       model: this.p.model,
-    });
-    this.state = 'idle';
-    this.publishState();
-    void this.consume(this.query);
+    };
   }
 
   attach(): ProxySnapshot {
@@ -318,24 +337,64 @@ export class SessionProxy {
   answer(approvalId: string, dec: ApprovalDecision): { ok: boolean } {
     this.touch();
     const e = this.pending.get(approvalId);
-    if (!e) return { ok: false };
+    if (!e?.settle(dec)) return { ok: false };
     this.removePending(approvalId);
-    if (dec.behavior === 'allow') {
-      const answers =
-        e.approval.toolName === 'AskUserQuestion' && dec.answers
-          ? { answers: dec.answers }
-          : {};
-      e.resolve({
-        behavior: 'allow',
-        updatedInput: { ...e.input, ...answers },
-        ...(dec.always && e.suggestions
-          ? { updatedPermissions: e.suggestions }
-          : {}),
-      });
-    } else {
-      e.resolve({ behavior: 'deny', message: dec.message });
-    }
     return { ok: true };
+  }
+
+  /**
+   * Show a choice card (counted as "needs you" like an approval) and wait for it.
+   * Aborting `signal` removes the card; Stop and the session ending cancel it.
+   */
+  askChoice(
+    choice: PendingChoice,
+    signal: AbortSignal,
+  ): Promise<ChoiceOutcome> {
+    if (this.ended() || signal.aborted)
+      return Promise.resolve({ kind: 'cancelled' });
+    const id = newId();
+    return new Promise<ChoiceOutcome>((resolve) => {
+      const onAbort = () => {
+        if (this.pending.get(id) !== entry) return;
+        this.removePending(id);
+        resolve({ kind: 'cancelled' });
+      };
+      const entry: PendingEntry = {
+        approval: {
+          id,
+          toolName: ASSET_BUDGET_TOOL,
+          input: {},
+          askedAt: this.d.now(),
+          canAlwaysAllow: false,
+          choice: structuredClone(choice),
+        },
+        settle: (dec) => {
+          if (dec.behavior === 'deny') {
+            resolve({ kind: 'declined' });
+            return true;
+          }
+          const optionId = dec.answers?.choice;
+          if (!choice.options.some((o) => o.id === optionId)) return false;
+          resolve({ kind: 'chosen', optionId: optionId ?? '' });
+          return true;
+        },
+        cancel: () => {
+          resolve({ kind: 'cancelled' });
+        },
+        cleanup: () => {
+          signal.removeEventListener('abort', onAbort);
+        },
+      };
+      this.pending.set(id, entry);
+      signal.addEventListener('abort', onAbort, { once: true });
+      this.publishPending();
+      this.publishState();
+    });
+  }
+
+  /** Publish the session's paid asset spend; rides the usage event and the snapshot. */
+  setAssetSpend(view: AssetSpendView): void {
+    this.apply({ type: 'usage', usage: { assets: structuredClone(view) } });
   }
 
   /**
@@ -348,6 +407,8 @@ export class SessionProxy {
     const back = this.queued;
     this.queued = [];
     if (back.length > 0) this.publishQueued();
+    // Nobody waits for a choice once the turn stops; tool approvals are aborted by the SDK.
+    this.cancelPending((e) => e.approval.choice !== undefined);
     if (this.dispatching) {
       this.stopAfterDispatch = true;
       return back;
@@ -474,7 +535,10 @@ export class SessionProxy {
     const snap = main
       ? this.ownTurnSnapshots.get(this.adapter.turn)
       : undefined;
-    const asked = this.ask(id, toolName, input, o);
+    // ugly-code's own asset tools need no prompt; the budget card is their gate.
+    const asked: Promise<PermissionResult> = isAutoAllowedAssetTool(toolName)
+      ? Promise.resolve({ behavior: 'allow', updatedInput: input })
+      : this.ask(id, toolName, input, o);
     return snap === undefined
       ? asked
       : asked.then(async (r) => {
@@ -503,9 +567,27 @@ export class SessionProxy {
           askedAt: this.d.now(),
           canAlwaysAllow: (o.suggestions?.length ?? 0) > 0,
         },
-        suggestions: o.suggestions,
-        input,
-        resolve,
+        settle: (dec) => {
+          if (dec.behavior === 'deny') {
+            resolve({ behavior: 'deny', message: dec.message });
+            return true;
+          }
+          const answers =
+            toolName === 'AskUserQuestion' && dec.answers
+              ? { answers: dec.answers }
+              : {};
+          resolve({
+            behavior: 'allow',
+            updatedInput: { ...input, ...answers },
+            ...(dec.always && o.suggestions
+              ? { updatedPermissions: o.suggestions }
+              : {}),
+          });
+          return true;
+        },
+        cancel: () => {
+          resolve({ behavior: 'deny', message: 'Session ended' });
+        },
         cleanup: () => {
           o.signal.removeEventListener('abort', onAbort);
         },
@@ -640,6 +722,21 @@ export class SessionProxy {
     this.publishState();
   }
 
+  /** Cancel the matching entries (every entry when no filter) and publish once. */
+  private cancelPending(
+    which: (e: PendingEntry) => boolean = () => true,
+  ): void {
+    const gone = [...this.pending].filter(([, e]) => which(e));
+    if (gone.length === 0) return;
+    for (const [id, e] of gone) {
+      this.pending.delete(id);
+      e.cleanup();
+      e.cancel();
+    }
+    this.publishPending();
+    this.publishState();
+  }
+
   private publishPending(): void {
     this.d.emit({
       type: 'pending',
@@ -763,7 +860,7 @@ export class SessionProxy {
     this.pending.clear();
     for (const e of entries) {
       e.cleanup();
-      e.resolve({ behavior: 'deny', message: 'Session ended' });
+      e.cancel();
     }
     if (entries.length) this.publishPending();
     this.errorText = message;

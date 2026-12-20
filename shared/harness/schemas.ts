@@ -4,8 +4,14 @@
 import { z } from 'zod';
 import type {
   ApprovalDecision,
+  AssetJob,
+  AssetSpendEntry,
+  AssetSpendView,
+  BudgetCap,
+  ChoiceOutcome,
   ChatItem,
   PendingApproval,
+  PendingChoice,
   ProxyEvent,
   ProxySnapshot,
   ProxyState,
@@ -81,12 +87,66 @@ export const ChatItemSchema = z.discriminatedUnion('kind', [
   SubagentItemSchema,
 ]);
 
+export const PendingChoiceSchema = z.object({
+  title: z.string(),
+  body: z.string(),
+  options: z.array(z.object({ id: z.string(), label: z.string() })),
+});
+
+export const ChoiceOutcomeSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('chosen'), optionId: z.string() }),
+  z.object({ kind: z.literal('declined') }),
+  z.object({ kind: z.literal('cancelled') }),
+]);
+
 export const PendingApprovalSchema = z.object({
   id: z.string(),
   toolName: z.string(),
   input,
   askedAt: z.number(),
   canAlwaysAllow: z.boolean(),
+  choice: PendingChoiceSchema.optional(),
+});
+
+export const PaidAssetKindSchema = z.enum([
+  'image',
+  'model3d',
+  'sound',
+  'music',
+]);
+
+export const BudgetCapSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('unset') }),
+  z.object({ kind: z.literal('usd'), usd: z.number() }),
+  z.object({ kind: z.literal('unlimited') }),
+  z.object({ kind: z.literal('off') }),
+]);
+
+export const AssetSpendEntrySchema = z.object({
+  id: z.string(),
+  kind: PaidAssetKindSchema,
+  path: z.string().optional(),
+  costUsd: z.number(),
+  estimated: z.boolean(),
+  provider: z.string(),
+  at: z.number(),
+  ok: z.boolean(),
+});
+
+export const AssetJobSchema = z.object({
+  id: z.string(),
+  kind: PaidAssetKindSchema,
+  label: z.string(),
+  progress: z.number().optional(),
+  stage: z.string().optional(),
+  startedAt: z.number(),
+});
+
+export const AssetSpendViewSchema = z.object({
+  cap: BudgetCapSchema,
+  spentUsd: z.number(),
+  entries: z.array(AssetSpendEntrySchema),
+  running: z.array(AssetJobSchema),
 });
 
 export const ApprovalDecisionSchema = z.discriminatedUnion('behavior', [
@@ -104,6 +164,7 @@ export const UsageInfoSchema = z.object({
   weekPct: z.number().optional(),
   fiveHourResetsAt: z.number().optional(),
   weekResetsAt: z.number().optional(),
+  assets: AssetSpendViewSchema.optional(),
 });
 
 export const ProxyStateSchema = z.enum([
@@ -305,6 +366,12 @@ export type SchemaSyncChecks = [
   Assert<Same<z.infer<typeof ChatItemSchema>, ChatItem>>,
   Assert<Same<z.infer<typeof SubagentItemSchema>, SubagentItem>>,
   Assert<Same<z.infer<typeof PendingApprovalSchema>, PendingApproval>>,
+  Assert<Same<z.infer<typeof PendingChoiceSchema>, PendingChoice>>,
+  Assert<Same<z.infer<typeof ChoiceOutcomeSchema>, ChoiceOutcome>>,
+  Assert<Same<z.infer<typeof BudgetCapSchema>, BudgetCap>>,
+  Assert<Same<z.infer<typeof AssetSpendEntrySchema>, AssetSpendEntry>>,
+  Assert<Same<z.infer<typeof AssetJobSchema>, AssetJob>>,
+  Assert<Same<z.infer<typeof AssetSpendViewSchema>, AssetSpendView>>,
   Assert<Same<z.infer<typeof ApprovalDecisionSchema>, ApprovalDecision>>,
   Assert<Same<z.infer<typeof UsageInfoSchema>, UsageInfo>>,
   Assert<Same<z.infer<typeof ProxyStateSchema>, ProxyState>>,
