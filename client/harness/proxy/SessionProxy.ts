@@ -715,11 +715,13 @@ export class SessionProxy {
     }
   }
 
+  /** Drop one entry; messages queued behind it go once nothing else runs. */
   private removePending(id: string): void {
     this.pending.get(id)?.cleanup();
     this.pending.delete(id);
     this.publishPending();
     this.publishState();
+    this.drain(); // a no-op while busy
   }
 
   /** Cancel the matching entries (every entry when no filter) and publish once. */
@@ -735,6 +737,7 @@ export class SessionProxy {
     }
     this.publishPending();
     this.publishState();
+    this.drain(); // a no-op while busy
   }
 
   private publishPending(): void {

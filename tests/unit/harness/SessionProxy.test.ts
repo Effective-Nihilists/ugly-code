@@ -1370,6 +1370,70 @@ describe('SessionProxy choices', () => {
     expect(await h.proxy.send('next')).toEqual({ queued: false });
   });
 
+  it('a message queued behind a choice is sent when the card is aborted while idle', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const ac = new AbortController();
+    const p = h.proxy.askChoice(budget, ac.signal);
+    expect(await h.proxy.send('x')).toEqual({ queued: true });
+    expect(h.prompts).toHaveLength(0);
+    ac.abort();
+    expect(await p).toEqual({ kind: 'cancelled' });
+    await flush();
+    expect(h.prompts).toHaveLength(1);
+    expect(h.proxy.attach().queued).toEqual([]);
+    expect(h.proxy.attach().state).toBe('running');
+  });
+
+  it('a message queued behind a choice is sent when the card is answered while idle', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const p = h.proxy.askChoice(budget, sig());
+    expect(await h.proxy.send('x')).toEqual({ queued: true });
+    const id = h.proxy.attach().pending[0]?.id ?? '';
+    h.proxy.answer(id, { behavior: 'allow', answers: { choice: 'cap5' } });
+    expect(await p).toEqual({ kind: 'chosen', optionId: 'cap5' });
+    await flush();
+    expect(h.prompts).toHaveLength(1);
+    expect(h.proxy.attach().queued).toEqual([]);
+  });
+
+  it('a message queued behind an idle approval is sent once it is answered', async () => {
+    const h = harness();
+    await h.proxy.start();
+    // A background sub-agent asks while no turn of ours runs.
+    const tool = h.canUse()(
+      'Bash',
+      {},
+      {
+        signal: sig(),
+        toolUseID: 't1',
+        agentID: 'sub1',
+      },
+    );
+    expect(await h.proxy.send('x')).toEqual({ queued: true });
+    h.proxy.answer('t1', { behavior: 'allow' });
+    await tool;
+    await flush();
+    expect(h.prompts).toHaveLength(1);
+  });
+
+  it('a queued message still waits for the turn when a choice leaves mid-turn', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('a');
+    const ac = new AbortController();
+    void h.proxy.askChoice(budget, ac.signal);
+    expect(await h.proxy.send('b')).toEqual({ queued: true });
+    ac.abort();
+    await flush();
+    expect(h.prompts).toHaveLength(1);
+    expect(h.proxy.attach().queued).toEqual(['b']);
+    h.feed(result());
+    await flush();
+    expect(h.prompts).toHaveLength(2);
+  });
+
   it('session end cancels choices', async () => {
     const h = harness();
     await h.proxy.start();
