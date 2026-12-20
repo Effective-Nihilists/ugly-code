@@ -27,8 +27,8 @@ export interface AssetToolContext {
     Parameters<typeof resolveWriteTarget>[2],
     'overwrite' | 'wasWritten'
   >;
-  /** Resolves once the current turn's snapshot is taken; awaited before any file is written. */
-  beforeWrite(): Promise<void>;
+  /** Resolves once the current turn's snapshot is taken (or at once when `signal` aborts); awaited before any file is written. */
+  beforeWrite(signal: AbortSignal): Promise<void>;
   progress(message: string, pct?: number): void;
 }
 

@@ -257,6 +257,29 @@ describe('generate_image', () => {
     expect(order).toEqual(['beforeWrite', 'write:img/logo.png']);
   });
 
+  it('a turn stopped while waiting for its snapshot saves nothing and records the charge', async () => {
+    const { ctx, budget } = await setup(async () => ({
+      base64: PNG.toString('base64'),
+      width: 1,
+      height: 1,
+    }));
+    const ac = new AbortController();
+    let seen: AbortSignal | undefined;
+    ctx.beforeWrite = (signal) => {
+      seen = signal;
+      ac.abort();
+      return Promise.resolve();
+    };
+    const out = await generateImage(ctx, args(), ac.signal);
+    expect(seen).toBe(ac.signal);
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.message).toMatch(/stopped/);
+    expect(existsSync(`${repo}/img/logo.png`)).toBe(false);
+    expect(budget.view().entries).toEqual([
+      expect.objectContaining({ ok: false, costUsd: FIXED_PRICE_USD.image }),
+    ]);
+  });
+
   it('parallel calls to the same path never clobber each other', async () => {
     let n = 0;
     const { ctx } = await setup(async () => ({

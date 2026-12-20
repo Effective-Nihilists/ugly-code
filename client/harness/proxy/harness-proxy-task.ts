@@ -113,7 +113,7 @@ async function wireAssetTools(): Promise<void> {
     // lstat semantics: a dangling link counts as taken, so a write never follows it.
     target: { exists: fs.exists, realpath: fs.realpath, mkdirp: fs.mkdirp },
     // A turn Claude started by itself is snapshotted before an asset file is written.
-    beforeWrite: () => proxy.turnSnapshotReady(),
+    beforeWrite: (signal) => proxy.turnSnapshotReady(signal),
     // The MCP progress notification is sent per call; the running job is updated by the tool.
     progress: () => undefined,
   });

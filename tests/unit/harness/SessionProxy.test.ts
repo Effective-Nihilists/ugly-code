@@ -1550,7 +1550,7 @@ describe('SessionProxy choices', () => {
     );
     await flush();
     const order: string[] = [];
-    const write = h.proxy.turnSnapshotReady().then(() => {
+    const write = h.proxy.turnSnapshotReady(sig()).then(() => {
       order.push('write');
     });
     await flush();
@@ -1561,21 +1561,43 @@ describe('SessionProxy choices', () => {
     expect(h.order).toContain('snapshot:1');
   });
 
-  it('turnSnapshotReady begins the own turn when the tool call arrives before its message', async () => {
-    let release: (() => void) | undefined;
-    const h = harness({
-      snapshot: () => new Promise<void>((r) => (release = r)),
-    });
+  it('turnSnapshotReady never starts a turn: an idle sub-agent asset call leaves the session idle and a send dispatches at once', async () => {
+    const h = harness();
     await h.proxy.start();
+    // A background sub-agent's generate_image while the main thread is idle.
+    await h.proxy.turnSnapshotReady(sig());
+    expect(h.proxy.attach().state).toBe('idle');
+    expect(h.order).not.toContain('snapshot:1');
+    const r = await h.proxy.send('next');
+    expect(r.queued).toBe(false);
+    await flush();
+    expect(h.prompts).toHaveLength(1);
+    expect(h.order).toEqual(['snapshot:1', 'push']);
+  });
+
+  it('turnSnapshotReady returns promptly when its signal aborts (Stop)', async () => {
+    const h = harness({ snapshot: () => new Promise<void>(() => undefined) });
+    await h.proxy.start();
+    h.feed(
+      sdk({
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: { content: [{ type: 'text', text: 'working' }] },
+      }),
+    );
+    await flush();
+    const ac = new AbortController();
     let done = false;
-    const p = h.proxy.turnSnapshotReady().then(() => {
+    const p = h.proxy.turnSnapshotReady(ac.signal).then(() => {
       done = true;
     });
     await flush();
     expect(done).toBe(false);
-    release?.();
+    ac.abort();
     await p;
-    expect(h.order).toContain('snapshot:1');
+    expect(done).toBe(true);
+    // An already aborted signal does not wait at all.
+    await h.proxy.turnSnapshotReady(ac.signal);
   });
 
   it('an asset tool in a Claude-started turn still waits for its snapshot', async () => {

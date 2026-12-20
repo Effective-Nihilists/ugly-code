@@ -159,7 +159,9 @@ export async function generateImage(
     const want = withRealExtension(args.path, result.mime);
     progress('Saving the picture', 0.9);
     // A turn Claude started by itself is snapshotted before any of its files change.
-    await ctx.beforeWrite();
+    await ctx.beforeWrite(signal);
+    if (signal.aborted)
+      return charged('the turn was stopped before it was saved');
     let path: string | undefined;
     // A name taken between the check and the write (a parallel call) moves to the next suffix.
     for (

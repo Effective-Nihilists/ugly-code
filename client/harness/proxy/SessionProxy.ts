@@ -411,15 +411,25 @@ export class SessionProxy {
   }
 
   /**
-   * Resolves once the current turn's start snapshot is taken: an asset tool awaits it
-   * before writing a file. The asset tools are allowed by rule (allowedTools), so the
-   * CLI never calls canUseTool for them and its snapshot wait would not run. Like a
-   * main-thread canUseTool call, a call while nothing of ours is in flight begins a
-   * turn Claude started by itself (its message may not have reached us yet).
+   * Resolves once the current turn's start snapshot is taken, so an asset tool writes
+   * after it. The asset tools are allowed by rule (allowedTools), so the CLI never calls
+   * canUseTool for them and its wait would not run. Never starts or marks a turn: the MCP
+   * call does not say whether the main thread or a sub-agent made it, and a background
+   * sub-agent's call while idle must not leave the session "running". It waits only for
+   * an own-turn snapshot already in flight (begun by a send, a Claude-started message or
+   * canUseTool), and returns at once when `signal` aborts (Stop).
    */
-  turnSnapshotReady(): Promise<void> {
-    if (this.ownTurnStarting()) this.beginOwnTurn();
-    return this.ownTurnSnapshots.get(this.adapter.turn) ?? Promise.resolve();
+  turnSnapshotReady(signal: AbortSignal): Promise<void> {
+    const snap = this.ownTurnSnapshots.get(this.adapter.turn);
+    if (snap === undefined || signal.aborted) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const done = (): void => {
+        signal.removeEventListener('abort', done);
+        resolve();
+      };
+      signal.addEventListener('abort', done, { once: true });
+      void snap.then(done);
+    });
   }
 
   /** Publish the session's paid asset spend; rides the usage event and the snapshot. */
