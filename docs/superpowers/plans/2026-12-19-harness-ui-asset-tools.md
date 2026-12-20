@@ -41,7 +41,7 @@
 
 1. **Raise when the cap is already $10.** Call 2 fixes "Raise to $10". When the cap is $10 or more, the raise option reads "Raise to $<cap + 10>" (Task 2).
 2. **`blender_run` runs arbitrary Python**, so auto-allowing it (call 11) would let the agent bypass the user's permission mode. It is the one ugly-code tool **not** in `allowedTools`; it goes through the normal approval card like Bash (Task 13). `convert_media` / `inspect_media` take structured parameters only, never raw argv, so they stay auto-allowed.
-3. **Reference images need a URL** and ugly.bot has no upload op. Task 5/6 add a free `assetRefUpload` op (R2 via `putMedia`, prefix `asset-refs/`); references are downscaled to fit one WebSocket frame first (Task 10).
+3. **Reference images need a URL.** They go to the app's temp storage, which already auto-deletes everything under `temp/` after 7 days (the bucket lifecycle rule `setStagingLifecycle` applies at deploy; feedback screenshots use it). ugly-app's framework endpoint `uploadUrl` hands out a presigned PUT into it, but on the Workers adapter the route is not wired (code.ugly.bot answers `[Router] 'uploadUrl' is not registered`, checked 2026-12-19). Task 5 wires it at the source and confines keys to `temp/<userId>/`; Task 10 uploads over plain HTTP PUT, so there is no WebSocket frame limit and no new ugly.bot op or storage rule. (User decision 2026-12-19: use the temp upload.)
 4. **3D viewer**: Studio has none and three.js rendering is banned; glb/gltf get "Open in Studio" and a size line only.
 5. **Transparent background**: no image provider returns alpha. `transparent: true` asks for a flat `#FF00FF` background and keys it out with bundled ImageMagick (Task 10).
 6. **Music "loops"**: the Stable Audio music model rejects native `loop`; `loop: true` adds "seamless loop" to the prompt and the result says the loop is not native.
@@ -237,8 +237,8 @@
 **Repo:** `~/Documents/GitHub/ugly-app`, in a worktree: `cd ~/Documents/GitHub/ugly-app || exit 1; git fetch origin; git worktree add --detach ../.worktrees/ugly-app/asset-cost origin/main; cd ../.worktrees/ugly-app/asset-cost || exit 1; cp -c ../../../ugly-app/pnpm-lock.yaml .; pnpm install --frozen-lockfile --prefer-offline`.
 
 **Files:**
-- Modify: `src/shared/ImageGen.ts` (`imageGenOutputSchema` object gains `costUsd`), `src/shared/ProxyOps.ts`
-- Test: `src/shared/ProxyOps.assets.test.ts`
+- Modify: `src/shared/ImageGen.ts` (`imageGenOutputSchema` object gains `costUsd`), `src/shared/ProxyOps.ts`, `src/server/App.ts` (`uploadUrl` key confinement), the Workers adapter (`src/server/adapter/workers/createWorkersApp.ts` and its request wiring: register `uploadUrl` over `adapter.storage.presignedPut`; drop the stale "not yet wired" comment)
+- Test: `src/shared/ProxyOps.assets.test.ts`, the Workers adapter's existing test file for framework requests (miniflare, `vitest.workers.config.ts`)
 
 **Interfaces (Produces, consumed by Tasks 6, 7, 9, 10):**
 ```ts
@@ -251,20 +251,21 @@ export const meshQuoteInputSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('meshGen'), texture: z.enum(['no', 'standard', 'HD']).optional() }),
 ]);
 export const assetQuoteOutputSchema = z.object({ userCostUsd: z.number().nonnegative(), exact: z.boolean() });
-export const assetRefUploadInputSchema = z.object({ dataUrl: z.string().regex(/^data:image\/(png|jpeg|webp);base64,/).max(1_000_000) });
-export const assetRefUploadOutputSchema = z.object({ url: z.string() });
-// proxyOps gains imageGenQuote, meshQuote, assetRefUpload; none of them is in BILLABLE_OPS
+// proxyOps gains imageGenQuote, meshQuote; neither is in BILLABLE_OPS
+// uploadUrl (framework request, src/shared/FrameworkRequests.ts) now works on the Workers adapter too:
+//   input { key, contentType? }; the server stores at `temp/<userId>/<basename(key)>` whatever key the client sends
+//   (no client-chosen prefix, no `..`), presigned PUT via adapter.storage, output { uploadUrl, resultUrl } unchanged
 ```
 
 - [ ] **Step 1: Release gate check first.** `npm pack ugly-app@latest --pack-destination <scratchpad>` and diff its `src/` against the worktree (memory `ugly-app-release-from-head-drops-shipped-fixes`: npm 0.1.1174 is ahead of git's 0.1.1167). Anything in the tarball but missing here: stop and report; do not release over it.
-- [ ] **Step 2: Write the failing tests:** `costUsd survives parsing for imageGen, musicGenerate, meshGen, meshy and tripo results`; `imageGenQuote accepts a model and rejects an unknown one`; `meshQuote is a discriminated union on op`; `assetRefUpload accepts png/jpeg/webp data URLs only and caps length`; `quote and upload ops are not billable`.
+- [ ] **Step 2: Write the failing tests:** `costUsd survives parsing for imageGen, musicGenerate, meshGen, meshy and tripo results`; `imageGenQuote accepts a model and rejects an unknown one`; `meshQuote is a discriminated union on op`; `quote ops are not billable`; in the Workers adapter tests: `uploadUrl is registered on Workers`, `uploadUrl confines the key to temp/<userId>/`, `uploadUrl rejects an unauthenticated call`; the same confinement test on the Node router.
 - [ ] **Step 3:** `pnpm vitest run src/shared/ProxyOps.assets.test.ts` -> FAIL.
 - [ ] **Step 4:** Implement; `pnpm vitest run src/shared/ProxyOps.assets.test.ts && pnpm run build && pnpm run lint` -> PASS.
-- [ ] **Step 5: Commit** `feat(shared): costUsd on generation results, asset quote ops and a reference upload op` (body: why, for ugly-code's asset budget).
+- [ ] **Step 5: Commit** `feat: costUsd on generation results, asset quote ops, uploadUrl on Workers` (body: why, for ugly-code's asset budget).
 - [ ] **Step 6: Release.** `SKIP_README=1 pnpm run release` in the background (memory `ugly-app-release-runs-an-llm-first`; this change does not touch the README's API). From a detached worktree the final push fails: commit `src/cli/version.ts` ("Sync CLI version"), `git fetch origin && git rebase origin/main && git push origin HEAD:main && git push origin v<version>`.
-- [ ] **Step 7: Gate.** Poll `curl -4 -sfI https://registry.npmjs.org/ugly-app/-/ugly-app-<version>.tgz` until 200 (memory `npm-lists-a-version-before-its-tarball`; it took ~7 min once), then fetch the tarball and grep `dist/shared/ProxyOps.js` for `assetRefUpload`. Only then start Task 6. Remove the worktree.
+- [ ] **Step 7: Gate.** Poll `curl -4 -sfI https://registry.npmjs.org/ugly-app/-/ugly-app-<version>.tgz` until 200 (memory `npm-lists-a-version-before-its-tarball`; it took ~7 min once), then fetch the tarball and grep `dist/shared/ProxyOps.js` for `meshQuote`. Only then start Task 6. Remove the worktree.
 
-### Task 6 [ugly-bot]: return the charge, quote ops, reference upload; deploy
+### Task 6 [ugly-bot]: return the charge, quote ops; deploy
 
 **Repo:** `~/Documents/GitHub/ugly-bot`, worktree `../.worktrees/ugly-bot/asset-cost` from `origin/main`, `.uglyapp` copied with `cp -c`.
 
@@ -279,14 +280,12 @@ export const assetRefUploadOutputSchema = z.object({ url: z.string() });
   - `musicGenerate`, `meshGen`, every `meshy*` and `tripo*` op that bills (not on `pending`) return `costUsd = applyMargin(<the same real cost passed to record>)`.
   - `export function imageQuoteUsd(model: ImageGenModel, aspectRatio?: ImageGenSize): number` = `applyMargin(max over available imageGenMultiProviderModels[model] offerings of imageRealCostUsd(providerModel, w, h))`, `exact: false`.
   - `meshQuote` = `applyMargin(meshyTextCostUsd({ texture }) | meshyImageCostUsd() | meshCostUsd({ texture }))`, `exact: true`.
-  - `assetRefUpload`: `decodeDataUrl`, content type in png/jpeg/webp, at most 750,000 bytes, `putMedia(env, 'asset-refs/<userId>/<uuid>.<ext>', ...)`, returns `{ url }`; free; requires a user.
-- [ ] **Step 1: Write the failing tests:** `imageGen result carries costUsd equal to the charged amount`; `musicGenerate and meshGen return costUsd`; `meshyTextTo3d pending returns no costUsd, delivery returns it`; `imageGenQuote is the margin on the most expensive offering`; `meshQuote values per op`; `assetRefUpload stores under asset-refs/<userId>/ and rejects gif and oversize`; `quote and upload ops record no usage`.
+- [ ] **Step 1: Write the failing tests:** `imageGen result carries costUsd equal to the charged amount`; `musicGenerate and meshGen return costUsd`; `meshyTextTo3d pending returns no costUsd, delivery returns it`; `imageGenQuote is the margin on the most expensive offering`; `meshQuote values per op`; `quote ops record no usage`.
 - [ ] **Step 2:** `pnpm vitest run tests/unit/asset-cost-ops.test.ts` -> FAIL.
 - [ ] **Step 3:** Implement; full `pnpm test` (memory: zero-failure "Tests failed" is load, rerun) and `pnpm exec tsc --noEmit` -> PASS. If the bump nests a second `ugly-game` (memory `ugly-bot-ugly-game-pin-blocks-framework-bumps`), align the exact pin first.
-- [ ] **Step 4: Commit** `feat(proxy): return the charged costUsd, add asset quote ops and reference upload`, then `git fetch origin && git rebase origin/main && git push origin HEAD:main`; remove the worktree.
+- [ ] **Step 4: Commit** `feat(proxy): return the charged costUsd, add asset quote ops`, then `git fetch origin && git rebase origin/main && git push origin HEAD:main`; remove the worktree.
 - [ ] **Step 5: Deploy from the main checkout** (`cd ~/Documents/GitHub/ugly-bot || exit 1; git pull --ff-only origin main; git status --short`, stop on others' WIP), `pnpm run deploy` in the background; revert pure-prettier paths only; commit deploy bookkeeping.
 - [ ] **Step 6: Verify live:** `curl -4 -s https://ugly.bot/request -H "Authorization: Bearer $(jq -r .token ~/.ugly-bot/auth.json)" -H 'content-type: application/json' -d '{"op":"imageGenQuote","input":{"model":"seedream"}}'` returns `userCostUsd` > 0 (never echo the token); same for `meshQuote` with `{"op":"meshyTextTo3d"}` -> 0.6.
-- [ ] **Step 7 (outward-facing, needs the user's go-ahead):** an R2 lifecycle rule expiring `asset-refs/` after 1 day on the bucket bound as `R2_BUCKET`. If not approved, note it in the report; uploads are small and capped.
 
 ### Task 7: ugly-code uses real quotes and charges; quote_asset
 
@@ -365,8 +364,11 @@ export function runTool(bin: string, argv: string[], o: { cwd: string; timeoutMs
 export const MEDIA_MISSING = 'Media tools are still installing in Ugly Studio. Try again in a minute.';
 // useMediaTools.ts: permissions.request({ process: ['ffmpeg', 'imagemagick'] }) once per page load, errors ignored (provisions the binaries)
 // references.ts
-export const REF_MAX_EDGE = 1024, REF_MAX_BYTES = 750_000;
-export function uploadReference(ctx: AssetToolContext, repoPath: string, signal: AbortSignal): Promise<string>; // contained read -> magick resize to 1024 jpeg q85 (q70 retry) -> assetRefUpload -> url
+export const REF_MAX_EDGE = 2048, REF_MAX_BYTES = 10_000_000;
+export function uploadReference(ctx: AssetToolContext, repoPath: string, signal: AbortSignal): Promise<string>;
+// contained read -> png/jpeg/webp only -> magick resize to 2048 max edge when larger (providers reject huge inputs)
+// -> POST /api/uploadUrl { key: '<uuid>.<ext>', contentType } through the relay link (relayLink.ts, session token)
+// -> HTTP PUT the bytes to uploadUrl -> return resultUrl (auto-deleted after 7 days by the temp/ lifecycle)
 // editImage.ts
 export const EditArgs = { path, source: z.string().min(1), instruction: z.string().min(1).max(4000), aspectRatio, overwrite };
 export function editImage(ctx, a, signal): Promise<ToolOutcome>; // imageGen seedream with options.images = [uploaded source]
@@ -374,7 +376,7 @@ export function editImage(ctx, a, signal): Promise<ToolOutcome>; // imageGen see
 //   transparent -> prompt + ", isolated on a flat solid #FF00FF background", then magick in -fuzz 12% -transparent '#FF00FF' out.png
 // generateModel3d gains: image: z.string().optional(); exactly one of prompt / image; image -> meshQuote meshyImageTo3d, meshyImageTo3d { imageUrl, taskId? } loop
 ```
-- [ ] **Step 1: Failing tests:** `missing magick returns MEDIA_MISSING without spending`; `a reference outside the repo is refused`; `references are resized and uploaded before imageGen`; `oversize after the q70 retry is refused`; `transparent keys out magenta and writes png`; `edit_image sends the source as a reference`; `image-to-3D resumes on taskId`; `prompt and image together are rejected`.
+- [ ] **Step 1: Failing tests:** `missing magick returns MEDIA_MISSING without spending`; `a reference outside the repo is refused`; `references are uploaded through uploadUrl and PUT before imageGen`; `a reference over 10 MB after resizing is refused`; `a failed PUT spends nothing`; `transparent keys out magenta and writes png`; `edit_image sends the source as a reference`; `image-to-3D resumes on taskId`; `prompt and image together are rejected`.
 - [ ] **Step 2-4:** Run (FAIL), implement, run (PASS).
 - [ ] **Step 5: Commit** `feat(harness): edit_image, image references, image-to-3D and transparent images`.
 
