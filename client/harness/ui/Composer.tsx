@@ -1,11 +1,46 @@
-// Message box: Enter sends, Shift+Enter newline, Esc interrupts while running,
-// slash autocomplete from the session's commands, prefill from the undo flow.
+// Message box: Enter adds a line, Cmd+Enter (Ctrl+Enter off the Mac) sends, Esc
+// interrupts while running, slash autocomplete from the session's commands
+// (Enter or Tab picks the highlighted one while the menu is open), prefill from
+// the undo flow. The box grows with its text up to MAX_INPUT_PX, then scrolls.
+// On a phone, return adds a line and the send button sends.
 import React from 'react';
 import { Button, Pressable } from 'ugly-app/client';
 import type { ProxySnapshot } from '../../../shared/harness/types';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import { joinAppend, subscribePrefill } from './sessionController';
 import { MONO, v } from './theme';
+
+/** Tallest the input grows before it scrolls. */
+export const MAX_INPUT_PX = 320;
+
+/** Cmd+Enter or Ctrl+Enter: send. Plain or Shift+Enter: a new line. */
+export function isSendKey(e: {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+}): boolean {
+  return e.key === 'Enter' && (e.metaKey || e.ctrlKey);
+}
+
+/** The placeholder, naming the send keys for this keyboard; none on a touch screen. */
+export function composerPlaceholder(o: {
+  mac: boolean;
+  touch: boolean;
+}): string {
+  const base = 'Message Claude. Type / for commands and skills.';
+  if (o.touch) return base;
+  return `${base} ${o.mac ? '⌘' : 'Ctrl+'}Enter to send.`;
+}
+
+function placeholderHere(): string {
+  if (typeof navigator === 'undefined')
+    return composerPlaceholder({ mac: true, touch: false });
+  const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
+  const touch =
+    typeof window !== 'undefined' &&
+    window.matchMedia('(pointer: coarse)').matches;
+  return composerPlaceholder({ mac, touch });
+}
 
 /** Suggestions while the text is a single leading `/word` with no space yet. */
 export function slashMatches(text: string, commands: string[]): string[] {
@@ -32,6 +67,17 @@ export function Composer({
   const [error, setError] = React.useState<string | null>(null);
   const ref = React.useRef<HTMLTextAreaElement>(null);
   const running = snap.state === 'running' || snap.state === 'needs_you';
+  const placeholder = React.useMemo(placeholderHere, []);
+
+  // Grow with the text: measure at auto height, cap, scroll past the cap.
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const h = Math.min(el.scrollHeight, MAX_INPUT_PX);
+    el.style.height = `${h}px`;
+    el.style.overflowY = el.scrollHeight > MAX_INPUT_PX ? 'auto' : 'hidden';
+  }, [text]);
 
   React.useEffect(
     () =>
@@ -90,6 +136,7 @@ export function Composer({
         setActive((a) => (a + d + matches.length) % matches.length);
         return;
       }
+      // While the menu is open, Enter or Tab picks the highlighted command.
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
         e.preventDefault();
         pick(matches[Math.min(active, matches.length - 1)]);
@@ -106,7 +153,8 @@ export function Composer({
       stop();
       return;
     }
-    if (e.key === 'Enter' && !e.shiftKey) {
+    // Plain Enter falls through to the textarea: a new line.
+    if (isSendKey(e)) {
       e.preventDefault();
       send();
     }
@@ -213,7 +261,7 @@ export function Composer({
           aria-label="Message Claude"
           rows={2}
           value={text}
-          placeholder="Message Claude. Type / for commands and skills."
+          placeholder={placeholder}
           onChange={(e) => {
             setText(e.target.value);
             setActive(0);
@@ -229,7 +277,10 @@ export function Composer({
             resize: 'none',
             outline: 'none',
             fontFamily: 'inherit',
+            lineHeight: 1.5,
+            padding: 0,
             boxSizing: 'border-box',
+            maxHeight: MAX_INPUT_PX,
           }}
         />
         <div

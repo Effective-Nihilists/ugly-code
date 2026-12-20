@@ -1329,3 +1329,58 @@ test('the chat follows new and streaming messages at the bottom, and offers a ju
   await emitFromPage(page, [{ type: 'streaming', text: para(20) }]);
   await expect.poll(gap).toBeLessThan(4);
 });
+
+test('composer: Enter adds a line, Cmd or Ctrl+Enter sends, and the box grows with the text', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  const input = page.locator('[data-id="composer-input"]');
+  await expect(input).toBeVisible();
+  await expect(input).toHaveAttribute('placeholder', /to send/);
+  const sends = async (): Promise<unknown[]> =>
+    (await callsOf(page))
+      .filter((c) => c.channel === 'task.call' && c.payload.method === 'send')
+      .map((c) => c.payload.payload);
+
+  const h0 = (await input.boundingBox())?.height ?? 0;
+  await input.click();
+  await page.keyboard.type('first line');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('second line');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('fourth line');
+  await expect(input).toHaveValue('first line\nsecond line\n\nfourth line');
+  expect(await sends()).toEqual([]);
+  // Four lines fit without a scrollbar: the box grew.
+  const h1 = (await input.boundingBox())?.height ?? 0;
+  expect(h1).toBeGreaterThan(h0 + 20);
+  expect(await input.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(
+    0,
+  );
+  // Very long text stops growing at a cap and scrolls inside.
+  await input.fill(Array.from({ length: 60 }, (_, i) => `l${i}`).join('\n'));
+  const h2 = (await input.boundingBox())?.height ?? 0;
+  expect(h2).toBeLessThanOrEqual(330);
+  expect(await input.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(
+    true,
+  );
+
+  await input.fill('ship it');
+  await input.press('ControlOrMeta+Enter');
+  await expect.poll(sends).toEqual([{ text: 'ship it' }]);
+  // (This scripted host does not answer send, so the box gets its text back.)
+  // Emptied, the box is back to its resting height.
+  await input.fill('');
+  await expect
+    .poll(async () => (await input.boundingBox())?.height ?? 0)
+    .toBeLessThanOrEqual(h0 + 1);
+
+  // With the slash menu open, Enter picks the highlighted command.
+  await input.fill('/rev');
+  await expect(page.locator('[data-id="slash-menu"]')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(input).toHaveValue('/review ');
+  expect(await sends()).toHaveLength(1);
+});
