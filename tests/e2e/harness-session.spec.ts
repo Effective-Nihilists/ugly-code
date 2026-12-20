@@ -627,6 +627,7 @@ test('ExitPlanMode shows the whole plan, not 200 characters', async ({
       behavior: 'deny',
       message: '> # Plan\n\nAdd tests first',
     });
+  await expectClean(page);
 });
 
 test('Undo lists the files it will touch, then tells Claude which ones', async ({
