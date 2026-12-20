@@ -1,0 +1,283 @@
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+} from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { imageGenSizes } from 'ugly-app/shared';
+import { AssetBudget } from '../../../client/harness/assetTools/budget';
+import {
+  generateImage,
+  ImageArgs,
+} from '../../../client/harness/assetTools/generateImage';
+import type { AssetToolContext } from '../../../client/harness/assetTools/outcome';
+import { FIXED_PRICE_USD } from '../../../client/harness/assetTools/prices';
+import {
+  AssetOpError,
+  callOp,
+  type UglyBotRequest,
+} from '../../../client/harness/assetTools/uglybot';
+import { ImageResultSchema } from '../../../client/harness/assetTools/opSchemas';
+import type { ChoiceOutcome } from '../../../shared/harness/types';
+import { z } from 'zod';
+
+let base: string;
+let repo: string;
+beforeEach(async () => {
+  base = await realpath(await mkdtemp(join(tmpdir(), 'img-')));
+  repo = join(base, 'repo');
+  await mkdir(repo);
+});
+afterEach(async () => {
+  await rm(base, { recursive: true, force: true });
+});
+
+const PNG = Buffer.from('fake png bytes');
+const args = (over: Partial<z.input<z.ZodObject<typeof ImageArgs>>> = {}) =>
+  z
+    .object(ImageArgs)
+    .parse({ path: 'img/logo.png', prompt: 'a red fox', ...over });
+
+async function setup(
+  request: UglyBotRequest,
+  answer: ChoiceOutcome = { kind: 'chosen', optionId: 'cap5' },
+) {
+  let n = 0;
+  const ask = vi.fn(async () => answer);
+  const budget = await AssetBudget.open({
+    sessionId: 's1',
+    home: base,
+    ask,
+    publish: () => undefined,
+    now: () => 1000,
+    newId: () => `id${String(++n)}`,
+  });
+  const progress = vi.fn();
+  const ctx: AssetToolContext = {
+    cwd: repo,
+    budget,
+    request,
+    fetchBytes: async () => new Uint8Array(),
+    writeFile: async (p, bytes) => {
+      const { writeFile } = await import('node:fs/promises');
+      await writeFile(p, bytes);
+    },
+    target: {
+      exists: (p) =>
+        lstat(p).then(
+          () => true,
+          () => false,
+        ),
+      realpath: (p) => realpath(p),
+      mkdirp: async (p) => {
+        await mkdir(p, { recursive: true });
+      },
+    },
+    progress,
+  };
+  return { ctx, budget, ask, progress };
+}
+
+const sig = () => new AbortController().signal;
+
+describe('generate_image', () => {
+  it('ImageArgs defaults: square, seedream, no overwrite; sizes match ugly-app', () => {
+    const a = args();
+    expect(a.aspectRatio).toBe('square');
+    expect(a.model).toBe('seedream');
+    expect(a.overwrite).toBe(false);
+    expect(ImageArgs.aspectRatio.unwrap().options).toEqual(imageGenSizes);
+  });
+
+  it('writes decoded bytes and settles the fixed price as estimated', async () => {
+    const request = vi.fn(async () => ({
+      type: 'base64',
+      base64: PNG.toString('base64'),
+      mime: 'image/png',
+      width: 1024,
+      height: 1024,
+    }));
+    const { ctx, budget } = await setup(request);
+    const out = await generateImage(
+      ctx,
+      args({ aspectRatio: 'landscape_16_9' }),
+      sig(),
+    );
+    const path = `${repo}/img/logo.png`;
+    expect(out).toEqual({
+      ok: true,
+      path,
+      costUsd: FIXED_PRICE_USD.image,
+      estimated: true,
+      provider: 'ugly.bot imageGen seedream',
+    });
+    expect(request).toHaveBeenCalledWith(
+      'imageGen',
+      {
+        model: 'seedream',
+        prompt: 'a red fox',
+        options: { aspectRatio: 'landscape_16_9' },
+      },
+      expect.any(AbortSignal),
+    );
+    expect(await readFile(path)).toEqual(PNG);
+    const v = budget.view();
+    expect(v.spentUsd).toBeCloseTo(FIXED_PRICE_USD.image);
+    expect(v.entries[0]).toMatchObject({
+      kind: 'image',
+      path,
+      estimated: true,
+      ok: true,
+    });
+    expect(v.running).toEqual([]);
+    expect(budget.wasWritten(path)).toBe(true);
+  });
+
+  it('uses costUsd when the result has one', async () => {
+    const { ctx, budget } = await setup(async () => ({
+      base64: PNG.toString('base64'),
+      width: 1,
+      height: 1,
+      costUsd: 0.07,
+    }));
+    const out = await generateImage(ctx, args(), sig());
+    expect(out).toMatchObject({ ok: true, costUsd: 0.07, estimated: false });
+    expect(budget.view().spentUsd).toBeCloseTo(0.07);
+  });
+
+  it('jpeg result renames .png to .jpg with a note', async () => {
+    const { ctx } = await setup(async () => ({
+      base64: PNG.toString('base64'),
+      mime: 'image/jpeg',
+      width: 1,
+      height: 1,
+    }));
+    const out = await generateImage(ctx, args(), sig());
+    expect(out).toMatchObject({ ok: true, path: `${repo}/img/logo.jpg` });
+    if (out.ok) expect(out.note).toMatch(/\.jpg/);
+    expect(existsSync(`${repo}/img/logo.jpg`)).toBe(true);
+    expect(existsSync(`${repo}/img/logo.png`)).toBe(false);
+  });
+
+  it('a .jpeg request stays .jpeg for a jpeg result, with no note', async () => {
+    const { ctx } = await setup(async () => ({
+      base64: PNG.toString('base64'),
+      mime: 'image/jpeg',
+      width: 1,
+      height: 1,
+    }));
+    const out = await generateImage(ctx, args({ path: 'a.jpeg' }), sig());
+    expect(out).toMatchObject({ ok: true, path: `${repo}/assets/a.jpeg` });
+    if (out.ok) expect(out.note).toBeUndefined();
+  });
+
+  it('refusal from the budget makes no request', async () => {
+    const request = vi.fn(async () => ({}));
+    const { ctx } = await setup(request, { kind: 'chosen', optionId: 'off' });
+    const out = await generateImage(ctx, args(), sig());
+    expect(out.ok).toBe(false);
+    if (!out.ok) expect(out.message).toMatch(/not to generate/);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('a path outside the repo is refused before the budget or a request', async () => {
+    const request = vi.fn(async () => ({}));
+    const { ctx, ask } = await setup(request);
+    const out = await generateImage(ctx, args({ path: '../x.png' }), sig());
+    expect(out.ok).toBe(false);
+    expect(ask).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('provider error releases and returns the plain message', async () => {
+    const { ctx, budget } = await setup(async () => {
+      throw new Error('model overloaded');
+    });
+    const out = await generateImage(ctx, args(), sig());
+    expect(out).toEqual({
+      ok: false,
+      message:
+        'Not generated: image generation failed: model overloaded. Tell the user; do not draw it by hand instead.',
+    });
+    const v = budget.view();
+    expect(v.entries).toEqual([]);
+    expect(v.spentUsd).toBe(0);
+    expect(v.running).toEqual([]);
+    // Nothing is left reserved: the full $5 still fits 12 pictures.
+    expect(
+      budget.maxCostUsd({ ok: true, id: 'x', kind: 'image', priceUsd: 0 }),
+    ).toBe(5);
+  });
+
+  it('bad response shape is an error, not a crash', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { ctx, budget } = await setup(async () => ({
+      url: 'https://x/y.png',
+    }));
+    const out = await generateImage(ctx, args(), sig());
+    expect(out.ok).toBe(false);
+    if (!out.ok)
+      expect(out.message).toMatch(/^Not generated: image generation failed: /);
+    expect(budget.view().entries).toEqual([]);
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
+
+  it('reports progress on the running job', async () => {
+    let seen: unknown;
+    const { ctx, budget, progress } = await setup(async () => {
+      seen = structuredClone(budget.view().running);
+      return { base64: PNG.toString('base64'), width: 1, height: 1 };
+    });
+    await generateImage(ctx, args(), sig());
+    expect(seen).toEqual([
+      expect.objectContaining({ kind: 'image', label: 'a red fox' }),
+    ]);
+    expect(progress).toHaveBeenCalled();
+  });
+});
+
+describe('callOp', () => {
+  it('throws AssetOpError on a rejected request or a bad shape', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await expect(
+      callOp(
+        async () => Promise.reject(new Error('402 credits')),
+        'imageGen',
+        {},
+        ImageResultSchema,
+      ),
+    ).rejects.toMatchObject({ op: 'imageGen', message: '402 credits' });
+    const bad = callOp(
+      async () => ({ nope: 1 }),
+      'imageGen',
+      {},
+      ImageResultSchema,
+    );
+    await expect(bad).rejects.toBeInstanceOf(AssetOpError);
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
+
+  it('parses a good response, keeping extra keys out of the way', async () => {
+    const r = await callOp(
+      async () => ({
+        type: 'base64',
+        base64: 'AA==',
+        width: 2,
+        height: 3,
+        extra: true,
+      }),
+      'imageGen',
+      {},
+      ImageResultSchema,
+    );
+    expect(r).toMatchObject({ base64: 'AA==', width: 2, height: 3 });
+  });
+});

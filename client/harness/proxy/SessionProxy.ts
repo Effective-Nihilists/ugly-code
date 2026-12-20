@@ -73,8 +73,26 @@ export interface ProxyDeps {
   emit(e: ProxyEvent): void;
   setTaskSnapshot(s: { state: ProxyState; pending: number }): void;
   now(): number;
-  /** Extra query options (MCP servers, allowed tools, system prompt), merged over the base ones. */
-  queryOptions?(): Partial<Options>;
+  /**
+   * Extra query options: only MCP servers, allowed tools and the system prompt. Picked
+   * key by key, so they can never replace canUseTool, resume, sessionId or cwd.
+   */
+  queryOptions?(): ExtraQueryOptions;
+}
+
+export type ExtraQueryOptions = Pick<
+  Options,
+  'mcpServers' | 'allowedTools' | 'systemPrompt'
+>;
+
+/** Only the keys ExtraQueryOptions names, whatever else the object carries. */
+function pickExtraOptions(o: ExtraQueryOptions | undefined): ExtraQueryOptions {
+  if (!o) return {};
+  return {
+    ...(o.mcpServers !== undefined ? { mcpServers: o.mcpServers } : {}),
+    ...(o.allowedTools !== undefined ? { allowedTools: o.allowedTools } : {}),
+    ...(o.systemPrompt !== undefined ? { systemPrompt: o.systemPrompt } : {}),
+  };
 }
 
 /** Stop the proxy after this long with nothing running, nothing pending and no viewer pinging. */
@@ -219,8 +237,8 @@ export class SessionProxy {
       cwd: this.p.cwd,
     };
     this.query = this.d.startQuery(this.prompt, {
+      ...pickExtraOptions(this.d.queryOptions?.()),
       ...this.baseOptions(),
-      ...this.d.queryOptions?.(),
     });
     this.state = 'idle';
     this.publishState();

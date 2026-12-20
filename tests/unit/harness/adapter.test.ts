@@ -543,6 +543,35 @@ describe('pathsFromToolInput', () => {
     expect(pathsFromToolInput('Read', { file_path: '/z' }, '/p')).toEqual([]);
     expect(pathsFromToolInput('Write', {}, '/p')).toEqual([]);
   });
+  it('pathsFromToolInput reads path for mcp__ugly_assets__generate_image', () => {
+    expect(
+      pathsFromToolInput(
+        'mcp__ugly_assets__generate_image',
+        { path: 'assets/logo.png', prompt: 'a fox' },
+        '/p',
+      ),
+    ).toEqual(['/p/assets/logo.png']);
+    for (const t of [
+      'edit_image',
+      'generate_3d_model',
+      'generate_sound',
+      'generate_music',
+    ])
+      expect(
+        pathsFromToolInput(`mcp__ugly_assets__${t}`, { path: '/p/a' }, '/p'),
+      ).toEqual(['/p/a']);
+    expect(
+      pathsFromToolInput(
+        'mcp__ugly_assets__convert_media',
+        { input: '/p/a.wav', output: 'b.mp3' },
+        '/p',
+      ),
+    ).toEqual(['/p/b.mp3']);
+    // Another server's tool of the same name is not ours.
+    expect(
+      pathsFromToolInput('mcp__other__generate_image', { path: 'x' }, '/p'),
+    ).toEqual([]);
+  });
 });
 
 describe('itemsFromHistory', () => {

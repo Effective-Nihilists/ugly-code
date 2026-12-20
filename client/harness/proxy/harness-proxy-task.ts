@@ -1,9 +1,19 @@
 // Studio background task: one per session (id `harness:claude:<sessionId>`), owns a
 // SessionProxy so the Claude instance outlives the page. Params arrive at start via
 // task.ensure({ params }); every onCall payload is zod-validated.
-import { defineTask, taskContext, createNodeUglyNative } from 'ugly-app/native';
+import { randomUUID } from 'node:crypto';
+import { lstat, mkdir, realpath, writeFile } from 'node:fs/promises';
+import {
+  defineTask,
+  taskContext,
+  createNodeUglyNative,
+  native,
+} from 'ugly-app/native';
 import { getSessionMessages, query } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { ASSET_SERVER } from '../../../shared/harness/assets';
+import { AssetBudget } from '../assetTools/budget';
+import { createAssetServer } from '../assetTools/server';
 import {
   ApprovalDecisionSchema,
   ProxyParamsSchema,
@@ -72,8 +82,60 @@ const deps: ProxyDeps = {
 };
 
 const proxy = new SessionProxy(params, deps);
+
+/**
+ * Give the session ugly-code's asset tools (an in-process MCP server), bounded by the
+ * per-session budget. Only mcpServers is passed, not allowedTools: an allowedTools entry
+ * is an allow rule the CLI applies before canUseTool, and canUseTool is where an asset
+ * call waits for the turn's snapshot (it allows asset tools without a prompt).
+ */
+async function wireAssetTools(): Promise<void> {
+  const budget = await AssetBudget.open({
+    sessionId: params.sessionId,
+    ask: (c, s) => proxy.askChoice(c, s),
+    publish: (v) => {
+      proxy.setAssetSpend(v);
+    },
+    now: Date.now,
+    newId: () => randomUUID(),
+  });
+  const { server } = createAssetServer({
+    cwd: params.cwd,
+    budget,
+    request: (op, input, signal) =>
+      native.uglybot.request(op, input, signal ? { signal } : undefined),
+    fetchBytes: async (url, signal) => {
+      const res = await fetch(url, { signal });
+      if (!res.ok)
+        throw new Error(`download failed: HTTP ${String(res.status)}`);
+      return new Uint8Array(await res.arrayBuffer());
+    },
+    writeFile: (path, bytes) => writeFile(path, bytes),
+    target: {
+      // lstat: a dangling link counts as taken, so a write never follows it.
+      exists: (p) =>
+        lstat(p).then(
+          () => true,
+          () => false,
+        ),
+      realpath: (p) => realpath(p),
+      mkdirp: async (p) => {
+        await mkdir(p, { recursive: true });
+      },
+    },
+    // The MCP progress notification is sent per call; the running job is updated by the tool.
+    progress: () => undefined,
+  });
+  deps.queryOptions = () => ({ mcpServers: { [ASSET_SERVER]: server } });
+}
+
 // Calls made before start finishes wait for it; a failed start rejects every call.
-const started = proxy.start();
+const started = wireAssetTools()
+  .catch((e: unknown) => {
+    // The session still works without asset tools.
+    console.error('harness-proxy: asset tools unavailable', e);
+  })
+  .then(() => proxy.start());
 started.catch((e: unknown) => {
   console.error('harness-proxy: start failed', e);
   // A task that cannot start must not be reused by the next open.

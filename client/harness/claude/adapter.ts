@@ -7,6 +7,7 @@ import type {
   SessionMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { assetToolName } from '../../../shared/harness/assets';
 import { resolveInCwd } from '../../../shared/harness/paths';
 import { isInjectedUserText } from '../../../shared/harness/title';
 import type {
@@ -188,6 +189,13 @@ const PATH_KEY: Record<string, string> = {
   Edit: 'file_path',
   MultiEdit: 'file_path',
   NotebookEdit: 'notebook_path',
+  // ugly-code's asset tools: generated files join the rail and the turn's paths.
+  [assetToolName('generate_image')]: 'path',
+  [assetToolName('edit_image')]: 'path',
+  [assetToolName('generate_3d_model')]: 'path',
+  [assetToolName('generate_sound')]: 'path',
+  [assetToolName('generate_music')]: 'path',
+  [assetToolName('convert_media')]: 'output',
 };
 
 /** Files a tool call writes to, absolute when cwd is known. Bash and read-only tools return []. */

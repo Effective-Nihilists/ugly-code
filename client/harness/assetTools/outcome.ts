@@ -1,0 +1,54 @@
+// What an asset tool returns, and what it runs with. No SDK imports here, so tools stay
+// testable without an MCP server.
+import type { AssetBudget, Reservation } from './budget';
+import type { UglyBotRequest } from './uglybot';
+import type { resolveWriteTarget } from './writeTarget';
+
+export type ToolOutcome =
+  | {
+      ok: true;
+      path: string;
+      costUsd: number;
+      estimated: boolean;
+      provider: string;
+      note?: string;
+    }
+  | { ok: false; message: string };
+
+export interface AssetToolContext {
+  cwd: string;
+  budget: AssetBudget;
+  request: UglyBotRequest;
+  fetchBytes(url: string, signal: AbortSignal): Promise<Uint8Array>;
+  writeFile(path: string, bytes: Uint8Array): Promise<void>;
+  target: Omit<
+    Parameters<typeof resolveWriteTarget>[2],
+    'overwrite' | 'wasWritten'
+  >;
+  progress(message: string, pct?: number): void;
+}
+
+/**
+ * Run `fn` as a running job on the spend view: its progress updates the job and goes to
+ * ctx.progress (the MCP progress notification); the job ends however `fn` ends.
+ */
+export async function runJob<T>(
+  ctx: AssetToolContext,
+  r: Reservation,
+  label: string,
+  fn: (progress: (message: string, pct?: number) => void) => Promise<T>,
+): Promise<T> {
+  ctx.budget.jobStart({ id: r.id, kind: r.kind, label: label.slice(0, 200) });
+  const progress = (message: string, pct?: number): void => {
+    ctx.budget.jobUpdate(r.id, {
+      stage: message,
+      ...(pct !== undefined ? { progress: pct } : {}),
+    });
+    ctx.progress(message, pct);
+  };
+  try {
+    return await fn(progress);
+  } finally {
+    ctx.budget.jobEnd(r.id);
+  }
+}

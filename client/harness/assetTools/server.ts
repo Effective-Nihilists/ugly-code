@@ -1,0 +1,130 @@
+// The in-process MCP server that gives Claude ugly-code's asset tools. The only file in
+// assetTools that imports the SDK; the tools themselves are plain functions.
+import {
+  createSdkMcpServer,
+  tool,
+  type McpSdkServerConfigWithInstance,
+} from '@anthropic-ai/claude-agent-sdk';
+import { z } from 'zod';
+import { ASSET_SERVER, assetToolName } from '../../../shared/harness/assets';
+import { generateImage, ImageArgs } from './generateImage';
+import type { AssetToolContext, ToolOutcome } from './outcome';
+
+/** A 3D model or a music track can take many minutes; the default MCP timeout is too short to rely on. */
+export const ASSET_MCP_TIMEOUT_MS = 30 * 60_000;
+
+export type CallToolResult = Awaited<ReturnType<Parameters<typeof tool>[3]>>;
+
+export function toCallToolResult(o: ToolOutcome): CallToolResult {
+  if (!o.ok)
+    return { isError: true, content: [{ type: 'text', text: o.message }] };
+  const body = {
+    path: o.path,
+    costUsd: o.costUsd,
+    estimated: o.estimated,
+    provider: o.provider,
+    ...(o.note !== undefined ? { note: o.note } : {}),
+  };
+  return { content: [{ type: 'text', text: JSON.stringify(body) }] };
+}
+
+const SignalExtra = z.object({ signal: z.instanceof(AbortSignal) });
+
+type Notify = (n: {
+  method: 'notifications/progress';
+  params: {
+    progressToken: string | number;
+    progress: number;
+    total: number;
+    message: string;
+  };
+}) => Promise<void>;
+
+const ProgressExtra = z.object({
+  _meta: z.object({ progressToken: z.union([z.string(), z.number()]) }),
+  sendNotification: z.custom<Notify>((v) => typeof v === 'function'),
+});
+
+/** A signal that never aborts, for a call whose extra carries none. */
+const NEVER = new AbortController().signal;
+
+/** The per-call context: the call's abort signal, and progress that also reaches the MCP client when it asked. */
+export function callContext(
+  ctx: AssetToolContext,
+  extra: unknown,
+): { ctx: AssetToolContext; signal: AbortSignal } {
+  const s = SignalExtra.safeParse(extra);
+  const signal = s.success ? s.data.signal : NEVER;
+  const p = ProgressExtra.safeParse(extra);
+  if (!p.success) return { ctx, signal };
+  const { _meta, sendNotification } = p.data;
+  return {
+    signal,
+    ctx: {
+      ...ctx,
+      progress: (message, pct) => {
+        ctx.progress(message, pct);
+        void sendNotification({
+          method: 'notifications/progress',
+          params: {
+            progressToken: _meta.progressToken,
+            progress: pct ?? 0,
+            total: 1,
+            message,
+          },
+        }).catch((e: unknown) => {
+          console.warn('asset tools: progress notification failed', e);
+        });
+      },
+    },
+  };
+}
+
+async function run(
+  name: string,
+  fn: () => Promise<ToolOutcome>,
+): Promise<CallToolResult> {
+  try {
+    return toCallToolResult(await fn());
+  } catch (e) {
+    console.error(`asset tools: ${name} crashed`, e);
+    return toCallToolResult({
+      ok: false,
+      message: `Not generated: ${name} failed unexpectedly: ${e instanceof Error ? e.message : String(e)}. Tell the user; do not make the asset by hand instead.`,
+    });
+  }
+}
+
+const IMAGE_DESCRIPTION = [
+  'Generate a picture (PNG or JPEG) with AI and save it in the project.',
+  "It is paid from the user's ugly.bot account and bounded by this session's spending limit; the first call asks the user for a limit.",
+  'The result says where it was saved (the name may differ: an existing file gets -2, a JPEG gets .jpg), what it cost, and whether that cost is an estimate.',
+  'If it is refused or fails, tell the user. Never draw the asset by hand (SVG, canvas, CSS) in its place.',
+].join(' ');
+
+export function createAssetServer(ctx: AssetToolContext): {
+  server: McpSdkServerConfigWithInstance;
+  allowedTools: string[];
+} {
+  const imageArgs = z.object(ImageArgs);
+  const tools = [
+    tool('generate_image', IMAGE_DESCRIPTION, ImageArgs, (args, extra) =>
+      run('generate_image', async () => {
+        // Parsed again so the defaults hold whatever the SDK applied.
+        const a = imageArgs.parse(args);
+        const c = callContext(ctx, extra);
+        return generateImage(c.ctx, a, c.signal);
+      }),
+    ),
+  ];
+  const server = createSdkMcpServer({
+    name: ASSET_SERVER,
+    version: '1.0.0',
+    tools,
+    timeout: ASSET_MCP_TIMEOUT_MS,
+  });
+  return {
+    server,
+    allowedTools: ['generate_image'].map(assetToolName),
+  };
+}

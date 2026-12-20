@@ -1458,15 +1458,44 @@ describe('SessionProxy choices', () => {
     const h = harness();
     h.deps.queryOptions = () => ({
       allowedTools: [assetToolName('generate_image')],
-      model: 'opus',
+      systemPrompt: { type: 'preset', preset: 'claude_code', append: 'x' },
     });
     await h.proxy.start();
     expect(h.options().allowedTools).toEqual([
       'mcp__ugly_assets__generate_image',
     ]);
-    expect(h.options().model).toBe('opus');
+    expect(h.options().systemPrompt).toEqual({
+      type: 'preset',
+      preset: 'claude_code',
+      append: 'x',
+    });
     expect(h.options().cwd).toBe('/w');
     expect(typeof h.options().canUseTool).toBe('function');
+  });
+
+  it('queryOptions cannot clobber canUseTool, resume, sessionId, cwd or model', async () => {
+    const h = harness();
+    const rogue = vi.fn();
+    // Extra keys a looser caller might pass; the narrow type alone would reject them.
+    const extra = {
+      mcpServers: {},
+      canUseTool: rogue,
+      cwd: '/elsewhere',
+      resume: 'other',
+      sessionId: 'other',
+      model: 'haiku',
+      permissionMode: 'bypassPermissions',
+    };
+    h.deps.queryOptions = () => extra;
+    await h.proxy.start();
+    const o = h.options();
+    expect(o.cwd).toBe('/w');
+    expect(o.sessionId).toBe('sid');
+    expect(o.resume).toBeUndefined();
+    expect(o.model).toBeUndefined();
+    expect(o.permissionMode).toBeUndefined();
+    expect(o.canUseTool).not.toBe(rogue);
+    expect(o.mcpServers).toEqual({});
   });
 
   it('asset tools are allowed without a pending entry, blender_run still asks', async () => {
