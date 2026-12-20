@@ -238,9 +238,11 @@ async function installScriptedNative(page: Page): Promise<void> {
                   ],
                 });
               }, 300);
+              const choice = sessionStorage.getItem('choice');
               const snap = {
                 ...(snapshot as object),
                 ...(answered() ? { pending: [], state: 'running' } : {}),
+                ...(choice !== null ? JSON.parse(choice) : {}),
               };
               return Promise.resolve(snap);
             }
@@ -273,6 +275,40 @@ async function installScriptedNative(page: Page): Promise<void> {
               });
             }
             if (payload.method === 'recoveries') return Promise.resolve([]);
+            if (payload.method === 'models')
+              return Promise.resolve([
+                {
+                  value: 'default',
+                  displayName: 'Default (recommended)',
+                  description: 'Opus 5.5',
+                  resolvedModel: 'claude-opus-5-5',
+                  effortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+                },
+                {
+                  value: 'claude-sonnet-5-5',
+                  displayName: 'Sonnet 5.5',
+                  effortLevels: ['low', 'medium', 'high'],
+                },
+                {
+                  value: 'claude-haiku-5-5',
+                  displayName: 'Haiku 5.5',
+                  effortLevels: [],
+                },
+              ]);
+            if (payload.method === 'setChoice') {
+              // Like the proxy: keep the pick (it survives a reload) and say so.
+              const c = (
+                payload as unknown as { payload: Record<string, unknown> }
+              ).payload;
+              const model =
+                typeof c['model'] === 'string' ? c['model'] : 'claude-opus-5-5';
+              sessionStorage.setItem(
+                'choice',
+                JSON.stringify({ choice: c, model }),
+              );
+              emit({ type: 'meta', slashCommands: [], model, choice: c });
+              return Promise.resolve({ choice: c });
+            }
             if (payload.method === 'answer') {
               sessionStorage.setItem('answered', '1');
               setTimeout(() => {
@@ -1383,4 +1419,47 @@ test('composer: Enter adds a line, Cmd or Ctrl+Enter sends, and the box grows wi
   await page.keyboard.press('Enter');
   await expect(input).toHaveValue('/review ');
   expect(await sends()).toHaveLength(1);
+});
+
+test('the model chip opens a picker: model, effort and ultracode apply and survive a reload', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  const chip = page.locator('[data-id="composer-model"]');
+  await expect(chip).toHaveText('opus');
+  await chip.click();
+  const picker = page.locator('[data-id="model-picker"]');
+  await expect(
+    picker.locator('[data-id="model-option-default"]'),
+  ).toBeVisible();
+  await picker.locator('[data-id="model-option-claude-sonnet-5-5"]').click();
+  await expect(chip).toHaveText('claude-sonnet-5-5');
+  // Only the levels this model offers.
+  await expect(picker.locator('[data-id="effort-high"]')).toBeVisible();
+  await expect(picker.locator('[data-id="effort-max"]')).toHaveCount(0);
+  await picker.locator('[data-id="effort-high"]').click();
+  await expect(chip).toHaveText('claude-sonnet-5-5 · high');
+  await picker.locator('[data-id="ultracode-toggle"]').click();
+  await expect(chip).toHaveText('claude-sonnet-5-5 · high · Ultracode');
+  const sent = (await callsOf(page))
+    .filter(
+      (c) => c.channel === 'task.call' && c.payload.method === 'setChoice',
+    )
+    .map((c) => c.payload.payload);
+  expect(sent.at(-1)).toEqual({
+    model: 'claude-sonnet-5-5',
+    effort: 'high',
+    ultracode: true,
+  });
+  // A model without effort levels drops the effort.
+  await picker.locator('[data-id="model-option-claude-haiku-5-5"]').click();
+  await expect(chip).toHaveText('claude-haiku-5-5 · Ultracode');
+  await expect(picker.locator('[data-id="effort-options"]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await page.reload();
+  await expect(page.locator('[data-id="composer-model"]')).toHaveText(
+    'claude-haiku-5-5 · Ultracode',
+  );
 });

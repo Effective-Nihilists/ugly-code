@@ -127,6 +127,9 @@ export function openRemoteProxy(o: {
       await call('ping', OkSchema, { visible: v?.visible ?? true });
     },
     setModel: unsupported,
+    // The phone shows the pick; it is changed on the computer.
+    setChoice: unsupported,
+    models: unsupported,
     // Undo replies are checked like the phone's sources (one malformed-reply message).
     undoTurn: (turn) =>
       callParsed(

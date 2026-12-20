@@ -714,7 +714,12 @@ function Loaded({
               )}
             </div>
             {handle !== null && (
-              <Composer sessionId={sessionId} snap={snap} handle={handle} />
+              <Composer
+                sessionId={sessionId}
+                snap={snap}
+                handle={handle}
+                canPickModel
+              />
             )}
           </>
         )}

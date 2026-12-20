@@ -1,5 +1,6 @@
 // Shared types for the harness UI: what a per-session proxy task publishes
 // and what the page client renders. Imports nothing from any SDK.
+import type { SessionChoice } from './sessionChoice';
 
 export type HarnessKind = 'claude' | 'codex';
 
@@ -172,6 +173,8 @@ export interface ProxySnapshot {
   warning?: string;
   /** Cards of sub-agents started by other sub-agents (not in `items`); kept live from subItems. */
   nestedAgents?: SubagentItem[];
+  /** The session's model, effort and ultracode as picked (unset: Claude Code's defaults). */
+  choice?: SessionChoice;
 }
 
 export type ProxyEvent =
@@ -182,7 +185,12 @@ export type ProxyEvent =
   | { type: 'queued'; queued: string[] } // full replacement
   | { type: 'warning'; text: string }
   | { type: 'usage'; usage: UsageInfo } // merged into current usage
-  | { type: 'meta'; slashCommands: string[]; model: string }
+  | {
+      type: 'meta';
+      slashCommands: string[];
+      model: string;
+      choice?: SessionChoice;
+    }
   /** Messages of one sub-agent (keyed by its Agent tool_use id); never part of the main chat. */
   | { type: 'subItems'; toolUseId: string; items: ChatItem[] };
 

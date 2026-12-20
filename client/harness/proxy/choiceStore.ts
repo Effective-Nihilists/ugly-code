@@ -1,0 +1,103 @@
+// Each session's model, effort and ultracode, kept on this computer by the
+// session's proxy task: ~/.ugly-code/session-choice/<sessionId>.json, plus
+// last.json, the last pick in any session (the default for one without its
+// own). Claude Code keeps none of this across processes, so the proxy re-applies
+// it whenever it starts the session (reload, idle-stop, resume, the phone).
+// Writes are atomic (temp + rename); a missing or corrupt file reads as no pick.
+import { join } from 'node:path';
+import {
+  resolveChoice,
+  SessionChoiceSchema,
+  type SessionChoice,
+} from '../../../shared/harness/sessionChoice';
+
+export interface ChoiceFs {
+  readFile: (path: string) => Promise<string>;
+  writeFile: (path: string, data: string) => Promise<void>;
+  rename: (from: string, to: string) => Promise<void>;
+  mkdir: (path: string) => Promise<void>;
+}
+
+const ID_RE = /^[0-9a-f-]{8,64}$/i;
+
+function dir(home: string): string {
+  return join(home, '.ugly-code', 'session-choice');
+}
+
+function sessionPath(home: string, sessionId: string): string {
+  if (!ID_RE.test(sessionId)) throw new Error('not a session id');
+  return join(dir(home), `${sessionId}.json`);
+}
+
+async function read(fs: ChoiceFs, path: string): Promise<SessionChoice | null> {
+  let raw: string;
+  try {
+    raw = await fs.readFile(path);
+  } catch {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    parsed = undefined;
+  }
+  const r = SessionChoiceSchema.safeParse(parsed);
+  if (r.success) return r.data;
+  console.error(`harness-proxy: ${path} is not a session choice; ignored`);
+  return null;
+}
+
+async function write(
+  fs: ChoiceFs,
+  path: string,
+  c: SessionChoice,
+): Promise<void> {
+  const tmp = `${path}.${Math.random().toString(36).slice(2)}.tmp`;
+  await fs.writeFile(tmp, `${JSON.stringify(c)}\n`);
+  await fs.rename(tmp, path);
+}
+
+/** The pick a session starts with: its own, else the last pick, else {} (Claude Code's defaults). */
+export async function loadChoice(
+  fs: ChoiceFs,
+  home: string,
+  sessionId: string,
+): Promise<SessionChoice> {
+  const own = await read(fs, sessionPath(home, sessionId));
+  if (own) return own;
+  return resolveChoice(null, await read(fs, join(dir(home), 'last.json')));
+}
+
+/** Keep a pick for this session and as the default for new ones. */
+export async function saveChoice(
+  fs: ChoiceFs,
+  home: string,
+  sessionId: string,
+  c: SessionChoice,
+): Promise<void> {
+  const path = sessionPath(home, sessionId);
+  await fs.mkdir(dir(home));
+  await write(fs, path, c);
+  await write(fs, join(dir(home), 'last.json'), c);
+}
+
+/**
+ * The pick a starting proxy applies. A session without its own takes the last
+ * pick and keeps it (written as its own), so a later pick in another session
+ * does not change it.
+ */
+export async function startChoice(
+  fs: ChoiceFs,
+  home: string,
+  sessionId: string,
+): Promise<SessionChoice> {
+  const path = sessionPath(home, sessionId);
+  const own = await read(fs, path);
+  if (own) return own;
+  const last = await read(fs, join(dir(home), 'last.json'));
+  if (!last) return {};
+  await fs.mkdir(dir(home));
+  await write(fs, path, last);
+  return last;
+}

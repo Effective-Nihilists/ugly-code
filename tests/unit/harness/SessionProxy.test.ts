@@ -28,6 +28,7 @@ import type {
   ProxyEvent,
   ProxyState,
 } from '../../../shared/harness/types';
+import type { SessionChoice } from '../../../shared/harness/sessionChoice';
 
 type CanUse = NonNullable<Options['canUseTool']>;
 
@@ -59,6 +60,9 @@ function harness(
     maxSnap?: number;
     historyTurnEnds?: () => Promise<{ turn: number; paths: string[] }[]>;
     ctx?: () => Promise<unknown>;
+    choice?: SessionChoice;
+    applyFlagSettings?: (s: unknown) => Promise<void>;
+    getSettings?: () => Promise<unknown>;
   } = {},
 ) {
   let clock = 1000;
@@ -74,6 +78,19 @@ function harness(
   const query: QueryLike = {
     interrupt: vi.fn(async () => undefined),
     setModel: vi.fn(async () => undefined),
+    applyFlagSettings: vi.fn(opts.applyFlagSettings ?? (async () => undefined)),
+    ...(opts.getSettings ? { getSettings: opts.getSettings } : {}),
+    supportedModels: vi.fn(async () => [
+      {
+        value: 'default',
+        displayName: 'Default (recommended)',
+        description: 'Opus 5.5',
+        resolvedModel: 'claude-opus-5-5',
+        supportsEffort: true,
+        supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+      },
+      { value: 'haiku', displayName: 'Haiku', description: 'Fast' },
+    ]),
     getContextUsage: (opts.ctx ??
       (async () => ({ percentage: 42 }))) as QueryLike['getContextUsage'],
     [Symbol.asyncIterator]() {
@@ -138,6 +155,7 @@ function harness(
     emit: (e) => events.push(e),
     setTaskSnapshot: (s) => taskSnaps.push({ ...s }),
     now: () => clock,
+    saveChoice: vi.fn(async () => undefined),
   };
   const proxy = new SessionProxy(
     {
@@ -145,6 +163,7 @@ function harness(
       cwd: '/w',
       resume: opts.resume ?? false,
       claudePath: '/bin/claude',
+      ...(opts.choice ? { choice: opts.choice } : {}),
     },
     deps,
   );
@@ -1903,5 +1922,147 @@ describe('SessionProxy choices', () => {
     ])
       expect(BudgetCapSchema.parse(cap)).toEqual(cap);
     expect(BudgetCapSchema.safeParse({ kind: 'usd' }).success).toBe(false);
+  });
+});
+
+describe('SessionProxy model, effort and ultracode', () => {
+  it('starts (or resumes) with the stored pick', async () => {
+    const h = harness({
+      resume: true,
+      choice: { model: 'claude-sonnet-5-5', effort: 'max', ultracode: true },
+    });
+    await h.proxy.start();
+    expect(h.options()).toMatchObject({
+      model: 'claude-sonnet-5-5',
+      effort: 'max',
+      settings: { ultracode: true },
+    });
+    expect(h.proxy.attach().choice).toEqual({
+      model: 'claude-sonnet-5-5',
+      effort: 'max',
+      ultracode: true,
+    });
+  });
+  it('reads the stored pick when it starts (idle-stop and reopen keep it)', async () => {
+    const h = harness();
+    h.deps.loadChoice = async () => ({
+      model: 'claude-haiku-5-5',
+      effort: 'low',
+    });
+    await h.proxy.start();
+    expect(h.options()).toMatchObject({
+      model: 'claude-haiku-5-5',
+      effort: 'low',
+    });
+    expect(h.proxy.attach().choice).toEqual({
+      model: 'claude-haiku-5-5',
+      effort: 'low',
+    });
+  });
+  it('back to the default shows the default model name', async () => {
+    const h = harness({ choice: { model: 'claude-haiku-5-5' } });
+    await h.proxy.start();
+    await h.proxy.setChoice({});
+    expect(h.proxy.attach().model).toBe('claude-opus-5-5');
+  });
+  it('with no pick, leaves model and effort to Claude Code', async () => {
+    const h = harness();
+    await h.proxy.start();
+    expect(h.options().model).toBeUndefined();
+    expect(h.options().effort).toBeUndefined();
+    expect(h.options().settings).toBeUndefined();
+  });
+  it('a pick applies to the live session and is saved', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const r = await h.proxy.setChoice({
+      model: 'claude-opus-5-5',
+      effort: 'xhigh',
+      ultracode: true,
+    });
+    expect(r).toEqual({
+      choice: { model: 'claude-opus-5-5', effort: 'xhigh', ultracode: true },
+    });
+    expect(h.query.setModel).toHaveBeenCalledWith('claude-opus-5-5');
+    expect(h.query.applyFlagSettings).toHaveBeenCalledWith({
+      effortLevel: 'xhigh',
+      ultracode: true,
+    });
+    expect(h.deps.saveChoice).toHaveBeenCalledWith({
+      model: 'claude-opus-5-5',
+      effort: 'xhigh',
+      ultracode: true,
+    });
+    expect(h.proxy.attach().choice).toEqual({
+      model: 'claude-opus-5-5',
+      effort: 'xhigh',
+      ultracode: true,
+    });
+    expect(
+      h.events.some((e) => e.type === 'meta' && e.choice?.effort === 'xhigh'),
+    ).toBe(true);
+  });
+  it('only sends what changed', async () => {
+    const h = harness({ choice: { model: 'claude-opus-5-5', effort: 'high' } });
+    await h.proxy.start();
+    await h.proxy.setChoice({ model: 'claude-opus-5-5', effort: 'low' });
+    expect(h.query.setModel).not.toHaveBeenCalled();
+    expect(h.query.applyFlagSettings).toHaveBeenCalledTimes(1);
+    await h.proxy.setChoice({ model: 'claude-haiku-5-5', effort: 'low' });
+    expect(h.query.setModel).toHaveBeenCalledWith('claude-haiku-5-5');
+    expect(h.query.applyFlagSettings).toHaveBeenCalledTimes(1);
+  });
+  it('back to the default model resets it', async () => {
+    const h = harness({ choice: { model: 'claude-haiku-5-5' } });
+    await h.proxy.start();
+    await h.proxy.setChoice({});
+    expect(h.query.setModel).toHaveBeenCalledWith(undefined);
+  });
+  it('ultracode the session refuses is turned off, saved off, and said', async () => {
+    const h = harness({
+      applyFlagSettings: async (s) => {
+        if ((s as { ultracode?: boolean }).ultracode === true)
+          throw new Error('ultracode is not available for this session');
+      },
+    });
+    await h.proxy.start();
+    const r = await h.proxy.setChoice({ effort: 'high', ultracode: true });
+    expect(r.choice).toEqual({ effort: 'high', ultracode: false });
+    expect(r.refused).toMatch(/Ultracode/);
+    expect(h.deps.saveChoice).toHaveBeenLastCalledWith({
+      effort: 'high',
+      ultracode: false,
+    });
+  });
+  it('ultracode that applies but does not take (get_settings says off) is reported too', async () => {
+    const h = harness({
+      getSettings: async () => ({
+        ultracode: false,
+        ultracodeAvailable: false,
+      }),
+    });
+    await h.proxy.start();
+    const r = await h.proxy.setChoice({ ultracode: true });
+    expect(r.choice.ultracode).toBe(false);
+    expect(r.refused).toBeDefined();
+  });
+  it('lists the models Claude Code offers with their effort levels', async () => {
+    const h = harness();
+    await h.proxy.start();
+    expect(await h.proxy.models()).toEqual([
+      {
+        value: 'default',
+        displayName: 'Default (recommended)',
+        description: 'Opus 5.5',
+        resolvedModel: 'claude-opus-5-5',
+        effortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+      },
+      {
+        value: 'haiku',
+        displayName: 'Haiku',
+        description: 'Fast',
+        effortLevels: [],
+      },
+    ]);
   });
 });

@@ -1,4 +1,4 @@
-// The "..." menu: model, interrupt, open in terminal, stop the session, and
+// The "..." menu: interrupt, open in terminal, stop the session, and
 // "Restore what Undo replaced" (each undo saves the files it replaced first;
 // the list is shared with the phone, in undoFlow).
 import React from 'react';
@@ -11,15 +11,8 @@ import { RecoveryList } from './undoFlow';
 import { WhatWeAddPopup } from './WhatWeAddPopup';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
-export const MODELS: { id: string; label: string }[] = [
-  { id: 'opus', label: 'Opus' },
-  { id: 'sonnet', label: 'Sonnet' },
-  { id: 'haiku', label: 'Haiku' },
-];
-
 export function SessionMenu({
   handle,
-  model,
   running,
   onClose,
   onOpenTerminal,
@@ -27,7 +20,6 @@ export function SessionMenu({
   onRestored,
 }: {
   handle: ProxyHandle;
-  model: string;
   running: boolean;
   onClose: () => void;
   onOpenTerminal: () => Promise<TerminalResult>;
@@ -83,21 +75,7 @@ export function SessionMenu({
           gap: 8,
         }}
       >
-        <span style={{ fontSize: 12.5, color: v('muted') }}>Model</span>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {MODELS.map((m) => (
-            <Button
-              key={m.id}
-              data-id={`model-${m.id}`}
-              variant={model.toLowerCase().includes(m.id) ? 'primary' : 'ghost'}
-              onClick={() => {
-                run(handle.setModel(m.id));
-              }}
-            >
-              {m.label}
-            </Button>
-          ))}
-        </div>
+        {/* Model, effort and ultracode live on the composer's model chip. */}
         <Button
           data-id="menu-interrupt"
           variant="ghost"

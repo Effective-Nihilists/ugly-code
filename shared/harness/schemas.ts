@@ -2,6 +2,7 @@
 // task both validate payloads with these. The type-level checks at the bottom fail
 // the typecheck if a schema and its interface drift apart.
 import { z } from 'zod';
+import { SessionChoiceSchema } from './sessionChoice';
 import type {
   ApprovalDecision,
   AssetJob,
@@ -193,6 +194,7 @@ export const ProxySnapshotSchema = z.object({
   error: z.string().optional(),
   warning: z.string().optional(),
   nestedAgents: z.array(SubagentItemSchema).optional(),
+  choice: SessionChoiceSchema.optional(),
 });
 
 export const ProxyEventSchema = z.discriminatedUnion('type', [
@@ -214,6 +216,7 @@ export const ProxyEventSchema = z.discriminatedUnion('type', [
     type: z.literal('meta'),
     slashCommands: z.array(z.string()),
     model: z.string(),
+    choice: SessionChoiceSchema.optional(),
   }),
   z.object({
     type: z.literal('subItems'),

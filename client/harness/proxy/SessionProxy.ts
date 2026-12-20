@@ -39,6 +39,13 @@ import {
   stopRunningCards,
   type AdapterState,
 } from '../claude/adapter';
+import {
+  EffortLevelSchema,
+  flagSettings,
+  startOptions,
+  type ModelOption,
+  type SessionChoice,
+} from '../../../shared/harness/sessionChoice';
 
 export interface QueryLike extends AsyncIterable<SDKMessage> {
   interrupt(): Promise<unknown>;
@@ -46,7 +53,21 @@ export interface QueryLike extends AsyncIterable<SDKMessage> {
   getContextUsage: Query['getContextUsage'];
   /** Stops one background task (a sub-agent); optional so older fakes still type. */
   stopTask?: Query['stopTask'];
+  /** Effort and ultracode mid-session; optional so older fakes still type. */
+  applyFlagSettings?: Query['applyFlagSettings'];
+  supportedModels?: Query['supportedModels'];
+  /** get_settings: sent by the SDK at runtime but not declared on Query. */
+  getSettings?: () => Promise<unknown>;
 }
+
+/** The part of a get_settings reply that says whether ultracode took. */
+const UltracodeSettingsSchema = z.object({
+  ultracode: z.boolean().optional().catch(undefined),
+  ultracodeAvailable: z.boolean().optional().catch(undefined),
+});
+
+const ULTRACODE_REFUSED =
+  'Ultracode is not available for this model or account, so it stays off.';
 
 export interface ProxyParams {
   sessionId: string;
@@ -54,6 +75,8 @@ export interface ProxyParams {
   resume: boolean;
   claudePath: string;
   model?: string;
+  /** Model, effort and ultracode to start with (the stored pick); unset: Claude Code's defaults. */
+  choice?: SessionChoice;
 }
 
 export interface ProxyDeps {
@@ -77,6 +100,10 @@ export interface ProxyDeps {
   emit(e: ProxyEvent): void;
   setTaskSnapshot(s: { state: ProxyState; pending: number }): void;
   now(): number;
+  /** Keep the session's pick (and make it the default for new sessions). */
+  saveChoice?(c: SessionChoice): Promise<void>;
+  /** The stored pick to start with; read once, before the query starts. */
+  loadChoice?(): Promise<SessionChoice>;
   /**
    * Extra query options: only MCP servers, allowed tools and the system prompt. Picked
    * key by key, so they can never replace canUseTool, resume, sessionId or cwd.
@@ -200,6 +227,7 @@ export class SessionProxy {
   private streamingText = '';
   private slashCommands: string[] = [];
   private model: string;
+  private choice: SessionChoice;
   /** The session's permission mode as Claude Code last reported it; unset until init. */
   private mode: string | undefined;
   private lastTask = '';
@@ -220,7 +248,8 @@ export class SessionProxy {
     private readonly p: ProxyParams,
     private readonly d: ProxyDeps,
   ) {
-    this.model = p.model ?? '';
+    this.choice = p.choice ?? (p.model !== undefined ? { model: p.model } : {});
+    this.model = this.choice.model ?? '';
     this.lastTouch = d.now();
   }
 
@@ -260,6 +289,14 @@ export class SessionProxy {
       turn: Math.max(historyTurn, maxSnap),
       cwd: this.p.cwd,
     };
+    if (this.d.loadChoice) {
+      try {
+        this.choice = await this.d.loadChoice();
+        if (this.choice.model !== undefined) this.model = this.choice.model;
+      } catch (e) {
+        console.warn('SessionProxy: reading the model pick failed', e);
+      }
+    }
     this.query = this.d.startQuery(this.prompt, {
       ...pickExtraOptions(this.d.queryOptions?.()),
       ...this.baseOptions(),
@@ -279,7 +316,8 @@ export class SessionProxy {
       settingSources: ['user', 'project', 'local'],
       includePartialMessages: true,
       canUseTool: (toolName, input, o) => this.canUseTool(toolName, input, o),
-      model: this.p.model,
+      // Claude Code keeps none of these across processes: every start re-applies the pick.
+      ...startOptions(this.choice),
     };
   }
 
@@ -315,6 +353,7 @@ export class SessionProxy {
       ...(this.errorText !== undefined ? { error: this.errorText } : {}),
       ...(this.warning !== undefined ? { warning: this.warning } : {}),
       ...(nested.length ? { nestedAgents: structuredClone(nested) } : {}),
+      choice: { ...this.choice },
     };
   }
 
@@ -557,10 +596,89 @@ export class SessionProxy {
     return undefined;
   }
 
+  /** Model only (older pages); keeps effort and ultracode. */
   async setModel(model: string): Promise<void> {
-    await this.query?.setModel(model);
-    this.model = model;
-    this.d.emit({ type: 'meta', slashCommands: this.slashCommands, model });
+    await this.setChoice({ ...this.choice, model });
+  }
+
+  /**
+   * Move the live session to `next` and keep it. The model goes through setModel
+   * (unset: Claude Code's default); effort and ultracode through flag settings,
+   * always together. Ultracode the session refuses is turned off and said.
+   */
+  async setChoice(
+    next: SessionChoice,
+  ): Promise<{ choice: SessionChoice; refused?: string }> {
+    this.touch();
+    const prev = this.choice;
+    let applied: SessionChoice = { ...next };
+    let refused: string | undefined;
+    const q = this.query;
+    if (q && next.model !== prev.model) await q.setModel(next.model);
+    if (
+      q?.applyFlagSettings &&
+      (next.effort !== prev.effort ||
+        (next.ultracode === true) !== (prev.ultracode === true))
+    ) {
+      try {
+        await q.applyFlagSettings(flagSettings(next));
+      } catch (e) {
+        if (next.ultracode !== true) throw e;
+        // Keep the effort; only ultracode was refused.
+        await q.applyFlagSettings({ ...flagSettings(next), ultracode: false });
+        applied = { ...applied, ultracode: false };
+        refused = ULTRACODE_REFUSED;
+      }
+    }
+    if (applied.ultracode === true && q?.getSettings) {
+      const r = UltracodeSettingsSchema.safeParse(
+        await q.getSettings().catch(() => undefined),
+      );
+      if (
+        r.success &&
+        (r.data.ultracode === false || r.data.ultracodeAvailable === false)
+      ) {
+        applied = { ...applied, ultracode: false };
+        refused = ULTRACODE_REFUSED;
+      }
+    }
+    this.choice = applied;
+    if (applied.model !== prev.model)
+      this.model = applied.model ?? (await this.defaultModelName());
+    await this.d.saveChoice?.(applied);
+    this.d.emit({
+      type: 'meta',
+      slashCommands: this.slashCommands,
+      model: this.model,
+      choice: { ...applied },
+    });
+    return { choice: applied, ...(refused !== undefined ? { refused } : {}) };
+  }
+
+  /** What Claude Code's default model resolves to, for the chip; '' when unknown. */
+  private async defaultModelName(): Promise<string> {
+    const list = await this.models().catch(() => []);
+    const d = list.find((m) => m.value === 'default');
+    return d?.resolvedModel ?? '';
+  }
+
+  /** The models Claude Code offers here, with the effort levels each takes. */
+  async models(): Promise<ModelOption[]> {
+    const list = (await this.query?.supportedModels?.()) ?? [];
+    return list.map((m) => ({
+      value: m.value,
+      displayName: m.displayName,
+      ...(m.description ? { description: m.description } : {}),
+      ...(m.resolvedModel !== undefined
+        ? { resolvedModel: m.resolvedModel }
+        : {}),
+      effortLevels:
+        m.supportsEffort === true
+          ? (m.supportedEffortLevels ?? []).filter(
+              (l) => EffortLevelSchema.safeParse(l).success,
+            )
+          : [],
+    }));
   }
 
   private assertIdle(what: string): void {

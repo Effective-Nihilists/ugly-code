@@ -140,7 +140,6 @@ export function SessionHeader({
     const menu = router.openPopup(
       <SessionMenu
         handle={handle}
-        model={snap.model}
         running={snap.state === 'running' || snap.state === 'needs_you'}
         onClose={() => {
           menu.hide();

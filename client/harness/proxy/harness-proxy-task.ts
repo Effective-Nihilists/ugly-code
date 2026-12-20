@@ -39,6 +39,10 @@ import {
   undoPreview,
 } from '../git/turnSnapshots';
 import { takeEnvSecret } from './envSecret';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { saveChoice, startChoice, type ChoiceFs } from './choiceStore';
+import { SessionChoiceSchema } from '../../../shared/harness/sessionChoice';
 import { ERROR_EXIT_MS, SessionProxy, type ProxyDeps } from './SessionProxy';
 
 const g = globalThis as typeof globalThis & { UglyNative?: unknown };
@@ -58,6 +62,15 @@ const params = parsed.data;
 // allowed origin). Taken out of process.env before Claude starts, so no process the
 // session runs inherits it; reference uploads keep it in memory only.
 const appToken = takeEnvSecret(process.env, 'UGLY_AUTH_TOKEN');
+
+const choiceFs: ChoiceFs = {
+  readFile: (p) => readFile(p, 'utf8'),
+  writeFile: (p, d) => writeFile(p, d, 'utf8'),
+  rename: (a, b) => rename(a, b),
+  mkdir: async (p) => {
+    await mkdir(p, { recursive: true });
+  },
+};
 
 const deps: ProxyDeps = {
   startQuery: (prompt, options) => query({ prompt, options }),
@@ -95,6 +108,9 @@ const deps: ProxyDeps = {
     t.setSnapshot(s);
   },
   now: () => Date.now(),
+  // The session's model, effort and ultracode live on this computer; every start re-applies them.
+  loadChoice: () => startChoice(choiceFs, homedir(), params.sessionId),
+  saveChoice: (c) => saveChoice(choiceFs, homedir(), params.sessionId, c),
 };
 
 const proxy = new SessionProxy(params, deps);
@@ -251,6 +267,15 @@ defineTask({
       await started;
       await proxy.setModel(model);
       return { ok: true };
+    },
+    setChoice: async (p: unknown) => {
+      const c = parse(SessionChoiceSchema, p, 'setChoice');
+      await started;
+      return proxy.setChoice(c);
+    },
+    models: async () => {
+      await started;
+      return proxy.models();
     },
     undoTurn: async (p: unknown) => {
       const { turn } = parse(UndoP, p, 'undoTurn');

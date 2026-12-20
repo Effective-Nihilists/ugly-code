@@ -1,0 +1,273 @@
+// The composer chip's popup: the session's model, reasoning effort and
+// ultracode. Models and the effort levels each takes come from Claude Code
+// itself (supportedModels), so nothing here names a model. A pick applies to
+// the live session at once and is kept for it (and as the default for new
+// sessions) by the proxy.
+import React from 'react';
+import { Modal, Pressable } from 'ugly-app/client';
+import type { ProxyHandle } from '../proxy/proxyClient';
+import {
+  fitChoice,
+  type EffortLevel,
+  type ModelOption,
+  type SessionChoice,
+} from '../../../shared/harness/sessionChoice';
+import { claudeCliInfoCached } from '../../studio/agent/claudeCliDetect';
+import { SANS, themeVars, useHarnessMode, v } from './theme';
+
+const DEFAULT = 'default';
+
+/** The row a pick shows as selected: its model, or Claude Code's default. */
+export function selectedValue(
+  c: SessionChoice,
+  options: ModelOption[],
+): string {
+  if (c.model === undefined) return DEFAULT;
+  const hit = options.find(
+    (o) => o.value === c.model || o.resolvedModel === c.model,
+  );
+  return hit?.value ?? c.model;
+}
+
+/** The pick after choosing a model row: the default row clears the model. */
+export function withModel(
+  c: SessionChoice,
+  option: ModelOption,
+): SessionChoice {
+  const { model: _old, ...rest } = c;
+  const next =
+    option.value === DEFAULT ? rest : { ...rest, model: option.value };
+  return fitChoice(next, option);
+}
+
+function Chip({
+  'data-id': id,
+  label,
+  on,
+  onPress,
+}: {
+  'data-id': string;
+  label: string;
+  on: boolean;
+  onPress: () => void;
+}): React.ReactElement {
+  return (
+    <Pressable
+      data-id={id}
+      aria-label={label}
+      aria-pressed={on}
+      onPress={onPress}
+      style={{
+        padding: '6px 12px',
+        borderRadius: 14,
+        fontSize: 13,
+        background: on ? v('accent') : v('raised'),
+        color: on ? v('accentText') : v('text'),
+      }}
+    >
+      {label}
+    </Pressable>
+  );
+}
+
+export function ModelPicker({
+  handle,
+  choice,
+  onClose,
+}: {
+  handle: ProxyHandle;
+  choice: SessionChoice;
+  onClose: () => void;
+}): React.ReactElement {
+  const mode = useHarnessMode();
+  const [options, setOptions] = React.useState<ModelOption[] | null>(null);
+  const [current, setCurrent] = React.useState<SessionChoice>(choice);
+  const [note, setNote] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState(false);
+
+  React.useEffect(() => {
+    let live = true;
+    handle
+      .models()
+      .then((o) => {
+        if (live) setOptions(o);
+      })
+      .catch((e: unknown) => {
+        if (live) setNote(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [handle]);
+
+  const apply = (next: SessionChoice): void => {
+    setBusy(true);
+    setNote(null);
+    handle
+      .setChoice(next)
+      .then((r) => {
+        setCurrent(r.choice);
+        if (r.refused !== undefined) setNote(r.refused);
+      })
+      .catch((e: unknown) => {
+        setNote(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        setBusy(false);
+      });
+  };
+
+  const selected = options ? selectedValue(current, options) : null;
+  const option = options?.find((o) => o.value === selected);
+  const levels: EffortLevel[] = option?.effortLevels ?? [];
+  const cli = claudeCliInfoCached();
+
+  return (
+    <Modal title="Model" onClose={onClose} width={380} data-id="model-picker">
+      <div
+        style={{
+          ...themeVars(mode),
+          fontFamily: SANS,
+          color: v('text'),
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 14,
+          opacity: busy ? 0.7 : 1,
+        }}
+      >
+        {options === null && note === null && (
+          <div style={{ color: v('muted'), fontSize: 13.5 }}>
+            Loading models...
+          </div>
+        )}
+        {options !== null && (
+          <div
+            aria-label="Model"
+            style={{ display: 'flex', flexDirection: 'column', gap: 4 }}
+          >
+            {options.map((o) => {
+              const on = o.value === selected;
+              return (
+                <Pressable
+                  key={o.value}
+                  data-id={`model-option-${o.value}`}
+                  aria-label={o.displayName}
+                  aria-pressed={on}
+                  onPress={() => {
+                    if (!on) apply(withModel(current, o));
+                  }}
+                  style={{
+                    padding: '9px 12px',
+                    borderRadius: 12,
+                    background: on ? v('accentSoft') : 'transparent',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 2,
+                  }}
+                >
+                  <span style={{ fontWeight: 600, fontSize: 14 }}>
+                    {o.displayName}
+                  </span>
+                  {o.description !== undefined && (
+                    <span style={{ fontSize: 12.5, color: v('muted') }}>
+                      {o.description}
+                    </span>
+                  )}
+                </Pressable>
+              );
+            })}
+          </div>
+        )}
+        {levels.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span style={{ fontSize: 12.5, color: v('muted') }}>Effort</span>
+            <div
+              data-id="effort-options"
+              style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}
+            >
+              <Chip
+                data-id="effort-default"
+                label="Default"
+                on={current.effort === undefined}
+                onPress={() => {
+                  const { effort: _e, ...rest } = current;
+                  apply(rest);
+                }}
+              />
+              {levels.map((l) => (
+                <Chip
+                  key={l}
+                  data-id={`effort-${l}`}
+                  label={l}
+                  on={current.effort === l}
+                  onPress={() => {
+                    apply({ ...current, effort: l });
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+        {options !== null && (
+          <Pressable
+            data-id="ultracode-toggle"
+            aria-label="Ultracode"
+            aria-pressed={current.ultracode === true}
+            onPress={() => {
+              apply({ ...current, ultracode: current.ultracode !== true });
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 12,
+              padding: '4px 0',
+            }}
+          >
+            <span style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+              <span style={{ fontWeight: 600, fontSize: 14 }}>Ultracode</span>
+              <span style={{ fontSize: 12.5, color: v('muted') }}>
+                Lets Claude plan and run multi-agent workflows.
+              </span>
+            </span>
+            <span
+              aria-hidden="true"
+              style={{
+                width: 38,
+                height: 22,
+                borderRadius: 11,
+                background:
+                  current.ultracode === true ? v('accent') : v('line'),
+                position: 'relative',
+                flexShrink: 0,
+              }}
+            >
+              <span
+                style={{
+                  position: 'absolute',
+                  top: 3,
+                  left: current.ultracode === true ? 19 : 3,
+                  width: 16,
+                  height: 16,
+                  borderRadius: 8,
+                  background: v('surface'),
+                }}
+              />
+            </span>
+          </Pressable>
+        )}
+        {note !== null && (
+          <div
+            data-id="model-picker-note"
+            style={{ fontSize: 13, color: v('del'), lineHeight: 1.4 }}
+          >
+            {note}
+          </div>
+        )}
+        <div style={{ fontSize: 12, color: v('muted') }}>
+          Kept for this session and used for new ones.
+          {cli !== null ? ` Claude Code ${cli.version}.` : ''}
+        </div>
+      </div>
+    </Modal>
+  );
+}

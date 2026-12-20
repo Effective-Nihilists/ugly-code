@@ -8,6 +8,9 @@ import { Button, Pressable } from 'ugly-app/client';
 import type { ProxySnapshot } from '../../../shared/harness/types';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import { joinAppend, subscribePrefill } from './sessionController';
+import { useRouter } from '../../router';
+import { choiceSuffix } from '../../../shared/harness/sessionChoice';
+import { ModelPicker } from './ModelPicker';
 import { MONO, v } from './theme';
 
 /** Tallest the input grows before it scrolls. */
@@ -54,13 +57,17 @@ export function Composer({
   snap,
   handle,
   onSent,
+  canPickModel = false,
 }: {
   sessionId: string;
   snap: ProxySnapshot;
   handle: ProxyHandle;
   /** After a message was accepted (sent or queued). */
   onSent?: () => void;
+  /** The model chip opens the picker (the computer); off, it only shows the model (the phone). */
+  canPickModel?: boolean;
 }): React.ReactElement {
+  const router = useRouter();
   const [text, setText] = React.useState('');
   const [active, setActive] = React.useState(0);
   const [menuOpen, setMenuOpen] = React.useState(true);
@@ -292,18 +299,44 @@ export function Composer({
             color: v('muted'),
           }}
         >
-          {snap.model !== '' && (
-            <span
-              data-id="composer-model"
-              style={{
-                padding: '6px 12px',
-                borderRadius: 16,
-                background: v('raised'),
-              }}
-            >
-              {snap.model}
-            </span>
-          )}
+          {(() => {
+            const label = [
+              snap.model !== '' ? snap.model : 'Default model',
+              ...choiceSuffix(snap.choice),
+            ].join(' · ');
+            const chip = {
+              padding: '6px 12px',
+              borderRadius: 16,
+              background: v('raised'),
+              color: v('muted'),
+              fontSize: 13,
+            } as const;
+            return canPickModel ? (
+              <Pressable
+                data-id="composer-model"
+                aria-label={`Model: ${label}. Change model, effort or ultracode`}
+                onPress={() => {
+                  const pop = router.openPopup(
+                    <ModelPicker
+                      handle={handle}
+                      choice={snap.choice ?? {}}
+                      onClose={() => {
+                        pop.hide();
+                      }}
+                    />,
+                    { mode: 'transient' },
+                  );
+                }}
+                style={chip}
+              >
+                {label}
+              </Pressable>
+            ) : (
+              <span data-id="composer-model" style={chip}>
+                {label}
+              </span>
+            );
+          })()}
           {error !== null && (
             <span
               data-id="composer-error"

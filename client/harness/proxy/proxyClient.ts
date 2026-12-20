@@ -25,6 +25,13 @@ import type {
 } from '../../../shared/harness/types';
 import { z } from 'zod';
 import type { ViewerPing } from '../../../shared/harness/remote';
+import {
+  ChoiceResultSchema,
+  ModelOptionSchema,
+  type ChoiceResult,
+  type ModelOption,
+  type SessionChoice,
+} from '../../../shared/harness/sessionChoice';
 import { waitForTaskRunning } from '../../studio/hooks/taskReady';
 
 const ProxyOkSchema = z.object({ ok: z.boolean() });
@@ -70,6 +77,10 @@ export interface ProxyHandle {
   /** Stops the turn; returns queued messages that were not sent. */
   interrupt(): Promise<string[]>;
   setModel(model: string): Promise<void>;
+  /** Move the session to this model, effort and ultracode, and keep it. */
+  setChoice(c: SessionChoice): Promise<ChoiceResult>;
+  /** The models Claude Code offers, with the effort levels each takes. */
+  models(): Promise<ModelOption[]>;
   undoTurn(turn: number): Promise<UndoResult>;
   undoPreview(turn: number): Promise<UndoPreview>;
   recoveries(): Promise<RecoveryPoint[]>;
@@ -183,6 +194,20 @@ export async function openProxy(o: {
     },
     async setModel(model) {
       await native.task.call(id, 'setModel', { model });
+    },
+    async setChoice(c) {
+      return parseReply(
+        ChoiceResultSchema,
+        await native.task.call(id, 'setChoice', c),
+        'setChoice',
+      );
+    },
+    async models() {
+      return parseReply(
+        z.array(ModelOptionSchema),
+        await native.task.call(id, 'models'),
+        'models',
+      );
     },
     async undoTurn(turn) {
       return parseReply(
@@ -328,7 +353,9 @@ export function applyProxyEvent(
       return {
         ...s,
         slashCommands: e.slashCommands,
-        model: e.model || s.model,
+        // A pick that went back to the default may not know its name yet ('').
+        model: e.choice !== undefined ? e.model : e.model || s.model,
+        ...(e.choice !== undefined ? { choice: e.choice } : {}),
       };
     case 'subItems': {
       // A sub-agent's own messages are for its history view; only the cards of agents it
