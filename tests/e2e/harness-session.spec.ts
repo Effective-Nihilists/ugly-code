@@ -578,14 +578,32 @@ test('ExitPlanMode shows the whole plan, not 200 characters', async ({
   await expect(page.locator('[data-id="plan-text"]')).toContainText(
     'FINAL STEP: ship it.',
   );
-  await page.locator('[data-id="plan-deny"]').click();
-  await page
-    .locator(
-      '[data-id="plan-deny-reason"] input, input[data-id="plan-deny-reason"]',
-    )
-    .first()
-    .fill('Add tests first');
-  await page.locator('[data-id="plan-deny-confirm"]').click();
+  await expect(page.locator('[data-id="plan-deny"]')).toHaveCount(0);
+  await page.locator('[data-id="plan-revise"]').click();
+  await page.locator('[data-id="plan-block-0"]').click();
+  await page.locator('[data-id="plan-quote-0"]').click();
+  const box = page.locator('[data-id="plan-revise-text"]');
+  await expect(box).toHaveValue('> # Plan\n\n');
+  await box.pressSequentially('Add tests first');
+  // A reload keeps the draft and reopens straight in revision mode.
+  await page.reload();
+  await expect(page.locator('[data-id="approval-card-ap1"]')).toBeVisible();
+  await emitFromPage(page, [
+    {
+      type: 'pending',
+      pending: [
+        {
+          id: 'p1',
+          toolName: 'ExitPlanMode',
+          askedAt: Date.now(),
+          canAlwaysAllow: false,
+          input: { plan },
+        },
+      ],
+    },
+  ]);
+  await expect(box).toHaveValue('> # Plan\n\nAdd tests first');
+  await page.locator('[data-id="plan-revise-send"]').click();
   await expect
     .poll(async () =>
       (await callsOf(page))
@@ -594,7 +612,10 @@ test('ExitPlanMode shows the whole plan, not 200 characters', async ({
         )
         .map((c) => c.payload.payload?.decision),
     )
-    .toContainEqual({ behavior: 'deny', message: 'Add tests first' });
+    .toContainEqual({
+      behavior: 'deny',
+      message: '> # Plan\n\nAdd tests first',
+    });
 });
 
 test('Undo lists the files it will touch, then tells Claude which ones', async ({

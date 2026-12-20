@@ -1,7 +1,7 @@
 // Approvals that are really questions for the user:
 //  - AskUserQuestion: Claude's questions with their options (plus "Other" free text);
 //    the answers go back in updatedInput.answers, keyed by question text, as the SDK expects.
-//  - ExitPlanMode: the full plan (markdown, scrollable) with Approve or Deny with a reason.
+//  - ExitPlanMode: the full plan (markdown, scrollable) with Approve or Send for revision.
 import React from 'react';
 import { Button, Input, Pressable, ScrollView } from 'ugly-app/client';
 import { MdastViewer } from 'ugly-app/markdown/client';
@@ -10,6 +10,12 @@ import type {
   ApprovalDecision,
   PendingApproval,
 } from '../../../shared/harness/types';
+import {
+  appendQuote,
+  PLAN_DRAFT_KEY,
+  planBlocks,
+  revisionMessage,
+} from './planBlocks';
 import { useHarnessMode, v } from './theme';
 
 const OptionSchema = z.object({
@@ -126,6 +132,7 @@ function useAnswer(
     approvalId: string,
     d: ApprovalDecision,
   ) => Promise<{ ok: boolean }>,
+  onOk?: () => void,
 ): {
   busy: boolean;
   note: string | null;
@@ -139,6 +146,7 @@ function useAnswer(
     onAnswer(approvalId, d)
       .then((r) => {
         if (!r.ok) setNote('This request was already answered.');
+        onOk?.();
       })
       .catch((e: unknown) => {
         setNote(e instanceof Error ? e.message : String(e));
@@ -311,7 +319,13 @@ export function QuestionCard({
 }
 
 /** Markdown at the container's width (MdastViewer needs a pixel width). */
-function PlanMarkdown({ text }: { text: string }): React.ReactElement {
+function PlanMarkdown({
+  text,
+  dataId = 'plan-text',
+}: {
+  text: string;
+  dataId?: string;
+}): React.ReactElement {
   const ref = React.useRef<HTMLDivElement>(null);
   const [width, setWidth] = React.useState(0);
   const mode = useHarnessMode();
@@ -330,7 +344,7 @@ function PlanMarkdown({ text }: { text: string }): React.ReactElement {
   return (
     <div
       ref={ref}
-      data-id="plan-text"
+      data-id={dataId}
       style={{ width: '100%', minWidth: 0, fontSize: 14.5, lineHeight: 1.55 }}
     >
       {width > 0 && (
@@ -343,6 +357,23 @@ function PlanMarkdown({ text }: { text: string }): React.ReactElement {
       )}
     </div>
   );
+}
+
+function readDraft(key: string): string {
+  try {
+    return window.sessionStorage.getItem(key) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writeDraft(key: string, text: string): void {
+  try {
+    if (text === '') window.sessionStorage.removeItem(key);
+    else window.sessionStorage.setItem(key, text);
+  } catch {
+    // storage unavailable (private mode): the draft just is not kept across reloads
+  }
 }
 
 /** Plans longer than this many lines scroll inside the card. */
@@ -360,27 +391,80 @@ export function PlanCard({
     d: ApprovalDecision,
   ) => Promise<{ ok: boolean }>;
 }): React.ReactElement {
-  const [denying, setDenying] = React.useState(false);
-  const [reason, setReason] = React.useState('');
-  const { busy, note, answer } = useAnswer(approval.id, onAnswer);
+  const key = PLAN_DRAFT_KEY(approval.id);
+  const [text, setText] = React.useState(() => readDraft(key));
+  // A stored draft means the user was mid-revision before a reload: reopen straight there.
+  const [revising, setRevising] = React.useState(() => readDraft(key) !== '');
+  const [open, setOpen] = React.useState<number | null>(null);
+  const { busy, note, answer } = useAnswer(approval.id, onAnswer, () => {
+    writeDraft(key, '');
+  });
   const long = plan.split('\n').length > PLAN_SCROLL_LINES;
+  const blocks = React.useMemo(() => planBlocks(plan), [plan]);
+  const edit = (next: string): void => {
+    setText(next);
+    writeDraft(key, next);
+  };
+  const box = {
+    background: v('raised'),
+    borderRadius: 12,
+    padding: '4px 14px',
+    ...(long
+      ? {
+          height: 'min(55vh, 520px)',
+          display: 'flex',
+          flexDirection: 'column' as const,
+        }
+      : {}),
+  };
   return (
     <Shell id={`plan-card-${approval.id}`} title="Review Claude's plan">
-      <div
-        style={{
-          background: v('raised'),
-          borderRadius: 12,
-          padding: '4px 14px',
-          ...(long
-            ? {
-                height: 'min(55vh, 520px)',
-                display: 'flex',
-                flexDirection: 'column',
-              }
-            : {}),
-        }}
-      >
-        {long ? (
+      <div style={box}>
+        {revising ? (
+          <ScrollView data-id="plan-scroll">
+            {blocks.map((b, i) => (
+              <div key={i} style={{ position: 'relative' }}>
+                <Pressable
+                  data-id={`plan-block-${i}`}
+                  aria-label={`Plan part ${String(i + 1)}`}
+                  aria-pressed={open === i}
+                  onPress={() => {
+                    setOpen(open === i ? null : i);
+                  }}
+                  style={{
+                    display: 'block',
+                    width: '100%',
+                    borderRadius: 8,
+                    background: open === i ? v('accentSoft') : 'transparent',
+                  }}
+                >
+                  <PlanMarkdown text={b} dataId={`plan-block-text-${i}`} />
+                </Pressable>
+                {open === i && (
+                  <Button
+                    data-id={`plan-quote-${i}`}
+                    aria-label={`Quote plan part ${String(i + 1)}`}
+                    variant="ghost"
+                    style={{
+                      height: 28,
+                      borderRadius: 14,
+                      fontSize: 12.5,
+                      padding: '0 12px',
+                      color: v('accent'),
+                      background: v('accentSoft'),
+                    }}
+                    onClick={() => {
+                      edit(appendQuote(text, b));
+                      setOpen(null);
+                    }}
+                  >
+                    Quote
+                  </Button>
+                )}
+              </div>
+            ))}
+          </ScrollView>
+        ) : long ? (
           <ScrollView data-id="plan-scroll">
             <PlanMarkdown text={plan} />
           </ScrollView>
@@ -388,38 +472,56 @@ export function PlanCard({
           <PlanMarkdown text={plan} />
         )}
       </div>
-      {denying ? (
+      {revising ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <Input
-            data-id="plan-deny-reason"
-            placeholder="What should change? (optional)"
-            value={reason}
-            onChange={setReason}
+          <textarea
+            data-id="plan-revise-text"
+            aria-label="What should change?"
+            rows={4}
+            value={text}
+            placeholder="What should change? Tap a part of the plan to quote it. (optional)"
+            onChange={(e) => {
+              edit(e.target.value);
+            }}
+            style={{
+              width: '100%',
+              boxSizing: 'border-box',
+              background: v('surface'),
+              border: `1px solid ${v('line')}`,
+              borderRadius: 12,
+              padding: '10px 12px',
+              color: v('text'),
+              fontSize: 15,
+              fontFamily: 'inherit',
+              resize: 'vertical',
+              outline: 'none',
+            }}
           />
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             <Button
-              data-id="plan-deny-confirm"
-              variant="error"
+              data-id="plan-revise-send"
+              variant="primary"
               disabled={busy}
-              style={pill}
+              style={{
+                ...pill,
+                background: v('text'),
+                color: v('bg'),
+                fontWeight: 600,
+                padding: '0 20px',
+              }}
               onClick={() => {
-                answer({
-                  behavior: 'deny',
-                  message:
-                    reason.trim() === ''
-                      ? 'The user did not approve this plan. Keep planning.'
-                      : reason.trim(),
-                });
+                answer({ behavior: 'deny', message: revisionMessage(text) });
               }}
             >
-              Send back
+              Send for revision
             </Button>
             <Button
-              data-id="plan-deny-cancel"
+              data-id="plan-revise-back"
               variant="ghost"
-              style={pill}
+              style={{ ...pill, color: v('muted'), padding: '0 18px' }}
               onClick={() => {
-                setDenying(false);
+                setRevising(false);
+                setOpen(null);
               }}
             >
               Back
@@ -446,15 +548,15 @@ export function PlanCard({
             Approve plan
           </Button>
           <Button
-            data-id="plan-deny"
+            data-id="plan-revise"
             variant="ghost"
             disabled={busy}
             style={{ ...pill, color: v('muted'), padding: '0 18px' }}
             onClick={() => {
-              setDenying(true);
+              setRevising(true);
             }}
           >
-            Deny…
+            Send for revision
           </Button>
         </div>
       )}

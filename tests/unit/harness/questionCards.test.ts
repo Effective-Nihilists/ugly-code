@@ -1,8 +1,11 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import {
   AskInputSchema,
   answersFor,
   pick,
+  PlanCard,
   PlanInputSchema,
 } from '../../../client/harness/ui/QuestionCards';
 
@@ -54,5 +57,28 @@ describe('AskUserQuestion answers', () => {
   it('ExitPlanMode input carries the full plan', () => {
     const plan = 'x'.repeat(5000);
     expect(PlanInputSchema.parse({ plan }).plan).toHaveLength(5000);
+  });
+});
+
+describe('PlanCard', () => {
+  it('plan card has Approve and Send for revision, no Deny', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(PlanCard, {
+        approval: {
+          id: 'p1',
+          toolName: 'ExitPlanMode',
+          askedAt: 0,
+          canAlwaysAllow: false,
+          input: { plan: '# Plan' },
+        },
+        plan: '# Plan',
+        onAnswer: () => Promise.resolve({ ok: true }),
+      }),
+    );
+    expect(html).toContain('data-id="plan-approve"');
+    expect(html).toContain('data-id="plan-revise"');
+    expect(html).toContain('Send for revision');
+    expect(html).not.toContain('plan-deny');
+    expect(html).not.toContain('Deny');
   });
 });
