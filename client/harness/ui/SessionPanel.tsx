@@ -10,6 +10,7 @@ import { newSessionIds, panelOrder, rowMark } from './sessionMarks';
 import { v } from './theme';
 import { useSeen } from './useSeen';
 import { useSessionList } from './useSessionList';
+import { useHeldOrder, useHold } from './heldOrder';
 
 export const PANEL_WIDTH = 260;
 
@@ -136,10 +137,13 @@ export function SessionPanel({
     lastQuery = q;
     setQueryState(q);
   };
-  const rows = React.useMemo(
+  const sorted = React.useMemo(
     () => panelOrder(model.rows, favorites, query),
     [model.rows, favorites, query],
   );
+  // Rows hold still under the pointer; the list re-sorts when it leaves.
+  const { held, holdProps } = useHold();
+  const rows = useHeldOrder(sorted, held, query);
   const unseen = React.useMemo(
     () => newSessionIds(model.rows, live, seen),
     [model.rows, live, seen],
@@ -233,6 +237,7 @@ export function SessionPanel({
             ref={listRef}
             data-id="panel-list"
             onKeyDown={onKeyDown}
+            {...holdProps}
             style={{
               display: 'flex',
               flexDirection: 'column',

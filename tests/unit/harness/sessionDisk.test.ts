@@ -10,6 +10,7 @@ import {
 } from '../../../client/harness/index/sessionDisk';
 import {
   deleteSessionGuarded,
+  lastMessageAt,
   listSessionRows,
   totalsOf,
   type IndexDeps,
@@ -135,6 +136,63 @@ describe('sessionDiskInfo', () => {
   });
 });
 
+const line = (o: Record<string, unknown>): string => JSON.stringify(o) + '\n';
+const T = (iso: string): number => Date.parse(iso);
+
+/** A transcript held in memory, read through the same ranged reader the task uses. */
+function transcript(text: string) {
+  const readRange = vi.fn(async (_p: string, start: number, length: number) =>
+    text.slice(start, start + length),
+  );
+  return { readRange, size: text.length };
+}
+
+describe('lastMessageAt', () => {
+  it('is the last user or assistant message, not the metadata the CLI appends later', async () => {
+    const t = transcript(
+      line({ type: 'user', timestamp: '2026-12-14T18:00:00.000Z' }) +
+        line({ type: 'assistant', timestamp: '2026-12-14T18:01:33.142Z' }) +
+        line({ type: 'bridge-session', sessionId: ID }) +
+        line({ type: 'api-request-route', sessionId: ID }) +
+        line({ type: 'cost-state', sessionId: ID }) +
+        line({
+          type: 'queue-operation',
+          timestamp: '2026-12-20T06:04:21.000Z',
+        }),
+    );
+    expect(await lastMessageAt('/j', t.size, t.readRange)).toBe(
+      T('2026-12-14T18:01:33.142Z'),
+    );
+  });
+  it('skips meta user records', async () => {
+    const t = transcript(
+      line({ type: 'assistant', timestamp: '2026-12-14T10:00:00.000Z' }) +
+        line({
+          type: 'user',
+          isMeta: true,
+          timestamp: '2026-12-20T10:00:00.000Z',
+        }),
+    );
+    expect(await lastMessageAt('/j', t.size, t.readRange)).toBe(
+      T('2026-12-14T10:00:00.000Z'),
+    );
+  });
+  it('reads further back when the tail is one huge record', async () => {
+    const big = 'x'.repeat(300_000);
+    const t = transcript(
+      line({ type: 'user', timestamp: '2026-12-14T10:00:00.000Z' }) +
+        line({ type: 'progress', blob: big }),
+    );
+    expect(await lastMessageAt('/j', t.size, t.readRange)).toBe(
+      T('2026-12-14T10:00:00.000Z'),
+    );
+  });
+  it('is null when no message is found', async () => {
+    const t = transcript(line({ type: 'bridge-session' }));
+    expect(await lastMessageAt('/j', t.size, t.readRange)).toBeNull();
+  });
+});
+
 function deps(over: Partial<IndexDeps> = {}): IndexDeps {
   return {
     home: HOME,
@@ -144,6 +202,7 @@ function deps(over: Partial<IndexDeps> = {}): IndexDeps {
     deleteSdkSession: vi.fn(async () => {}),
     rm: vi.fn(async () => {}),
     pruneRefs: vi.fn(async () => {}),
+    readRange: async () => '',
     ...over,
   };
 }
@@ -177,6 +236,42 @@ describe('listSessionRows', () => {
         status: 'not_running',
       },
     ]);
+  });
+  it('Active is the last message, so an idle transcript the CLI touched does not jump to now', async () => {
+    const [jsonl] = claudeSessionPaths(HOME, '/r', ID);
+    const t = transcript(
+      line({ type: 'assistant', timestamp: '2026-12-14T18:01:33.142Z' }) +
+        line({ type: 'cost-state', sessionId: ID }),
+    );
+    const d = deps({
+      listSessions: async () => [
+        {
+          sessionId: ID,
+          summary: 's',
+          lastModified: T('2026-12-20T06:04:21.000Z'),
+          cwd: '/r',
+          fileSize: t.size,
+        },
+      ],
+      ...fakeFs({ [jsonl]: t.size }),
+      readRange: t.readRange,
+    });
+    expect((await listSessionRows(d, []))[0]?.lastActive).toBe(
+      T('2026-12-14T18:01:33.142Z'),
+    );
+    // Polling again with the file unchanged does not read it again.
+    await listSessionRows(d, []);
+    const reads = t.readRange.mock.calls.length;
+    await listSessionRows(d, []);
+    expect(t.readRange.mock.calls.length).toBe(reads);
+  });
+  it('falls back to the file time when the transcript has no message yet', async () => {
+    const d = deps({
+      listSessions: async () => [
+        { sessionId: ID, summary: 's', lastModified: 5, cwd: '/r' },
+      ],
+    });
+    expect((await listSessionRows(d, []))[0]?.lastActive).toBe(5);
   });
   it('is idle only while our own proxy runs it, else not running', async () => {
     const d = deps({

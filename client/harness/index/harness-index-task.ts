@@ -1,5 +1,6 @@
 // Singleton Studio task `harness-index`: lists every local Claude session with its
-// disk size, from local files only; never reads transcript contents. Every payload
+// disk size and last message time, from local files only; of a transcript it
+// reads only the tail, for that time. Every payload
 // is safeParsed.
 import {
   HOST_GOING_AWAY_METHOD,
@@ -14,6 +15,7 @@ import { deleteSession, listSessions } from '@anthropic-ai/claude-agent-sdk';
 import {
   lstat,
   mkdir,
+  open,
   readFile,
   readdir,
   realpath,
@@ -101,6 +103,17 @@ const deps: IndexDeps = {
   rm: (p, o) => rm(p, o),
   pruneRefs: async (cwd, sessionId) => {
     await pruneSessionRefs(cwd, sessionId);
+  },
+  // Only the transcript's tail, for the last message time; nothing else is read.
+  readRange: async (p, start, length) => {
+    const fh = await open(p, 'r');
+    try {
+      const buf = Buffer.alloc(length);
+      const { bytesRead } = await fh.read(buf, 0, length, start);
+      return buf.subarray(0, bytesRead).toString('utf8');
+    } finally {
+      await fh.close();
+    }
   },
 };
 

@@ -22,6 +22,7 @@ import { NewDot } from './SessionMarkIcon';
 import { newSessionIds } from './sessionMarks';
 import { useSeen } from './useSeen';
 import { useSessionList } from './useSessionList';
+import { useHeldOrder, useHold } from './heldOrder';
 import { useFavorites } from './useFavorites';
 import { useMediaTools } from './useMediaTools';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
@@ -252,6 +253,11 @@ export default function HarnessHome(): React.ReactElement {
     [model.rows, query, filter, favorites.ids],
   );
   const visibleCount = groups.favorites.length + groups.rest.length;
+  // Rows hold still under the pointer; the list re-sorts when it leaves.
+  const { held, holdProps } = useHold();
+  const listKey = `${filter}\u0000${query}`;
+  const favRows = useHeldOrder(groups.favorites, held, `fav${listKey}`);
+  const restRows = useHeldOrder(groups.rest, held, `rest${listKey}`);
 
   const openSession = (r: SessionRow): void => {
     router.push('s/:sessionId', { sessionId: r.sessionId, cwd: r.cwd });
@@ -696,6 +702,7 @@ export default function HarnessHome(): React.ReactElement {
                 role="table"
                 aria-label="Sessions"
                 data-id="session-table"
+                {...holdProps}
                 style={{ fontSize: 14 }}
               >
                 <div
@@ -749,11 +756,11 @@ export default function HarnessHome(): React.ReactElement {
                 {groups.favorites.length > 0 && filter !== 'favorites' && (
                   <GroupLabel id="group-favorites" text="Favorites" />
                 )}
-                {groups.favorites.map(renderRow)}
+                {favRows.map(renderRow)}
                 {groups.favorites.length > 0 && groups.rest.length > 0 && (
                   <GroupLabel id="group-rest" text="All sessions" />
                 )}
-                {groups.rest.map(renderRow)}
+                {restRows.map(renderRow)}
               </div>
             </div>
 
