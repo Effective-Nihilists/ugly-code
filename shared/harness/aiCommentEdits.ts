@@ -20,7 +20,7 @@ function leadingWhitespace(s: string): string {
 
 function bodyLines(body: string): string[] {
   const parts = body
-    .split(/\r?\n/)
+    .split(/\r\n|[\n\r\u0085\u2028\u2029]/)
     .map((l) => l.trim())
     .filter((l) => l !== '');
   if (parts.length === 0) return [''];

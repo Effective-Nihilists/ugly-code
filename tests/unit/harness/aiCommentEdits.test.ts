@@ -238,3 +238,18 @@ describe('editAiComment and removeAiComment', () => {
     expect(editAiComment(f, at, 'n')).toEqual({ ok: false, reason: 'changed' });
   });
 });
+
+describe('line terminators in a body', () => {
+  it('lone CR, NEL, LS and PS split into comment lines, never code', () => {
+    const lines = aiCommentLines(SLASH, '', 'a\rb\u0085c\u2028d\u2029e');
+    expect(lines).toEqual(['// @ai a', '// b', '// c', '// d', '// e']);
+    const r = insertAiComment(
+      'x();\ny();\n',
+      2,
+      'y();',
+      SLASH,
+      'why\rglobalThis.P=1',
+    );
+    expect(r.ok && r.text).toBe('x();\n// @ai why\n// globalThis.P=1\ny();\n');
+  });
+});
