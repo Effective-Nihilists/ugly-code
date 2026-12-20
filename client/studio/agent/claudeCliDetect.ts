@@ -30,6 +30,7 @@ import {
   type CliFound,
   type CliPlatform,
   type CliSeen,
+  under,
 } from './claudeCliPick';
 
 /** The last answer (undefined until detectClaudeCli first resolves). */
@@ -50,6 +51,22 @@ function homeFromProjectPath(p: string | null): string | null {
 /** A drive letter or a backslash: a Windows path. */
 function looksWindows(p: string): boolean {
   return /^[A-Za-z]:[\\/]/.test(p) || p.includes('\\');
+}
+
+/**
+ * After Studio's answer: HOME's shape (a drive letter or backslash is Windows;
+ * a POSIX path is not), then navigator.platform, then a guess.
+ */
+function platformFromHome(
+  home: string | null,
+  nav: CliPlatform | null,
+  windowsHint: boolean,
+): CliPlatform {
+  if (home !== null && looksWindows(home)) return 'win32';
+  const posixGuess = home?.startsWith('/Users/') ? 'darwin' : 'linux';
+  if (home?.startsWith('/'))
+    return nav === 'win32' ? posixGuess : (nav ?? posixGuess);
+  return nav ?? (windowsHint ? 'win32' : posixGuess);
 }
 
 function asPlatform(p: string | undefined): CliPlatform | null {
@@ -197,32 +214,35 @@ function remember(
 
 /**
  * The page's own search: the well-known install paths, the native installer's
- * versions, editor extensions that bundle it, and (macOS/Linux) the login
- * shell's PATH. `studio` is Studio's answer when it found none, else null.
+ * versions, editor extensions that bundle it, and (macOS/Linux, only when
+ * Studio did not answer) the login shell's PATH. `studio` is Studio's answer
+ * when it gave no managed copy (null when it did not answer): its home and
+ * platform seed the search, and the copy it names joins the candidates, so a
+ * stale Homebrew copy first on PATH still loses to a newer editor copy.
  */
 async function lookForIt(
   projectPath: string | null,
   studio: StudioStatus | null,
 ): Promise<string | null> {
-  let platform = asPlatform(studio?.platform);
   const nav = navigatorPlatform();
-  const windowsHint =
-    platform === 'win32' ||
-    (platform === null &&
-      ((projectPath !== null && looksWindows(projectPath)) || nav === 'win32'));
-  // HOME from Studio, else a login shell (never on Windows: no bash there),
-  // else the project path.
+  // HOME from Studio, else a login shell, else the project path. No shell
+  // where the hints say Windows: most Windows machines have no bash.
   let home = studio !== null && studio.home !== '' ? studio.home : null;
+  const windowsHint =
+    asPlatform(studio?.platform) === 'win32' ||
+    (projectPath !== null && looksWindows(projectPath)) ||
+    nav === 'win32';
   if (home === null && !windowsHint) {
     const sh = await runCapture('bash', ['-lc', 'printf %s "$HOME"']);
     if (sh.startsWith('/')) home = sh;
   }
   home ??= homeFromProjectPath(projectPath);
-  platform ??=
-    windowsHint || (home !== null && looksWindows(home))
-      ? 'win32'
-      : (nav ?? (home?.startsWith('/Users/') ? 'darwin' : 'linux'));
+  const platform =
+    asPlatform(studio?.platform) ?? platformFromHome(home, nav, windowsHint);
   const win = platform === 'win32';
+  // With Studio's answer in hand the page spawns nothing: Studio already
+  // reported what the login shell runs first, with its version.
+  const mayShell = !win && studio === null;
 
   const listing: Record<string, string[]> = {};
   const listed = home === null ? [] : cliListingDirs(home, platform);
@@ -232,43 +252,53 @@ async function lookForIt(
     }),
   );
   let onPath = '';
-  if (!win) {
+  if (mayShell) {
     const lookup =
       'PATH="$HOME/.local/bin:$PATH:/opt/homebrew/bin:/usr/local/bin" command -v claude';
     onPath = (await runCapture('bash', ['-lc', lookup])).split('\n')[0] ?? '';
   }
+  const studioPath = studio?.path ?? null;
   const paths = [
     ...new Set([
       ...cliCandidates(home, listing, platform),
       ...(onPath.startsWith('/') ? [onPath] : []),
+      ...(studioPath !== null ? [studioPath] : []),
     ]),
   ];
   const real = await Promise.all(paths.map(resolveFile));
-  // Windows' launcher is a copy, so its path names no version: it is the
-  // newest the native installer keeps in its versions folder.
-  const versionsDir = listed.at(0);
+  // Windows' launcher is a copy, so its path names no version: take the
+  // newest the native installer keeps in its versions folder (inferred).
+  const versionsDir =
+    home === null
+      ? null
+      : under(home, '.local/share/claude/versions', platform);
   const newestInstalled =
-    (versionsDir === undefined ? [] : (listing[versionsDir] ?? []))
+    (versionsDir === null ? [] : (listing[versionsDir] ?? []))
       .map(parseCliVersion)
       .filter((v): v is string => v !== null)
       .sort(compareVersions)
       .at(-1) ?? null;
+  const inferred: string[] = [];
   // Where an install lives names its version for most copies; run only the rest.
   const named = paths.map((path, i) => {
+    if (path === studioPath && studio?.version) return studio.version;
     const r = real[i] ?? null;
     const v = versionFromPath(path) ?? (r === null ? null : versionFromPath(r));
-    if (v === null && win && r !== null && isNativeLauncher(path, r))
+    if (v === null && win && r !== null && isNativeLauncher(path, r)) {
+      if (newestInstalled !== null) inferred.push(path);
       return newestInstalled;
+    }
     return v;
   });
-  const probed = win
-    ? new Map<string, string>()
-    : await probeVersions(
+  const probed = mayShell
+    ? await probeVersions(
         paths.filter((_, i) => real[i] !== null && named[i] === null),
-      );
+      )
+    : new Map<string, string>();
   const seen: CliSeen[] = paths.map((path, i) => ({
     path,
-    exists: real[i] !== null,
+    // Studio saw its copy; trust that even if this bridge cannot stat it.
+    exists: real[i] !== null || path === studioPath,
     version: probed.get(path) ?? named[i] ?? null,
     real: real[i] ?? null,
   }));
@@ -277,9 +307,14 @@ async function lookForIt(
     source:
       studio === null
         ? 'page search (Studio did not answer)'
-        : 'page search (Studio found none)',
+        : studioPath === null
+          ? 'page search (Studio found none)'
+          : 'page search (Studio named an unmanaged copy)',
     why: choice?.why ?? 'no Claude Code CLI found',
     platform,
+    ...(choice !== null && inferred.includes(choice.path)
+      ? { versionInferred: true }
+      : {}),
     probed: probed.size,
     found: seen
       .filter((s) => s.exists)
@@ -288,8 +323,9 @@ async function lookForIt(
 }
 
 /**
- * The Claude Code CLI sessions should run: Studio's answer when it names one,
- * else the page's own search. Concurrent calls share one run.
+ * The Claude Code CLI sessions should run: Studio's managed copy when it has
+ * one (nothing probed), else the page's own search, seeded with whatever
+ * Studio did say. Concurrent calls share one run.
  */
 export function detectClaudeCli(
   projectPath: string | null,
@@ -297,10 +333,10 @@ export function detectClaudeCli(
   if (inflight) return inflight;
   inflight = (async () => {
     const studio = await askStudio();
-    if (studio?.path)
+    if (studio?.path && studio.managed)
       return remember(studio.path, studio.version, {
         source: 'Ugly Studio cli.status',
-        managed: studio.managed,
+        managed: true,
         platform: studio.platform,
       });
     return lookForIt(projectPath, studio);

@@ -197,7 +197,7 @@ describe('Claude Code CLI choice', () => {
     const win = 'C:\\Users\\a\\.local\\bin\\claude.exe';
     expect(isNativeLauncher(win, win)).toBe(true);
   });
-  it('win32 candidates use claude.exe, backslashes, editor win32-x64 folders and the npm .cmd', () => {
+  it('win32 candidates use claude.exe, backslashes, editor win32-x64 folders, and no npm .cmd', () => {
     const h = 'C:\\Users\\a';
     const c = cliCandidates(
       h,
@@ -218,13 +218,14 @@ describe('Claude Code CLI choice', () => {
       `${h}\\.local\\share\\claude\\versions\\2.1.353.exe`,
       `${h}\\.vscode\\extensions\\anthropic.claude-code-2.1.352-win32-x64\\resources\\native-binary\\claude.exe`,
       `${h}\\.cursor\\extensions\\anthropic.claude-code-2.1.300-win32-x64\\resources\\native-binary\\claude.exe`,
-      `${h}\\AppData\\Roaming\\npm\\claude.cmd`,
     ]);
     expect(cliListingDirs(h, 'win32')).toContain(
       `${h}\\.local\\share\\claude\\versions`,
     );
     expect(cliListingDirs(h, 'win32')).toContain(`${h}\\.vscode\\extensions`);
     expect(c.some((p) => p.includes('/'))).toBe(false);
+    // Node cannot spawn a .cmd without a shell, so the npm shim is no candidate.
+    expect(c.some((p) => p.endsWith('.cmd'))).toBe(false);
   });
   it('linux candidates include Linuxbrew', () => {
     const c = cliCandidates('/home/a', {}, 'linux');

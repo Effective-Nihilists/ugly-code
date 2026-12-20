@@ -233,7 +233,7 @@ describe('detectClaudeCli asks Studio first', () => {
     managed: true,
   });
 
-  it("Studio's answer is used and nothing is probed", async () => {
+  it('a managed Studio answer is used and nothing is probed', async () => {
     const spawns: string[] = [];
     const fsCalls: string[] = [];
     const r = await detect({
@@ -249,6 +249,79 @@ describe('detectClaudeCli asks Studio first', () => {
     expect(r.info).toEqual({ path: launcher, version: '2.1.353' });
     expect(spawns).toEqual([]);
     expect(fsCalls).toEqual([]);
+  });
+
+  it('a non-managed Studio answer loses to a newer editor copy', async () => {
+    const spawns: string[] = [];
+    const r = await detect({
+      dirs: { [VSCODE]: ['anthropic.claude-code-2.1.352-darwin-arm64'] },
+      files: [EXT],
+      status: () => ({
+        home: HOME,
+        platform: 'darwin',
+        path: '/opt/homebrew/bin/claude',
+        version: '2.1.119',
+        managed: false,
+      }),
+      spawn: (cmd) => {
+        spawns.push(cmd);
+        return { out: '' };
+      },
+    });
+    expect(r.path).toBe(EXT);
+    expect(r.info?.version).toBe('2.1.352');
+    expect(spawns).toEqual([]);
+
+    // Alone, Studio's unmanaged copy is still the answer, with its version.
+    const r2 = await detect({
+      status: () => ({
+        home: HOME,
+        platform: 'darwin',
+        path: '/opt/homebrew/bin/claude',
+        version: '2.1.119',
+        managed: false,
+      }),
+      spawn: (cmd) => {
+        spawns.push(cmd);
+        return { out: '' };
+      },
+    });
+    expect(r2.path).toBe('/opt/homebrew/bin/claude');
+    expect(r2.info?.version).toBe('2.1.119');
+    expect(spawns).toEqual([]);
+  });
+
+  it("Studio answering path null still searches with Studio's home and platform", async () => {
+    // navigator says Mac and the project path says nothing: only Studio's
+    // answer can point the search at a Linux home outside /home.
+    vi.stubGlobal('navigator', { platform: 'MacIntel' });
+    const H = '/var/lib/dev';
+    const vers = `${H}/.local/share/claude/versions`;
+    const spawns: string[] = [];
+    const r = await detect(
+      {
+        dirs: { [vers]: ['2.1.353'] },
+        files: [`${H}/.local/bin/claude`, `${vers}/2.1.353`],
+        links: { [`${H}/.local/bin/claude`]: `${vers}/2.1.353` },
+        status: () => ({
+          home: H,
+          platform: 'linux',
+          path: null,
+          version: null,
+          managed: false,
+        }),
+        spawn: (cmd) => {
+          spawns.push(cmd);
+          return { out: '' };
+        },
+      },
+      null,
+    );
+    expect(r.path).toBe(`${H}/.local/bin/claude`);
+    expect(r.info?.version).toBe('2.1.353');
+    expect(spawns).toEqual([]);
+    const line = r.log.mock.calls.map((c) => c.join(' ')).join('\n');
+    expect(line).toContain('"platform":"linux"');
   });
 
   it('an older Studio falls back to probing', async () => {
@@ -339,6 +412,9 @@ describe('detectClaudeCli asks Studio first', () => {
     expect(spawns).toEqual([]);
     expect(r.path).toBe(`${H}\\.local\\bin\\claude.exe`);
     expect(r.info?.version).toBe('2.1.353');
+    expect(r.log.mock.calls.map((c) => c.join(' ')).join('\n')).toContain(
+      '"versionInferred":true',
+    );
 
     // Without the launcher, the editor copy's folder names its version.
     const r2 = await detect(

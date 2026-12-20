@@ -50,7 +50,11 @@ export const EDITOR_EXTENSION_DIRS = [
 export type CliPlatform = 'darwin' | 'linux' | 'win32';
 
 /** `rel` (written with `/`) under `home`, in the platform's separator. */
-function under(home: string, rel: string, platform: CliPlatform): string {
+export function under(
+  home: string,
+  rel: string,
+  platform: CliPlatform,
+): string {
   return platform === 'win32'
     ? `${home}\\${rel.replaceAll('/', '\\')}`
     : `${home}/${rel}`;
@@ -93,7 +97,9 @@ export function cliCandidates(
           `${dir}${sep}${name}${sep}resources${sep}native-binary${sep}${exe}`,
         );
   }
-  if (win) out.push(under(home, 'AppData/Roaming/npm/claude.cmd', platform));
+  // No npm `claude.cmd` on Windows: Node will not spawn a .cmd without a
+  // shell, so the SDK cannot run it. Such a machine reads as "not found" and
+  // gets Studio's install.
   return [...out, ...system];
 }
 
