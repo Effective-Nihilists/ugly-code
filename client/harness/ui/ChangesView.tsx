@@ -717,6 +717,11 @@ export function CommitModal({
       width={460}
       data-id="commit-modal"
     >
+      <style>{`@media(max-width:600px){
+        [data-id=commit-modal]{top:auto!important;left:0!important;bottom:0;width:100%}
+        [data-id=commit-modal]>:first-child{width:100%!important;max-width:100%!important;border-radius:20px 20px 0 0;padding-bottom:var(--safe-area-inset-bottom,0px)!important}
+        [data-id=commit-message] input{font-size:16px;width:100%;box-sizing:border-box;border-radius:10px;padding:12px;border:1px solid var(--h-line);background:var(--h-bg);color:var(--h-text)}
+      }`}</style>
       <div
         style={{
           ...themeVars(mode),

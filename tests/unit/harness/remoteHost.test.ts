@@ -788,6 +788,23 @@ describe('remote host: new session, Changes, Code and undo', () => {
     expect(lastReply(r)).toMatchObject({ ok: false });
   });
 
+  it('rejects historical reads outside the session including a symlink escape', async () => {
+    const h = setup({
+      links: { '/w/linked': '/other' },
+      workspace: { sessionWork: vi.fn() },
+    });
+    for (const cwd of ['/other', '/w/linked']) {
+      await h.call({
+        method: 'codeReview',
+        sessionId: 's1',
+        payload: { kind: 'blob', cwd, path: 'a.ts', sha: 'a'.repeat(40) },
+      });
+      expect(lastReply(h)).toMatchObject({ ok: false });
+    }
+    expect(h.workspace.sessionWork).not.toHaveBeenCalled();
+    expect(h.workspace.repos).not.toHaveBeenCalled();
+  });
+
   it('Changes and Code work from the session cwd while the session is not running', async () => {
     const h = setup({ live: [] });
     await h.call({ method: 'turns', sessionId: 's1' });

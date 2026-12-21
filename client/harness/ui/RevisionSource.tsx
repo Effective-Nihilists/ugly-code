@@ -7,11 +7,14 @@ import { message, type Revision } from './useCodeReview';
 import type { sourceChanges } from './sourceChanges';
 import { v } from './theme';
 
-export function revisionSource({ root, sha }: Revision): FileSource {
+export function revisionSource(
+  { root, sha }: Revision,
+  query = reviewQuery,
+): FileSource {
   return {
     tree: async (dir) =>
       (
-        await reviewQuery({
+        await query({
           kind: 'tree',
           cwd: root,
           sha,
@@ -21,7 +24,7 @@ export function revisionSource({ root, sha }: Revision): FileSource {
     read: async (path) => ({
       kind: 'text',
       text: (
-        await reviewQuery({
+        await query({
           kind: 'blob',
           cwd: root,
           sha,
@@ -36,12 +39,14 @@ export function revisionSource({ root, sha }: Revision): FileSource {
 
 export function RevisionSource({
   revision,
+  files,
   path,
   changes,
   line,
   nonce,
 }: {
   revision: Revision;
+  files: FileSource;
   path: string;
   changes: ReturnType<typeof sourceChanges>;
   line: number;
@@ -51,7 +56,7 @@ export function RevisionSource({
   const [error, setError] = React.useState('');
   React.useEffect(() => {
     let live = true;
-    void revisionSource(revision)
+    void files
       .read(path, revision.root)
       .then((r) => {
         if (live && r.kind === 'text') setText(r.text);
@@ -62,7 +67,7 @@ export function RevisionSource({
     return () => {
       live = false;
     };
-  }, [revision, path]);
+  }, [revision, path, files]);
   const ref = React.useCallback(
     (h: CmEditorHandle | null) => {
       if (h && line > 0)

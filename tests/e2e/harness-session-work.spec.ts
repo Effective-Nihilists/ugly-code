@@ -252,6 +252,7 @@ for (const width of [1280, 390])
     if (width < 600) await at('code-files-toggle').click();
     const commit = at('commit-' + 'a'.repeat(40));
     await commit.click();
+    if (width < 600) await at('code-files-toggle').click();
     await at('code-file-/w/app/a.ts').click();
     await expect(page.locator('.cm-content')).toContainText('two');
     await expect(page.locator('.cm-content')).toHaveAttribute(
@@ -265,6 +266,7 @@ for (const width of [1280, 390])
       page.getByText('Older change', { exact: false }).first(),
     ).toBeVisible();
     await commit.click();
+    if (width < 600) await at('code-files-toggle').click();
     await expect(at('uncommitted')).toHaveAttribute('aria-pressed', 'true');
     await expect(at('code-file-/w/app/a.ts')).toHaveCount(0);
     await expect(at('code-file-/w/app/draft.ts')).toBeVisible();

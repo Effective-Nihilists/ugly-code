@@ -366,20 +366,20 @@ export function CodeView({
 
   // Resync once when the tab comes back: Claude may have edited the file meanwhile.
   React.useEffect(() => {
-    if (active && selectedRef.current !== null)
+    if (files === localFileSource && active && selectedRef.current !== null)
       void checkDisk(selectedRef.current);
-  }, [active, checkDisk]);
+  }, [active, checkDisk, files]);
 
   // Claude edits files while this is open: a clean buffer follows the disk, a dirty one gets a notice.
   React.useEffect(() => {
-    if (!active || selected === null) return;
+    if (files !== localFileSource || !active || selected === null) return;
     const id = setInterval(() => {
       void checkDisk(selected);
     }, 2000);
     return () => {
       clearInterval(id);
     };
-  }, [active, selected, checkDisk]);
+  }, [active, selected, checkDisk, files]);
 
   // The tray asked for a file at a line: select it, then reveal once its text is in the editor.
   const revealRef = React.useRef<{ path: string; line: number } | null>(null);

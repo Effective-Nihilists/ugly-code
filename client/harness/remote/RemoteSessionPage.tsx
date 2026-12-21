@@ -30,7 +30,7 @@ import { AiSendSheet } from '../ui/AiSendSheet';
 import { AiTray } from '../ui/AiTray';
 import { ChangesView } from '../ui/ChangesView';
 import { ChatList } from '../ui/ChatList';
-import { CodeView } from '../ui/CodeView';
+import { SessionCode } from '../ui/SessionCode';
 import { SessionTurnActions } from '../ui/SessionTurnActions';
 import { useOutgoing, type Outgoing } from '../ui/useOutgoing';
 import { Composer } from '../ui/Composer';
@@ -79,6 +79,7 @@ import {
 import {
   readRemoteSessionWork,
   remoteChangesSource,
+  remoteReviewQuery,
   remoteFileSource,
 } from './remoteSources';
 import { withSessionWork } from '../ui/sessionWorkModel';
@@ -204,7 +205,7 @@ function useLiveSession(
   return { ...useOutgoing(view, refresh), retry: refresh };
 }
 
-/** The repos the session works in, asked of the computer once Changes is opened. */
+/** The repos the session works in, asked of the computer when Code or a turn review opens. */
 function usePhoneRepos(
   source: ChangesSource,
   paths: string[],
@@ -475,6 +476,14 @@ function LiveTabs({
     () => remoteChangesSource(pageRelay(), computerId, sessionId),
     [computerId, sessionId],
   );
+  const reviewSource = React.useMemo(
+    () => ({
+      computerId,
+      changes: changesSource,
+      query: remoteReviewQuery(pageRelay(), computerId, sessionId),
+    }),
+    [changesSource, computerId, sessionId],
+  );
   const fileSource = React.useMemo(
     () => remoteFileSource(pageRelay(), computerId, sessionId),
     [computerId, sessionId],
@@ -518,7 +527,7 @@ function LiveTabs({
     changesSource,
     written,
     turnEnds * 1000 + changesTick,
-    tab === 'changes',
+    tab !== 'chat',
   );
   const running =
     snap.state === 'running' ||
@@ -782,6 +791,17 @@ function LiveTabs({
           }}
         />
       )}
+      {tab === 'changes' && (
+        <Button
+          data-id="phone-back-to-code"
+          variant="ghost"
+          onClick={() => {
+            select('code');
+          }}
+        >
+          Back to Code
+        </Button>
+      )}
       {tab === 'changes' &&
         (reposError !== null ? (
           <div style={{ padding: 16 }}>
@@ -816,18 +836,33 @@ function LiveTabs({
             flexDirection: 'column',
           }}
         >
-          <CodeView
-            cwd={cwd}
-            assets={assets}
-            work={work}
-            compact
-            active={tab === 'code'}
-            files={fileSource}
-            readOnly
-            // Like the desktop: the question goes into the composer for the user to
-            // review and send. Nothing reaches Claude unseen.
-            onAsk={toChat}
-          />
+          {reposError ? (
+            <Note id="phone-code-error" tone="del">
+              {reposError}
+            </Note>
+          ) : (
+            <SessionCode
+              reviewSource={reviewSource}
+              repos={repos}
+              sessionId={sessionId}
+              running={running}
+              written={written}
+              refresh={turnEnds * 1000 + changesTick}
+              onRefresh={() => {
+                setChangesTick((n) => n + 1);
+              }}
+              cwd={cwd}
+              assets={assets}
+              work={work}
+              compact
+              active={tab === 'code'}
+              files={fileSource}
+              readOnly
+              // Like the desktop: the question goes into the composer for the user to
+              // review and send. Nothing reaches Claude unseen.
+              onAsk={toChat}
+            />
+          )}
         </div>
       )}
     </div>

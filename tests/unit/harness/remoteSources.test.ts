@@ -7,6 +7,7 @@ import { openRemoteProxy } from '../../../client/harness/remote/remoteProxy';
 import {
   MALFORMED_REPLY,
   remoteChangesSource,
+  remoteReviewQuery,
   remoteFileSource,
   remoteFolderSource,
   startNewRemoteSession,
@@ -145,6 +146,36 @@ describe('startNewRemoteSession', () => {
       MALFORMED_REPLY,
     );
   });
+});
+
+it('asks the host to discover projects and joins historical file frames by offset', async () => {
+  const replies = [
+    { kind: 'projects', projects: [] },
+    { kind: 'blob', text: 'start', more: true },
+    { kind: 'blob', text: ' end' },
+  ];
+  const h = setup(() => ok(replies.shift()));
+  const query = remoteReviewQuery(h.relay, C, S);
+  await query({
+    kind: 'projects',
+    cwd: '/w',
+    roots: ['/w/app'],
+    sessionId: S,
+    written: [],
+  });
+  expect(h.sent[0]).toEqual({
+    method: 'codeReview',
+    sessionId: S,
+    payload: { kind: 'projects' },
+  });
+  const blob = {
+    kind: 'blob' as const,
+    cwd: '/w/app',
+    path: 'file.ts',
+    sha: 'a'.repeat(40),
+  };
+  expect(await query(blob)).toEqual({ kind: 'blob', text: 'start end' });
+  expect(h.sent[2].payload).toEqual({ ...blob, offset: 5 });
 });
 
 describe('remoteChangesSource', () => {

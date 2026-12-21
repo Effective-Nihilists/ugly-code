@@ -178,10 +178,9 @@ export function PhoneBar({
               height={44}
               tabs={[
                 { key: 'chat', label: 'Chat' },
-                { key: 'changes', label: 'Changes' },
                 { key: 'code', label: 'Code' },
               ]}
-              selected={tab}
+              selected={tab === 'changes' ? 'code' : tab}
               disabled={!select}
               onSelect={(k: PhoneTab) => select?.(k)}
             />

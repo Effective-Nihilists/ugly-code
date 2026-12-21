@@ -46,6 +46,7 @@ export const SESSION_METHODS = [
   'commits',
   'repos',
   'sessionWork',
+  'codeReview',
   'commit',
   'tree',
   'readFile',

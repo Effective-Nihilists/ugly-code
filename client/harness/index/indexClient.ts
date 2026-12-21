@@ -576,9 +576,9 @@ export async function keepFork(
   );
 }
 
-export async function reviewQuery<K extends ReviewQuery['kind']>(
-  query: Extract<ReviewQuery, { kind: K }> & { kind: K },
-): Promise<Extract<ReviewResult, { kind: K }>> {
+export async function reviewQuery<Q extends ReviewQuery>(
+  query: Q,
+): Promise<Extract<ReviewResult, { kind: Q['kind'] }>> {
   const out = parseReply(
     ReviewReply,
     await callFresh('codeReview', query),
@@ -587,5 +587,5 @@ export async function reviewQuery<K extends ReviewQuery['kind']>(
   if (out.kind === 'error') throw new Error(out.error);
   if (out.kind !== query.kind)
     throw new Error('Unexpected code review response');
-  return out as Extract<ReviewResult, { kind: K }>;
+  return out as Extract<ReviewResult, { kind: Q['kind'] }>;
 }

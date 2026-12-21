@@ -29,6 +29,7 @@ export function worktrees(out: string): ReviewProject['trees'] {
 export async function codeReview(
   payload: unknown,
   read: WorkReader,
+  allowed?: (root: string) => Promise<boolean>,
 ): Promise<ReviewResult> {
   const parsed = ReviewRequest.safeParse(payload);
   if (!parsed.success)
@@ -65,13 +66,17 @@ export async function codeReview(
       }
       const byRoot = new Map<string, ReviewProject>();
       await pool([...roots], 4, async (dir) => {
+        if (allowed && !(await allowed(dir))) return;
         const out = await gitOut(
           dir,
           ['worktree', 'list', '--porcelain', '-z'],
           5000,
         );
         if (!out) return;
-        const trees = worktrees(out);
+        const listed = worktrees(out);
+        const permitted =
+          allowed && (await Promise.all(listed.map((t) => allowed(t.root))));
+        const trees = listed.filter((_, i) => !permitted || permitted[i]);
         const root = trees[0]?.root;
         if (!root || byRoot.has(root)) return;
         const contains = (path: string) =>
@@ -86,7 +91,12 @@ export async function codeReview(
           root;
         const commits = (work.history ?? [])
           .filter((c) => contains(c.home))
-          .map((c) => ({ ...c, author: '' }));
+          .map(({ sha, subject, date }) => ({
+            sha,
+            subject,
+            date,
+            author: '',
+          }));
         byRoot.set(root, { root, active, trees, commits });
       });
       return {

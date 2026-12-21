@@ -2,14 +2,16 @@ import React from 'react';
 import { z } from 'zod';
 import type { ReviewProject } from '../../../shared/harness/codeReview';
 import { CommitInfoSchema } from '../../../shared/harness/schemas';
-import {
-  readScopeDiff,
-  reviewQuery,
-  type SessionReposInfo,
-} from '../index/indexClient';
+import type { reviewQuery, SessionReposInfo } from '../index/indexClient';
 import type { CommitInfo } from '../git/commitLog';
 import { filePatches, type FilePatch } from './sourceChanges';
+import type { ChangesSource } from './sources';
 
+export interface ReviewSource {
+  query: typeof reviewQuery;
+  changes: ChangesSource;
+  computerId?: string;
+}
 export interface Revision extends CommitInfo {
   root: string;
 }
@@ -37,6 +39,7 @@ export function useCodeReview(
   written: string[],
   active: boolean,
   refresh: number,
+  { query, changes, computerId }: ReviewSource,
 ) {
   const [projects, setProjects] = React.useState<ReviewProject[] | null>(null);
   const [error, setError] = React.useState('');
@@ -50,7 +53,8 @@ export function useCodeReview(
   const [more, setMore] = React.useState(false);
   const [lists, setLists] = React.useState<PatchList[]>([]);
   const [loading, setLoading] = React.useState(false);
-  const key = 'ugly-code:commits:' + sessionId;
+  const key =
+    'ugly-code:commits:' + (computerId ? computerId + ':' : '') + sessionId;
   const [saved, setSaved] = React.useState(() => savedCommits(key));
   const remember = (row: Revision) => {
     const next = [row, ...saved];
@@ -61,21 +65,21 @@ export function useCodeReview(
       /* Storage disabled: retain the in-memory list. */
     }
   };
-  const roots = React.useMemo(
-    () =>
-      repos === null
-        ? []
-        : repos.kind === 'single'
-          ? [repos.root]
-          : repos.repos.filter((r) => r.touched > 0).map((r) => r.root),
-    [repos],
-  );
+  // Repo status is fetched separately on the phone. Counts can change without
+  // changing which checkouts need discovery or another round of diffs.
+  const roots =
+    repos === null
+      ? []
+      : repos.kind === 'single'
+        ? [repos.root]
+        : repos.repos.filter((r) => r.touched > 0).map((r) => r.root);
+  const rootsKey = repos === null ? null : JSON.stringify(roots);
   const writtenKey = JSON.stringify(written);
   React.useEffect(() => {
     if (!active || repos === null) return;
     let live = true;
     setError('');
-    void reviewQuery({ kind: 'projects', cwd, sessionId, roots, written })
+    void query({ kind: 'projects', cwd, sessionId, roots, written })
       .then((r) => {
         if (live) setProjects(r.projects);
       })
@@ -85,7 +89,7 @@ export function useCodeReview(
     return () => {
       live = false;
     };
-  }, [cwd, sessionId, active, refresh, roots, writtenKey]);
+  }, [cwd, sessionId, active, refresh, rootsKey, writtenKey, query]);
   const selected = React.useMemo(
     () =>
       projects?.map((p) => ({
@@ -98,7 +102,7 @@ export function useCodeReview(
           choices[p.root] !== undefined ||
           saved.some((s) => s.root === p.root),
       })) ?? [],
-    [projects, choices, roots, saved],
+    [projects, choices, rootsKey, saved],
   );
   const targets = React.useMemo(
     () => selected.filter((p) => p.relevant),
@@ -106,7 +110,7 @@ export function useCodeReview(
   );
   const own = React.useMemo(
     () => [
-      ...saved,
+      ...saved.filter((s) => selected.some((p) => p.root === s.root)),
       ...selected.flatMap((p) =>
         p.commits.map((c) => ({ ...c, root: p.root })),
       ),
@@ -131,7 +135,7 @@ export function useCodeReview(
       for (const p of targets) {
         for (let skip = 0; skip < limit; skip += 40) {
           if (cancelled()) return;
-          const r = await reviewQuery({ kind: 'log', cwd: p.at, skip });
+          const r = await query({ kind: 'log', cwd: p.at, skip });
           entries.push(...r.commits.map((c) => ({ ...c, root: p.root })));
           if (!r.more) break;
           if (skip + 40 >= limit) hasMore = true;
@@ -147,7 +151,7 @@ export function useCodeReview(
     return () => {
       live = false;
     };
-  }, [active, targets, full, limit, refresh]);
+  }, [active, targets, full, limit, query]);
   React.useEffect(() => {
     if (!active || projects === null) return;
     let live = true;
@@ -156,13 +160,11 @@ export function useCodeReview(
     void Promise.all(
       paths.map(async (root): Promise<PatchList> => {
         try {
-          const r = await readScopeDiff(
+          const r = await changes.diff(
             root,
-            sessionId,
             revision
               ? { kind: 'commit', sha: revision.sha }
               : { kind: 'uncommitted' },
-            cwd,
           );
           return {
             root,
@@ -182,7 +184,7 @@ export function useCodeReview(
     return () => {
       live = false;
     };
-  }, [active, targets, revision, refresh, cwd, sessionId, projects]);
+  }, [active, targets, revision, projects, changes]);
   return {
     projects,
     selected,

@@ -243,7 +243,7 @@ function scriptedQuery(): QueryLike {
 
 /** A temp git repo with one commit and an uncommitted edit to a.ts. */
 function makeRepo(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'ugly-code-phone-'));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'ugly-code-phone-')));
   const git = (...args: string[]): void => {
     execFileSync('git', ['-C', dir, ...args], { stdio: 'ignore' });
   };
@@ -282,6 +282,15 @@ function makeFolderOfRepos(): string {
     git('commit', '-q', '-m', 'Initial');
     for (const f of files) writeFileSync(join(dir, f), `${f} two\n`);
   }
+  execFileSync('git', [
+    '-C',
+    join(folder, 'mine'),
+    'worktree',
+    'add',
+    '--detach',
+    '-q',
+    join(folder, '.worktrees', 'review'),
+  ]);
   return folder;
 }
 
@@ -337,6 +346,7 @@ function makeWorkFolder(): { folder: string; config: string } {
   [
     `cat > web/new.ts <<'EOF'\nexport const n = 1;\nEOF`,
     'cd web && git add new.ts && git commit -m "Add n"',
+    'cd web && echo "export const n = 2;" > new.ts && git commit -am "Update n"',
     'echo draft > web/draft.ts',
   ].forEach((command, i) => {
     const rec = (type: string, block: object): void => {
@@ -945,10 +955,7 @@ async function startDesktop(
       },
       // A folder of repos keeps no turn snapshots.
       turns: (cwd) => Promise.resolve(inFolder(cwd) ? [] : [1]),
-      sessionWork: (cwd, sid) =>
-        sid === WORK_SID
-          ? readWork(cwd, sid)
-          : Promise.reject(new Error('no transcript in e2e')),
+      sessionWork: readWork,
       diff: async (root, sid, scope, sessionCwd) => {
         if (sid === WORK_SID) {
           const r = await handleDiff(
@@ -979,7 +986,7 @@ async function startDesktop(
             )
           : cwd === folder
             ? discoverSessionRepos(cwd, paths)
-            : Promise.resolve({ kind: 'single', root: repo }),
+            : Promise.resolve({ kind: 'single', root: cwd }),
       commit: (root, paths, message) => {
         execFileSync('git', ['-C', root, 'add', '--', ...paths]);
         const out = execFileSync(
@@ -1533,13 +1540,11 @@ test.describe('phone access', () => {
     await page.screenshot({ path: info.outputPath('phone-tab-chat.png') });
     await expectClean(page);
 
-    // Changes: the scripted diff, committed for real in the temp repo.
-    await page.locator('[data-id="phone-tab-changes"]').click();
-    await expect(page.locator('[data-id="diff-file-a.ts"]')).toBeVisible();
-    await page.screenshot({ path: info.outputPath('phone-tab-changes.png') });
-    await expectClean(page);
-    await page.locator('[data-id="scope-uncommitted"]').click();
-    await page.locator('[data-id="commit-open"]').click();
+    await expect(page.locator('[data-id="phone-tab-changes"]')).toHaveCount(0);
+    await page.locator('[data-id="phone-tab-code"]').click();
+    await page.locator(`[data-id="include-${join(repo, 'a.ts')}"]`).click();
+    await page.locator(`[data-id="commit-open-${repo}"]`).click();
+    await page.screenshot({ path: info.outputPath('phone-commit.png') });
     await page.locator('[data-id="commit-message"] input').fill('Bump a to 2');
     await page.locator('[data-id="commit-submit"]').click();
     await expect(page.locator('[data-id="commit-modal"]')).toHaveCount(0);
@@ -1828,7 +1833,7 @@ test.describe('phone access', () => {
     await expect(page.locator('[data-id="chat-jump-latest"]')).toHaveCount(0);
     await expectClean(page, true);
 
-    for (const t of ['changes', 'code']) {
+    for (const t of ['code']) {
       await page.locator(`[data-id="phone-tab-${t}"]`).click();
       await page.waitForTimeout(500);
       await page.screenshot({ path: info.outputPath(`phone-inset-${t}.png`) });
@@ -1899,40 +1904,42 @@ test.describe('phone access', () => {
     await ctx.close();
   });
 
-  test("Changes of a Codex session in a folder of repos shows only that session's edits first", async ({
+  test('Code in a folder of repos starts with the session repository', async ({
     browser,
   }, info) => {
     const { ctx, page } = await phonePage(browser, owner);
     await page.goto(`/${COMPUTER.id}/${FOLDER_SID}`);
-    await page.locator('[data-id="phone-tab-changes"]').click();
-    // Only the repo it wrote to; keys holds another session's edit.
-    await expect(page.locator('[data-id="changes-repo-mine"]')).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    await expect(page.locator('[data-id="changes-repo-keys"]')).toHaveCount(0);
-    await expect(page.locator('[data-id="scope-written"]')).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    await expect(page.locator('[data-id="diff-file-a.ts"]')).toBeVisible();
-    await expect(page.locator('[data-id="diff-file-b.ts"]')).toHaveCount(0);
-    await expect(page.locator('[data-id="ask-claude-commit"]')).toHaveText(
-      'Ask Codex to commit',
-    );
+    await page.locator('[data-id="phone-tab-code"]').click();
+    const mine = join(folder, 'mine');
+    await expect(
+      page.locator(`[data-id="worktree-picker-${mine}"]`),
+    ).toContainText('main');
+    await expect(page.locator('[data-id^="code-file-"]')).toHaveCount(2);
+    await expect(
+      page.locator(`[data-id="worktree-picker-${join(folder, 'keys')}"]`),
+    ).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('phone-changes-mine.png') });
     await expectClean(page);
-    expect(desktop.folderScopes[0]).toEqual({
-      kind: 'written',
-      paths: [join(folder, 'mine', 'a.ts')],
-    });
-
-    // The whole repo and the other repos stay one tap away.
-    await page.locator('[data-id="scope-uncommitted"]').click();
-    await expect(page.locator('[data-id="diff-file-b.ts"]')).toBeVisible();
-    await page.locator('[data-id="changes-other-repos"]').click();
-    await page.locator('[data-id="changes-repo-keys"]').click();
-    await expect(page.locator('[data-id="diff-file-k.txt"]')).toBeVisible();
+    expect(desktop.folderScopes[0]).toEqual({ kind: 'uncommitted' });
+    const linked = join(folder, '.worktrees', 'review');
+    await page.locator(`[data-id="worktree-picker-${mine}"]`).click();
+    await page.locator(`[data-id="choose-${linked}"]`).click();
+    await expect(
+      page.locator(`[data-id="worktree-picker-${mine}"]`),
+    ).toContainText('detached');
+    await expect(page.getByText('No changes', { exact: true })).toBeVisible();
+    await page.locator('[data-id="code-scope-all"]').click();
+    await page
+      .locator(`[data-id="code-tree-file-${join(linked, 'a.ts')}"]`)
+      .click();
+    await expect(page.locator('.cm-content')).toContainText('a.ts one');
+    await page.locator('[data-id="code-files-toggle"]').click();
+    await page.locator('[data-id="other-repos"]').click();
+    await page.locator(`[data-id="choose-${join(folder, 'keys')}"]`).click();
+    await page.locator('[data-id="code-scope-changed"]').click();
+    await expect(
+      page.locator(`[data-id="code-file-${join(folder, 'keys', 'k.txt')}"]`),
+    ).toBeVisible();
     await page.screenshot({
       path: info.outputPath('phone-changes-others.png'),
     });
@@ -1940,7 +1947,7 @@ test.describe('phone access', () => {
     await ctx.close();
   });
 
-  test('work done by shell and already committed shows in Changes and Code, and a cut-off command says stopped', async ({
+  test('Code switches between session commits, full history and pending files after a stopped command', async ({
     browser,
   }, info) => {
     const { ctx, page } = await phonePage(browser, owner);
@@ -1952,24 +1959,38 @@ test.describe('phone access', () => {
     await page.screenshot({ path: info.outputPath('phone-stopped.png') });
     await expectClean(page);
 
-    await page.locator('[data-id="phone-tab-changes"]').click();
-    await expect(page.locator('[data-id="changes-repo-web"]')).toContainText(
-      '2',
-    );
-    await expect(page.locator('[data-id="diff-file-new.ts"]')).toContainText(
-      'committed',
-    );
-    await expect(page.locator('[data-id="diff-file-draft.ts"]')).toBeVisible();
-    await expect(page.locator('[data-id="committed-draft.ts"]')).toHaveCount(0);
-    await expect(page.locator('[data-id="diff-file-theirs.ts"]')).toHaveCount(
-      0,
-    );
-    await page.screenshot({ path: info.outputPath('phone-work-changes.png') });
-    await expectClean(page);
-
     await page.locator('[data-id="phone-tab-code"]').click();
     const files = page.locator('[data-id^="code-file-"]');
-    await expect(files).toHaveText([/web\/draft\.ts/, /web\/new\.ts/]);
+    await expect(files.filter({ hasText: 'draft.ts' })).toBeVisible();
+    await expect(files.filter({ hasText: 'new.ts' })).toHaveCount(0);
+    await expect(page.getByLabel('Initial', { exact: true })).toHaveCount(0);
+    await page.locator('[data-id="history-toggle"]').click();
+    await expect(page.getByLabel('Initial', { exact: true })).toBeVisible();
+    await page.locator('[data-id="history-toggle"]').click();
+    await page.getByLabel('Update n', { exact: true }).click();
+    await expect(page.locator('.cm-git-added')).toContainText(
+      'export const n = 2',
+    );
+    await expect(page.locator('.cm-git-removed')).toBeVisible();
+    await page.locator('[data-id="code-files-toggle"]').click();
+    await page.getByLabel('Add n', { exact: true }).click();
+    await expect(page.locator('.cm-git-added')).toContainText(
+      'export const n = 1',
+    );
+    await page.locator('[data-id="format-git"]').click();
+    await expect(page.locator('[data-id="git-patch"]')).toContainText(
+      '+export const n = 1',
+    );
+    await page.locator('[data-id="code-files-toggle"]').click();
+    await expect(files).toHaveText([/new.ts/]);
+    await page.locator('[data-id="code-scope-all"]').click();
+    await page
+      .locator('[data-id^="code-tree-file-"][data-id$="/keep.ts"]')
+      .click();
+    await page.locator('[data-id="format-source"]').click();
+    await expect(page.locator('.cm-content')).toContainText('one');
+    await page.locator('[data-id="back-to-pending"]').click();
+    await expect(page.locator('.cm-git-added').first()).toBeVisible();
     await page.screenshot({ path: info.outputPath('phone-work-code.png') });
     await expectClean(page);
     await ctx.close();
@@ -1978,6 +1999,10 @@ test.describe('phone access', () => {
   test('the phone starts a new Codex session and its URL moves to the thread id', async ({
     browser,
   }, info) => {
+    // One account makes every call in this spec, and the relay takes 120 a minute from
+    // it (remoteCall's rateLimit). The tests above used most of that: start afresh.
+    test.setTimeout(150_000);
+    await new Promise((r) => setTimeout(r, 60_000));
     const { ctx, page } = await phonePage(browser, owner);
     let relayCalls = 0;
     page.on('request', (r) => {
@@ -2077,10 +2102,6 @@ test.describe('phone access', () => {
   });
 
   test('phone forks a turn', async ({ browser }, info) => {
-    // One account makes every call in this spec, and the relay takes 120 a minute from
-    // it (remoteCall's rateLimit). The tests above used most of that: start afresh.
-    test.setTimeout(150_000);
-    await new Promise((r) => setTimeout(r, 60_000));
     const { ctx, page } = await phonePage(browser, owner);
     await page.goto(`/${COMPUTER.id}/${FORK_SRC}`);
     await expect(page.locator('[data-id="phone-session-menu"]')).toBeVisible();

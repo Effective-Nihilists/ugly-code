@@ -11,7 +11,12 @@ import { GlassTabs } from './GlassTabs';
 import { MONO, v } from './theme';
 import { reviewQuery, type SessionReposInfo } from '../index/indexClient';
 import { RevisionSource, revisionSource } from './RevisionSource';
-import { message, useCodeReview, type Revision } from './useCodeReview';
+import {
+  message,
+  useCodeReview,
+  type Revision,
+  type ReviewSource,
+} from './useCodeReview';
 import { sourceChanges, type FilePatch, reviewedCommit } from './sourceChanges';
 
 const item: React.CSSProperties = {
@@ -87,6 +92,18 @@ function Picker({
   );
 }
 const style = `
+.session-code.mobile{position:relative;min-width:0;padding-bottom:var(--safe-area-inset-bottom,0px)}
+.session-code.mobile .rail{position:absolute;inset:0 auto 0 0;width:min(91%,370px);z-index:3;box-shadow:6px 0 20px #0002;overscroll-behavior:contain;padding-bottom:var(--safe-area-inset-bottom,0px)}
+.session-code.mobile .toolbar{padding:5px 8px;gap:4px}
+.session-code.mobile .toolbar .fill{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.session-code.mobile .history{max-height:38%}
+.session-code.mobile .rail [role=button]{min-height:40px;box-sizing:border-box}
+.session-code.mobile .rail .project [role=button]{min-width:36px}
+.session-code.mobile .rail .project .minor{overflow-wrap:anywhere}
+.session-code.mobile [data-id=code-format]{background:var(--h-bg);border:1px solid var(--h-line)}
+.session-code.mobile .rail [data-id^=include-]{text-align:center;font-size:22px!important}
+.session-code.mobile .toolbar .fill .minor{overflow:hidden;text-overflow:ellipsis}
+.session-code.mobile .rail .drawer-title{position:sticky;top:0;background:var(--h-bg);z-index:1}
 .session-code{display:flex;flex:1;min-height:0;background:var(--h-surface);border-top:1px solid var(--h-line);font-size:13px}
 .session-code .rail{width:clamp(268px,27%,340px);overflow:auto;background:var(--h-bg);border-right:1px solid var(--h-line)}
 .session-code .pane{display:flex;flex-direction:column;min-width:0;min-height:0;flex:1}
@@ -105,6 +122,7 @@ const style = `
 
 type Props = React.ComponentProps<typeof CodeView> & {
   sessionId: string;
+  reviewSource?: ReviewSource;
   repos: SessionReposInfo | null;
   written: string[];
   running: boolean;
@@ -118,6 +136,14 @@ interface Pick {
 export function SessionCode(props: Props): React.ReactElement {
   const { cwd, active, sessionId, compact, openAt } = props;
   const router = useRouter();
+  const source = React.useMemo(
+    () =>
+      props.reviewSource ?? {
+        query: reviewQuery,
+        changes: localChangesSource(sessionId, cwd),
+      },
+    [props.reviewSource, sessionId, cwd],
+  );
   const model = useCodeReview(
     cwd,
     sessionId,
@@ -125,6 +151,7 @@ export function SessionCode(props: Props): React.ReactElement {
     props.written,
     active,
     props.refresh,
+    source,
   );
   const { revision, lists, history, full } = model;
   const [pick, setPick] = React.useState<Pick | null>(null);
@@ -137,8 +164,8 @@ export function SessionCode(props: Props): React.ReactElement {
   const [only, setOnly] = React.useState<string[]>([]);
 
   const historical = React.useMemo(
-    () => (revision ? revisionSource(revision) : undefined),
-    [revision],
+    () => (revision ? revisionSource(revision, source.query) : undefined),
+    [revision, source],
   );
   const first = lists.find((l) => l.files.length > 0);
   // Pin the automatically opened file too. A refresh must not change the
@@ -182,7 +209,7 @@ export function SessionCode(props: Props): React.ReactElement {
     reset(null);
     setAll(false);
     setRaw(false);
-    setBrowse(true);
+    setBrowse(!compact);
   };
   const seenNonce = React.useRef<number | undefined>(undefined);
   React.useEffect(() => {
@@ -209,11 +236,11 @@ export function SessionCode(props: Props): React.ReactElement {
   }, [active, openAt, model.projects, dirty]);
   const showCommit = (root: string, checked: FilePatch[]) => {
     const paths = commitPaths(checked.map((f) => f.file));
-    const source = localChangesSource(sessionId, cwd);
+
     if (!guard() || props.running) return;
     const popup = router.openPopup(
       <CommitModal
-        source={reviewedCommit(source, checked)}
+        source={reviewedCommit(source.changes, checked)}
         paths={paths}
         cwd={root}
         aiCount={aiCountFor(paths, root, props.ai?.scan ?? null)}
@@ -227,7 +254,8 @@ export function SessionCode(props: Props): React.ReactElement {
           reset(null);
           // HEAD may already have moved if another process committed too.
           const prefix = /^\[[^\]\n]*?\b([0-9a-f]{4,64})\] /m.exec(output)?.[1];
-          void reviewQuery({ kind: 'log', cwd: root, skip: 0 })
+          void source
+            .query({ kind: 'log', cwd: root, skip: 0 })
             .then((r) => {
               const row = r.commits.find(
                 (c) => prefix !== undefined && c.sha.startsWith(prefix),
@@ -267,8 +295,24 @@ export function SessionCode(props: Props): React.ReactElement {
     <div
       className="rail"
       data-id="code-files"
-      style={compact ? { width: '100%' } : undefined}
+      role={compact ? 'dialog' : undefined}
+      aria-label="Session files"
     >
+      {compact && (
+        <div className="drawer-title lineup toolbar">
+          <strong className="fill">Files</strong>
+          <Button
+            data-id="close-files"
+            variant="ghost"
+            aria-label="Close files"
+            onClick={() => {
+              setBrowse(false);
+            }}
+          >
+            Close
+          </Button>
+        </div>
+      )}
       <div className="history">
         <div className="lineup">
           <strong className="fill">
@@ -400,19 +444,21 @@ export function SessionCode(props: Props): React.ReactElement {
                     setRaw(false);
                   }}
                 />
-                <div className="minor">{root}</div>
+                {!compact && <div className="minor">{root}</div>}
               </div>
             )}
             {result?.error && <div className="minor">{result.error}</div>}
             {result?.truncated && (
-              <div className="minor">Diff incomplete (2 MB limit).</div>
+              <div className="minor">
+                Diff incomplete. Review the full change on your computer.
+              </div>
             )}
             {all ? (
               <CodeTree
                 key={root}
                 root={root}
                 selected={actual}
-                files={historical}
+                files={historical ?? props.files}
                 onPick={(path) => {
                   open(root, path.slice(root.length + 1));
                 }}
@@ -477,7 +523,9 @@ export function SessionCode(props: Props): React.ReactElement {
                               ),
                             }}
                           >
-                            {file.status[0].toUpperCase()}
+                            {compact
+                              ? file.status
+                              : file.status[0].toUpperCase()}
                           </span>
                         </Pressable>
                       </div>
@@ -525,12 +573,30 @@ export function SessionCode(props: Props): React.ReactElement {
   const gitView = raw || deleted;
   const ready = chosen && (!revision || chosen.root === revision.root);
   return (
-    <div className="session-code" data-id="session-code">
+    <div
+      className={compact ? 'session-code mobile' : 'session-code'}
+      data-id="session-code"
+    >
       <style>{style}</style>
+      {compact && browse && (
+        <Pressable
+          data-id="files-backdrop"
+          aria-label="Dismiss files"
+          style={{
+            position: 'absolute',
+            inset: '0 0 0 min(91%,370px)',
+            zIndex: 2,
+            background: '#0005',
+          }}
+          onPress={() => {
+            setBrowse(false);
+          }}
+        />
+      )}
       {(!compact || browse) && rail}
       <div
         className="pane"
-        style={compact && browse ? { display: 'none' } : undefined}
+        style={compact && browse ? { visibility: 'hidden' } : undefined}
       >
         <div className="lineup toolbar">
           {compact && (
@@ -547,7 +613,11 @@ export function SessionCode(props: Props): React.ReactElement {
           )}
           <div className="fill">
             <strong>
-              {revision ? revision.subject : 'Uncommitted changes'}
+              {revision
+                ? revision.subject
+                : compact
+                  ? 'Uncommitted'
+                  : 'Uncommitted changes'}
             </strong>
             <div className="minor">
               {revision
@@ -555,7 +625,9 @@ export function SessionCode(props: Props): React.ReactElement {
                   ' · ' +
                   revision.sha.slice(0, 7) +
                   ' · Read only'
-                : chosen?.root}
+                : compact && chosen
+                  ? repoName(chosen.root)
+                  : chosen?.root}
             </div>
           </div>
           {revision ? (
@@ -566,7 +638,7 @@ export function SessionCode(props: Props): React.ReactElement {
                 changeRevision(null);
               }}
             >
-              Back to uncommitted
+              {compact ? 'Uncommitted' : 'Back to uncommitted'}
             </Button>
           ) : (
             <Button
@@ -586,15 +658,24 @@ export function SessionCode(props: Props): React.ReactElement {
         {ready ? (
           <>
             <div className="lineup toolbar">
-              <span className="fill" style={{ fontFamily: MONO, fontSize: 12 }}>
-                {revision || gitView
-                  ? chosen.path
-                  : patch?.file.status === 'added'
-                    ? 'New file'
-                    : patch
-                      ? 'Modified'
-                      : 'Unchanged'}
-              </span>
+              {(!compact || revision !== null || gitView) && (
+                <span
+                  className="fill"
+                  style={{
+                    fontFamily: MONO,
+                    fontSize: 12,
+                    ...(compact ? { flexBasis: '100%' } : {}),
+                  }}
+                >
+                  {revision || gitView
+                    ? chosen.path
+                    : patch?.file.status === 'added'
+                      ? 'New file'
+                      : patch
+                        ? 'Modified'
+                        : 'Unchanged'}
+                </span>
+              )}
               {marks.jumps.length > 0 && !gitView && (
                 <>
                   <Button
@@ -623,9 +704,10 @@ export function SessionCode(props: Props): React.ReactElement {
               {deleted ? (
                 <span>Deleted</span>
               ) : (
-                <div style={{ width: 184 }}>
+                <div style={{ width: compact ? 158 : 184, marginLeft: 'auto' }}>
                   <GlassTabs
                     data-id="code-format"
+                    embedded={compact}
                     idPrefix="format-"
                     ariaLabel="File display"
                     height={32}
@@ -673,8 +755,9 @@ export function SessionCode(props: Props): React.ReactElement {
                 className="pane"
                 style={raw ? { display: 'none' } : undefined}
               >
-                {revision ? (
+                {revision && historical ? (
                   <RevisionSource
+                    files={historical}
                     key={revision.sha + abs}
                     revision={revision}
                     path={abs}
@@ -685,7 +768,11 @@ export function SessionCode(props: Props): React.ReactElement {
                 ) : (
                   <CodeView
                     {...props}
-                    key={chosen.root}
+                    key={
+                      props.reviewSource
+                        ? JSON.stringify([chosen.root, props.refresh])
+                        : chosen.root
+                    }
                     compact={false}
                     active={active && !raw}
                     cwd={chosen.root}

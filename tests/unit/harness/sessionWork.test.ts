@@ -609,6 +609,16 @@ describe('session Code history', () => {
       'First change',
       'Second change',
     ]);
+    const limited = await codeReview(
+      { kind: 'projects', cwd, sessionId: SID, roots: [app, wt], written: [] },
+      read,
+      async (root) => root === wt,
+    );
+    expect(limited).toMatchObject({
+      kind: 'projects',
+      projects: [{ root: wt, active: wt, trees: [{ root: wt }] }],
+    });
+    expect(JSON.stringify(limited)).not.toContain(app);
     const log = await codeReview({ kind: 'log', cwd: wt, skip: 0 }, read);
     if (log.kind !== 'log') throw new Error('Expected log');
     expect(log.commits.map((c) => c.subject)).toEqual([

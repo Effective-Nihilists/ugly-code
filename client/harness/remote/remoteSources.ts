@@ -3,6 +3,11 @@
 // path against the session's own folder, so the phone only names what it saw.
 import { z } from 'zod';
 import {
+  ReviewReply,
+  type ReviewQuery,
+  type ReviewResult,
+} from '../../../shared/harness/codeReview';
+import {
   FindReposReplySchema,
   ListDirReplySchema,
   PickerStartReplySchema,
@@ -113,6 +118,40 @@ function sessionCaller(
       { sessionId, ...(payload !== undefined ? { payload } : {}) },
       schema,
     );
+}
+
+export function remoteReviewQuery(
+  relay: PageRelay,
+  computerId: string,
+  sessionId: string,
+) {
+  const call = sessionCaller(relay, computerId, sessionId);
+  return async function queryReview<Q extends ReviewQuery>(
+    query: Q,
+  ): Promise<Extract<ReviewResult, { kind: Q['kind'] }>> {
+    const payload = query.kind === 'projects' ? { kind: 'projects' } : query;
+    let text = '';
+    for (;;) {
+      const raw = await call(
+        'codeReview',
+        z.unknown(),
+        text ? { ...payload, offset: text.length } : payload,
+      );
+      const result = ReviewReply.parse(raw);
+      if (result.kind === 'error') throw new Error(result.error);
+      if (result.kind !== query.kind) throw new Error(MALFORMED_REPLY);
+      if (result.kind === 'blob') {
+        text += result.text;
+        if (text.length > 2 * 1024 * 1024) throw new Error(MALFORMED_REPLY);
+        if (z.object({ more: z.literal(true) }).safeParse(raw).success) {
+          if (!result.text) throw new Error(MALFORMED_REPLY);
+          continue;
+        }
+        result.text = text;
+      }
+      return result as Extract<ReviewResult, { kind: Q['kind'] }>;
+    }
+  };
 }
 
 /** `cwd` is the repo root the view shows; the computer checks it belongs to the session. */

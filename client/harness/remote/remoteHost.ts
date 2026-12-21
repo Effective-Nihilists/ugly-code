@@ -3,6 +3,7 @@
 // (the same task the desktop page talks to), streams that proxy's events to the
 // relay while a phone holds a lease, and pushes a notification when a session has
 // waited with nobody looking. All I/O is injected so it is tested with fakes.
+import { z } from 'zod';
 import {
   AiListPayloadSchema,
   AiMessagePayloadSchema,
@@ -66,6 +67,8 @@ import type {
   PickerStartReply,
 } from '../../../shared/harness/folderSchemas';
 import { capDiff, committedIn, fitDiff } from '../git/changesQueries';
+import { codeReview } from '../git/codeReview';
+import { ReviewRequest } from '../../../shared/harness/codeReview';
 import type { SessionWork } from '../index/sessionWork';
 import { workReply } from '../index/sessionWorkQueries';
 import { isInside } from '../../../shared/harness/paths';
@@ -132,7 +135,7 @@ export interface HostWorkspace {
     sessionId: string,
   ): Promise<SessionReposInfo>;
   /** Everything the session changed; absent where no transcript can be read. */
-  sessionWork?(cwd: string, sessionId: string): Promise<SessionWork>;
+  sessionWork?: (cwd: string, sessionId: string) => Promise<SessionWork>;
   commit(
     root: string,
     paths: string[],
@@ -184,6 +187,7 @@ const WORKSPACE_METHODS = new Set<string>([
   'commits',
   'repos',
   'sessionWork',
+  'codeReview',
   'commit',
   'tree',
   'readFile',
@@ -511,26 +515,49 @@ export function createRemoteHost(o: {
     return { ...r, repos: r.repos.filter((_, i) => ok[i] !== null) };
   };
 
-  /**
-   * A repo root the phone names must be one this computer found for the session:
-   * a dirty repo under its folder, or one it wrote to (clean once committed).
-   */
+  // Derive the project list on this computer. The phone cannot supply roots,
+  // a transcript id or a working directory for discovery.
+  const reviewContext = async (cwd: string, sessionId: string) => {
+    const paths =
+      (await ws.ai.agentPaths(sessionId, cwd).catch(() => null)) ?? [];
+    const real = await Promise.all(paths.map((x) => inside(x, cwd)));
+    const written = paths.filter((_, i) => real[i] !== null);
+    const repos = await sessionRepos(cwd, written, sessionId);
+    const roots =
+      repos.kind === 'single' ? [repos.root] : repos.repos.map((r) => r.root);
+    return { kind: 'projects' as const, cwd, sessionId, roots, written };
+  };
+
+  const projectsFor = async (
+    context: Awaited<ReturnType<typeof reviewContext>>,
+  ) => {
+    const read = ws.sessionWork;
+    if (!read) throw new Error('Session history is unavailable.');
+    return codeReview(
+      context,
+      read,
+      async (root) => (await inside(root, context.cwd)) !== null,
+    );
+  };
+
+  /** Accept only repositories discovered by the computer for this session. */
   const checkRoot = async (
     cwd: string,
     root: string,
     sessionId: string,
   ): Promise<void> => {
-    // Inside the session folder only, as for the phone's own repos lookup.
-    const paths =
-      (await ws.ai.agentPaths(sessionId, cwd).catch(() => null)) ?? [];
-    const real = await Promise.all(paths.map((x) => inside(x, cwd)));
-    const r = await sessionRepos(
-      cwd,
-      paths.filter((_, i) => real[i] !== null),
-      sessionId,
-    );
-    const roots = r.kind === 'single' ? [r.root] : r.repos.map((x) => x.root);
-    if (!roots.includes(root)) throw new Error(FOREIGN_REPO);
+    const context = await reviewContext(cwd, sessionId);
+    if (context.roots.includes(root)) return;
+    // Clean sibling repositories and linked worktrees need not occur in git status.
+    if (ws.sessionWork && (await inside(root, cwd)) !== null) {
+      const reply = await projectsFor(context);
+      if (
+        reply.kind === 'projects' &&
+        reply.projects.some((p) => p.trees.some((t) => t.root === root))
+      )
+        return;
+    }
+    throw new Error(FOREIGN_REPO);
   };
 
   /** The last @ai scan per session (in memory: one desktop process). */
@@ -660,6 +687,36 @@ export function createRemoteHost(o: {
     switch (f.method) {
       case 'turns':
         return ws.turns(cwd, sessionId);
+      case 'codeReview': {
+        const payload = z
+          .object({
+            kind: z.string(),
+            offset: z.number().int().nonnegative().optional(),
+          })
+          .parse(f.payload);
+        if (payload.kind === 'projects')
+          return projectsFor(await reviewContext(cwd, sessionId));
+        const query = ReviewRequest.parse(f.payload);
+        if (
+          query.kind === 'projects' ||
+          !ws.sessionWork ||
+          (await inside(query.cwd, cwd)) === null
+        )
+          throw new Error(FOREIGN_REPO);
+        await checkRoot(cwd, query.cwd, sessionId);
+        const result = await codeReview(query, ws.sessionWork);
+        if (result.kind !== 'blob') return result;
+        // A commit blob is immutable, so offsets remain stable between frames.
+        const start = payload.offset ?? 0;
+        let text = result.text.slice(start, start + PHONE_TEXT_MAX);
+        while (jsonBytes(text) > MAX_FRAME_BYTES - 2048)
+          text = text.slice(0, Math.floor(text.length / 2));
+        return {
+          kind: 'blob',
+          text,
+          more: start + text.length < result.text.length,
+        };
+      }
       case 'diff': {
         const p = DiffPayloadSchema.safeParse(f.payload);
         if (!p.success) throw new Error('Bad diff request');

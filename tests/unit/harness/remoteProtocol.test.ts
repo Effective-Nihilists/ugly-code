@@ -249,6 +249,7 @@ describe('phone methods for new session, Changes, Code and undo', () => {
       'commits',
       'repos',
       'sessionWork',
+      'codeReview',
       'commit',
       'tree',
       'readFile',
