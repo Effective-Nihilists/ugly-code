@@ -152,9 +152,20 @@ export function SessionPanel({
     () => panelOrder(model.rows, favorites, query),
     [model.rows, favorites, query],
   );
-  // Rows hold still under the pointer; the list re-sorts when it leaves.
+  // Rows hold still under the pointer; the list re-sorts when it leaves. Each
+  // group holds on its own, so a favorite is never held below the others.
   const { held, holdProps } = useHold();
-  const rows = useHeldOrder(sorted, held, query);
+  const favRows = useHeldOrder(
+    sorted.filter((r) => favorites.has(r.sessionId)),
+    held,
+    `fav${query}`,
+  );
+  const restRows = useHeldOrder(
+    sorted.filter((r) => !favorites.has(r.sessionId)),
+    held,
+    `rest${query}`,
+  );
+  const rows = [...favRows, ...restRows];
   const unseen = React.useMemo(
     () => newSessionIds(model.rows, live, seen),
     [model.rows, live, seen],

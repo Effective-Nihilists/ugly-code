@@ -129,6 +129,15 @@ async function installScriptedNative(page: Page): Promise<void> {
               },
             });
           // Claude Code's binary (and any file) exists.
+          // Studio's view of Claude Code, in the shape claudeCliDetect.ts checks.
+          if (channel === 'cli.status')
+            return Promise.resolve({
+              home: '/Users/u',
+              platform: 'darwin',
+              path: '/Users/u/.local/bin/claude',
+              version: '2.1.0',
+              managed: false,
+            });
           if (channel === 'fs.stat')
             return Promise.resolve({
               size: 1,
@@ -209,8 +218,15 @@ async function installScriptedNative(page: Page): Promise<void> {
                 errors: [],
               });
             if (payload.method === 'list') return Promise.resolve(rows);
-            if (payload.method === 'listFavorites')
-              return Promise.resolve({ ids: ['old-5'] });
+            if (payload.method === 'listFavorites') {
+              // A slow index task: favorites arrive after the list.
+              const delay = Number(sessionStorage.getItem('favDelay') ?? '0');
+              return new Promise((r) =>
+                setTimeout(() => {
+                  r({ ids: ['old-5'] });
+                }, delay),
+              );
+            }
             if (payload.method === 'listSeen') return Promise.resolve(seen());
             if (payload.method === 'markSeen') {
               const p = payload.payload as { sessionId: string; at: number };
@@ -367,6 +383,31 @@ test('switching sessions from the panel keeps the tab, and the keyboard moves th
     'aria-selected',
     'true',
   );
+});
+
+test('favorites stay at the top of the panel, also when they load late under the pointer', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await installScriptedNative(page);
+  await open(page, 'cur-1', '/w/overhaul');
+  await expect(page.locator('[data-id="assistant-a-cur-1"]')).toBeVisible();
+  await expect(panelRows(page).first()).toHaveAttribute(
+    'data-id',
+    'panel-row-old-5',
+  );
+  // Favorites now load slowly; switching from the panel leaves the pointer on the list.
+  await page.evaluate(() => {
+    sessionStorage.setItem('favDelay', '1500');
+  });
+  await page.locator('[data-id="panel-row-work-3"]').click();
+  await switchedTo(page, 'work-3');
+  await page.locator('[data-id="panel-row-ask-2"]').hover();
+  await page.waitForTimeout(2_000);
+  const ids = await panelRows(page).evaluateAll((els) =>
+    els.map((e) => e.getAttribute('data-id')),
+  );
+  expect(ids[0]).toBe('panel-row-old-5');
 });
 
 test('Cmd or Ctrl click on a panel row opens the session in a new tab', async ({

@@ -183,6 +183,15 @@ async function installScriptedNative(page: Page): Promise<void> {
               ],
             });
           }
+          // Studio's view of Claude Code, in the shape claudeCliDetect.ts checks.
+          if (channel === 'cli.status')
+            return Promise.resolve({
+              home: '/Users/u',
+              platform: 'darwin',
+              path: '/Users/u/.local/bin/claude',
+              version: '2.1.0',
+              managed: false,
+            });
           if (channel === 'fs.stat')
             return Promise.resolve({
               size: 1,
