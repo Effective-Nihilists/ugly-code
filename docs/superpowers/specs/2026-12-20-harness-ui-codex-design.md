@@ -137,6 +137,22 @@ components.
 18. **Push and phone** need no Codex-specific code beyond harness-aware task ids: the
     proxy reports presence and needs-you the same way.
 
+19. **Codex forks start from a finished turn only** (no turn 0): Codex picks its own
+    thread ids and an empty fork has nothing to copy. Fork from a plan on turn 1 is
+    disabled with that reason. Cost: retry of a first plan means a new session.
+20. **A Codex fork gets the "work only in this folder" note as `developerInstructions`**
+    on resume. Codex has no hook like Claude's, so nothing hard-blocks an edit to the
+    main checkout beyond Codex's own sandbox. Cost: a Codex fork could still edit the
+    main folder if config.toml allows writes outside cwd.
+21. **A Codex task that cannot say which thread it runs fails the open** (after three
+    tries, up to about 6.5 s) instead of starting a second app-server on a thread.
+    Cost: one hung Codex session can block opening others until it is stopped.
+22. **If turn ids cannot be loaded, that process takes no snapshots and offers no
+    fork**, because turn numbers would not match earlier snapshots.
+23. **History shows the last 50 turns** of a Codex thread (older turns still count for
+    numbering). A rollout of 830 turns opens in about 7 s, most of it Codex loading the
+    file.
+
 ## Testing
 
 - Unit: app-server client, adapter (from recorded notifications), CodexSessionProxy
