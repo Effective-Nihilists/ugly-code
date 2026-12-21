@@ -50,6 +50,34 @@ describe('folder service', () => {
     expect(await again.setLastFolder('relative')).toEqual({ ok: false });
   });
 
+  it('remembers the Claude / Codex pick with the folder', async () => {
+    const svc = createFolderService({
+      home,
+      stateDir,
+      sessions: () => Promise.resolve([]),
+    });
+    expect((await svc.pickerStart()).harness).toBeUndefined();
+    await mkdir(join(home, 'proj'));
+    await svc.setLastFolder(join(home, 'proj'), 'codex');
+    const again = createFolderService({
+      home,
+      stateDir,
+      sessions: () => Promise.resolve([]),
+    });
+    expect(await again.pickerStart()).toEqual({
+      home,
+      start: join(home, 'proj'),
+      harness: 'codex',
+    });
+    // A folder saved without a pick keeps the last pick.
+    await again.setLastFolder(home);
+    expect((await again.pickerStart()).harness).toBe('codex');
+    const raw: unknown = JSON.parse(
+      await readFile(join(stateDir, 'new-session.json'), 'utf8'),
+    );
+    expect(raw).toMatchObject({ lastFolder: home, harness: 'codex' });
+  });
+
   it('ignores a malformed state file', async () => {
     await mkdir(stateDir, { recursive: true });
     await writeFile(join(stateDir, 'new-session.json'), '{"lastFolder": 42}');

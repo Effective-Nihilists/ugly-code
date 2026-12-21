@@ -5,6 +5,13 @@ import { z } from 'zod';
 export const PathPayloadSchema = z.object({
   path: z.string().min(1).max(4096),
 });
+
+const HarnessPickSchema = z.enum(['claude', 'codex']);
+
+/** setLastFolder: the folder, and the agent picked with it (absent: unchanged). */
+export const SetLastFolderPayloadSchema = PathPayloadSchema.extend({
+  harness: HarnessPickSchema.optional(),
+});
 export const FindReposPayloadSchema = z
   .object({ refresh: z.boolean().optional() })
   .optional();
@@ -15,6 +22,8 @@ export const PickerStartReplySchema = z.object({
   home: z.string(),
   /** The last folder used if it still exists, otherwise home. */
   start: z.string(),
+  /** The agent picked last time; absent when none was ever saved. */
+  harness: HarnessPickSchema.optional(),
 });
 
 export const FolderEntrySchema = z.object({
@@ -53,6 +62,8 @@ export const FindReposReplySchema = z.object({
 /** On-disk cache of the last scan and the last folder used (~/.ugly-code/new-session.json). */
 export const NewSessionStateSchema = z.object({
   lastFolder: z.string().optional(),
+  /** The Claude / Codex switch as last used (spec ruling 16). */
+  harness: HarnessPickSchema.optional(),
   scan: z
     .object({
       at: z.number(),

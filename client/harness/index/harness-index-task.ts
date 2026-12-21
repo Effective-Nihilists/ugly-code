@@ -47,6 +47,7 @@ import {
 import {
   FindReposPayloadSchema,
   PathPayloadSchema,
+  SetLastFolderPayloadSchema,
 } from '../../../shared/harness/folderSchemas';
 import { createFolderService } from './folderService';
 import {
@@ -299,8 +300,10 @@ defineTask({
     homeDir: () => folders.homeDir(),
     pickerStart: () => folders.pickerStart(),
     setLastFolder: async (p: unknown) => {
-      const r = PathPayloadSchema.safeParse(p);
-      return r.success ? folders.setLastFolder(r.data.path) : { ok: false };
+      const r = SetLastFolderPayloadSchema.safeParse(p);
+      return r.success
+        ? folders.setLastFolder(r.data.path, r.data.harness)
+        : { ok: false };
     },
     listDir: async (p: unknown) => {
       const r = PathPayloadSchema.safeParse(p);

@@ -3,6 +3,7 @@ import {
   crumbs,
   expandTyped,
   filterRepos,
+  harnessPickCopy,
   parentPath,
   tildify,
 } from '../../../client/harness/ui/folderPickerModel';
@@ -62,5 +63,20 @@ describe('folder picker model', () => {
     expect(filterRepos(repos, '~/work', HOME).map((r) => r.name)).toEqual([
       'billing',
     ]);
+  });
+
+  it('names the picked agent in its detection copy', () => {
+    expect(harnessPickCopy('claude')).toEqual({
+      looking: 'Looking for Claude Code...',
+      missing:
+        'Claude Code is not installed yet. Starting the session installs it through Ugly Studio.',
+      notRepo:
+        "Not a git repo. Claude can still work here, but changes won't be tracked.",
+    });
+    const codex = harnessPickCopy('codex');
+    expect(codex.looking).toBe('Looking for Codex...');
+    expect(codex.missing).toMatch(/^Codex is not installed yet\./);
+    expect(codex.notRepo).toMatch(/Codex can still work here/);
+    expect(JSON.stringify(codex)).not.toMatch(/Claude|\u2014/);
   });
 });

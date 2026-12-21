@@ -1,5 +1,7 @@
 // Pure helpers for the New session folder picker.
 import { normalize } from '../../../shared/harness/paths';
+import { harnessLabel } from '../../../shared/harness/harnessRoute';
+import type { HarnessKind } from '../../../shared/harness/types';
 
 export interface Crumb {
   label: string;
@@ -62,4 +64,24 @@ export function filterRepos<R extends { path: string; name: string }>(
 export function parentPath(path: string): string {
   const i = path.lastIndexOf('/');
   return i <= 0 ? '/' : path.slice(0, i);
+}
+
+export interface HarnessPickCopy {
+  /** While the popup looks for the CLI. */
+  looking: string;
+  /** When this computer has none yet. */
+  missing: string;
+  /** Under a chosen folder that is not a git repo. */
+  notRepo: string;
+}
+
+/** The New session popup's copy for the agent picked in its Claude / Codex switch. */
+export function harnessPickCopy(harness: HarnessKind): HarnessPickCopy {
+  const cli = harness === 'codex' ? 'Codex' : 'Claude Code';
+  const agent = harnessLabel(harness);
+  return {
+    looking: `Looking for ${cli}...`,
+    missing: `${cli} is not installed yet. Starting the session installs it through Ugly Studio.`,
+    notRepo: `Not a git repo. ${agent} can still work here, but changes won't be tracked.`,
+  };
 }

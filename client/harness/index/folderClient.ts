@@ -9,6 +9,7 @@ import {
   type FindReposReply,
   type PickerStartReply,
 } from '../../../shared/harness/folderSchemas';
+import type { HarnessKind } from '../../../shared/harness/types';
 import { ensureIndexTask, INDEX_TASK_ID } from './indexClient';
 
 export type FolderListing = Exclude<
@@ -47,6 +48,13 @@ export function findRepos(refresh = false): Promise<FindReposReply> {
   return call(FindReposReplySchema, 'findRepos', { refresh });
 }
 
-export async function setLastFolder(path: string): Promise<void> {
-  await call(z.object({ ok: z.boolean() }), 'setLastFolder', { path });
+/** Remember the folder, and the Claude / Codex pick when given. */
+export async function setLastFolder(
+  path: string,
+  harness?: HarnessKind,
+): Promise<void> {
+  await call(z.object({ ok: z.boolean() }), 'setLastFolder', {
+    path,
+    ...(harness !== undefined ? { harness } : {}),
+  });
 }

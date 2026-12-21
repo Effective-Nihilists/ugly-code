@@ -45,9 +45,13 @@ const LATER = {
   mtime: 1,
 };
 
-async function install(page: Page, start: string): Promise<void> {
+async function install(
+  page: Page,
+  start: string,
+  harness?: 'claude' | 'codex',
+): Promise<void> {
   await page.addInitScript(
-    ([tree, repos, later, home, startAt]) => {
+    ([tree, repos, later, home, startAt, lastHarness]) => {
       const w = window as unknown as Record<string, unknown>;
       w['__AUTH_TOKEN__'] =
         'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
@@ -81,8 +85,13 @@ async function install(page: Page, start: string): Promise<void> {
             id?: string;
             method?: string;
             payload?: { path?: string };
+            cli?: string;
           },
         ) => {
+          if (channel === 'cli.status')
+            return Promise.resolve({
+              path: payload.cli === 'codex' ? '/opt/codex/bin/codex' : null,
+            });
           if (channel === 'task.enum') return Promise.resolve({ tasks });
           if (channel === 'task.start') {
             const p = payload as unknown as {
@@ -123,7 +132,11 @@ async function install(page: Page, start: string): Promise<void> {
             calls.push({ method: m, payload: payload.payload });
             if (m === 'list') return Promise.resolve([]);
             if (m === 'pickerStart')
-              return Promise.resolve({ home, start: startAt });
+              return Promise.resolve({
+                home,
+                start: startAt,
+                ...(lastHarness !== '' ? { harness: lastHarness } : {}),
+              });
             if (m === 'listDir') {
               const p = payload.payload?.path ?? '';
               const entries = tree[p];
@@ -159,7 +172,7 @@ async function install(page: Page, start: string): Promise<void> {
         },
       };
     },
-    [TREE, REPOS, LATER, HOME, start] as const,
+    [TREE, REPOS, LATER, HOME, start, harness ?? ''] as const,
   );
 }
 
@@ -250,8 +263,58 @@ test('opens at the last folder, lists local repos, and starts in the chosen fold
   );
   expect(
     calls.filter((c) => c.method === 'setLastFolder').map((c) => c.payload),
-  ).toEqual([{ path: '/Users/t/Documents/GitHub/alpha' }]);
+  ).toEqual([{ path: '/Users/t/Documents/GitHub/alpha', harness: 'claude' }]);
   expect(errors).toEqual([]);
+});
+
+test('the Claude / Codex switch starts a Codex session and is remembered', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await install(page, '/Users/t/Documents/GitHub');
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await openPopup(page);
+
+  const claude = page.locator('[data-id="new-session-harness-claude"]');
+  const codex = page.locator('[data-id="new-session-harness-codex"]');
+  await expect(claude).toHaveAttribute('aria-selected', 'true');
+  await codex.click();
+  await expect(codex).toHaveAttribute('aria-selected', 'true');
+  // Codex is found, so no install note.
+  await expect(page.locator('[data-id="new-session-no-codex"]')).toHaveCount(0);
+  await expect(page.locator('[data-id="new-session-no-claude"]')).toHaveCount(
+    0,
+  );
+  await page.locator('[data-id="new-session-folder-scratch"]').click();
+  await expect(page.locator('[data-id="new-session-not-repo"]')).toContainText(
+    'Codex can still work here',
+  );
+  await page.locator('[data-id="new-session-up"]').click();
+  await page.locator('[data-id="new-session-repo-alpha"]').click();
+  await page.screenshot({ path: 'test-results/new-session-codex.png' });
+  await page.locator('[data-id="new-session-start"]').click();
+  await expect(page).toHaveURL(/\/s\/[^?]+\?.*h=codex/);
+  const calls = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          __folderCalls: { method: string; payload: unknown }[];
+        }
+      ).__folderCalls,
+  );
+  expect(
+    calls.filter((c) => c.method === 'setLastFolder').map((c) => c.payload),
+  ).toEqual([{ path: '/Users/t/Documents/GitHub/alpha', harness: 'codex' }]);
+  expect(errors).toEqual([]);
+});
+
+test('opens on the agent picked last time', async ({ page }) => {
+  await install(page, '/Users/t/Documents/GitHub', 'codex');
+  await openPopup(page);
+  await expect(
+    page.locator('[data-id="new-session-harness-codex"]'),
+  ).toHaveAttribute('aria-selected', 'true');
 });
 
 test('falls back to the home folder when the last folder is gone', async ({

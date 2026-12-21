@@ -5,6 +5,7 @@ import type {
   FindReposReply,
   PickerStartReply,
 } from '../../../shared/harness/folderSchemas';
+import type { HarnessKind } from '../../../shared/harness/types';
 import { commitFiles } from '../../studio/panels/gitCommit';
 import type { CommitInfo } from '../git/commitLog';
 import type { DiffScope } from '../git/turnSnapshots';
@@ -36,7 +37,8 @@ export interface FolderSource {
   pickerStart(): Promise<PickerStartReply>;
   listDir(path: string): Promise<FolderListing>;
   findRepos(refresh?: boolean): Promise<FindReposReply>;
-  setLastFolder(path: string): Promise<void>;
+  /** `harness`: the Claude / Codex pick to remember with the folder. */
+  setLastFolder(path: string, harness?: HarnessKind): Promise<void>;
 }
 
 export interface ChangesSource {

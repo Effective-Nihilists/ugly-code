@@ -1,7 +1,8 @@
-// New-session popup: pick a folder (a repo found on this computer, or any folder
-// via the browser), then Home navigates to the session page, which opens the
-// proxy (Home never calls openProxy itself). Listing and the repo scan run in the
-// harness-index task; the last folder used is kept in ~/.ugly-code/new-session.json.
+// New-session popup: pick the agent (Claude or Codex) and a folder (a repo found
+// on this computer, or any folder via the browser), then Home navigates to the
+// session page, which opens the proxy (Home never calls openProxy itself).
+// Listing and the repo scan run in the harness-index task; the last folder and
+// agent used are kept in ~/.ugly-code/new-session.json (spec ruling 16).
 import React from 'react';
 import { Button, Input, Modal, Pressable, ScrollView } from 'ugly-app/client';
 import type {
@@ -10,14 +11,17 @@ import type {
 } from '../../../shared/harness/folderSchemas';
 import type { HarnessKind } from '../../../shared/harness/types';
 import { detectClaudeCli } from '../../studio/agent/claudeCliDetect';
+import { detectCodexCli } from '../../studio/agent/codexCliDetect';
 import type { FolderListing } from '../index/folderClient';
 import {
   crumbs,
   expandTyped,
   filterRepos,
+  harnessPickCopy,
   parentPath,
   tildify,
 } from './folderPickerModel';
+import { GlassTabs } from './GlassTabs';
 import { localFolderSource, type FolderSource } from './sources';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
@@ -141,9 +145,18 @@ export function NewSessionPopup({
   folders = localFolderSource,
 }: NewSessionPopupProps): React.ReactElement {
   const mode = useHarnessMode();
-  const [claude, setClaude] = React.useState<string | null | undefined>(
-    undefined,
-  );
+  // Another computer's folders start Claude only (its start call names no agent).
+  const local = folders === localFolderSource;
+  const [harness, setHarness] = React.useState<HarnessKind>('claude');
+  const picked = React.useRef(false);
+  // Per agent: its CLI path, null when missing, 'remote' for another computer, undefined while looking.
+  const [clis, setClis] = React.useState<
+    Partial<Record<HarnessKind, string | null>>
+  >({});
+  const cli = clis[harness];
+  // The folder lists stay up while a switch looks for the other CLI.
+  const ready = Object.keys(clis).length > 0;
+  const copy = harnessPickCopy(harness);
   const [home, setHome] = React.useState('');
   const [dir, setDir] = React.useState<FolderListing | null>(null);
   const [dirError, setDirError] = React.useState<string | null>(null);
@@ -161,19 +174,21 @@ export function NewSessionPopup({
   }, []);
 
   React.useEffect(() => {
-    // Another computer's folders: that computer looks for Claude when it starts the session.
-    if (folders !== localFolderSource) {
-      setClaude('remote');
+    const found = (p: string | null): void => {
+      if (alive.current) setClis((c) => ({ ...c, [harness]: p }));
+    };
+    // Another computer's folders: that computer looks for its CLI when it starts the session.
+    if (!local) {
+      found('remote');
       return;
     }
-    void detectClaudeCli(root)
-      .then((p) => {
-        if (alive.current) setClaude(p);
-      })
+    if (clis[harness] !== undefined) return;
+    void (harness === 'codex' ? detectCodexCli() : detectClaudeCli(root))
+      .then(found)
       .catch(() => {
-        if (alive.current) setClaude(null);
+        found(null);
       });
-  }, [root, folders]);
+  }, [root, local, harness, clis]);
 
   const go = React.useCallback(
     async (path: string, homeDir: string): Promise<boolean> => {
@@ -200,6 +215,8 @@ export function NewSessionPopup({
         const s = await folders.pickerStart();
         if (!alive.current) return;
         setHome(s.home);
+        if (local && !picked.current && s.harness !== undefined)
+          setHarness(s.harness);
         if (!(await go(s.start, s.home)) && s.start !== s.home)
           await go(s.home, s.home);
       } catch (e) {
@@ -207,7 +224,7 @@ export function NewSessionPopup({
           setDirError(e instanceof Error ? e.message : String(e));
       }
     })();
-  }, [go]);
+  }, [go, local]);
 
   // Repos: cached answer first, then follow a background rescan a few times.
   React.useEffect(() => {
@@ -243,10 +260,12 @@ export function NewSessionPopup({
 
   const start = (): void => {
     if (chosen === null) return;
-    void folders.setLastFolder(chosen).catch((e: unknown) => {
-      console.warn('new session: could not remember the folder', e);
-    });
-    onStart(chosen);
+    void folders
+      .setLastFolder(chosen, local ? harness : undefined)
+      .catch((e: unknown) => {
+        console.warn('new session: could not remember the folder', e);
+      });
+    onStart(chosen, local ? harness : 'claude');
   };
 
   const pickRepo = (r: FoundRepo): void => {
@@ -276,21 +295,42 @@ export function NewSessionPopup({
           gap: 16,
         }}
       >
-        {claude === undefined && (
-          <span style={{ color: v('muted'), fontSize: 13 }}>
-            Looking for Claude Code...
-          </span>
-        )}
-        {claude === null && (
-          <div
-            data-id="new-session-no-claude"
-            style={{ color: v('muted'), lineHeight: 1.45 }}
-          >
-            Claude Code is not installed yet. Starting the session installs it
-            through Ugly Studio.
+        {local && (
+          <div style={{ width: 220 }}>
+            <GlassTabs
+              data-id="new-session-harness"
+              ariaLabel="Agent"
+              idPrefix="new-session-harness-"
+              height={36}
+              tabs={[
+                { key: 'claude', label: 'Claude', ariaLabel: 'Use Claude' },
+                { key: 'codex', label: 'Codex', ariaLabel: 'Use Codex' },
+              ]}
+              selected={harness}
+              onSelect={(k) => {
+                picked.current = true;
+                setHarness(k);
+              }}
+            />
           </div>
         )}
-        {claude !== undefined && (
+        {cli === undefined && (
+          <span
+            data-id="new-session-looking"
+            style={{ color: v('muted'), fontSize: 13 }}
+          >
+            {copy.looking}
+          </span>
+        )}
+        {cli === null && (
+          <div
+            data-id={`new-session-no-${harness}`}
+            style={{ color: v('muted'), lineHeight: 1.45 }}
+          >
+            {copy.missing}
+          </div>
+        )}
+        {ready && (
           <>
             <section
               aria-label="Repos on this computer"
@@ -593,8 +633,7 @@ export function NewSessionPopup({
                   data-id="new-session-not-repo"
                   style={{ fontSize: 12.5, color: v('muted') }}
                 >
-                  Not a git repo. Claude can still work here, but changes won't
-                  be tracked.
+                  {copy.notRepo}
                 </span>
               )}
             </div>

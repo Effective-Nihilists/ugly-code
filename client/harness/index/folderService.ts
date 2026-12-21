@@ -8,7 +8,9 @@ import {
   NewSessionStateSchema,
   type FindReposReply,
   type NewSessionState,
+  type PickerStartReply,
 } from '../../../shared/harness/folderSchemas';
+import type { HarnessKind } from '../../../shared/harness/types';
 import {
   defaultScanRoots,
   listFolder,
@@ -36,8 +38,11 @@ export const SCAN_STALE_MS = 60_000;
 
 export interface FolderService {
   homeDir: () => { home: string };
-  pickerStart: () => Promise<{ home: string; start: string }>;
-  setLastFolder: (path: string) => Promise<{ ok: boolean }>;
+  pickerStart: () => Promise<PickerStartReply>;
+  setLastFolder: (
+    path: string,
+    harness?: HarnessKind,
+  ) => Promise<{ ok: boolean }>;
   listDir: (path: string) => Promise<FolderListing>;
   findRepos: (refresh?: boolean) => Promise<FindReposReply>;
   /** Resolves when any running background scan settles (tests). */
@@ -131,11 +136,15 @@ export function createFolderService(d: FolderServiceDeps): FolderService {
       return {
         home: d.home,
         start: await resolveStartFolder(s.lastFolder ?? null, d.home),
+        ...(s.harness !== undefined ? { harness: s.harness } : {}),
       };
     },
-    setLastFolder: async (path) => {
+    setLastFolder: async (path, harness) => {
       if (!path.startsWith('/')) return { ok: false };
-      await save({ lastFolder: path });
+      await save({
+        lastFolder: path,
+        ...(harness !== undefined ? { harness } : {}),
+      });
       return { ok: true };
     },
     listDir: (path) => listFolder(path),
