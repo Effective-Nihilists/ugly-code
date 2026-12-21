@@ -119,11 +119,23 @@ describe('remoteFolderSource', () => {
 describe('startNewRemoteSession', () => {
   it('starts a session in the folder and returns its id', async () => {
     const h = setup(() => ok({ sessionId: 'new-sess-9' }));
-    await expect(startNewRemoteSession(h.relay, C, '/w/app')).resolves.toBe(
-      'new-sess-9',
-    );
+    await expect(startNewRemoteSession(h.relay, C, '/w/app')).resolves.toEqual({
+      sessionId: 'new-sess-9',
+      harness: 'claude',
+    });
+    // A Claude start sends what an older computer understands: no harness.
     expect(h.sent).toEqual([
       { method: 'newSession', payload: { cwd: '/w/app' } },
+    ]);
+  });
+
+  it('a Codex start names the harness and returns the thread id', async () => {
+    const h = setup(() => ok({ sessionId: 'thread-7', harness: 'codex' }));
+    await expect(
+      startNewRemoteSession(h.relay, C, '/w/app', 'codex'),
+    ).resolves.toEqual({ sessionId: 'thread-7', harness: 'codex' });
+    expect(h.sent).toEqual([
+      { method: 'newSession', payload: { cwd: '/w/app', harness: 'codex' } },
     ]);
   });
 

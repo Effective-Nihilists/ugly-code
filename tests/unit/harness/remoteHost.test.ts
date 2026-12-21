@@ -576,11 +576,17 @@ describe('remote host: new session, Changes, Code and undo', () => {
     await h.call({ method: 'newSession', payload: { cwd: '/w/app/' } });
     expect(h.workspace.folders.listDir).toHaveBeenLastCalledWith('/w/app/');
     // The session opens in the folder listDir resolved, not the raw input.
-    expect(h.workspace.newSession).toHaveBeenCalledWith('/w/app');
+    // No harness in the payload (an older phone): Claude.
+    expect(h.workspace.newSession).toHaveBeenCalledWith('/w/app', 'claude');
     expect(lastReply(h)).toMatchObject({
       ok: true,
       result: { sessionId: 'new-0001' },
     });
+    await h.call({
+      method: 'newSession',
+      payload: { cwd: '/w/app', harness: 'codex' },
+    });
+    expect(h.workspace.newSession).toHaveBeenLastCalledWith('/w/app', 'codex');
 
     const r = setup({
       workspace: {
@@ -979,6 +985,61 @@ describe('host workspace (computer link)', () => {
       vi.doUnmock('../../../client/studio/panels/gitCommit');
       vi.doUnmock('../../../client/studio/agent/claudeCliDetect');
       vi.doUnmock('../../../client/harness/proxy/proxyClient');
+      vi.resetModules();
+    }
+  });
+
+  it('newSession with Codex starts it through the host tasks and names the harness', async () => {
+    vi.resetModules();
+    vi.doMock('ugly-app/native', () => ({
+      native: {},
+      taskEntryUrl: () => '',
+    }));
+    try {
+      const { createHostWorkspace, CODEX_NOT_FOUND_NEW } =
+        await import('../../../client/harness/remote/computerLink');
+      const folders = {
+        pickerStart: async () => ({ home: '/h', start: '/h' }),
+        listDir: async (p: string) => ({
+          path: p,
+          parent: null,
+          isRepo: false,
+          entries: [],
+        }),
+        findRepos: async () => ({
+          repos: [],
+          scannedAt: 0,
+          refreshing: false,
+        }),
+      };
+      const startNewCodex = vi.fn(async () => ({ sessionId: 'thread-1' }));
+      const ws = createHostWorkspace({
+        origin: undefined,
+        listSessionRows: async () => [],
+        tasks: {
+          liveSessions: async () => [],
+          call: async () => null,
+          startNewCodex,
+        },
+        folders,
+      });
+      expect(await ws.newSession('/h/app', 'codex')).toEqual({
+        sessionId: 'thread-1',
+        harness: 'codex',
+      });
+      expect(startNewCodex).toHaveBeenCalledWith('/h/app');
+      // A host without Codex routing refuses rather than starting Claude.
+      const old = createHostWorkspace({
+        origin: undefined,
+        listSessionRows: async () => [],
+        tasks: { liveSessions: async () => [], call: async () => null },
+        folders,
+      });
+      await expect(old.newSession('/h/app', 'codex')).rejects.toThrow(
+        CODEX_NOT_FOUND_NEW,
+      );
+    } finally {
+      vi.doUnmock('ugly-app/native');
       vi.resetModules();
     }
   });
@@ -1655,6 +1716,42 @@ describe('remoteRows', () => {
     expect(out[0]?.status).toBe('working');
   });
 
+  it('lists a live session with no index row yet as a new session', async () => {
+    vi.doMock('ugly-app/native', () => ({
+      native: {},
+      taskEntryUrl: () => '',
+    }));
+    const { remoteRows } =
+      await import('../../../client/harness/remote/computerLink');
+    const out = remoteRows(
+      [],
+      [
+        {
+          sessionId: 'thread-new',
+          state: 'idle',
+          pending: 0,
+          harness: 'codex',
+          cwd: '/w/app',
+        },
+        // No folder known: not listed.
+        { sessionId: 'nofolder', state: 'idle', pending: 0, harness: 'claude' },
+      ],
+      undefined,
+      42,
+    );
+    expect(out).toEqual([
+      {
+        sessionId: 'thread-new',
+        title: 'New session',
+        repo: 'app',
+        lastActive: 42,
+        status: 'idle',
+        pending: 0,
+        harness: 'codex',
+      },
+    ]);
+  });
+
   it('lists Codex rows with their harness and live status', async () => {
     vi.doMock('ugly-app/native', () => ({
       native: {},
@@ -1704,6 +1801,8 @@ describe('host tasks: Claude and Codex proxies (computer link)', () => {
     status?: Record<string, unknown>;
     rows?: SessionRowLike[];
     codexPath?: string | null;
+    newId?: string;
+    threadWaitMs?: number;
   }) {
     vi.doMock('ugly-app/native', () => ({
       native: {},
@@ -1737,6 +1836,9 @@ describe('host tasks: Claude and Codex proxies (computer link)', () => {
       findClaude,
       findCodex,
       open,
+      newId: () => o.newId ?? 'page-0001',
+      sleep: async () => undefined,
+      ...(o.threadWaitMs !== undefined ? { threadWaitMs: o.threadWaitMs } : {}),
     });
     return {
       t,
@@ -1881,6 +1983,78 @@ describe('host tasks: Claude and Codex proxies (computer link)', () => {
       codexPath: null,
     });
     await expect(t.start('thread-9')).rejects.toThrow(CODEX_NOT_FOUND_PHONE);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('a new Codex session from a phone opens Codex fresh and answers with its thread id', async () => {
+    let named = false;
+    const { t, open, calls } = await hostTasks({
+      tasks: [
+        {
+          id: 'harness:codex:page-new',
+          status: 'running',
+          params: { sessionId: 'page-new', cwd: '/w/app', resume: false },
+        },
+      ],
+      status: {
+        get 'harness:codex:page-new'() {
+          // Codex names the thread on the second poll.
+          const r = named
+            ? { state: 'idle', pending: 0, sessionId: 'thread-new' }
+            : { state: 'idle', pending: 0 };
+          named = true;
+          return r;
+        },
+      },
+      newId: 'page-new',
+    });
+    expect(await t.startNewCodex('/w/app')).toEqual({
+      sessionId: 'thread-new',
+    });
+    expect(open).toHaveBeenCalledWith({
+      sessionId: 'page-new',
+      cwd: '/w/app',
+      resume: false,
+      harness: 'codex',
+      cliPath: '/Users/me/.local/bin/codex',
+      origin: 'https://code.ugly.bot',
+    });
+    // Both the thread id and the page id reach the task.
+    await t.call('thread-new', 'attach');
+    await t.call('page-new', 'attach');
+    expect(calls.filter((c) => c.method === 'attach').map((c) => c.id)).toEqual(
+      ['harness:codex:page-new', 'harness:codex:page-new'],
+    );
+    // The live status carries the folder, so the phone lists it before the index does.
+    expect(await t.liveStatuses()).toEqual([
+      {
+        sessionId: 'thread-new',
+        state: 'idle',
+        pending: 0,
+        harness: 'codex',
+        cwd: '/w/app',
+      },
+    ]);
+  });
+
+  it('a new Codex session falls back to its page id when Codex never names the thread', async () => {
+    const { t } = await hostTasks({
+      tasks: [],
+      newId: 'page-slow',
+      threadWaitMs: 0,
+    });
+    expect(await t.startNewCodex('/w/app')).toEqual({
+      sessionId: 'page-slow',
+    });
+  });
+
+  it('a new Codex session fails at once when Codex is not on the computer', async () => {
+    const { t, open } = await hostTasks({ tasks: [], codexPath: null });
+    const { CODEX_NOT_FOUND_NEW } =
+      await import('../../../client/harness/remote/computerLink');
+    await expect(t.startNewCodex('/w/app')).rejects.toThrow(
+      CODEX_NOT_FOUND_NEW,
+    );
     expect(open).not.toHaveBeenCalled();
   });
 

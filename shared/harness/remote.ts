@@ -136,7 +136,11 @@ export const ListDirPayloadSchema = z.object({ path: PathSchema });
 export const FindReposPayloadSchema = z
   .object({ refresh: z.boolean().optional() })
   .optional();
-export const NewSessionPayloadSchema = z.object({ cwd: PathSchema });
+/** `harness` absent (a phone before Codex): Claude. */
+export const NewSessionPayloadSchema = z.object({
+  cwd: PathSchema,
+  harness: z.enum(['claude', 'codex']).optional(),
+});
 export const DiffPayloadSchema = z.object({
   root: PathSchema,
   scope: DiffScopeSchema,
@@ -228,7 +232,11 @@ export const CommitResultSchema = z.object({
   ok: z.boolean(),
   out: z.string(),
 });
-export const NewSessionResultSchema = z.object({ sessionId: SessionIdSchema });
+/** A new Codex session's id is its thread id; `harness` is absent from older computers (Claude). */
+export const NewSessionResultSchema = z.object({
+  sessionId: SessionIdSchema,
+  harness: z.enum(['claude', 'codex']).optional(),
+});
 
 /** What a view tells the proxy about itself. */
 export const ViewerPingSchema = z.object({

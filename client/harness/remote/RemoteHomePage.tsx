@@ -95,7 +95,7 @@ function NotifyButton(): React.ReactElement | null {
   if (state === 'on')
     return (
       <Note id="notify-on">
-        This phone gets a notification when Claude needs you.
+        This phone gets a notification when a session needs you.
       </Note>
     );
   if (state === 'unknown') return null;
@@ -230,12 +230,12 @@ function ComputerCard({
         onClose={() => {
           popup.hide();
         }}
-        onStart={(cwd) => {
+        onStart={(cwd, harness) => {
           popup.hide();
           setStarting(true);
           setStartError(null);
-          startNewRemoteSession(pageRelay(), c.computerId, cwd)
-            .then((sessionId) => {
+          startNewRemoteSession(pageRelay(), c.computerId, cwd, harness)
+            .then(({ sessionId }) => {
               router.push(':computerId/:sessionId', {
                 computerId: c.computerId,
                 sessionId,
@@ -342,7 +342,7 @@ function ComputerCard({
       {sessions?.length === 0 && (
         <div style={{ padding: '0 16px 14px' }}>
           <Note id="remote-computer-empty">
-            No Claude sessions on this computer yet.
+            No sessions on this computer yet.
           </Note>
         </div>
       )}

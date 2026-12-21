@@ -1,0 +1,537 @@
+import { expect, test, type Page } from '@playwright/test';
+import { expectClean, setDevice } from 'ugly-app/playwright';
+
+// A Codex session against a scripted UglyNative. The proxy task is
+// `harness:codex:<thread id>`: attach() returns a Codex snapshot (a Bash and an Edit
+// step, one pending Bash approval and one pending secret question); answers come back
+// through task.call `answer`. Home lists it as a Codex row, and the New session switch
+// starts Codex. Run at desktop and at phone width.
+const SID = 'thr-codex-1';
+const CWD = '/w/payments';
+const TASK = `harness:codex:${SID}`;
+const QUESTION = 'Which API key should I use?';
+const SECRET = 'sk-e2e-not-shown';
+const SHOTS = '/private/tmp/claude-502/s/868197694408/scratchpad';
+
+const SNAPSHOT = {
+  sessionId: SID,
+  cwd: CWD,
+  harness: 'codex',
+  state: 'needs_you',
+  items: [
+    {
+      kind: 'user',
+      id: 'u1',
+      turn: 1,
+      text: 'Wire the payments API and run its tests.',
+    },
+    {
+      kind: 'assistant',
+      id: 'a1',
+      turn: 1,
+      text: 'I added the client in pay.ts. Running the tests next.',
+    },
+    {
+      kind: 'tool',
+      id: 't1',
+      turn: 1,
+      name: 'Edit',
+      input: { file_path: 'server/pay.ts' },
+      status: 'done',
+      paths: ['server/pay.ts'],
+    },
+    {
+      kind: 'tool',
+      id: 't2',
+      turn: 1,
+      name: 'Bash',
+      input: { command: 'ls server' },
+      status: 'done',
+      paths: [],
+    },
+  ],
+  pending: [
+    {
+      id: 'ap1',
+      toolName: 'Bash',
+      input: { command: 'pnpm run test -- pay' },
+      askedAt: Date.now() - 60_000,
+      canAlwaysAllow: false,
+    },
+    {
+      id: 'q1',
+      toolName: 'AskUserQuestion',
+      askedAt: Date.now() - 30_000,
+      canAlwaysAllow: false,
+      input: {
+        questions: [
+          { question: QUESTION, header: 'Key', options: [], secret: true },
+        ],
+      },
+    },
+  ],
+  streamingText: '',
+  usage: { contextPct: 12 },
+  slashCommands: [],
+  model: 'gpt-5.5-codex',
+  turn: 1,
+  queued: [],
+};
+
+const CODEX_ROW = {
+  sessionId: SID,
+  harness: 'codex',
+  title: 'Wire the payments API',
+  cwd: CWD,
+  lastActive: Date.now() - 60_000,
+  diskBytes: 4096,
+  status: 'idle',
+};
+const CLAUDE_ROW = {
+  sessionId: 'claude-2',
+  harness: 'claude',
+  title: 'Fix the lead form',
+  cwd: '/w/overhaul',
+  lastActive: Date.now() - 3_600_000,
+  diskBytes: 8192,
+  status: 'not_running',
+};
+const MODELS = [
+  {
+    value: 'gpt-5.5-codex',
+    displayName: 'GPT-5.5 Codex',
+    description: 'Default',
+    effortLevels: ['minimal', 'low', 'high'],
+  },
+  { value: 'gpt-mini', displayName: 'Mini', effortLevels: ['low'] },
+];
+
+async function installScriptedNative(page: Page): Promise<void> {
+  await page.addInitScript(
+    ([snapshot, taskId, rows, models, cwd]) => {
+      const w = window as unknown as Record<string, unknown>;
+      w['__AUTH_TOKEN__'] =
+        'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
+      const calls: { channel: string; payload: unknown }[] = [];
+      w['__nativeCalls'] = calls;
+      const subs = new Map<string, ((d: unknown) => void)[]>();
+      const emit = (e: unknown): void => {
+        for (const cb of subs.get(`task.event:${taskId}`) ?? [])
+          cb({ event: 'proxy', data: e });
+      };
+      // Answered approvals, kept across a reload like the real task's state.
+      const answered = (): string[] =>
+        JSON.parse(sessionStorage.getItem('answered') ?? '[]') as string[];
+      const started = (): {
+        id: string;
+        status: string;
+        entry: string;
+        kind: string;
+        params?: unknown;
+      }[] => {
+        const raw = sessionStorage.getItem('tasks');
+        return raw === null ? [] : JSON.parse(raw);
+      };
+      const snap = () => {
+        const s = snapshot as { pending: { id: string }[] };
+        const pending = s.pending.filter((p) => !answered().includes(p.id));
+        const choice = sessionStorage.getItem('choice');
+        return {
+          ...(snapshot as object),
+          pending,
+          state: pending.length > 0 ? 'needs_you' : 'running',
+          ...(choice !== null ? JSON.parse(choice) : {}),
+        };
+      };
+      w['UglyNative'] = {
+        platform: 'desktop',
+        subscribe: (channel: string, cb: (d: unknown) => void) => {
+          subs.set(channel, [...(subs.get(channel) ?? []), cb]);
+          return () => {
+            subs.set(
+              channel,
+              (subs.get(channel) ?? []).filter((x) => x !== cb),
+            );
+          };
+        },
+        invoke: (
+          channel: string,
+          payload: {
+            id?: string;
+            method?: string;
+            cli?: string;
+            payload?: Record<string, unknown>;
+          },
+        ) => {
+          calls.push({ channel, payload });
+          if (channel === 'permissions.query')
+            return Promise.resolve({
+              granted: { fs: 'granted', process: 'granted' },
+            });
+          // Studio's view of each CLI: both are installed.
+          if (channel === 'cli.status')
+            return Promise.resolve(
+              payload.cli === 'codex'
+                ? { path: '/opt/codex/bin/codex' }
+                : {
+                    home: '/Users/u',
+                    platform: 'darwin',
+                    path: '/Users/u/.local/bin/claude',
+                    version: '2.1.0',
+                    managed: false,
+                  },
+            );
+          if (channel === 'fs.stat')
+            return Promise.resolve({
+              size: 1,
+              isDirectory: false,
+              isFile: true,
+              mtimeMs: 1,
+            });
+          if (channel === 'fs.realpath')
+            return Promise.resolve({
+              path: (payload as unknown as { path: string }).path,
+            });
+          if (channel === 'fs.readdir') return Promise.resolve({ entries: [] });
+          if (channel === 'task.enum')
+            return Promise.resolve({ tasks: started() });
+          if (channel === 'task.start') {
+            const p = payload as unknown as {
+              id: string;
+              entry: string;
+              kind: string;
+              params?: unknown;
+            };
+            const all = started().filter((t) => t.id !== p.id);
+            all.push({
+              id: p.id,
+              status: 'running',
+              entry: p.entry,
+              kind: p.kind,
+              params: p.params,
+            });
+            sessionStorage.setItem('tasks', JSON.stringify(all));
+            return Promise.resolve({ id: p.id });
+          }
+          if (channel === 'task.call' && payload.id === taskId) {
+            const m = payload.method;
+            if (m === 'status') {
+              const s = snap();
+              return Promise.resolve({
+                state: s.state,
+                pending: s.pending.length,
+                sessionId: (snapshot as { sessionId: string }).sessionId,
+              });
+            }
+            if (m === 'attach') return Promise.resolve(snap());
+            if (m === 'ping') return Promise.resolve({ ok: true });
+            if (m === 'models') return Promise.resolve(models);
+            if (m === 'recoveries') return Promise.resolve([]);
+            if (m === 'setChoice') {
+              const c = payload.payload ?? {};
+              const model =
+                typeof c['model'] === 'string' ? c['model'] : 'gpt-5.5-codex';
+              // Codex drops ultracode, like the real proxy.
+              const kept: Record<string, unknown> = { model };
+              if (typeof c['effort'] === 'string') kept['effort'] = c['effort'];
+              sessionStorage.setItem(
+                'choice',
+                JSON.stringify({ choice: kept, model }),
+              );
+              emit({ type: 'meta', slashCommands: [], model, choice: kept });
+              return Promise.resolve({ choice: kept });
+            }
+            if (m === 'answer') {
+              const id = String(payload.payload?.['approvalId'] ?? '');
+              sessionStorage.setItem(
+                'answered',
+                JSON.stringify([...answered(), id]),
+              );
+              setTimeout(() => {
+                const s = snap();
+                emit({ type: 'pending', pending: s.pending });
+                emit({ type: 'state', state: s.state });
+              }, 50);
+              return Promise.resolve({ ok: true });
+            }
+          }
+          // A new session's task (Start in the popup): a resting, empty proxy.
+          if (
+            channel === 'task.call' &&
+            payload.id?.startsWith('harness:') === true
+          ) {
+            if (payload.method === 'status')
+              return Promise.resolve({ state: 'idle', pending: 0 });
+            if (payload.method === 'ping') return Promise.resolve({ ok: true });
+            return Promise.resolve(undefined);
+          }
+          if (channel === 'task.call' && payload.id === 'harness-index') {
+            const m = payload.method;
+            if (m === 'list') return Promise.resolve(rows);
+            if (m === 'listFavorites') return Promise.resolve({ ids: [] });
+            if (m === 'listSeen' || m === 'markSeen')
+              return Promise.resolve({ since: Date.now(), seen: {} });
+            if (m === 'turns') return Promise.resolve([1]);
+            if (m === 'aiScan')
+              return Promise.resolve({
+                comments: [],
+                truncated: false,
+                timedOut: false,
+                scannedAt: 0,
+                errors: [],
+              });
+            if (m === 'changedSince') return Promise.resolve({ changes: null });
+            if (m === 'repos')
+              return Promise.resolve({ kind: 'single', root: cwd });
+            if (m === 'commits') return Promise.resolve([]);
+            if (m === 'pickerStart')
+              return Promise.resolve({ home: '/w', start: '/w' });
+            if (m === 'listDir') {
+              const path = String(payload.payload?.['path'] ?? '/w');
+              return Promise.resolve({
+                path,
+                parent: path === '/w' ? null : '/w',
+                isRepo: path !== '/w',
+                entries:
+                  path === '/w'
+                    ? [{ name: 'payments', isDir: true, isRepo: true }]
+                    : [],
+              });
+            }
+            if (m === 'findRepos')
+              return Promise.resolve({
+                repos: [{ path: cwd, name: 'payments', branch: 'main' }],
+                scannedAt: 1,
+                refreshing: false,
+              });
+            if (m === 'setLastFolder') return Promise.resolve({ ok: true });
+            if (m === 'computer')
+              return Promise.resolve({
+                id: 'e2e-mac-abcd2345',
+                name: 'E2E Mac',
+              });
+            if (m === 'remoteStatus')
+              return Promise.resolve({
+                enabled: false,
+                connected: false,
+                registered: false,
+                watching: 0,
+              });
+            return Promise.resolve([]);
+          }
+          return Promise.resolve(undefined);
+        },
+      };
+    },
+    [SNAPSHOT, TASK, [CODEX_ROW, CLAUDE_ROW], MODELS, CWD] as const,
+  );
+}
+
+type Call = {
+  channel: string;
+  payload: { id?: string; method?: string; payload?: unknown };
+};
+function callsOf(page: Page): Promise<Call[]> {
+  return page.evaluate(
+    () => (window as unknown as { __nativeCalls: Call[] }).__nativeCalls,
+  );
+}
+async function answers(page: Page): Promise<unknown[]> {
+  return (await callsOf(page))
+    .filter(
+      (c) =>
+        c.channel === 'task.call' &&
+        c.payload.id === TASK &&
+        c.payload.method === 'answer',
+    )
+    .map((c) => c.payload.payload);
+}
+
+/** Console errors, minus the scripted token's socket close and the missing service worker. */
+function watchErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (
+      m.type() === 'error' &&
+      !/\[socket\]|fetching the script/.test(m.text())
+    )
+      errors.push(m.text());
+  });
+  return errors;
+}
+
+const LAYOUTS = [
+  { name: 'desktop', width: 1280, height: 800, device: 'desktop' },
+  { name: 'phone', width: 390, height: 844, device: 'ios' },
+] as const;
+
+for (const l of LAYOUTS) {
+  test.describe(`at ${l.name} width`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.setViewportSize({ width: l.width, height: l.height });
+      await installScriptedNative(page);
+    });
+
+    test('a Codex session says Codex; approval and secret question answer through the task', async ({
+      page,
+    }) => {
+      const errors = watchErrors(page);
+      await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+      await setDevice(page, l.device);
+
+      const card = page.locator('[data-id="approval-card-ap1"]');
+      await expect(card).toBeVisible();
+      await expect(card.locator('[data-id="approval-target"]')).toHaveText(
+        'pnpm run test -- pay',
+      );
+      // Codex takes no reason with a deny, and has no "Always allow" here.
+      await expect(card.locator('[data-id="approval-deny"]')).toHaveText(
+        'Deny',
+      );
+      await expect(page.locator('[data-id="user-u1"]')).toContainText(
+        'Wire the payments API',
+      );
+      const q = page.locator('[data-id="question-card-q1"]');
+      await expect(q).toContainText('Codex has a question');
+      await expect(q).toContainText(QUESTION);
+      await expect(page.locator('[data-id="composer-input"]')).toHaveAttribute(
+        'aria-label',
+        'Message Codex',
+      );
+      await expect(page.locator('[data-id="composer-input"]')).toHaveAttribute(
+        'placeholder',
+        /^Message Codex\./,
+      );
+      await expect(page.locator('body')).not.toContainText('Claude');
+      await expectClean(page);
+      await page.screenshot({
+        path: `${SHOTS}/codex-session-${l.name}.png`,
+        fullPage: false,
+      });
+
+      // Allow: the task hears the approval's id and an allow.
+      await card.locator('[data-id="approval-allow"]').click();
+      await expect(card).toHaveCount(0);
+      await expect.poll(() => answers(page)).toHaveLength(1);
+      expect((await answers(page))[0]).toEqual({
+        approvalId: 'ap1',
+        decision: { behavior: 'allow' },
+      });
+
+      // The secret question: typed in a password field, sent as the answer.
+      const field = q.locator(
+        '[data-id="question-0-secret"] input, input[data-id="question-0-secret"]',
+      );
+      await expect(field).toHaveAttribute('type', 'password');
+      await field.fill(SECRET);
+      await q.locator('[data-id="question-submit"]').click();
+      await expect(q).toHaveCount(0);
+      await expect.poll(() => answers(page)).toHaveLength(2);
+      expect((await answers(page))[1]).toEqual({
+        approvalId: 'q1',
+        decision: { behavior: 'allow', answers: { [QUESTION]: SECRET } },
+      });
+      await expect(page.locator('body')).not.toContainText(SECRET);
+      await expectClean(page);
+      expect(errors).toEqual([]);
+    });
+
+    test('the model picker lists Codex models with their efforts and no Ultracode', async ({
+      page,
+    }) => {
+      const errors = watchErrors(page);
+      await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+      await setDevice(page, l.device);
+      const chip = page.locator('[data-id="composer-model"]');
+      await expect(chip).toHaveText('gpt-5.5-codex');
+      await chip.click();
+      const picker = page.locator('[data-id="model-picker"]');
+      await expect(picker).toContainText('Codex model');
+      await expect(
+        picker.locator('[data-id="model-option-gpt-5.5-codex"]'),
+      ).toBeVisible();
+      await expect(
+        picker.locator('[data-id="model-option-gpt-mini"]'),
+      ).toBeVisible();
+      await expect(picker.locator('[data-id="ultracode-toggle"]')).toHaveCount(
+        0,
+      );
+      await picker.locator('[data-id="model-option-gpt-5.5-codex"]').click();
+      for (const e of ['minimal', 'low', 'high'])
+        await expect(picker.locator(`[data-id="effort-${e}"]`)).toBeVisible();
+      await expect(picker.locator('[data-id="effort-xhigh"]')).toHaveCount(0);
+      await expect(picker.locator('[data-id="effort-max"]')).toHaveCount(0);
+      await picker.locator('[data-id="effort-high"]').click();
+      await expect(chip).toHaveText('gpt-5.5-codex · high');
+      // Mini offers only low.
+      await picker.locator('[data-id="model-option-gpt-mini"]').click();
+      await expect(picker.locator('[data-id="effort-low"]')).toBeVisible();
+      await expect(picker.locator('[data-id="effort-high"]')).toHaveCount(0);
+      const sent = (await callsOf(page))
+        .filter(
+          (c) => c.channel === 'task.call' && c.payload.method === 'setChoice',
+        )
+        .map((c) => c.payload.payload as Record<string, unknown>);
+      expect(
+        sent.some((c) => 'ultracode' in c && c['ultracode'] === true),
+      ).toBe(false);
+      await page.keyboard.press('Escape');
+      expect(errors).toEqual([]);
+    });
+
+    test('Home lists the Codex row; opening it goes to the Codex route', async ({
+      page,
+    }) => {
+      const errors = watchErrors(page);
+      await page.goto('/');
+      await setDevice(page, l.device);
+      const row = page.locator(`[data-id="session-row-${SID}"]`);
+      await expect(row).toBeVisible();
+      await expect(row).toContainText('Codex');
+      await expect(
+        page.locator('[data-id="session-row-claude-2"]'),
+      ).toBeVisible();
+      await expectClean(page);
+      await page.locator(`[data-id="open-${SID}"]`).click();
+      await expect(page).toHaveURL(
+        new RegExp(
+          `/s/${SID}\\?.*cwd=%2Fw%2Fpayments.*h=codex|/s/${SID}\\?.*h=codex.*cwd=%2Fw%2Fpayments`,
+        ),
+      );
+      await expect(page.locator('[data-id="approval-card-ap1"]')).toBeVisible();
+      expect(errors).toEqual([]);
+    });
+
+    test('the New session switch picks Codex and Start lands on the Codex route', async ({
+      page,
+    }) => {
+      const errors = watchErrors(page);
+      await page.goto('/');
+      await setDevice(page, l.device);
+      await page.locator('[data-id="new-session"]').click();
+      const popup = page.locator('[data-id="new-session-popup"]');
+      await expect(popup).toBeVisible();
+      const codex = popup.locator('[data-id="new-session-harness-codex"]');
+      await codex.click();
+      await expect(codex).toHaveAttribute('aria-selected', 'true');
+      await expect(
+        popup.locator('[data-id="new-session-no-codex"]'),
+      ).toHaveCount(0);
+      await popup.locator('[data-id="new-session-repo-payments"]').click();
+      await expect(
+        popup.locator('[data-id="new-session-chosen"]'),
+      ).toContainText('payments');
+      await popup.locator('[data-id="new-session-start"]').click();
+      await expect(page).toHaveURL(/\/s\/[^?]+\?.*h=codex/);
+      const remembered = (await callsOf(page))
+        .filter(
+          (c) =>
+            c.channel === 'task.call' && c.payload.method === 'setLastFolder',
+        )
+        .map((c) => c.payload.payload);
+      expect(remembered).toEqual([{ path: CWD, harness: 'codex' }]);
+      expect(errors).toEqual([]);
+    });
+  });
+}

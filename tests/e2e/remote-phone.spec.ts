@@ -85,6 +85,10 @@ const NEW_SID = 'e2e-remote-session-new';
 const CODEX_SID = 'e2e-remote-codex-thread-1';
 const CODEX_QUESTION = 'Which API key should I use?';
 const CODEX_SECRET = 'sk-e2e-not-shown';
+/** A new Codex session started from the phone: the computer answers with its page id
+ *  (Codex had not named the thread yet); the snapshot names the thread. */
+const CODEX_PAGE = 'e2e-codex-page-1';
+const CODEX_NEW = 'e2e-codex-thread-new';
 /** When the scripted undo saved its recovery point. */
 const RECOVERY_AT = 1_766_000_000_000;
 const COMPUTER = { id: 'e2e-desk-k3m7q2zp', name: 'E2E Desk' };
@@ -173,6 +177,8 @@ interface Desktop {
   link: RelayLink;
   /** What the phone answered the Codex session's question with. */
   codexAnswers: unknown[];
+  /** The agent each phone New session asked for. */
+  newHarness: unknown[];
   stop: () => void;
 }
 
@@ -298,6 +304,10 @@ async function startDesktop(
   const codexListeners = new Set<(e: ProxyEvent) => void>();
   let codexAnswered = false;
   let newStarted = false;
+  const newHarness: unknown[] = [];
+  let codexNewStarted = false;
+  /** The phone attached by the page id, so the computer now lists only the thread. */
+  let codexMoved = false;
   let options: Options | undefined;
   const listeners = new Set<(e: ProxyEvent) => void>();
   const deps: ProxyDeps = {
@@ -373,8 +383,13 @@ async function startDesktop(
             refreshing: false,
           }),
       },
-      newSession: (cwd) => {
+      newSession: (cwd, harness) => {
         if (cwd !== repo) throw new Error(`unexpected folder ${cwd}`);
+        newHarness.push(harness);
+        if (harness === 'codex') {
+          codexNewStarted = true;
+          return Promise.resolve({ sessionId: CODEX_PAGE, harness: 'codex' });
+        }
         newStarted = true;
         return Promise.resolve({ sessionId: NEW_SID });
       },
@@ -426,11 +441,31 @@ async function startDesktop(
     },
     tasks: {
       liveSessions: () =>
-        Promise.resolve(
-          newStarted ? [SID, CODEX_SID, NEW_SID] : [SID, CODEX_SID],
-        ),
+        Promise.resolve([
+          SID,
+          CODEX_SID,
+          ...(newStarted ? [NEW_SID] : []),
+          ...(codexNewStarted ? [CODEX_PAGE, CODEX_NEW] : []),
+        ]),
       async call(sid, method, payload) {
         const p = rec(payload);
+        if (sid === CODEX_PAGE || sid === CODEX_NEW) {
+          // The new Codex session: one task, known by its page id and its thread id.
+          switch (method) {
+            case 'attach':
+              if (sid === CODEX_PAGE) codexMoved = true;
+              return {
+                ...codexSnap(proxy.attach(), repo, true),
+                sessionId: CODEX_NEW,
+              };
+            case 'ping':
+              return { ok: true };
+            case 'status':
+              return { state: 'idle', pending: 0, sessionId: CODEX_NEW };
+            default:
+              throw new Error(`unknown new codex method ${method}`);
+          }
+        }
         if (sid === CODEX_SID) {
           // A Codex proxy: same wire, harness 'codex', one secret question pending.
           switch (method) {
@@ -567,6 +602,19 @@ async function startDesktop(
           pending: codexAnswered ? 0 : 1,
           harness: 'codex' as const,
         },
+        ...(codexNewStarted
+          ? [
+              {
+                sessionId: codexMoved ? CODEX_NEW : CODEX_PAGE,
+                title: 'New session',
+                repo: 'phone-repo',
+                lastActive: Date.now(),
+                status: 'idle' as const,
+                pending: 0,
+                harness: 'codex' as const,
+              },
+            ]
+          : []),
         ...(newStarted
           ? [
               {
@@ -595,6 +643,7 @@ async function startDesktop(
     proxy,
     newCalls,
     codexAnswers,
+    newHarness,
     canUse: () => canUse,
     host,
     link,
@@ -986,7 +1035,12 @@ test.describe('phone access', () => {
     );
     const card = page.locator('[data-id="question-card-codex-q-1"]');
     await expect(card).toBeVisible();
+    await expect(card).toContainText('Codex has a question');
     await expect(card).toContainText(CODEX_QUESTION);
+    await expect(page.locator('[data-id="composer-input"]')).toHaveAttribute(
+      'placeholder',
+      /^Message Codex\./,
+    );
     await expect(card.locator('[data-id="question-0-other"]')).toHaveCount(0);
     const field = card
       .locator(
@@ -1008,6 +1062,37 @@ test.describe('phone access', () => {
     await expect(card).toHaveCount(0);
     // The secret is never shown back on the page.
     expect(await page.locator('body').innerText()).not.toContain(CODEX_SECRET);
+    await ctx.close();
+  });
+
+  test('the phone starts a new Codex session and its URL moves to the thread id', async ({
+    browser,
+  }, info) => {
+    const { ctx, page } = await phonePage(browser, owner);
+    await page.goto('/remote');
+    await page.locator(`[data-id="phone-new-session-${COMPUTER.id}"]`).click();
+    const popup = page.locator('[data-id="new-session-popup"]');
+    await expect(popup).toContainText('phone-repo');
+    const codex = popup.locator('[data-id="new-session-harness-codex"]');
+    await codex.click();
+    await expect(codex).toHaveAttribute('aria-selected', 'true');
+    // No expectClean here: a modal always overlaps the page under it.
+    await popup.screenshot({
+      path: info.outputPath('phone-new-codex-popup.png'),
+    });
+    await popup.locator('[data-id="new-session-start"]').click();
+    await expect.poll(() => desktop.newHarness.at(-1)).toBe('codex');
+    // It opens on the page id, then moves to the thread Codex named.
+    await expect(page).toHaveURL(new RegExp(`/${COMPUTER.id}/${CODEX_NEW}$`));
+    await expect(page.locator('[data-id="remote-session-sub"]')).toHaveText(
+      `phone-repo · Codex · ${COMPUTER.name}`,
+    );
+    await expect(page.locator('[data-id="composer-input"]')).toHaveAttribute(
+      'aria-label',
+      'Message Codex',
+    );
+    await page.screenshot({ path: info.outputPath('phone-new-codex.png') });
+    await expectClean(page);
     await ctx.close();
   });
 

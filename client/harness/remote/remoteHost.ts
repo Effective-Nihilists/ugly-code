@@ -100,7 +100,11 @@ export interface HostWorkspace {
     listDir(path: string): Promise<FolderListing>;
     findRepos(refresh?: boolean): Promise<FindReposReply>;
   };
-  newSession(cwd: string): Promise<{ sessionId: string }>;
+  /** Starts `harness` (absent: Claude); a Codex session answers with its thread id. */
+  newSession(
+    cwd: string,
+    harness?: HarnessKind,
+  ): Promise<{ sessionId: string; harness?: HarnessKind }>;
   turns(cwd: string, sessionId: string): Promise<number[]>;
   diff(
     root: string,
@@ -730,7 +734,7 @@ export function createRemoteHost(o: {
         if (!p.success) throw new Error('Bad newSession request');
         // The picker's own rules decide which folders exist and can be opened.
         const listing = await ws.folders.listDir(p.data.cwd);
-        return ws.newSession(listing.path);
+        return ws.newSession(listing.path, p.data.harness ?? 'claude');
       }
       default:
         throw new Error(`Unknown computer method: ${f.method}`);

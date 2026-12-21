@@ -689,6 +689,18 @@ function Session({
   const view = useLiveSession(computerId, sessionId, live);
   const { snap, handle } = view;
 
+  // A new Codex session can open under the page id its computer gave it before Codex
+  // named the thread; the snapshot names the real id, so move the URL there.
+  const realId = snap?.harness === 'codex' ? snap.sessionId : undefined;
+  React.useEffect(() => {
+    if (realId === undefined || realId === sessionId) return;
+    if (!SessionIdSchema.safeParse(realId).success) {
+      console.error('remote: Codex reported an unusable session id', realId);
+      return;
+    }
+    router.replace(':computerId/:sessionId', { computerId, sessionId: realId });
+  }, [realId, sessionId, computerId, router]);
+
   if (info.kind === 'loading') {
     return (
       <>

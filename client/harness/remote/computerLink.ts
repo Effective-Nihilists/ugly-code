@@ -218,29 +218,56 @@ export interface LiveStatus {
   harness?: HarnessKind;
   /** Sub-agents running now; a background one keeps the session working. */
   agents?: number;
+  /** The proxy's folder (its task params): a new session has no index row yet. */
+  cwd?: string;
 }
 
-/** Home rows for a phone: newest first, status from our own live proxies. */
+const liveStatus = (s: LiveStatus | undefined): RemoteSessionRow['status'] =>
+  s === undefined
+    ? 'not_running'
+    : s.pending > 0
+      ? 'needs_you'
+      : s.state === 'running' || (s.agents ?? 0) > 0
+        ? 'working'
+        : 'idle';
+
+/**
+ * Home rows for a phone: newest first, status from our own live proxies. A live
+ * session with no index row yet (new, nothing sent) is listed as a new session,
+ * so a phone that just started one can open it.
+ */
 export function remoteRows(
   rows: SessionRow[],
   live: LiveStatus[],
   max = MAX_ROWS,
+  now = Date.now(),
 ): RemoteSessionRow[] {
   const byId = new Map(live.map((s) => [s.sessionId, s]));
-  return [...rows]
+  const indexed = new Set(rows.map((r) => r.sessionId));
+  const fresh: SessionRow[] = live
+    .filter(
+      (s) =>
+        !indexed.has(s.sessionId) &&
+        s.cwd !== undefined &&
+        s.cwd !== '' &&
+        s.harness !== undefined,
+    )
+    .map((s) => ({
+      sessionId: s.sessionId,
+      harness: s.harness ?? 'claude',
+      title: 'New session',
+      cwd: s.cwd ?? '',
+      lastActive: now,
+      diskBytes: 0,
+      status: 'idle',
+    }));
+  return [...rows, ...fresh]
     .filter((r) => /^[A-Za-z0-9_-]{1,80}$/.test(r.sessionId))
     .sort((a, b) => b.lastActive - a.lastActive)
     .slice(0, max)
     .map((r) => {
       const s = byId.get(r.sessionId);
-      const status: RemoteSessionRow['status'] =
-        s === undefined
-          ? 'not_running'
-          : s.pending > 0
-            ? 'needs_you'
-            : s.state === 'running' || (s.agents ?? 0) > 0
-              ? 'working'
-              : 'idle';
+      const status = liveStatus(s);
       return {
         sessionId: r.sessionId,
         title: r.title,
@@ -256,6 +283,12 @@ export function remoteRows(
 /** A phone cannot wait out a Codex install: it is started from the computer. */
 export const CODEX_NOT_FOUND_PHONE =
   'Codex was not found on this computer. Start this session on the computer once to set it up.';
+/** The same for a new session started from a phone. */
+export const CODEX_NOT_FOUND_NEW =
+  'Codex was not found on this computer. Set it up there first.';
+/** How long a phone's new Codex session waits for Codex to name its thread. */
+export const CODEX_THREAD_WAIT_MS = 20_000;
+const THREAD_POLL_MS = 250;
 
 /** A proxy task's status answers within this, or the task is skipped this round. */
 const STATUS_TIMEOUT_MS = 1500;
@@ -280,6 +313,13 @@ export interface TaskApi {
 }
 
 const FreshParamsSchema = z.object({ resume: z.literal(false) });
+const CwdParamsSchema = z.object({ cwd: z.string() });
+
+interface LiveTask {
+  id: string;
+  harness: HarnessKind;
+  cwd?: string;
+}
 
 /**
  * The host's sessions over this computer's Claude and Codex proxy tasks. A phone
@@ -295,7 +335,18 @@ export function createHostTasks(o: {
   findClaude?: typeof findOrStartClaudeInstall;
   findCodex?: () => Promise<string | null>;
   open?: (p: Parameters<typeof openProxy>[0]) => Promise<unknown>;
+  /** A new session's page id (tests swap it). */
+  newId?: () => string;
+  /** Waits between thread polls (tests swap it). */
+  sleep?: (ms: number) => Promise<void>;
+  threadWaitMs?: number;
 }): HostTasks & {
+  /**
+   * Start a new Codex session from a phone under a fresh page id; resolves to its
+   * thread id once Codex names it (else the page id, which the phone moves off when
+   * the snapshot names the thread).
+   */
+  startNewCodex(cwd: string): Promise<{ sessionId: string }>;
   liveStatuses(): Promise<LiveStatus[]>;
   harnessOf(sessionId: string): HarnessKind | undefined;
   /** The index rows; reading them also teaches the routing each session's harness. */
@@ -309,19 +360,27 @@ export function createHostTasks(o: {
   const findClaude = o.findClaude ?? findOrStartClaudeInstall;
   const findCodex = o.findCodex ?? detectCodexCli;
   const open = o.open ?? openProxy;
+  const newId = o.newId ?? sessionIdFromNew;
+  const sleep =
+    o.sleep ??
+    ((ms: number) =>
+      new Promise<void>((r) => {
+        setTimeout(r, ms);
+      }));
   /** sessionId -> its running task, from the last scan. */
-  let taskOf = new Map<string, { id: string; harness: HarnessKind }>();
+  let taskOf = new Map<string, LiveTask>();
+  /** A new Codex session's page id -> its task, once the task names the thread. */
+  let pageTask = new Map<string, LiveTask>();
   /** sessionId -> harness from the index rows (sessions that are not running). */
   const rowHarness = new Map<string, HarnessKind>();
 
-  const scan = async (): Promise<
-    Map<string, { id: string; harness: HarnessKind }>
-  > => {
+  const scan = async (): Promise<Map<string, LiveTask>> => {
     const running = (await task.enum()).filter(
       (t) => t.status === 'running' && t.id.startsWith('harness:'),
     );
-    const direct = new Map<string, { id: string; harness: HarnessKind }>();
-    const fresh: { id: string; harness: HarnessKind; sessionId: string }[] = [];
+    const direct = new Map<string, LiveTask>();
+    const pages = new Map<string, LiveTask>();
+    const fresh: (LiveTask & { sessionId: string })[] = [];
     await Promise.all(
       running.map(async (t) => {
         const harness: HarnessKind | null = t.id.startsWith('harness:claude:')
@@ -331,11 +390,17 @@ export function createHostTasks(o: {
             : null;
         if (harness === null) return;
         const fromId = t.id.slice(`harness:${harness}:`.length);
+        const p = CwdParamsSchema.safeParse(t.params);
+        const lt: LiveTask = {
+          id: t.id,
+          harness,
+          ...(p.success ? { cwd: p.data.cwd } : {}),
+        };
         if (
           harness === 'claude' ||
           !FreshParamsSchema.safeParse(t.params).success
         ) {
-          direct.set(fromId, { id: t.id, harness });
+          direct.set(fromId, lt);
           return;
         }
         // A new Codex session's task keeps the page's id; its status names the thread.
@@ -349,21 +414,27 @@ export function createHostTasks(o: {
         } catch {
           /* still starting: known by its page id this round */
         }
-        fresh.push({ id: t.id, harness, sessionId });
+        if (sessionId !== fromId) pages.set(fromId, lt);
+        fresh.push({ ...lt, sessionId });
       }),
     );
     // A task named by the thread id wins over a page-id task on the same thread.
     for (const f of fresh)
-      if (!direct.has(f.sessionId))
-        direct.set(f.sessionId, { id: f.id, harness: f.harness });
+      if (!direct.has(f.sessionId)) {
+        const { sessionId, ...lt } = f;
+        direct.set(sessionId, lt);
+      }
     taskOf = direct;
+    pageTask = pages;
     return direct;
   };
 
   const harnessOf = (sessionId: string): HarnessKind | undefined =>
     taskOf.get(sessionId)?.harness ?? rowHarness.get(sessionId);
+  // A phone still on a new Codex session's page id reaches its task until it moves.
   const taskIdOf = (sessionId: string): string =>
     taskOf.get(sessionId)?.id ??
+    pageTask.get(sessionId)?.id ??
     proxyTaskId(rowHarness.get(sessionId) ?? 'claude', sessionId);
 
   const listRows = async (live: string[]): Promise<SessionRow[]> => {
@@ -420,6 +491,43 @@ export function createHostTasks(o: {
         ...origin,
       });
     },
+    async startNewCodex(cwd) {
+      // Installing Codex is the computer's to do: fail at once, never wait it out.
+      const cliPath = await findCodex();
+      if (cliPath === null) throw new Error(CODEX_NOT_FOUND_NEW);
+      const pageId = newId();
+      await open({
+        sessionId: pageId,
+        cwd,
+        resume: false,
+        harness: 'codex',
+        cliPath,
+        ...origin,
+      });
+      const id = proxyTaskId('codex', pageId);
+      const until = Date.now() + (o.threadWaitMs ?? CODEX_THREAD_WAIT_MS);
+      for (;;) {
+        try {
+          const r = StatusSchema.safeParse(
+            await withTimeout(task.call(id, 'status'), STATUS_TIMEOUT_MS),
+          );
+          const thread = r.success ? r.data.sessionId : undefined;
+          if (
+            thread !== undefined &&
+            thread !== pageId &&
+            /^[A-Za-z0-9_-]{1,80}$/.test(thread)
+          ) {
+            pageTask.set(pageId, { id, harness: 'codex', cwd });
+            taskOf.set(thread, { id, harness: 'codex', cwd });
+            return { sessionId: thread };
+          }
+        } catch {
+          /* still starting */
+        }
+        if (Date.now() >= until) return { sessionId: pageId };
+        await sleep(THREAD_POLL_MS);
+      }
+    },
     async liveStatuses() {
       const live = await scan();
       const all = await Promise.all(
@@ -434,6 +542,7 @@ export function createHostTasks(o: {
                   state: r.data.state,
                   pending: r.data.pending,
                   harness: t.harness,
+                  ...(t.cwd !== undefined ? { cwd: t.cwd } : {}),
                 }
               : null;
           } catch {
@@ -473,7 +582,10 @@ function writeErr(e: unknown): { ok: false; error: string } {
 export function createHostWorkspace(o: {
   origin: string | undefined;
   listSessionRows(live: string[]): Promise<SessionRow[]>;
-  tasks: Pick<HostTasks, 'liveSessions' | 'call'>;
+  tasks: Pick<HostTasks, 'liveSessions' | 'call'> & {
+    /** A new Codex session (createHostTasks's); absent: a phone can start Claude only. */
+    startNewCodex?: (cwd: string) => Promise<{ sessionId: string }>;
+  };
   folders: HostWorkspace['folders'];
   fs?: CodeFs;
   /** The session transcript (tests swap it). */
@@ -531,7 +643,13 @@ export function createHostWorkspace(o: {
       );
     },
     folders: o.folders,
-    async newSession(cwd) {
+    async newSession(cwd, harness = 'claude') {
+      if (harness === 'codex') {
+        if (o.tasks.startNewCodex === undefined)
+          throw new Error(CODEX_NOT_FOUND_NEW);
+        const r = await o.tasks.startNewCodex(cwd);
+        return { sessionId: r.sessionId, harness: 'codex' };
+      }
       const sessionId = sessionIdFromNew();
       // No Claude Code at all: Studio installs in the background; the phone
       // cannot wait that out, so this start fails saying to try again.

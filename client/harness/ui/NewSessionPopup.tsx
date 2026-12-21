@@ -145,7 +145,7 @@ export function NewSessionPopup({
   folders = localFolderSource,
 }: NewSessionPopupProps): React.ReactElement {
   const mode = useHarnessMode();
-  // Another computer's folders start Claude only (its start call names no agent).
+  // Another computer's folders: that computer looks for the agent's CLI when it starts.
   const local = folders === localFolderSource;
   const [harness, setHarness] = React.useState<HarnessKind>('claude');
   const picked = React.useRef(false);
@@ -177,12 +177,12 @@ export function NewSessionPopup({
     const found = (p: string | null): void => {
       if (alive.current) setClis((c) => ({ ...c, [harness]: p }));
     };
+    if (clis[harness] !== undefined) return;
     // Another computer's folders: that computer looks for its CLI when it starts the session.
     if (!local) {
       found('remote');
       return;
     }
-    if (clis[harness] !== undefined) return;
     void (harness === 'codex' ? detectCodexCli() : detectClaudeCli(root))
       .then(found)
       .catch(() => {
@@ -215,8 +215,7 @@ export function NewSessionPopup({
         const s = await folders.pickerStart();
         if (!alive.current) return;
         setHome(s.home);
-        if (local && !picked.current && s.harness !== undefined)
-          setHarness(s.harness);
+        if (!picked.current && s.harness !== undefined) setHarness(s.harness);
         if (!(await go(s.start, s.home)) && s.start !== s.home)
           await go(s.home, s.home);
       } catch (e) {
@@ -265,7 +264,7 @@ export function NewSessionPopup({
       .catch((e: unknown) => {
         console.warn('new session: could not remember the folder', e);
       });
-    onStart(chosen, local ? harness : 'claude');
+    onStart(chosen, harness);
   };
 
   const pickRepo = (r: FoundRepo): void => {
@@ -295,25 +294,23 @@ export function NewSessionPopup({
           gap: 16,
         }}
       >
-        {local && (
-          <div style={{ width: 220 }}>
-            <GlassTabs
-              data-id="new-session-harness"
-              ariaLabel="Agent"
-              idPrefix="new-session-harness-"
-              height={36}
-              tabs={[
-                { key: 'claude', label: 'Claude', ariaLabel: 'Use Claude' },
-                { key: 'codex', label: 'Codex', ariaLabel: 'Use Codex' },
-              ]}
-              selected={harness}
-              onSelect={(k) => {
-                picked.current = true;
-                setHarness(k);
-              }}
-            />
-          </div>
-        )}
+        <div style={{ width: 220 }}>
+          <GlassTabs
+            data-id="new-session-harness"
+            ariaLabel="Agent"
+            idPrefix="new-session-harness-"
+            height={36}
+            tabs={[
+              { key: 'claude', label: 'Claude', ariaLabel: 'Use Claude' },
+              { key: 'codex', label: 'Codex', ariaLabel: 'Use Codex' },
+            ]}
+            selected={harness}
+            onSelect={(k) => {
+              picked.current = true;
+              setHarness(k);
+            }}
+          />
+        </div>
         {cli === undefined && (
           <span
             data-id="new-session-looking"

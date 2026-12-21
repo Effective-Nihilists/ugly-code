@@ -4,6 +4,7 @@ import {
   COMPUTER_METHODS,
   DiffPayloadSchema,
   NewSessionPayloadSchema,
+  NewSessionResultSchema,
   AiListPayloadSchema,
   AiMessagePayloadSchema,
   AiPhoneInsertSchema,
@@ -402,5 +403,33 @@ describe('session rows: harness', () => {
       ],
     });
     expect(r.sessions.map((s) => s.harness)).toEqual(['codex', undefined]);
+  });
+});
+
+describe('new session: harness', () => {
+  it('an old payload without harness still parses (Claude); Codex is named', () => {
+    expect(NewSessionPayloadSchema.parse({ cwd: '/w/app' })).toEqual({
+      cwd: '/w/app',
+    });
+    expect(
+      NewSessionPayloadSchema.parse({ cwd: '/w/app', harness: 'codex' }),
+    ).toEqual({ cwd: '/w/app', harness: 'codex' });
+    expect(
+      NewSessionPayloadSchema.safeParse({ cwd: '/w/app', harness: 'gpt' })
+        .success,
+    ).toBe(false);
+  });
+
+  it('the result carries the thread id and harness; an older computer sends only the id', () => {
+    expect(
+      NewSessionResultSchema.parse({ sessionId: 'thread-1', harness: 'codex' }),
+    ).toEqual({ sessionId: 'thread-1', harness: 'codex' });
+    expect(NewSessionResultSchema.parse({ sessionId: 'new-1' })).toEqual({
+      sessionId: 'new-1',
+    });
+    expect(
+      NewSessionResultSchema.safeParse({ sessionId: '../x', harness: 'codex' })
+        .success,
+    ).toBe(false);
   });
 });

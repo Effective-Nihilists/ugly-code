@@ -19,12 +19,14 @@ import {
   ChangesTurnsReplySchema,
   SessionReposReplySchema,
 } from '../../../shared/harness/schemas';
+import type { HarnessKind } from '../../../shared/harness/types';
 import type { ChangesSource, FileSource, FolderSource } from '../ui/sources';
 import type { PageRelay } from './remoteClient';
 
 export const MALFORMED_REPLY = 'Your computer sent a malformed reply.';
-/** Starting Claude in a new folder can take a while on the computer. */
-const NEW_SESSION_TIMEOUT_MS = 30_000;
+/** Starting an agent in a new folder can take a while on the computer (Codex also
+ *  waits up to 20 s for its thread id). */
+const NEW_SESSION_TIMEOUT_MS = 40_000;
 /** The relay's limit on the paths one `repos` call carries. */
 const MAX_REPO_PATHS = 5000;
 
@@ -76,20 +78,25 @@ export function remoteFolderSource(
   };
 }
 
-/** Start Claude in `cwd` on the computer; resolves to the new session's id. */
+/** Start `harness` (absent: Claude) in `cwd` on the computer; resolves to the new
+ *  session's id (a Codex session's thread id) and the agent the computer started. */
 export async function startNewRemoteSession(
   relay: PageRelay,
   computerId: string,
   cwd: string,
-): Promise<string> {
+  harness: HarnessKind = 'claude',
+): Promise<{ sessionId: string; harness: HarnessKind }> {
   const r = await callParsed(
     relay,
     computerId,
     'newSession',
-    { payload: { cwd }, timeoutMs: NEW_SESSION_TIMEOUT_MS },
+    {
+      payload: harness === 'codex' ? { cwd, harness } : { cwd },
+      timeoutMs: NEW_SESSION_TIMEOUT_MS,
+    },
     NewSessionResultSchema,
   );
-  return r.sessionId;
+  return { sessionId: r.sessionId, harness: r.harness ?? 'claude' };
 }
 
 function sessionCaller(
