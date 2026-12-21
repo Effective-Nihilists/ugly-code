@@ -454,7 +454,17 @@ function Loaded({
       ...(agent !== undefined ? { agent } : {}),
       h: 'codex',
     });
-  }, [harness, realId, sessionId, cwd, isNew, agent, handOff, routerRef, tabRef]);
+  }, [
+    harness,
+    realId,
+    sessionId,
+    cwd,
+    isNew,
+    agent,
+    handOff,
+    routerRef,
+    tabRef,
+  ]);
 
   React.useEffect(() => {
     if (tab === 'code') setCodeOpened(true);
