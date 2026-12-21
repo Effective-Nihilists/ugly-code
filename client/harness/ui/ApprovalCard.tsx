@@ -19,12 +19,15 @@ import { approvalTitle, toolTarget, waiting } from './toolText';
 export function ApprovalCard({
   approval,
   onAnswer,
+  onFork,
 }: {
   approval: PendingApproval;
   onAnswer: (
     approvalId: string,
     d: ApprovalDecision,
   ) => Promise<{ ok: boolean }>;
+  /** The plan card's Fork (from before the plan's turn). */
+  onFork?: () => void;
 }): React.ReactElement {
   if (approval.choice !== undefined)
     return (
@@ -49,7 +52,12 @@ export function ApprovalCard({
     const p = PlanInputSchema.safeParse(approval.input);
     if (p.success)
       return (
-        <PlanCard approval={approval} plan={p.data.plan} onAnswer={onAnswer} />
+        <PlanCard
+          approval={approval}
+          plan={p.data.plan}
+          onAnswer={onAnswer}
+          {...(onFork ? { onFork } : {})}
+        />
       );
     console.error('harness: ExitPlanMode input has no plan', p.error.message);
   }

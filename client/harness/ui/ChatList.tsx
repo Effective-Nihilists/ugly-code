@@ -170,6 +170,7 @@ function ItemRow({
   canUndo,
   onReview,
   onUndo,
+  onFork,
   onOpenSubagent,
   ai,
   plan,
@@ -184,6 +185,7 @@ function ItemRow({
   canUndo: boolean;
   onReview?: (turn: number) => void;
   onUndo?: (turn: number) => void;
+  onFork?: (turn: number) => void;
   onOpenSubagent?: (toolUseId: string) => void;
 }): React.ReactElement {
   switch (item.kind) {
@@ -258,6 +260,7 @@ function ItemRow({
             : {})}
           {...(onReview ? { onReview } : {})}
           {...(onUndo ? { onUndo } : {})}
+          {...(onFork ? { onFork } : {})}
         />
       );
     case 'subagent':
@@ -276,6 +279,7 @@ export function ChatList({
   onAnswer,
   onReview,
   onUndo,
+  onFork,
   onOpenSubagent,
   ai,
 }: {
@@ -289,6 +293,9 @@ export function ChatList({
   /** Without these (the phone), turn rows show only their summary. */
   onReview?: (turn: number) => void;
   onUndo?: (turn: number) => void;
+  /** Fork from a finished turn; with `defaultText` (the plan card) the popup starts with it.
+   *  Absent: no Fork buttons (the harness cannot fork, or the phone). */
+  onFork?: (turn: number, defaultText?: string) => void;
   /** Open a sub-agent card's read-only history. Without it (the phone) cards are not tappable. */
   onOpenSubagent?: (toolUseId: string) => void;
 }): React.ReactElement {
@@ -313,6 +320,17 @@ export function ChatList({
   );
   const runningTurn =
     snap.state === 'running' && !lastTurnEnded ? lastTurn : -1;
+  // The plan card forks from before the plan's turn, with that turn's prompt (ruling 5).
+  const planFork = React.useMemo(() => {
+    if (onFork === undefined) return undefined;
+    const first = snap.items.find(
+      (i) => i.kind === 'user' && i.turn === lastTurn,
+    );
+    const prompt = first?.kind === 'user' ? first.text : '';
+    return (): void => {
+      onFork(Math.max(0, lastTurn - 1), prompt);
+    };
+  }, [onFork, snap.items, lastTurn]);
   // Negative stat results expire when a turn ends (Claude may have created the file).
   React.useMemo(() => {
     expireMissing();
@@ -363,7 +381,12 @@ export function ChatList({
           </div>
         )}
       {snap.pending.map((p) => (
-        <ApprovalCard key={p.id} approval={p} onAnswer={onAnswer} />
+        <ApprovalCard
+          key={p.id}
+          approval={p}
+          onAnswer={onAnswer}
+          {...(planFork ? { onFork: planFork } : {})}
+        />
       ))}
       {snap.warning !== undefined && (
         <div
@@ -417,6 +440,7 @@ export function ChatList({
               canUndo={canUndo}
               {...(onReview ? { onReview } : {})}
               {...(onUndo ? { onUndo } : {})}
+              {...(onFork && item.turn !== runningTurn ? { onFork } : {})}
               {...(onOpenSubagent ? { onOpenSubagent } : {})}
             />
             {ai &&

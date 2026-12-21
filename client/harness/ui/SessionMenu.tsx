@@ -1,4 +1,4 @@
-// The "..." menu: interrupt, open in terminal, stop the session, and
+// The "..." menu: interrupt, open in terminal, stop the session, fork from the last turn, and
 // "Restore what Undo replaced" (each undo saves the files it replaced first;
 // the list is shared with the phone, in undoFlow).
 import React from 'react';
@@ -18,6 +18,7 @@ export function SessionMenu({
   onOpenTerminal,
   onStopped,
   onRestored,
+  fork,
 }: {
   handle: ProxyHandle;
   running: boolean;
@@ -27,6 +28,8 @@ export function SessionMenu({
   onStopped: () => void;
   /** Files were put back from a recovery point. */
   onRestored: (paths: string[]) => void;
+  /** "Fork from the last turn"; absent when this harness cannot fork. */
+  fork?: { disabled: boolean; onFork: () => void };
 }): React.ReactElement {
   const mode = useHarnessMode();
   const router = useRouter();
@@ -161,6 +164,24 @@ export function SessionMenu({
             }}
           >
             Stop session
+          </Button>
+        )}
+        {fork !== undefined && (
+          <Button
+            data-id="menu-fork"
+            variant="ghost"
+            disabled={fork.disabled}
+            aria-label={
+              fork.disabled
+                ? 'Fork from the last turn (wait for the turn to finish)'
+                : 'Fork from the last turn'
+            }
+            onClick={() => {
+              onClose();
+              fork.onFork();
+            }}
+          >
+            Fork from the last turn
           </Button>
         )}
         <Button

@@ -14,7 +14,8 @@ import type { HarnessKind } from '../../../shared/harness/types';
 import { Button } from 'ugly-app/client';
 import { z } from 'zod';
 import { useRouter } from '../../router';
-import { listSessionRowsFromTask } from '../index/indexClient';
+import { createFork, listSessionRowsFromTask } from '../index/indexClient';
+import { forkableHarness } from '../forks/forkers';
 import { liveProxyStatuses } from '../proxy/proxyClient';
 import { AssetsRail } from './AssetsRail';
 import { ChatList } from './ChatList';
@@ -24,6 +25,8 @@ import { desktopAiApi } from './aiCommentsApi';
 import { useAiComments } from './useAiComments';
 import { noteAiCommentViaTask } from '../index/indexClient';
 import { Composer } from './Composer';
+import { ForkPopup } from './ForkPopup';
+import { useForks } from './useForks';
 import { openInTerminal } from './openInTerminal';
 import { SessionHeader, type SessionTab } from './SessionHeader';
 import {
@@ -56,7 +59,9 @@ import {
   hasHandoff,
   prefillComposer,
   stashDraft,
+  stashSend,
   takeDraft,
+  takeSend,
   useProxySession,
 } from './useProxySession';
 import { AiTray } from './AiTray';
@@ -463,6 +468,20 @@ function Loaded({
     appendComposer(sessionId, pendingAppend);
   }, [pendingAppend, tab, snap, sessionId]);
 
+  // A first message parked for this session (a fork's "What should the fork try?",
+  // ruling 8): sent once the proxy attaches. Taken before sending, so a reload or a
+  // second attach never sends it again; a failed send lands in the composer instead.
+  const attached = snap !== null && handle !== null;
+  React.useEffect(() => {
+    if (!attached) return;
+    const t = takeSend(sessionId);
+    if (t === null || t.trim() === '') return;
+    handle.send(t).catch((e: unknown) => {
+      console.warn('harness: sending the fork prompt failed', e);
+      setPendingPrefill(t);
+    });
+  }, [attached, handle, sessionId]);
+
   // A draft another session's send sheet left for this one.
   React.useEffect(() => {
     const d = takeDraft(sessionId);
@@ -548,6 +567,69 @@ function Loaded({
       ),
     [snap?.items],
   );
+
+  const forkable = forkableHarness(harness);
+  const forksView = useForks(sessionId, forkable);
+  const { refresh: refreshForks } = forksView;
+  const openFork = React.useCallback(
+    (turn: number, defaultText = ''): void => {
+      const pop = router.openPopup(
+        <ForkPopup
+          turn={turn}
+          defaultText={defaultText}
+          defaultTitle={`${title} (fork)`}
+          onClose={() => {
+            pop.hide();
+          }}
+          onFork={async (text, forkTitle) => {
+            const r = await createFork({
+              harness,
+              sessionId,
+              cwd,
+              turn,
+              title: forkTitle,
+              ...(text !== '' ? { prompt: text } : {}),
+            });
+            if (!r.ok) throw new Error(r.error);
+            pop.hide();
+            refreshForks();
+            if (text !== '') stashSend(r.record.forkId, text);
+            // A turn 0 fork has no transcript yet: it opens as a new session.
+            router.push('s/:sessionId', {
+              sessionId: r.record.forkId,
+              cwd: r.record.cwd,
+              ...(r.record.sourceTurn === 0 ? { new: '1' } : {}),
+              ...harnessQuery(r.record.harness),
+            });
+          }}
+        />,
+        { mode: 'transient' },
+      );
+    },
+    [router, title, harness, sessionId, cwd, refreshForks],
+  );
+  const openForkSession = (id: string): void => {
+    const f = forksView.forks.find((r) => r.forkId === id);
+    if (f === undefined) return;
+    router.push('s/:sessionId', {
+      sessionId: f.forkId,
+      // After Keep a fork's worktree is gone; its conversation reopens in the main folder.
+      cwd: f.status === 'active' ? f.cwd : f.sourceCwd,
+      ...(f.sourceTurn === 0 ? { new: '1' } : {}),
+      ...harnessQuery(f.harness),
+    });
+  };
+  const compareForks = (a: string, b: string): void => {
+    const f = forksView.forks.find((r) => r.forkId === b);
+    if (f === undefined) return;
+    const other = forksView.forks.find((r) => r.forkId === a);
+    router.push('compare/:a/:b', {
+      a,
+      b,
+      acwd: a === sessionId ? cwd : (other?.cwd ?? f.sourceCwd),
+      bcwd: f.cwd,
+    });
+  };
 
   const askUndo = (turn: number): void => {
     if (handle === null) return;
@@ -660,6 +742,20 @@ function Loaded({
         }}
         runningAgents={agents}
         onOpenAgent={openAgent}
+        {...(forkable
+          ? {
+              forks: {
+                forks: forksView.forks,
+                live: forksView.live,
+                unseenDone: forksView.unseenDone,
+                onOpen: openForkSession,
+                onCompare: compareForks,
+              },
+              onForkLast: () => {
+                if (snap !== null) openFork(snap.turn);
+              },
+            }
+          : {})}
       />
       <AiTray
         scan={aiComments.scan}
@@ -776,6 +872,7 @@ function Loaded({
                     setTab('changes');
                   }}
                   onUndo={askUndo}
+                  {...(forkable ? { onFork: openFork } : {})}
                   onOpenSubagent={openAgent}
                   ai={{
                     scan: aiComments.scan,

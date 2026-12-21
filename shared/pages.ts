@@ -37,6 +37,13 @@ export const pages = definePages({
   'test/inspect-fixture-other': definePage<{}>({ auth: false }),
   // Phone access: the user's computers and their sessions.
   'remote': definePage<{}>(),
+  // Compare two members of a fork family side by side (`acwd` / `bcwd` locate them).
+  'compare/:a/:b': definePage<{
+    a: string;
+    b: string;
+    acwd?: string;
+    bcwd?: string;
+  }>({ auth: false }),
   // A session on one of the user's computers, from any browser. MUST stay last:
   // routes match in order, and this pattern matches every two-segment path.
   ':computerId/:sessionId': definePage<{

@@ -288,3 +288,28 @@ export function takeDraft(sessionId: string): string | null {
     return null;
   }
 }
+
+const SEND_PREFIX = 'ugly-code:send:';
+
+/** Park a first message for another session; its page sends it once its proxy attaches
+ *  (a fork's "What should the fork try?"). Kept in sessionStorage so it survives the
+ *  navigation; taken before sending, so a reload never sends it twice. */
+export function stashSend(sessionId: string, text: string): void {
+  try {
+    sessionStorage.setItem(`${SEND_PREFIX}${sessionId}`, text);
+  } catch {
+    // storage unavailable: the fork opens idle and nothing is sent
+  }
+}
+
+/** Read and remove the parked first message. */
+export function takeSend(sessionId: string): string | null {
+  try {
+    const key = `${SEND_PREFIX}${sessionId}`;
+    const v = sessionStorage.getItem(key);
+    if (v !== null) sessionStorage.removeItem(key);
+    return v;
+  } catch {
+    return null;
+  }
+}

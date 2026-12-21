@@ -16,3 +16,12 @@ export function forkerFor(h: HarnessKind): ConversationForker | undefined {
 export function canFork(h: HarnessKind): boolean {
   return forkers.has(h);
 }
+
+/**
+ * Whether the session page offers Fork for this harness. The registry above is
+ * filled only inside the harness-index task, so the page cannot ask it. The Codex
+ * team flips 'codex' to true here when they register their forker.
+ */
+export function forkableHarness(h: HarnessKind): boolean {
+  return h === 'claude';
+}

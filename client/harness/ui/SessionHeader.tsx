@@ -14,6 +14,7 @@ import type { ProxyHandle } from '../proxy/proxyClient';
 import { useRouter } from '../../router';
 import type { TerminalResult } from './openInTerminal';
 import { FavoriteStar } from './FavoriteStar';
+import { ForksPill } from './ForksPill';
 import { GlassTabs } from './GlassTabs';
 import { SessionFrameContext } from './sessionFrame';
 import { PanelToggleIcon } from './SessionPanel';
@@ -55,6 +56,8 @@ export function SessionHeader({
   onRestored,
   runningAgents = [],
   onOpenAgent,
+  forks,
+  onForkLast,
 }: {
   sessionId: string;
   favorite: boolean;
@@ -74,6 +77,10 @@ export function SessionHeader({
   /** Sub-agents of this session that are running now. */
   runningAgents?: SubagentItem[];
   onOpenAgent?: (toolUseId: string) => void;
+  /** The session family's forks for the pill; absent when this harness cannot fork. */
+  forks?: React.ComponentProps<typeof ForksPill>;
+  /** The menu's "Fork from the last turn"; absent when this harness cannot fork. */
+  onForkLast?: () => void;
 }): React.ReactElement {
   const router = useRouter();
   const frame = React.useContext(SessionFrameContext);
@@ -147,6 +154,20 @@ export function SessionHeader({
         onOpenTerminal={onOpenTerminal}
         onStopped={onStopped}
         onRestored={onRestored}
+        {...(onForkLast !== undefined
+          ? {
+              fork: {
+                // Only finished turns fork (ruling 6): the last one, once it ended.
+                disabled:
+                  snap.state === 'running' ||
+                  snap.state === 'needs_you' ||
+                  snap.state === 'starting' ||
+                  snap.queued.length > 0 ||
+                  snap.turn < 1,
+                onFork: onForkLast,
+              },
+            }
+          : {})}
       />,
       { mode: 'transient' },
     );
@@ -301,6 +322,7 @@ export function SessionHeader({
             {runningAgentsLabel(runningAgents.length)}
           </Pressable>
         )}
+        {forks !== undefined && <ForksPill {...forks} />}
         {usage !== null && (
           <Pressable
             data-id="usage-badge"

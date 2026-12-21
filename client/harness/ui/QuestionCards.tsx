@@ -384,6 +384,7 @@ export function PlanCard({
   approval,
   plan,
   onAnswer,
+  onFork,
 }: {
   approval: PendingApproval;
   plan: string;
@@ -391,6 +392,8 @@ export function PlanCard({
     approvalId: string,
     d: ApprovalDecision,
   ) => Promise<{ ok: boolean }>;
+  /** Fork from before this plan's turn, the plan's prompt in the popup. Absent: no Fork. */
+  onFork?: () => void;
 }): React.ReactElement {
   const key = PLAN_DRAFT_KEY(approval.id);
   const [text, setText] = React.useState(() => readDraft(key));
@@ -568,6 +571,17 @@ export function PlanCard({
           >
             Send for revision
           </Button>
+          {onFork && (
+            <Button
+              data-id="plan-fork"
+              aria-label="Fork from before this plan"
+              variant="ghost"
+              style={{ ...pill, color: v('accent'), padding: '0 18px' }}
+              onClick={onFork}
+            >
+              Fork
+            </Button>
+          )}
         </div>
       )}
       <Note note={note} />

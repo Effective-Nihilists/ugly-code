@@ -28,6 +28,7 @@ export const allPages = {
     () => import('./pages/InspectFixtureOtherPage'),
   ),
   ['remote']: lazyPage(() => import('./pages/RemoteHomeRoute')),
+  ['compare/:a/:b']: lazyPage(() => import('./pages/ComparePage')),
   [':computerId/:sessionId']: lazyPage(
     () => import('./pages/RemoteSessionRoute'),
   ),

@@ -1,4 +1,4 @@
-// End-of-turn row with Review (to the Changes view for that turn) and Undo.
+// End-of-turn row with Review (to the Changes view for that turn), Undo and Fork.
 // The file count is the turn's own diff (turn-n to turn-n-end) once the proxy has it,
 // so files made by Bash count too.
 import React from 'react';
@@ -13,6 +13,7 @@ export function TurnEndRow({
   canUndo,
   onReview,
   onUndo,
+  onFork,
   aiSummary,
 }: {
   item: TurnEnd;
@@ -22,6 +23,8 @@ export function TurnEndRow({
   /** Absent on the phone: no Review or Undo there. */
   onReview?: (turn: number) => void;
   onUndo?: (turn: number) => void;
+  /** Absent when this harness cannot fork or the turn is still running. */
+  onFork?: (turn: number) => void;
 }): React.ReactElement {
   const n = item.paths.length;
   const undoable = item.undoable !== false;
@@ -84,6 +87,19 @@ export function TurnEndRow({
           }}
         >
           Undo this turn
+        </Button>
+      )}
+      {onFork && (
+        <Button
+          data-id={`fork-turn-${item.turn}`}
+          variant="ghost"
+          aria-label={`Fork from turn ${item.turn}`}
+          style={{ fontWeight: 500, color: v('accent'), padding: 0 }}
+          onClick={() => {
+            onFork(item.turn);
+          }}
+        >
+          Fork
         </Button>
       )}
       {onUndo && !undoable && (

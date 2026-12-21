@@ -18,7 +18,9 @@ export {
   appendComposer,
   prefillComposer,
   stashDraft,
+  stashSend,
   takeDraft,
+  takeSend,
 } from './sessionController';
 export type { SessionView } from './sessionController';
 
