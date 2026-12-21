@@ -22,6 +22,8 @@ const handlers = new Map<string, Set<(message: string) => void>>();
 const statusListeners = new Set<(e: LspStatusEvent) => void>();
 let unlisten: (() => void) | null = null;
 let ready: Promise<void> | null = null;
+/** Set by resetLspTask: the next ensure renews the shared subscription. */
+let renewListen = false;
 
 function onEvent(event: string, data: unknown): void {
   if (event === 'lsp') {
@@ -76,12 +78,23 @@ export function ensureLspTask(): Promise<void> {
     });
     await waitForTaskRunning(LSP_TASK_ID, () => native.task.enum());
     // A replaced task drops the host listener: subscribe again.
-    listen(!reused);
+    listen(!reused || renewListen);
+    renewListen = false;
   })().catch((e: unknown) => {
     ready = null;
     throw e;
   });
   return ready;
+}
+
+/**
+ * Forget the cached task: the next call ensures it again (starting it if it
+ * died) and renews the page's subscription. Call on Retry or after a failed
+ * task call.
+ */
+export function resetLspTask(): void {
+  ready = null;
+  renewListen = true;
 }
 
 export async function lspOpen(req: LspOpenRequest): Promise<LspOpenReply> {

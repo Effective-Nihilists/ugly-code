@@ -148,4 +148,27 @@ describe('lspTaskClient', () => {
     fire('lsp', { key: 'k', message: 'x' });
     expect(got).toEqual(['x']);
   });
+
+  it('resetLspTask re-ensures the task and renews the subscription', async () => {
+    const c = await load();
+    const got: string[] = [];
+    c.taskTransport('k').subscribe((m) => got.push(m));
+    await c.ensureLspTask();
+    await c.ensureLspTask();
+    expect(task.ensure).toHaveBeenCalledTimes(1);
+    expect(task.listen).toHaveBeenCalledTimes(1);
+    c.resetLspTask();
+    await c.ensureLspTask();
+    expect(task.ensure).toHaveBeenCalledTimes(2);
+    expect(task.listen).toHaveBeenCalledTimes(2);
+    expect(listeners).toHaveLength(1);
+    fire('lsp', { key: 'k', message: 'y' });
+    expect(got).toEqual(['y']);
+    // Renewed once only.
+    c.resetLspTask();
+    task.ensure.mockRejectedValueOnce(new Error('host down'));
+    await expect(c.ensureLspTask()).rejects.toThrow('host down');
+    await c.ensureLspTask();
+    expect(task.listen).toHaveBeenCalledTimes(3);
+  });
 });

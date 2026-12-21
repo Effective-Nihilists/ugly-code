@@ -137,11 +137,18 @@ export class LspPool {
       e.crashes = [];
       e.crashLoop = false;
       // A child that may have been initialized by an earlier page restarts;
-      // an install in progress has nothing to restart yet.
+      // an install in progress has nothing to restart yet, but what the
+      // earlier page queued for it must not reach the new server.
       const pending =
         !e.child && (e.state === 'installing' || e.state === 'starting');
-      if (pending) await e.starting;
-      else await this.start(e);
+      if (pending) {
+        e.pending = [];
+        e.initId = undefined;
+        e.exitSent = false;
+        await e.starting;
+      } else {
+        await this.start(e);
+      }
     } else if (e.crashLoop) {
       // Sticks until Retry (fresh).
     } else if (e.state === 'installing' || e.state === 'starting') {

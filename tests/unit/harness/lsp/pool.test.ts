@@ -239,6 +239,53 @@ describe('LspPool', () => {
     expect(spawns).toHaveLength(1);
   });
 
+  it("fresh during install drops the earlier page's queued messages", async () => {
+    let finish!: (l: ServerLaunch) => void;
+    const pool = makePool({
+      ensure: (_id, onState) => {
+        onState?.('installing');
+        return new Promise((r) => (finish = r));
+      },
+    });
+    const { key } = await pool.open({ serverId: 'typescript', root: dir });
+    // The first page queues its initialize, then reloads.
+    pool.send(key, init(1));
+    const reopened = pool.open({
+      serverId: 'typescript',
+      root: dir,
+      fresh: true,
+    });
+    pool.send(key, init(2));
+    finish(launch());
+    expect((await reopened).state).toBe('installing');
+    await waitState(key, 'ready');
+    await waitFor(
+      () => lspMessages(key).find((m) => m.msg.id === 2 && m.msg.result),
+      'second page initialize reply',
+    );
+    await new Promise((r) => setTimeout(r, 100));
+    expect(lspMessages(key).filter((m) => m.msg.id === 1)).toEqual([]);
+    expect(spawns).toHaveLength(1);
+  });
+
+  it('queues a send during starting before the spawn', async () => {
+    let finish!: (l: ServerLaunch) => void;
+    const pool = makePool({
+      ensure: () => new Promise((r) => (finish = r)),
+    });
+    const opening = pool.open({ serverId: 'typescript', root: dir });
+    const key = `typescript:${dir}`;
+    expect(lastStatus(key)?.state).toBe('starting');
+    expect(spawns).toHaveLength(0);
+    expect(pool.send(key, init(5))).toEqual({ ok: true });
+    finish(launch());
+    expect((await opening).state).toBe('starting');
+    await waitState(key, 'ready');
+    expect(lspMessages(key).some((m) => m.msg.id === 5 && m.msg.result)).toBe(
+      true,
+    );
+  });
+
   it('stops a server idle past idleMs', async () => {
     const pool = makePool({ idleMs: 1000 });
     const { key } = await pool.open({ serverId: 'typescript', root: dir });

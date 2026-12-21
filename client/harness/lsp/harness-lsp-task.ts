@@ -61,10 +61,18 @@ function parse<S extends z.ZodType>(
   return r.data;
 }
 
-// Children die with the task.
+// Children die with the task. The host stops a task with a signal, and
+// 'exit' does not run on one, so each signal disposes the pool, then exits.
 process.on('exit', () => {
   pool.dispose();
 });
+const SIGNAL_CODES = { SIGTERM: 15, SIGINT: 2, SIGHUP: 1 } as const;
+for (const [sig, n] of Object.entries(SIGNAL_CODES)) {
+  process.once(sig, () => {
+    pool.dispose();
+    process.exit(128 + n);
+  });
+}
 
 defineTask({
   onCall: {
