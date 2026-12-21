@@ -6,7 +6,6 @@ import hljs from 'highlight.js/lib/common';
 import React from 'react';
 import { parseMarkdown, type MdastNode } from 'ugly-app/markdown/shared';
 import { normalize } from '../../../shared/harness/paths';
-import { candidateMatches } from '../assets/linkable';
 import { assetKind } from '../assets/sessionAssets';
 import { loadPreview } from '../native/loadPreview';
 import { FileLink } from './FileLink';
@@ -16,13 +15,26 @@ import { MONO, useHarnessMode, v } from './theme';
 interface Ctx {
   cwd: string;
   epoch: number;
+  definitions: ReadonlyMap<string, string>;
+  inLink?: boolean;
   /** Turn path-looking spans into FileLinks (off while the turn still streams). */
   linkify: boolean;
   /** Folder of the markdown file being shown: its relative links and images resolve here. */
   base: string | undefined;
 }
 
-const WEB_URL = /^(?:https?:|mailto:)/i;
+const WEB_URL = /^(?:https?:|mailto:|tel:|sms:|ftp:)/i;
+
+function definitions(root: MdastNode): Map<string, string> {
+  const urls = new Map<string, string>();
+  function visit(n: MdastNode): void {
+    if (n.type === 'definition' && !urls.has(n.identifier))
+      urls.set(n.identifier, n.url);
+    if ('children' in n) n.children.forEach(visit);
+  }
+  visit(root);
+  return urls;
+}
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
 /** Absolute path of a relative or absolute file reference in a markdown file at `baseDir`; null for web URLs, anchors and other schemes. */
@@ -36,6 +48,7 @@ export function resolveMdRef(url: string, baseDir: string): string | null {
   } catch {
     /* keep it as written */
   }
+  if (p.includes('\0')) return null;
   return normalize(p.startsWith('/') ? p : `${baseDir}/${p}`);
 }
 
@@ -124,6 +137,7 @@ function useMarkdownStyles(): void {
 
 /** Plain text of a subtree (link labels, image alts). */
 function plainText(n: MdastNode): string {
+  if (n.type === 'image' || n.type === 'imageReference') return n.alt ?? '';
   if ('value' in n && typeof n.value === 'string') return n.value;
   if ('children' in n)
     return n.children.map((c: MdastNode) => plainText(c)).join('');
@@ -207,6 +221,7 @@ function Node({
       return <H>{kids(n, ctx)}</H>;
     }
     case 'text': {
+      if (ctx.inLink) return <>{n.value}</>;
       const path = ctx.base === undefined ? visualization(n.value) : null;
       if (path)
         return (
@@ -314,51 +329,53 @@ function Node({
         </div>
       );
     }
-    case 'link': {
-      if (WEB_URL.test(n.url)) {
+    case 'link':
+    case 'linkReference':
+    case 'image':
+    case 'imageReference': {
+      const url =
+        'url' in n ? n.url : (ctx.definitions.get(n.identifier) ?? '');
+      const image = n.type === 'image' || n.type === 'imageReference';
+      const label = plainText(n).trim() || url || 'Empty link';
+      if (image && ctx.base !== undefined) {
+        const abs = resolveMdRef(url, ctx.base);
+        if (abs !== null && assetKind(abs) === 'image')
+          return <MdImage abs={abs} alt={label} />;
+      }
+      if (ctx.inLink) return <>{label}</>;
+      const href = url.startsWith('//') ? 'https:' + url : url;
+      if (WEB_URL.test(href)) {
         return (
           <a
             className="h-md-link"
             data-id="md-link"
-            href={n.url}
+            href={href}
             target="_blank"
             rel="noopener noreferrer"
           >
-            {kids(n, ctx)}
+            {image || !plainText(n).trim()
+              ? label
+              : kids(n, { ...ctx, linkify: false, inLink: true })}
           </a>
         );
       }
-      // In a markdown file, a relative link opens the file it points at (from the file's folder).
-      if (ctx.linkify && ctx.base !== undefined) {
-        const abs = resolveMdRef(n.url, ctx.base);
-        if (abs !== null)
-          return <FileLink path={abs} cwd={ctx.cwd} label={plainText(n)} />;
-      }
-      // An explicit absolute artifact link may point outside the repository.
-      // Never probe it on hover. Only a deliberate click opens the viewer.
-      if (ctx.linkify && n.url.startsWith('/') && !n.url.startsWith('//')) {
-        const abs = resolveMdRef(n.url, ctx.cwd);
-        if (abs && !abs.includes('\0') && !abs.startsWith('//'))
-          return <FileLink path={abs} cwd={ctx.cwd} label={plainText(n)} />;
-      }
-      // A link to a file in the repo opens the file preview.
-      const m = ctx.linkify ? candidateMatches(n.url, ctx.cwd) : [];
-      if (m.length === 1 && m[0].start === 0 && m[0].end === n.url.length) {
-        return <FileLink path={m[0].path} cwd={ctx.cwd} label={plainText(n)} />;
-      }
-      return <>{kids(n, ctx)}</>;
-    }
-    case 'image': {
-      const abs = ctx.base !== undefined ? resolveMdRef(n.url, ctx.base) : null;
-      if (abs !== null && assetKind(abs) === 'image')
-        return <MdImage abs={abs} alt={n.alt ?? ''} />;
-      return n.alt ? <>{n.alt}</> : null;
+      // Explicit destinations don't need the heuristics used for paths in prose.
+      const path = url.replace(/^file:\/\/(?:localhost)?(?=\/)/i, '');
+      const abs = resolveMdRef(path, ctx.base ?? ctx.cwd);
+      if (abs !== null && !path.startsWith('~/'))
+        return <FileLink path={abs} cwd={ctx.cwd} label={label} />;
+      // Keep unfamiliar and executable schemes visible as selectable text.
+      return (
+        <span data-id="md-link-text" style={{ overflowWrap: 'anywhere' }}>
+          {label}
+          {url && label !== url ? ' (' + url + ')' : ''}
+        </span>
+      );
     }
     case 'html':
       return <>{n.value}</>;
     case 'tableRow':
     case 'tableCell':
-    case 'linkReference':
     case 'footnoteDefinition':
     case 'toggle':
       return <>{kids(n, ctx)}</>;
@@ -396,8 +413,8 @@ export function Markdown({
     [text, streaming],
   );
   const ctx = React.useMemo<Ctx>(
-    () => ({ cwd, epoch, linkify, base }),
-    [cwd, epoch, linkify, base],
+    () => ({ cwd, epoch, linkify, base, definitions: definitions(ast) }),
+    [cwd, epoch, linkify, base, ast],
   );
   return (
     <div

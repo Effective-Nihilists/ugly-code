@@ -2043,11 +2043,17 @@ test('explicit artifact links open outside the repo', async ({ page }) => {
           kind: 'assistant',
           id: 'external',
           turn: 1,
-          text: `[Open the Supernova design mockup](${path})`,
+          text: `[Open the Supernova design mockup](${path}) [details](../notes%20from%20today) [file][local]\n\n[local]: file:///tmp/output.zip`,
         },
       ],
     },
   ]);
+  await expect(
+    page.locator('[data-id="file-link-open-/w/notes from today"]'),
+  ).toBeVisible();
+  await expect(
+    page.locator('[data-id="file-link-open-/tmp/output.zip"]'),
+  ).toBeVisible();
   await page.locator(`[data-id="file-link-open-${path}"]`).click();
   await expect(page.locator('[data-id="file-preview-popup"]')).toBeVisible();
   await expect(page.locator('[data-id="file-outside-repo"]')).toBeVisible();

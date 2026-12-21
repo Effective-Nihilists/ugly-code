@@ -28,9 +28,23 @@ describe('assistant markdown', () => {
     expect(out).toContain('<th>A</th>');
     expect(out).toContain('<td>2</td>');
     expect(out).toContain('href="https://example.com"');
-    expect(out).not.toContain('javascript:');
+    expect(out).not.toContain('href="javascript:');
+    expect(out).toContain('bad (javascript:alert(1))');
   });
 
+  it('keeps references, empty labels, image links and unsupported destinations visible', () => {
+    const out = html(
+      '[**Docs**][ref] [](https://empty.dev) [Call](tel:123) [custom](example:abc) [jump](#here) [![icon](https://example.dev/icon)](https://example.dev) ![image][ref]\n\n[ref]: //example.dev/docs',
+    );
+    expect(out.match(/href="https:\/\/example.dev\/docs"/g)).toHaveLength(2);
+    expect(out).toContain('<strong>Docs</strong>');
+    expect(out).toContain('>https://empty.dev</a>');
+    expect(out).toContain('href="tel:123"');
+    expect(out).toContain('custom (example:abc)');
+    expect(out).toContain('jump (#here)');
+    expect(out).toContain('>icon</a>');
+    expect(out).not.toContain('href="https://example.dev/icon"');
+  });
   it('escapes html and code it cannot highlight', () => {
     const out = html('<script>x()</script>\n\n```nolang\n<b>hi</b>\n```');
     expect(out).not.toContain('<script>');
@@ -75,7 +89,7 @@ describe('relative references in a markdown file', () => {
       expect(resolveMdRef(u, '/repo/docs')).toBeNull();
   });
 
-  it('show images from the file folder and keep remote ones as alt text', () => {
+  it('show images from the file folder and show remote ones as links without fetching them', () => {
     const out = renderToStaticMarkup(
       <Markdown
         text={'![logo](img/logo.svg) ![badge](https://x.dev/b.svg)'}
@@ -86,6 +100,7 @@ describe('relative references in a markdown file', () => {
     );
     expect(out).toContain('data-id="md-image-/repo/docs/img/logo.svg"');
     expect(out).toContain('badge');
-    expect(out).not.toContain('https://x.dev/b.svg');
+    expect(out).toContain('href="https://x.dev/b.svg"');
+    expect(out).not.toContain('src="https://x.dev/b.svg"');
   });
 });
