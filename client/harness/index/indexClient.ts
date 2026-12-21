@@ -221,6 +221,16 @@ export async function listSeenFromTask(): Promise<{
   );
 }
 
+export async function markManySeenViaTask(
+  marks: { sessionId: string; at: number }[],
+): Promise<{ since: number; seen: Record<string, number> }> {
+  return parseReply(
+    SeenStateSchema,
+    await callFresh('markManySeen', marks),
+    'markManySeen',
+  );
+}
+
 /** Record that a session was looked at `at` (ms); returns the new state. */
 export async function markSeenViaTask(
   sessionId: string,

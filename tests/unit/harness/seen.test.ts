@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  markManySeen,
   markSeen,
   readSeen,
   seenPath,
@@ -44,6 +45,26 @@ describe('seen store', () => {
     });
     // `since` is fixed at the first run; a later read keeps it.
     expect(await readSeen(fs, home, 9000)).toEqual({ since: 5000, seen: {} });
+  });
+
+  it('marks multiple completions with one write and preserves newer reads', async () => {
+    await markSeen(fs, home, 'a', 3000, 1000);
+    const write = vi.fn(fs.writeFile);
+    await markManySeen(
+      { ...fs, writeFile: write },
+      home,
+      [
+        { sessionId: 'a', at: 2000 },
+        { sessionId: 'b', at: 2500 },
+        { sessionId: 'c', at: 2600 },
+      ],
+      4000,
+    );
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(await readSeen(fs, home, 5000)).toEqual({
+      since: 1000,
+      seen: { a: 3000, b: 2500, c: 2600 },
+    });
   });
 
   it('marks sessions seen, keeps the latest time, and leaves no temp files', async () => {

@@ -53,7 +53,7 @@ export function useStickToBottom(
   const [away, setAway] = React.useState(false);
   const pinRef = React.useRef<() => void>(() => undefined);
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     const el = boxRef.current?.querySelector<HTMLElement>('[role="list"]');
     if (!el) return;
     let stuck = true;

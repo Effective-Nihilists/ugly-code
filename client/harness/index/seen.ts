@@ -83,12 +83,23 @@ export async function markSeen(
   at: number,
   now: number,
 ): Promise<SeenState> {
-  const s = await readSeen(fs, home, now);
-  if ((s.seen[sessionId] ?? -Infinity) >= at) return s;
-  const next: SeenState = {
-    since: s.since,
-    seen: { ...s.seen, [sessionId]: at },
-  };
-  await writeSeen(fs, home, next);
-  return next;
+  return markManySeen(fs, home, [{ sessionId, at }], now);
+}
+
+/** Merge a list in one write. A later completion must still show as new. */
+export async function markManySeen(
+  fs: SeenFs,
+  home: string,
+  marks: readonly { sessionId: string; at: number }[],
+  now: number,
+): Promise<SeenState> {
+  const state = await readSeen(fs, home, now);
+  let changed = false;
+  for (const { sessionId, at } of marks) {
+    if ((state.seen[sessionId] ?? -Infinity) >= at) continue;
+    state.seen[sessionId] = at;
+    changed = true;
+  }
+  if (changed) await writeSeen(fs, home, state);
+  return state;
 }

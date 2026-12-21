@@ -56,6 +56,15 @@ export function openRemoteProxy(o: {
 
   const pingSchema = OkSchema.extend({
     cursor: ChatCursorSchema.optional(),
+    host: z
+      .object({
+        observed: ChatCursorSchema.optional(),
+        posted: z.number(),
+        failed: z.number(),
+        delivered: z.number().nullable(),
+        renewals: z.number(),
+      })
+      .optional(),
     run: z.string().optional(),
     seq: z.number().optional(),
   });
@@ -64,49 +73,80 @@ export function openRemoteProxy(o: {
   let held: { seq: number; e: ProxyEvent; run: string }[] = [];
   const cbs = new Set<(e: ProxyEvent) => void>();
   let gapped = false;
+  let draining = false;
+  let duplicates = 0;
+  let received: number | undefined;
+  let heartbeat: z.infer<typeof pingSchema> | undefined;
+  const diagnostics = () => ({
+    run,
+    lastSeq,
+    received,
+    duplicates,
+    held: held.length,
+    heartbeat,
+  });
 
-  const gap = (): void => {
+  const gap = (reason: string): void => {
     if (!gapped) {
       gapped = true;
+      console.warn('[chat-sync] relay gap', {
+        sessionId,
+        reason,
+        ...diagnostics(),
+      });
       o.onGap();
     }
   };
 
   const deliver = (seq: number, e: ProxyEvent, from: string): void => {
-    if (lastSeq === null) {
+    if (lastSeq === null || (draining && from === run)) {
       held.push({ seq, e, run: from });
       return;
     }
     // The computer link restarted: its numbers start over, so nothing lines up.
     if (from !== run) {
-      gap();
+      gap('run changed');
       return;
     }
-    if (seq <= lastSeq) return; // already in the snapshot
+    if (seq <= lastSeq) {
+      duplicates++;
+      return;
+    } // already in the snapshot
     if (seq !== lastSeq + 1) {
-      gap();
+      gap('out of order');
       return;
     }
     lastSeq = seq;
     for (const cb of cbs) cb(e);
   };
 
-  const off = relay.onEvent(computerId, sessionId, deliver);
+  const off = relay.onEvent(computerId, sessionId, (seq, e, from) => {
+    received = seq;
+    deliver(seq, e, from);
+  });
 
   const unsupported = (): Promise<never> =>
     Promise.reject(new Error(PHONE_ONLY));
 
   return {
     id: `remote:${computerId}:${sessionId}`,
+    diagnostics,
     async attach(): Promise<ProxySnapshot> {
       const r = await call('attach', RemoteSnapshotSchema);
-      lastSeq = r.seq;
+      // An in-place refresh keeps receiving events while the read is in flight.
+      // The controller replays those past the task cursor, so never rewind the relay.
+      lastSeq = run === r.run ? Math.max(lastSeq ?? 0, r.seq) : r.seq;
       run = r.run;
       gapped = false;
-      const early = held;
-      held = [];
+      // Keep buffering until the caller installs the snapshot. Otherwise
+      // a live event can overtake the early events waiting for this timer.
+      if (!held.length) return r.snap;
+      draining = true;
       // After the caller has installed the snapshot: events newer than it, in order.
       setTimeout(() => {
+        draining = false;
+        const early = held;
+        held = [];
         // Early events of an older run are already inside the snapshot.
         for (const h of early
           .filter((x) => x.run === run)
@@ -139,13 +179,14 @@ export function openRemoteProxy(o: {
     async ping(v) {
       const visible = v?.visible ?? true;
       const reply = await call('ping', pingSchema, { visible });
+      heartbeat = reply;
       if (
         visible &&
         lastSeq !== null &&
         reply.run !== undefined &&
         (reply.run !== run || (reply.seq !== undefined && reply.seq > lastSeq))
       )
-        gap();
+        gap('heartbeat');
       else return reply.cursor;
     },
     setModel: unsupported,

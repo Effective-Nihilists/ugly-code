@@ -579,6 +579,38 @@ describe('CodexSessionProxy turns', () => {
     });
   });
 
+  it('constrains a full-access default and prevents slash commands inheriting the previous policy', async () => {
+    const h = harness();
+    h.app.results.set('thread/start', () => ({
+      thread: { id: THREAD, turns: [] },
+      sandbox: { type: 'dangerFullAccess' },
+      approvalPolicy: 'never',
+    }));
+    await h.proxy.start();
+    h.proxy.setPermission('readOnly');
+    await expect(h.proxy.send('/review')).rejects.toThrow(/restore/);
+    await h.proxy.send('inspect');
+    expect(h.app.callsOf('turn/start')[0]).toMatchObject({
+      approvalPolicy: 'on-request',
+      sandboxPolicy: { type: 'readOnly', networkAccess: false },
+    });
+    runTurn(h, 'turn-1');
+    complete(h, 'turn-1');
+    await flush();
+    h.proxy.setPermission('workspaceWrite');
+    await h.proxy.send('edit');
+    expect(h.app.callsOf('turn/start')[1]).toMatchObject({
+      approvalPolicy: 'on-request',
+      sandboxPolicy: {
+        type: 'workspaceWrite',
+        networkAccess: false,
+        writableRoots: [],
+        excludeTmpdirEnvVar: true,
+        excludeSlashTmp: true,
+      },
+    });
+  });
+
   it('locks permissions before snapshotting and protects queued messages', async () => {
     const h = harness();
     h.app.results.set('thread/start', () => ({

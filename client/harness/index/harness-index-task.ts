@@ -125,7 +125,7 @@ import {
   setFavorite,
   type FavoritesFs,
 } from './favorites';
-import { markSeen, readSeen } from './seen';
+import { markManySeen, markSeen, readSeen } from './seen';
 import {
   applyTitles,
   readTitles,
@@ -616,6 +616,13 @@ defineTask({
       return keepFork(forkDeps, r.data);
     },
     listSeen: async () => readSeen(favFs, deps.home, Date.now()),
+    markManySeen: async (p: unknown) =>
+      markManySeen(
+        favFs,
+        deps.home,
+        MarkSeenPayloadSchema.array().parse(p),
+        Date.now(),
+      ),
     markSeen: async (p: unknown) => {
       const r = MarkSeenPayloadSchema.safeParse(p);
       if (!r.success) {

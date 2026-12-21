@@ -1,5 +1,6 @@
 // Page-side client for the harness-proxy task: ensures the per-session task,
 // waits until it is running, and exposes a ProxyHandle over task.call/listen.
+import type { CodexPermission } from '../../../shared/harness/codexPermissions';
 import type { ClaudePermission } from '../../../shared/harness/claudePermissions';
 import { native, taskEntryUrl } from 'ugly-app/native';
 import { buildId } from '../../../shared/Build';
@@ -74,6 +75,7 @@ export function sessionIdFromNew(): string {
 
 export interface ProxyHandle {
   id: string;
+  diagnostics?(): Record<string, unknown>;
   attach(): Promise<ProxySnapshot>;
   onEvent(cb: (e: ProxyEvent) => void, onSilent?: () => void): () => void;
   /** Send one waiting message into the active Codex turn. */
@@ -85,6 +87,7 @@ export interface ProxyHandle {
   interrupt(): Promise<string[]>;
   setModel(model: string): Promise<void>;
   setClaudePermission?(mode: ClaudePermission): Promise<void>;
+  setCodexPermission?(mode: CodexPermission): Promise<void>;
   setCodexFullAccess?(enabled: boolean): Promise<void>;
   /** Move the session to this model, effort and ultracode, and keep it. */
   setChoice(c: SessionChoice): Promise<ChoiceResult>;
@@ -369,6 +372,9 @@ export async function openProxy(o: {
     async setClaudePermission(mode) {
       await native.task.call(taskId, 'setClaudePermission', mode);
     },
+    async setCodexPermission(mode) {
+      await native.task.call(taskId, 'setCodexPermission', mode);
+    },
     async setCodexFullAccess(enabled) {
       await native.task.call(taskId, 'setCodexFullAccess', { enabled });
     },
@@ -556,6 +562,9 @@ export function applyProxyEvent(
       return {
         ...rest,
         state: e.state,
+        ...(e.codexTurnMode !== undefined
+          ? { codexTurnMode: e.codexTurnMode }
+          : {}),
         ...(e.codexTurnFullAccess !== undefined
           ? { codexTurnFullAccess: e.codexTurnFullAccess }
           : {}),
@@ -586,6 +595,7 @@ export function applyProxyEvent(
       };
       if (e.claudePermission !== undefined)
         next.claudePermission = e.claudePermission;
+      if (e.codexMode !== undefined) next.codexMode = e.codexMode;
       if (e.codexFullAccess !== undefined)
         next.codexFullAccess = e.codexFullAccess;
       if (e.modelPending === null) delete next.modelPending;

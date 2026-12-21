@@ -222,7 +222,14 @@ export const STREAM_EVERY_MS = 500;
 /** A heartbeat with this computer's health goes out this often while connected. */
 export const HEARTBEAT_MS = 60_000;
 
+const deliverySchema = z.object({
+  delivered: z.number().nullable().optional(),
+});
 interface Lease {
+  posted: number;
+  failed: number;
+  delivered: number | null;
+  renewals: number;
   cursor?: ChatCursor;
   viewers: Map<string, number>;
   unlisten: () => void;
@@ -412,16 +419,25 @@ export function createRemoteHost(o: {
       seq,
       event: trimEvent(event),
     };
+    const lease = leases.get(sessionId);
     const prev = chains.get(sessionId) ?? Promise.resolve();
     const next = prev.then(async () => {
       if (jsonBytes(input) > MAX_FRAME_BYTES) {
+        if (lease) lease.failed = seq;
         // Skipped: the phone sees the gap in seq and attaches again.
         log(`remote: an event for ${sessionId} was too large to relay`);
         return;
       }
       try {
-        await o.link.post('remoteEvent', input);
+        const result = deliverySchema.safeParse(
+          await o.link.post('remoteEvent', input),
+        );
+        if (lease) {
+          lease.posted = seq;
+          lease.delivered = result.data?.delivered ?? null;
+        }
       } catch (e) {
+        if (lease) lease.failed = seq;
         log(`remote: event for ${sessionId} not relayed: ${errText(e)}`);
       }
     });
@@ -460,6 +476,10 @@ export function createRemoteHost(o: {
     let l = leases.get(sessionId);
     if (!l) {
       const lease: Lease = {
+        posted: 0,
+        failed: 0,
+        delivered: null,
+        renewals: 0,
         viewers: new Map(),
         unlisten: () => undefined,
         streamText: null,
@@ -821,6 +841,9 @@ export function createRemoteHost(o: {
     switch (f.method) {
       case 'attach': {
         holdLease(sessionId, f.viewerId);
+        // A task event can arrive while its snapshot crosses IPC. A cursor-aware
+        // client can discard duplicates, but cannot recover an event we hide.
+        const beforeRead = seqs.get(sessionId) ?? 0;
         const r = ProxySnapshotSchema.safeParse(
           await o.tasks.call(sessionId, 'attach'),
         );
@@ -842,7 +865,12 @@ export function createRemoteHost(o: {
         }
         const out: RemoteSnapshot = {
           snap: { ...t.snap, pending: oneTimeOnly(t.snap.pending) },
-          seq: seqs.get(sessionId) ?? 0,
+          seq:
+            r.data.cursor &&
+            lease?.cursor?.run === r.data.cursor.run &&
+            lease.cursor.seq > r.data.cursor.seq
+              ? beforeRead
+              : (seqs.get(sessionId) ?? 0),
           run,
           trimmed: t.trimmed,
         };
@@ -889,6 +917,7 @@ export function createRemoteHost(o: {
         // The phone's relay sequence cannot see a loss between the proxy task
         // and this host. Renew that listener too when the task is ahead.
         const lease = leases.get(sessionId);
+        const observed = lease?.cursor;
         if (
           cursor &&
           lease?.cursor &&
@@ -897,6 +926,7 @@ export function createRemoteHost(o: {
           log(
             `[chat-sync] renewing host listener for ${sessionId} at ${lease.cursor.seq}, task at ${cursor.seq}`,
           );
+          lease.renewals++;
           lease.unlisten();
           lease.unlisten = o.tasks.listen(sessionId, (e) => {
             onProxyEvent(sessionId, e);
@@ -908,6 +938,17 @@ export function createRemoteHost(o: {
           run,
           seq: seqs.get(sessionId) ?? 0,
           ...(cursor ? { cursor } : {}),
+          ...(lease
+            ? {
+                host: {
+                  observed,
+                  posted: lease.posted,
+                  failed: lease.failed,
+                  delivered: lease.delivered,
+                  renewals: lease.renewals,
+                },
+              }
+            : {}),
         };
       }
       case 'undoTurn':

@@ -4,6 +4,7 @@
 // its own): last.json for Claude, last-codex.json for Codex. Claude Code keeps none of this across processes, so the proxy re-applies
 // it whenever it starts the session (reload, idle-stop, resume, the phone).
 // Writes are atomic (temp + rename); a missing or corrupt file reads as no pick.
+import { CodexPermissionSchema } from '../../../shared/harness/codexPermissions';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { ClaudePermissionSchema } from '../../../shared/harness/claudePermissions';
@@ -118,7 +119,13 @@ const PermissionChoiceSchema = z.discriminatedUnion('harness', [
   z
     .object({ harness: z.literal('claude'), mode: ClaudePermissionSchema })
     .strict(),
-  z.object({ harness: z.literal('codex'), fullAccess: z.boolean() }).strict(),
+  z
+    .object({
+      harness: z.literal('codex'),
+      fullAccess: z.boolean(),
+      mode: CodexPermissionSchema.optional(),
+    })
+    .strict(),
 ]);
 type PermissionChoice = z.infer<typeof PermissionChoiceSchema>;
 function permissionPath(home: string, harness: HarnessKind): string {

@@ -165,6 +165,10 @@ export function createRelayLink(o: {
     async post(name, input) {
       const res = await o.fetch(`${o.origin.replace(/\/$/, '')}/api/${name}`, {
         method: 'POST',
+        // One stuck request would block every subsequent event for this session.
+        ...(name === 'remoteEvent'
+          ? { signal: AbortSignal.timeout(10_000) }
+          : {}),
         headers: { 'Content-Type': 'application/json', 'Cookie': cookie },
         body: JSON.stringify({ input }),
       });

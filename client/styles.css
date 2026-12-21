@@ -1443,3 +1443,37 @@ html {
   padding-left: var(--safe-area-inset-left);
   padding-right: var(--safe-area-inset-right);
 }
+
+/* The framework mounts the update notice and dialogs in body portals. */
+[data-id='new-version-banner'] {
+  background: color-mix(in srgb, var(--bg-primary) 78%, transparent) !important;
+  color: var(--text-primary) !important;
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  box-shadow: 0 4px 22px #0002 !important;
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
+  backdrop-filter: blur(20px) saturate(145%);
+}
+[data-id='new-version-reload'] {
+  background: color-mix(in srgb, currentColor 10%, transparent) !important;
+  border: none !important;
+  color: inherit !important;
+  box-shadow: none !important;
+}
+[data-id='new-version-reload']:hover {
+  background: color-mix(in srgb, currentColor 18%, transparent) !important;
+}
+@media (any-pointer: coarse) {
+  body {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+.phone-session-picker {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 48px);
+}
+.phone-session-picker > :last-child {
+  padding: 0 12px !important;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}

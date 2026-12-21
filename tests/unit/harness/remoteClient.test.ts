@@ -182,9 +182,13 @@ describe('remote proxy handle', () => {
     });
     await expect(a).resolves.toMatchObject({ sessionId: 's1' });
     expect(got).toEqual([]);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(got).toEqual([{ type: 'streaming', text: 'new' }]);
     h.event(5, { type: 'state', state: 'running' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(got).toEqual([
+      { type: 'streaming', text: 'new' },
+      { type: 'state', state: 'running' },
+    ]);
+    expect(onGap).not.toHaveBeenCalled();
     h.event(5, { type: 'state', state: 'running' });
     h.event(9, { type: 'state', state: 'idle' });
     h.event(6, { type: 'state', state: 'idle' }, 'other-session');

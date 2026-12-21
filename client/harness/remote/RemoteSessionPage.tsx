@@ -345,6 +345,7 @@ function SessionPicker({
     <Modal
       title="Sessions"
       data-id="phone-session-picker"
+      className="phone-session-picker"
       onClose={onClose}
       width={420}
     >
@@ -352,8 +353,6 @@ function SessionPicker({
         style={{
           ...themeVars(mode),
           color: v('text'),
-          maxHeight: '65dvh',
-          overflowY: 'auto',
         }}
       >
         {error && (

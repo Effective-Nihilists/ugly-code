@@ -122,6 +122,22 @@ describe('remote relay', () => {
     ]);
   });
 
+  it('reports the socket fanout for a relayed session event', async () => {
+    const { h } = setup();
+    await h.remoteRegisterComputer('alice', {
+      computerId: CALL.computerId,
+      name: 'Mac',
+    });
+    await expect(
+      h.remoteEvent('alice', {
+        computerId: CALL.computerId,
+        sessionId: 's1',
+        seq: 1,
+        event: { type: 'state', state: 'idle' },
+      }),
+    ).resolves.toEqual({ ok: true, delivered: 1 });
+  });
+
   it('another user is refused for every endpoint and nothing is delivered or pushed', async () => {
     const { h, delivered, pushes } = setup();
     await h.remoteRegisterComputer('alice', {

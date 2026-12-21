@@ -2,6 +2,7 @@
 // session proxy so the CLI outlives the page: SessionProxy for Claude, CodexSessionProxy
 // (one `codex app-server`) for Codex. Params arrive at start via task.ensure({ params });
 // every onCall payload is zod-validated.
+import { CodexPermissionSchema } from '../../../shared/harness/codexPermissions';
 import { randomUUID } from 'node:crypto';
 import {
   defineTask,
@@ -352,8 +353,10 @@ const started = ready.then(async () => {
   try {
     if (pick?.harness === 'claude' && proxy instanceof SessionProxy)
       await proxy.changePermission(pick.mode);
-    if (pick?.harness === 'codex' && pick.fullAccess && codex)
-      codex.proxy.setFullAccess(true);
+    if (pick?.harness === 'codex' && codex)
+      codex.proxy.setPermission(
+        pick.mode ?? (pick.fullAccess ? 'full' : 'configured'),
+      );
   } catch (e) {
     // A CLI may have disabled a previously supported mode. Leave its actual
     // permissions in place, and keep the session available to change them.
@@ -488,6 +491,18 @@ defineTask({
       await started;
       await proxy.changePermission(mode);
       await savePermission(choiceFs, homedir(), { harness: 'claude', mode });
+      return { ok: true };
+    },
+    setCodexPermission: async (p: unknown) => {
+      const mode = parse(CodexPermissionSchema, p, 'setCodexPermission');
+      if (!codex) throw new Error('Only available for Codex');
+      await started;
+      codex.proxy.setPermission(mode);
+      await savePermission(choiceFs, homedir(), {
+        harness: 'codex',
+        mode,
+        fullAccess: mode === 'full',
+      });
       return { ok: true };
     },
     setCodexFullAccess: async (p: unknown) => {

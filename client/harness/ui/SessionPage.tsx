@@ -47,7 +47,11 @@ import { openUndoConfirm, prefillRestored } from './undoFlow';
 import { useFavorites } from './useFavorites';
 import { useMediaTools } from './useMediaTools';
 import { SessionPanel } from './SessionPanel';
-import { openNewSessionInNewTab, openSessionInNewTab } from './sessionUrl';
+import {
+  sessionUrl,
+  openNewSessionInNewTab,
+  openSessionInNewTab,
+} from './sessionUrl';
 import { withSessionWork } from './sessionWorkModel';
 import { useSessionWork } from './useSessionWork';
 import { readSessionWork } from '../index/indexClient';
@@ -170,16 +174,20 @@ function Shell({
   );
 }
 
+type Selection = z.infer<typeof ParamsSchema>;
+
 /**
  * Theme, safe area and, on desktop widths, the session list on the left. It sits
  * outside the per-session state, so switching sessions keeps the list (and its
  * search and scroll) in place.
  */
 function Frame({
+  select,
   sessionId,
   at,
   children,
 }: {
+  select: (next: Selection) => void;
   sessionId: string | null;
   /** The open session's folder and agent: where New session starts. */
   at?: { cwd: string; harness: HarnessKind };
@@ -267,6 +275,9 @@ function Frame({
             currentId={sessionId ?? ''}
             favorites={favorites.ids}
             onToggleFavorite={favorites.toggle}
+            onManage={() => {
+              router.push('', {});
+            }}
             onCollapse={togglePanel}
             onNew={startNew}
             onOpen={(r, newTab) => {
@@ -275,7 +286,7 @@ function Frame({
                 return;
               }
               if (r.sessionId === sessionId) return;
-              router.replace('s/:sessionId', {
+              select({
                 sessionId: r.sessionId,
                 cwd: r.cwd,
                 tab: tabRef.current,
@@ -380,9 +391,6 @@ function Loaded({
   );
   React.useLayoutEffect(() => {
     setCodeOpen(tab !== 'chat');
-    return () => {
-      setCodeOpen(false);
-    };
   }, [tab, setCodeOpen]);
   tabRef.current = tab;
   const [codeOpened, setCodeOpened] = React.useState(false);
@@ -1221,17 +1229,29 @@ function Resolving({
 
 /**
  * Params come from the page's own props, not the router's current route: a
- * switch from the side panel mounts a new page, and the old one, fading out,
+ * route change can mount a new page, and the old one, fading out,
  * must keep showing (and owning) its own session.
  */
 export default function SessionPage(
   props: Record<string, unknown>,
 ): React.ReactElement {
   useMediaTools();
-  const parsed = ParamsSchema.safeParse(props);
+  // Sidebar selections replace the current history entry in place. Keep
+  // the panel mounted while the keyed session releases its own listener.
+  const [selection, setSelection] = React.useState<Selection | null>(null);
+  const select = (next: Selection): void => {
+    const path = sessionUrl(next.sessionId, next.cwd, harnessFromQuery(next.h));
+    window.history.replaceState(
+      window.history.state,
+      '',
+      path + '&tab=' + (next.tab ?? 'chat'),
+    );
+    setSelection(next);
+  };
+  const parsed = ParamsSchema.safeParse(selection ?? props);
   if (!parsed.success) {
     return (
-      <Frame sessionId={null}>
+      <Frame select={select} sessionId={null}>
         <Notice
           id="session-bad-params"
           text="This session link is missing its project folder, so it cannot be opened. Go back and open it from the list."
@@ -1244,8 +1264,13 @@ export default function SessionPage(
   const { sessionId, cwd, new: isNew, tab, agent, h } = parsed.data;
   return (
     <LocalFilesContext.Provider value>
-      <Frame sessionId={sessionId} at={{ cwd, harness: harnessFromQuery(h) }}>
+      <Frame
+        select={select}
+        sessionId={sessionId}
+        at={{ cwd, harness: harnessFromQuery(h) }}
+      >
         <Resolving
+          key={sessionId}
           sessionId={sessionId}
           cwd={cwd}
           harness={harnessFromQuery(h)}

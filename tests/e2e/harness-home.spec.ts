@@ -1,5 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { expectClean } from 'ugly-app/playwright';
+import { scriptedSocket } from './helpers/scriptedSocket';
+
+test.beforeEach(async ({ page }) => {
+  await scriptedSocket(page);
+});
 
 // Home page against a scripted UglyNative (the same window.UglyNative seam the
 // native-gate spec drives): the harness-index task answers `list`/`deleteSession`,

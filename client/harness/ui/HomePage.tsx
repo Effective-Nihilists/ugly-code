@@ -33,8 +33,8 @@ import { FAVORITE_ROW_CSS, FavoriteStar } from './FavoriteStar';
 import { GlassTabs } from './GlassTabs';
 import { NewSessionPopup } from './NewSessionPopup';
 import { NewDot } from './SessionMarkIcon';
-import { newSessionIds } from './sessionMarks';
-import { useSeen } from './useSeen';
+import { lastFinishedAt, newSessionIds } from './sessionMarks';
+import { markSessionsSeen, useSeen } from './useSeen';
 import { useSessionList } from './useSessionList';
 import { useHeldOrder, useHold } from './heldOrder';
 import { openRename } from './RenamePopup';
@@ -280,6 +280,26 @@ export default function HarnessHome(): React.ReactElement {
     () => newSessionIds(model.rows, live, seen),
     [model.rows, live, seen],
   );
+  const [marking, setMarking] = React.useState(false);
+  const [markError, setMarkError] = React.useState(false);
+  const markAllRead = (): void => {
+    const byId = new Map(live.map((l) => [l.sessionId, l]));
+    const marks = model.rows
+      .filter((row) => unseen.has(row.sessionId))
+      .map((row) => ({
+        sessionId: row.sessionId,
+        at: lastFinishedAt(row, byId.get(row.sessionId)),
+      }));
+    setMarking(true);
+    setMarkError(false);
+    void markSessionsSeen(marks)
+      .catch(() => {
+        setMarkError(true);
+      })
+      .finally(() => {
+        setMarking(false);
+      });
+  };
   const inbox = React.useMemo(
     () => inboxEntries(model.inbox, forkDoneRows(model.rows, live, seen)),
     [model.inbox, model.rows, live, seen],
@@ -661,6 +681,15 @@ export default function HarnessHome(): React.ReactElement {
               >
                 Sessions
               </h1>
+              <Button
+                data-id="home-mark-all-read"
+                variant="ghost"
+                disabled={marking || unseen.size === 0}
+                onClick={markAllRead}
+                style={{ color: v('accent'), borderRadius: 22, height: 44 }}
+              >
+                Mark all read
+              </Button>
               <div
                 style={{
                   flex: '0 1 340px',
@@ -712,6 +741,11 @@ export default function HarnessHome(): React.ReactElement {
               </Button>
             </div>
 
+            {markError && (
+              <div role="alert" style={{ color: v('del') }}>
+                Could not mark sessions as read. Try again.
+              </div>
+            )}
             {error !== null && (
               <div
                 data-id="home-error"

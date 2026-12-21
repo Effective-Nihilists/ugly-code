@@ -199,7 +199,16 @@ export function createSessionController(
     let lastAt = Date.now();
     let lastType: ProxyEvent['type'] | undefined;
     let generation = 0;
+    let received: ChatCursor | undefined;
+    let visibilityChanges = 0;
     const diagnostic = () => ({
+      visibility:
+        typeof document === 'undefined' ? undefined : document.visibilityState,
+      focused:
+        typeof document === 'undefined' ? undefined : document.hasFocus(),
+      visibilityChanges,
+      received,
+      relay: handle.diagnostics?.(),
       task: handle.id,
       generation,
       looking: looking.now(),
@@ -211,6 +220,7 @@ export function createSessionController(
     let duringRead: ProxyEvent[] | null = null;
     const receive = (e: ProxyEvent): void => {
       if (dead()) return;
+      if (e.cursor) received = e.cursor;
       if (e.type === 'subItems' && !e.items.some((i) => i.kind === 'subagent'))
         return;
       if (!st.current) {
@@ -325,6 +335,7 @@ export function createSessionController(
     };
     let visible = looking.now();
     stopLooking = looking.subscribe(() => {
+      visibilityChanges++;
       const next = looking.now();
       if (!visible && next && !remote) refreshLive?.('focus');
       visible = next;

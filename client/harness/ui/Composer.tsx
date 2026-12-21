@@ -3,6 +3,10 @@
 // (Enter or Tab picks the highlighted one while the menu is open), prefill from
 // the undo flow. The box grows with its text up to MAX_INPUT_PX, then scrolls.
 // On a phone, return adds a line and the send button sends.
+import {
+  CodexPermissionSchema,
+  type CodexPermission,
+} from '../../../shared/harness/codexPermissions';
 import React from 'react';
 import { Button, Pressable } from 'ugly-app/client';
 import type { HarnessKind, ProxySnapshot } from '../../../shared/harness/types';
@@ -71,7 +75,6 @@ function nextPrompt(snap: ProxySnapshot): string {
 }
 
 function codexPermissions(snap: ProxySnapshot): string {
-  if (snap.codexFullAccess) return 'Full access';
   const policy = snap.codexPermissions;
   if (!policy) return 'Codex default';
   const sandbox: Record<string, string> = {
@@ -139,10 +142,16 @@ function ClaudePermissions({
             <MenuItem
               key={next}
               data-id={`claude-mode-${next}`}
-              label={
-                next === 'bypassPermissions'
-                  ? 'Allow dangerously'
-                  : permissionLabels[next]
+              label={permissionLabels[next]}
+              hint={
+                {
+                  default: 'Ask before restricted actions',
+                  acceptEdits: 'Approve file edits automatically',
+                  plan: 'Explore and plan without editing',
+                  auto: 'Let Claude assess actions automatically',
+                  dontAsk: 'Block actions that need approval',
+                  bypassPermissions: 'Skip permission prompts for tools',
+                }[next]
               }
               aria-pressed={mode === next}
               trailing={mode === next ? '✓' : null}
@@ -158,7 +167,7 @@ function ClaudePermissions({
                 }
                 const pop = router.openPopup(
                   <ConfirmPopup
-                    title="Allow dangerously?"
+                    title="Give Claude full access?"
                     body="Claude can run commands and change files without approval. Explicit permission rules, safety checks and questions can still prompt you. This affects everyone using this session and becomes the default for future Claude sessions on this computer until you switch back."
                     confirmLabel="Allow and remember"
                     idPrefix="claude-access"
@@ -177,7 +186,7 @@ function ClaudePermissions({
           ))}
         </>
       ),
-      { 'data-id': 'claude-permissions-menu', 'align': 'start', 'width': 230 },
+      { 'data-id': 'claude-permissions-menu', 'align': 'start', 'width': 300 },
     );
   };
   return (
@@ -194,6 +203,136 @@ function ClaudePermissions({
           whiteSpace: 'nowrap',
         }}
       >
+        {label}
+      </Pressable>
+    </span>
+  );
+}
+
+function CodexPermissions({
+  snap,
+  handle,
+  running,
+  onError,
+}: {
+  snap: ProxySnapshot;
+  handle: ProxyHandle;
+  running: boolean;
+  onError: (message: string | null) => void;
+}): React.ReactElement {
+  const router = useRouter();
+  const anchor = React.useRef<HTMLSpanElement>(null);
+  const configured = codexPermissions(snap);
+  const current =
+    snap.codexMode ?? (snap.codexFullAccess ? 'full' : 'configured');
+  const turn =
+    snap.codexTurnMode ?? (snap.codexTurnFullAccess ? 'full' : 'configured');
+  const labels = {
+    configured: 'Configured',
+    readOnly: 'Read only',
+    workspaceWrite: 'Workspace write',
+    full: 'Full access',
+  };
+  const hints = {
+    configured,
+    readOnly: 'Ask before writing files or using the network',
+    workspaceWrite: 'Edit this workspace. Ask for broader access',
+    full: 'No sandbox or approval prompts',
+  };
+  const unrestricted = (mode: CodexPermission): boolean =>
+    mode === 'full' ||
+    (mode === 'configured' &&
+      snap.codexPermissions?.sandbox === 'dangerFullAccess');
+  const choose = (mode: CodexPermission): void => {
+    if (mode === current) return;
+    const apply = (): void => {
+      const request =
+        snap.codexMode && handle.setCodexPermission
+          ? handle.setCodexPermission(mode)
+          : handle.setCodexFullAccess?.(mode === 'full');
+      void request?.catch((e: unknown) => {
+        onError(e instanceof Error ? e.message : String(e));
+      });
+    };
+    if (!unrestricted(mode)) {
+      apply();
+      return;
+    }
+    const pop = router.openPopup(
+      <ConfirmPopup
+        title="Give Codex full access?"
+        body="Starting with the next regular turn, Codex can modify files outside this project and access the network. This applies to everyone using this session and becomes the default for future Codex sessions on this computer until you switch back."
+        confirmLabel="Allow and remember"
+        idPrefix="codex-access"
+        onCancel={() => {
+          pop.hide();
+        }}
+        onConfirm={() => {
+          pop.hide();
+          apply();
+        }}
+      />,
+      { mode: 'transient' },
+    );
+  };
+  const label = current === 'configured' ? configured : labels[current];
+  return (
+    <span ref={anchor} style={{ display: 'flex', minWidth: 0 }}>
+      <Pressable
+        data-id="composer-permissions"
+        aria-label={`Codex permissions, ${label}`}
+        aria-pressed={snap.codexFullAccess}
+        style={{
+          padding: '5px 10px',
+          borderRadius: 16,
+          background: v('raised'),
+          color: unrestricted(current) ? v('del') : v('muted'),
+          minWidth: 0,
+          textAlign: 'center',
+        }}
+        onPress={() => {
+          onError(null);
+          openAnchoredMenu(
+            router,
+            anchor.current,
+            (close) => (
+              <>
+                {CodexPermissionSchema.options
+                  .filter(
+                    (mode) =>
+                      (snap.codexMode !== undefined &&
+                        handle.setCodexPermission !== undefined) ||
+                      mode === 'configured' ||
+                      mode === 'full',
+                  )
+                  .map((mode) => (
+                    <MenuItem
+                      key={mode}
+                      data-id={`codex-mode-${mode}`}
+                      label={labels[mode]}
+                      hint={hints[mode]}
+                      aria-pressed={mode === current}
+                      trailing={mode === current ? '✓' : null}
+                      {...(unrestricted(mode)
+                        ? { tone: 'danger' as const }
+                        : {})}
+                      onPress={() => {
+                        close();
+                        choose(mode);
+                      }}
+                    />
+                  ))}
+              </>
+            ),
+            {
+              'data-id': 'codex-permissions-menu',
+              'align': 'start',
+              'width': 300,
+            },
+          );
+        }}
+      >
+        {running && turn !== current ? 'Next: ' : ''}
         {label}
       </Pressable>
     </span>
@@ -654,69 +793,12 @@ export function Composer({
             snap.harness === 'codex' &&
             snap.codexFullAccess !== undefined &&
             handle.setCodexFullAccess && (
-              <Pressable
-                data-id="composer-permissions"
-                aria-label={`${codexPermissions(snap)}. ${snap.codexFullAccess ? 'Restore configured permissions' : 'Allow dangerously'}`}
-                aria-pressed={snap.codexFullAccess}
-                style={{
-                  padding: '5px 10px',
-                  borderRadius: 16,
-                  background: v('raised'),
-                  color: snap.codexFullAccess ? v('del') : v('muted'),
-                  minWidth: 0,
-                  textAlign: 'center',
-                }}
-                onPress={() => {
-                  setError(null);
-                  if (!snap.codexFullAccess && snap.queued.length > 0) {
-                    setError(
-                      'Wait for queued messages to start before granting full access.',
-                    );
-                    return;
-                  }
-                  const apply = (enabled: boolean): void => {
-                    void handle
-                      .setCodexFullAccess?.(enabled)
-                      .catch((e: unknown) => {
-                        const message =
-                          e instanceof Error ? e.message : String(e);
-                        setError(
-                          message.replace(
-                            /^Error invoking remote method '[^']+': Error: /,
-                            '',
-                          ),
-                        );
-                      });
-                  };
-                  if (snap.codexFullAccess) {
-                    apply(false);
-                    return;
-                  }
-                  const pop = router.openPopup(
-                    <ConfirmPopup
-                      title="Allow dangerously?"
-                      body="Starting with the next regular turn, Codex can run commands without approval, modify files outside this project and access the network. This applies to everyone using this session and becomes the default for future Codex sessions on this computer until you switch back."
-                      confirmLabel="Allow and remember"
-                      idPrefix="codex-access"
-                      onCancel={() => {
-                        pop.hide();
-                      }}
-                      onConfirm={() => {
-                        pop.hide();
-                        apply(true);
-                      }}
-                    />,
-                    { mode: 'transient' },
-                  );
-                }}
-              >
-                {running &&
-                snap.codexTurnFullAccess !== undefined &&
-                snap.codexTurnFullAccess !== snap.codexFullAccess
-                  ? 'Next: '
-                  : ''}
-                {codexPermissions(snap)}
-              </Pressable>
+              <CodexPermissions
+                snap={snap}
+                handle={handle}
+                running={running}
+                onError={setError}
+              />
             )}
           <span style={{ flexGrow: 1 }} />
           {running && (

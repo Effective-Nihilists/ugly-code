@@ -75,6 +75,8 @@ const SNAPSHOT = {
   streamingText: '',
   usage: { contextPct: 12 },
   slashCommands: [],
+  codexMode: 'configured',
+  codexTurnMode: 'configured',
   codexFullAccess: false,
   codexPermissions: { sandbox: 'workspaceWrite', approval: 'on-request' },
   codexTurnFullAccess: false,
@@ -273,12 +275,13 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
               });
               return Promise.resolve({ ok: true });
             }
-            if (m === 'setCodexFullAccess') {
+            if (m === 'setCodexPermission') {
               emit({
                 type: 'meta',
                 model: '',
                 slashCommands: [],
-                codexFullAccess: payload.payload?.['enabled'],
+                codexMode: payload.payload,
+                codexFullAccess: String(payload.payload) === 'full',
               });
               return Promise.resolve({ ok: true });
             }
@@ -638,14 +641,20 @@ test('Codex full access requires confirmation and can be switched off', async ({
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
   const chip = page.locator('[data-id="composer-permissions"]');
   await expect(chip).toHaveText('Workspace write · Ask on request');
-  await chip.click();
+  const choose = async (mode: string): Promise<void> => {
+    await chip.click();
+    await page.locator(`[data-id="codex-mode-${mode}"]`).click();
+  };
+  await choose('readOnly');
+  await expect(chip).toHaveText('Next: Read only');
+  await choose('full');
   await page.locator('[data-id="codex-access-cancel"]').click();
   await expect(chip).toHaveAttribute('aria-pressed', 'false');
-  await chip.click();
+  await choose('full');
   await page.locator('[data-id="codex-access-yes"]').click();
   await expect(chip).toHaveText('Next: Full access');
-  await chip.click();
-  await expect(chip).toHaveAttribute('aria-pressed', 'false');
+  await choose('configured');
+  await expect(chip).toHaveText('Workspace write · Ask on request');
 });
 
 test('a silent chat catches up from the sidebar poll without losing the draft', async ({
@@ -809,6 +818,14 @@ test('a phone opens desktop links with top tabs and a title below the composer u
             sessions: [
               { ...CODEX_ROW, repo: 'payments', pending: 0 },
               { ...CLAUDE_ROW, repo: 'overhaul', pending: 0 },
+              ...Array.from({ length: 30 }, (_, i) => ({
+                ...CLAUDE_ROW,
+                sessionId: 'extra-' + i,
+                title: 'Extra ' + i,
+                repo: 'overhaul',
+                pending: 0,
+                lastActive: 1000 - i,
+              })),
             ],
           }
         : input.method === 'attach'
@@ -838,7 +855,15 @@ test('a phone opens desktop links with top tabs and a title below the composer u
                           ]
                         : []),
                     ]
-                  : SNAPSHOT.items,
+                  : [
+                      ...Array.from({ length: 40 }, (_, i) => ({
+                        kind: 'user',
+                        id: 'history-' + i,
+                        turn: 1,
+                        text: 'Earlier message ' + i,
+                      })),
+                      ...SNAPSHOT.items,
+                    ],
               },
               seq: 0,
               run: 'run-1',
@@ -877,6 +902,20 @@ test('a phone opens desktop links with top tabs and a title below the composer u
   await expect(footer).toHaveText(CODEX_ROW.title);
   expect((await bar.boundingBox())!.y).toBe(headerY);
   expect((await footer.boundingBox())!.y).toBe(footerY);
+  const firstPaint = page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const measure = (): void => {
+          const list = document.querySelector('[data-id="chat-list"]');
+          if (!list) {
+            requestAnimationFrame(measure);
+            return;
+          }
+          resolve(list.scrollHeight - list.scrollTop - list.clientHeight);
+        };
+        requestAnimationFrame(measure);
+      }),
+  );
   releaseAttach();
   const composer = page.locator('[data-id="composer"]');
   await expect(composer).toBeVisible();
@@ -884,6 +923,7 @@ test('a phone opens desktop links with top tabs and a title below the composer u
   await expect(page.locator('[data-id="composer-stop"]')).toBeVisible();
   expect((await bar.boundingBox())!.y).toBe(headerY);
   expect((await footer.boundingBox())!.y).toBe(footerY);
+  expect(await firstPaint).toBeLessThanOrEqual(2);
   const activeBox = (await composer.boundingBox())!;
   expect(Math.abs(activeBox.y + 16 - box.y)).toBeLessThan(3);
   await input.fill('Keep this draft');
@@ -1009,6 +1049,19 @@ test('a phone opens desktop links with top tabs and a title below the composer u
   await expect(
     picker.locator(`[data-id="phone-switch-${SID}"]`),
   ).toHaveAttribute('aria-current', 'page');
+  const last = picker.locator('[data-id="phone-switch-extra-29"]');
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toBeInViewport();
+  await expect
+    .poll(() =>
+      last.evaluate((el) =>
+        Math.abs(
+          el.getBoundingClientRect().bottom -
+            el.closest('.phone-session-picker')!.getBoundingClientRect().bottom,
+        ),
+      ),
+    )
+    .toBeLessThan(5);
   await picker.locator('[data-id="phone-switch-claude-2"]').click();
   await expect(page).toHaveURL(/linked-mac\/claude-2/);
   await expect(

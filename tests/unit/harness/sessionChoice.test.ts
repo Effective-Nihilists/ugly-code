@@ -147,6 +147,15 @@ describe('choice store', () => {
     expect(await loadPermission(fs, HOME, 'codex')).toMatchObject({
       fullAccess: false,
     });
+    await savePermission(fs, HOME, {
+      harness: 'codex',
+      fullAccess: false,
+      mode: 'readOnly',
+    });
+    expect(await loadPermission(fs, HOME, 'codex')).toMatchObject({
+      mode: 'readOnly',
+      fullAccess: false,
+    });
     for (const path of fs.files.keys())
       fs.files.set(path, '{"harness":"codex","fullAccess":"yes"}');
     expect(await loadPermission(fs, HOME, 'codex')).toBeNull();

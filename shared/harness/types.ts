@@ -1,5 +1,6 @@
 // Shared types for the harness UI: what a per-session proxy task publishes
 // and what the page client renders. Imports nothing from any SDK.
+import type { CodexPermission } from './codexPermissions';
 import type { SessionFork } from './forks';
 import type { SessionChoice } from './sessionChoice';
 
@@ -189,7 +190,9 @@ export interface ProxySnapshot {
   choice?: SessionChoice;
   /** Configured sandbox and approval policy before a full-access override. */
   codexPermissions?: { sandbox: string; approval: string };
+  codexTurnMode?: CodexPermission;
   codexTurnFullAccess?: boolean;
+  codexMode?: CodexPermission;
   codexFullAccess?: boolean;
   claudePermission?: string;
   /** Why the picked model is not the one running (see modelPendingNote); unset when it is. */
@@ -207,6 +210,7 @@ export type ProxyEvent = { cursor?: ChatCursor } & (
   | {
       type: 'state';
       state: ProxyState;
+      codexTurnMode?: CodexPermission;
       codexTurnFullAccess?: boolean;
       error?: string;
     }
@@ -219,6 +223,7 @@ export type ProxyEvent = { cursor?: ChatCursor } & (
       slashCommands: string[];
       model: string;
       choice?: SessionChoice;
+      codexMode?: CodexPermission;
       codexFullAccess?: boolean;
       claudePermission?: string;
       /** Set: the pick is not applied, and why. null: it is. Unset: unchanged. */

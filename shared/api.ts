@@ -421,7 +421,10 @@ export const requests = defineRequests({
   }),
   remoteEvent: authReq({
     input: RemoteEventInputSchema,
-    output: z.object({ ok: z.boolean() }),
+    output: z.object({
+      ok: z.boolean(),
+      delivered: z.number().nullable().optional(),
+    }),
     rateLimit: { max: 900, window: 60 },
   }),
   remoteWhoAmI: authReq({

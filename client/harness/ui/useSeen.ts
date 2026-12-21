@@ -2,7 +2,11 @@
 // harness-index task). One page-wide store, so the side panel, Home and the open
 // session agree; marks are applied optimistically.
 import React from 'react';
-import { listSeenFromTask, markSeenViaTask } from '../index/indexClient';
+import {
+  listSeenFromTask,
+  markManySeenViaTask,
+  markSeenViaTask,
+} from '../index/indexClient';
 import type { SeenState } from './sessionMarks';
 
 let state: SeenState | null = null;
@@ -32,6 +36,12 @@ export function reloadSeen(): void {
       console.warn('harness: loading seen sessions failed', e);
     },
   );
+}
+
+export async function markSessionsSeen(
+  marks: { sessionId: string; at: number }[],
+): Promise<void> {
+  set(merge(await markManySeenViaTask(marks)));
 }
 
 export function markSessionSeen(

@@ -309,6 +309,34 @@ describe('remote host (computer link)', () => {
     ]);
   });
 
+  it('keeps events that cross the snapshot reply visible to the phone', async () => {
+    const h = setup();
+    vi.mocked(h.tasks.call).mockImplementationOnce(async () => {
+      h.listeners.get('s1')!({
+        type: 'state',
+        state: 'idle',
+        cursor: { run: 'task-a', seq: 8 },
+      });
+      return snap({ cursor: { run: 'task-a', seq: 7 } });
+    });
+    await h.call({ method: 'attach', sessionId: 's1' });
+    expect(h.replies()[0]).toMatchObject({
+      result: { seq: 0, snap: { cursor: { seq: 7 } } },
+    });
+    expect(h.events()[0]).toMatchObject({
+      seq: 1,
+      event: { cursor: { seq: 8 } },
+    });
+    await h.call({
+      method: 'ping',
+      sessionId: 's1',
+      payload: { visible: true },
+    });
+    expect(h.replies()[1]).toMatchObject({
+      result: { seq: 1, host: { observed: { seq: 8 }, posted: 1, failed: 0 } },
+    });
+  });
+
   it('renews a silent task listener and reports the task position even if the relay lost nothing', async () => {
     const cursor = { run: 'task-a', seq: 5 };
     const h = setup({
@@ -324,7 +352,7 @@ describe('remote host (computer link)', () => {
     expect(h.tasks.listen).toHaveBeenCalledTimes(2);
     expect(h.replies()[1]).toMatchObject({
       ok: true,
-      result: { cursor, seq: 0 },
+      result: { cursor, seq: 0, host: { observed: { seq: 1 }, renewals: 1 } },
     });
   });
 

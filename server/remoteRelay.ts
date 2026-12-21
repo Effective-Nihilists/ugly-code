@@ -227,11 +227,15 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
     async remoteEvent(
       userId: string,
       input: RemoteEventInput,
-    ): Promise<{ ok: boolean }> {
+    ): Promise<{ ok: boolean; delivered: number | null }> {
       sizeCheck(input, MAX_FRAME_BYTES, 'event');
       await owned(userId, input.computerId);
-      await d.deliver(userId, { r: RELAY_TAG, kind: 'event', ...input });
-      return { ok: true };
+      const delivered = await d.deliver(userId, {
+        r: RELAY_TAG,
+        kind: 'event',
+        ...input,
+      });
+      return { ok: true, delivered };
     },
 
     async remoteNotify(

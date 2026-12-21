@@ -1,6 +1,7 @@
 // Runtime (zod) mirrors of shared/harness/types.ts. The page client and the proxy
 // task both validate payloads with these. The type-level checks at the bottom fail
 // the typecheck if a schema and its interface drift apart.
+import { CodexPermissionSchema } from './codexPermissions';
 import { z } from 'zod';
 import { UsageLimitsSchema } from './usageLimits';
 import { isAbsoluteCliPath } from './cliPath';
@@ -209,7 +210,9 @@ export const ProxySnapshotSchema = z.object({
   codexPermissions: z
     .object({ sandbox: z.string(), approval: z.string() })
     .optional(),
+  codexTurnMode: CodexPermissionSchema.optional(),
   codexTurnFullAccess: z.boolean().optional(),
+  codexMode: CodexPermissionSchema.optional(),
   codexFullAccess: z.boolean().optional(),
   claudePermission: z.string().optional(),
   modelPending: z.string().optional(),
@@ -227,6 +230,7 @@ export const ProxyEventSchema = z
     }),
     z.object({
       type: z.literal('state'),
+      codexTurnMode: CodexPermissionSchema.optional(),
       codexTurnFullAccess: z.boolean().optional(),
       state: ProxyStateSchema,
       error: z.string().optional(),
@@ -244,6 +248,7 @@ export const ProxyEventSchema = z
       slashCommands: z.array(z.string()),
       model: z.string(),
       choice: SessionChoiceSchema.optional(),
+      codexMode: CodexPermissionSchema.optional(),
       codexFullAccess: z.boolean().optional(),
       claudePermission: z.string().optional(),
       modelPending: z.string().nullable().optional(),

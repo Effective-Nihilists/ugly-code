@@ -287,6 +287,16 @@ async function installScriptedNative(page: Page): Promise<void> {
               );
             }
             if (payload.method === 'listSeen') return Promise.resolve(seen());
+            if (payload.method === 'markManySeen') {
+              const s = seen();
+              for (const p of payload.payload as {
+                sessionId: string;
+                at: number;
+              }[])
+                s.seen[p.sessionId] = Math.max(s.seen[p.sessionId] ?? 0, p.at);
+              localStorage.setItem('seen', JSON.stringify(s));
+              return Promise.resolve(s);
+            }
             if (payload.method === 'markSeen') {
               const p = payload.payload as { sessionId: string; at: number };
               const s = seen();
@@ -322,8 +332,7 @@ async function installScriptedNative(page: Page): Promise<void> {
 
 const open = (page: Page, sid: string, cwd: string) =>
   page.goto(`/s/${sid}?cwd=${encodeURIComponent(cwd)}`);
-// A switch mounts the new page and fades the old one out (~300 ms): wait for one.
-// Wait for the new page to mount (its panel marks the row current), then for the old one to go.
+// Sidebar navigation keeps the frame mounted and updates the selected row.
 const switchedTo = async (page: Page, sid: string) => {
   await expect(
     page.locator(`[data-id="panel-row-${sid}"][aria-current="page"]`),
@@ -454,8 +463,10 @@ test('switching sessions from the panel keeps the tab, and the keyboard moves th
   await expect(page.locator('[data-id="code-tab"]')).toBeVisible();
   await expect(page.locator('[data-id="session-panel"]')).toHaveCount(0);
   await page.locator('[data-id="panel-toggle"]').click();
+  const frame = await page.locator('[data-id="session-frame"]').elementHandle();
   await page.locator('[data-id="panel-row-work-3"]').click();
   await switchedTo(page, 'work-3');
+  expect(await frame?.evaluate((el) => el.isConnected)).toBe(true);
   await expect(page).toHaveURL(/\/s\/work-3\?.*cwd=%2Fw%2Fall-mine-sky/);
   await expect(page.locator('[data-id="tab-code"]')).toHaveAttribute(
     'aria-selected',
@@ -527,6 +538,27 @@ test('Cmd or Ctrl click on a panel row opens the session in a new tab', async ({
     'aria-current',
     'page',
   );
+});
+
+test('Sessions opens management and marks completed sessions read across reloads', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await installScriptedNative(page);
+  await open(page, 'cur-1', '/w/overhaul');
+  await page.locator('[data-id="panel-manage"]').click();
+  await expect(page.locator('[data-id="filter-favorites"]')).toBeVisible();
+  const mark = page.locator('[data-id="home-mark-all-read"]');
+  await expect(
+    page.locator('[data-id="session-row-done-4"] [data-id="new-done-4"]'),
+  ).toBeVisible();
+  await mark.click();
+  await expect(mark).toBeDisabled();
+  await expect(page.locator('[data-id="new-done-4"]')).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('[data-id="session-row-done-4"]')).toBeVisible();
+  await expect(page.locator('[data-id="new-done-4"]')).toHaveCount(0);
+  await expect(page.locator('[data-id="inbox"]')).toBeVisible();
 });
 
 test('a finished session you have not opened shows New until you open it', async ({

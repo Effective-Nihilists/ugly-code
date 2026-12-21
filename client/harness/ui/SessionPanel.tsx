@@ -17,8 +17,7 @@ import { readPanelLayout, savePanelLayout } from './panelLayout';
 
 export const PANEL_WIDTH = 260;
 
-// Each session switch mounts a new page (and panel); the search text and the
-// scroll position carry over from the last one.
+// Keep search and scroll when returning to a session from Home.
 let lastQuery = '';
 let lastScroll: string | undefined;
 const scrollStore = {
@@ -29,6 +28,7 @@ const scrollStore = {
 };
 
 const PANEL_CSS = `
+[data-id="panel-manage"]:hover{color:var(--h-accent)!important;text-decoration:underline}
 .h-pnew>button{all:unset;box-sizing:border-box;width:100%;height:34px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:10px;cursor:pointer;font-size:13.5px;font-weight:500;color:var(--h-accent)}
 .h-pnew>button:hover{background:var(--h-raised)}
 .h-pnew>button:focus-visible{outline:2px solid var(--h-accent);outline-offset:-2px}
@@ -162,6 +162,7 @@ export function SessionPanel({
   onToggleFavorite,
   onOpen,
   onNew,
+  onManage,
   onCollapse,
 }: {
   currentId: string;
@@ -170,6 +171,7 @@ export function SessionPanel({
   onOpen: (row: SessionRow, newTab: boolean) => void;
   /** New session; `newTab`: Cmd or Ctrl was held. */
   onNew: (newTab: boolean) => void;
+  onManage: () => void;
   onCollapse: () => void;
 }): React.ReactElement {
   const { rawRows, live, model, error } = useSessionList();
@@ -311,7 +313,22 @@ export function SessionPanel({
           padding: '16px 12px 10px 16px',
         }}
       >
-        <span style={{ flex: 1, fontWeight: 600, fontSize: 14 }}>Sessions</span>
+        <Pressable
+          as="button"
+          data-id="panel-manage"
+          aria-label="Manage sessions"
+          onPress={onManage}
+          style={{
+            flex: 1,
+            fontWeight: 600,
+            fontSize: 14,
+            textAlign: 'left',
+            padding: '6px 0',
+            color: v('text'),
+          }}
+        >
+          Sessions
+        </Pressable>
         <Pressable
           data-id="panel-collapse"
           aria-label="Hide session list"
