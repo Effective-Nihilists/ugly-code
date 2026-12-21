@@ -256,11 +256,12 @@ const EXT_MAC =
 
 describe('isAbsoluteCliPath', () => {
   it('accepts POSIX and Windows full paths, never a bare name or a shim', async () => {
-    const { isAbsoluteCliPath } = await import(
-      '../../../client/studio/agent/claudeCliPick'
-    );
+    const { isAbsoluteCliPath } =
+      await import('../../../client/studio/agent/claudeCliPick');
     expect(isAbsoluteCliPath('/Users/a/.local/bin/claude')).toBe(true);
-    expect(isAbsoluteCliPath('C:\\Users\\a\\.local\\bin\\claude.exe')).toBe(true);
+    expect(isAbsoluteCliPath('C:\\Users\\a\\.local\\bin\\claude.exe')).toBe(
+      true,
+    );
     expect(isAbsoluteCliPath('\\\\srv\\share\\claude.exe')).toBe(true);
     for (const bad of [
       'claude',

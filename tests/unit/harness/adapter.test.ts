@@ -307,7 +307,6 @@ describe('reduceSdkMessage', () => {
     });
   });
 
-
   it('rate_limit_event five_hour maps to fiveHourPct; seven_day to weekPct', () => {
     const rl = (
       rateLimitType: string,

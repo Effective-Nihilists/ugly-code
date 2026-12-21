@@ -14,7 +14,9 @@ describe('claudeBinPath', () => {
 
   it('never returns a bare name (an alias, a function, nothing)', async () => {
     for (const out of ['claude\n', 'alias claude=foo\n', '']) {
-      await expect(claudeBinPath({}, async () => out)).rejects.toThrow(/full path/);
+      await expect(claudeBinPath({}, async () => out)).rejects.toThrow(
+        /full path/,
+      );
     }
     await expect(
       claudeBinPath({}, async () => {
@@ -27,9 +29,11 @@ describe('claudeBinPath', () => {
     const never = async (): Promise<string> => {
       throw new Error('should not look up');
     };
-    expect(await claudeBinPath({ UGLY_CLAUDE_BIN: '/opt/claude' }, never)).toBe('/opt/claude');
-    await expect(claudeBinPath({ UGLY_CLAUDE_BIN: 'claude' }, never)).rejects.toThrow(
-      /full path/,
+    expect(await claudeBinPath({ UGLY_CLAUDE_BIN: '/opt/claude' }, never)).toBe(
+      '/opt/claude',
     );
+    await expect(
+      claudeBinPath({ UGLY_CLAUDE_BIN: 'claude' }, never),
+    ).rejects.toThrow(/full path/);
   });
 });

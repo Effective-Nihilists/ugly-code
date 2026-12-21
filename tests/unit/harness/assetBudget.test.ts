@@ -53,7 +53,11 @@ function setup(over: Partial<BudgetDeps> = {}) {
   return { deps, asked, views };
 }
 
-const req = (price = 0.4, kind: 'image' | 'music' = 'image', label = 'a cat') => ({
+const req = (
+  price = 0.4,
+  kind: 'image' | 'music' = 'image',
+  label = 'a cat',
+) => ({
   kind,
   priceUsd: price,
   label,
@@ -229,7 +233,13 @@ describe('AssetBudget', () => {
       });
     }
     const failed = (await b.reserve(req(0.08), sig())) as Reservation;
-    await b.settle(failed, { costUsd: 0.08, estimated: true, ok: false, provider: 'p', path: 'assets/x.jpg' });
+    await b.settle(failed, {
+      costUsd: 0.08,
+      estimated: true,
+      ok: false,
+      provider: 'p',
+      path: 'assets/x.jpg',
+    });
     const v = b.view();
     expect(v.entries).toHaveLength(50);
     expect(v.generated).toHaveLength(55);
@@ -328,7 +338,10 @@ describe('AssetBudget', () => {
     const before = views.length;
     b.jobStart({ id: 'j', kind: 'model3d', label: 'ship' });
     b.jobUpdate('j', { progress: 0.5, stage: 'refine' });
-    expect(b.view().running[0]).toMatchObject({ progress: 0.5, stage: 'refine' });
+    expect(b.view().running[0]).toMatchObject({
+      progress: 0.5,
+      stage: 'refine',
+    });
     b.jobEnd('j');
     expect(b.view().running).toEqual([]);
     expect(views.length).toBe(before + 3);
