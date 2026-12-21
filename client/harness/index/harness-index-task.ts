@@ -187,13 +187,11 @@ const codexDeps: CodexDeps = {
   pruneRefs: deps.pruneRefs,
 };
 
-/** Every file a session changed, from its transcripts and git. */
-const sessionWork = createWorkReader({
-  home: deps.home,
-  codexPaths: async (id) =>
-    (await scanCodexSessions(codexDeps)).find((s) => s.sessionId === id)
-      ?.paths ?? [],
-});
+/** Primary rollout first, then the files belonging to its sub-agents. */
+const codexPaths = async (id: string) =>
+  (await scanCodexSessions(codexDeps)).find((s) => s.sessionId === id)?.paths ??
+  [];
+const sessionWork = createWorkReader({ home: deps.home, codexPaths });
 
 /** Claude and Codex rows, forks marked; a failed Codex scan never hides the Claude list. */
 async function allRows(live: string[]): Promise<SessionRow[]> {
@@ -324,6 +322,7 @@ const link = startComputerLink({
   // Claude and Codex rows: the link starts each with its own harness.
   listSessionRows: (live) => allRows(live),
   folders,
+  codexPaths,
   sessionWork,
   // Active forks get one "A fork finished" push per turn end.
   forkIds: async () =>

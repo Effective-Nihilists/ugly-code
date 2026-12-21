@@ -3,6 +3,8 @@
 // commit) and a read-only Code view read from that computer. The session runs on
 // the desktop. Opened inside Studio on that same computer, the link goes to the
 // local session page instead.
+import { RemoteFileContext } from '../ui/FileLink';
+import { useSavedHistory } from './useSavedHistory';
 import { SettingsButton } from '../ui/AppSettings';
 import React from 'react';
 import { Button, Modal, Pressable, useSafeAreaInsets } from 'ugly-app/client';
@@ -76,6 +78,7 @@ import {
   renameRemoteSession,
   setRemoteFavorite,
   startRemoteSession,
+  sendRemoteMessage,
 } from './remoteProxy';
 import {
   readRemoteSessionWork,
@@ -98,7 +101,12 @@ type Info =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
   | { kind: 'missing'; computerName: string }
-  | { kind: 'ready'; computerName: string; row: RemoteSessionRow };
+  | {
+      kind: 'ready';
+      computerName: string;
+      row: RemoteSessionRow;
+      history?: boolean;
+    };
 
 function statusOf(
   snap: ProxySnapshot | null,
@@ -138,7 +146,8 @@ function useLiveSession(
   computerId: string,
   sessionId: string,
   enabled: boolean,
-): SessionView & { outgoing: Outgoing[]; retry: () => void } {
+  saved: ProxySnapshot | undefined,
+) {
   const [view, setView] = React.useState<SessionView>({
     snap: null,
     handle: null,
@@ -203,7 +212,11 @@ function useLiveSession(
   const refresh = React.useCallback(() => {
     setEpoch((n) => n + 1);
   }, []);
-  return { ...useOutgoing(view, refresh), retry: refresh };
+  const { outgoing, track, handle } = useOutgoing(
+    { ...view, snap: view.snap ?? saved ?? null },
+    refresh,
+  );
+  return { ...view, handle, outgoing, track, retry: refresh };
 }
 
 /** The repos the session works in, asked of the computer when Code or a turn review opens. */
@@ -253,7 +266,7 @@ function PhoneSessionMenu({
   onRestored,
 }: {
   turnActions: React.ReactNode;
-  handle: ProxyHandle;
+  handle: ProxyHandle | null;
   running: boolean;
   /** Absent when that computer cannot rename from a phone yet. */
   onRename?: () => void;
@@ -290,19 +303,21 @@ function PhoneSessionMenu({
           </Button>
         )}
         {turnActions}
-        <RecoveryList
-          handle={handle}
-          running={running}
-          buttonHeight={44}
-          onRestored={onRestored}
-          onError={setNote}
-          empty={
-            <Note id="phone-recoveries-empty">
-              Nothing to restore. Each undo saves the files it replaces, and
-              they show up here.
-            </Note>
-          }
-        />
+        {handle && (
+          <RecoveryList
+            handle={handle}
+            running={running}
+            buttonHeight={44}
+            onRestored={onRestored}
+            onError={setNote}
+            empty={
+              <Note id="phone-recoveries-empty">
+                Nothing to restore. Each undo saves the files it replaces, and
+                they show up here.
+              </Note>
+            }
+          />
+        )}
         {note !== null && (
           <Note id="phone-menu-note" tone="del">
             {note}
@@ -431,8 +446,11 @@ function SessionPicker({
   );
 }
 
-/** Chat, Changes and Code of a live session (the session runs on the computer). */
+/** Shared by saved and live sessions so starting the agent preserves the composer. */
 function LiveTabs({
+  startAndSend,
+  earlier,
+  resolveFiles,
   openSessions,
   outgoing,
   computerId,
@@ -447,6 +465,9 @@ function LiveTabs({
   sessionId: string;
   snap: ProxySnapshot;
   handle: ProxyHandle | null;
+  startAndSend?: (text: string) => Promise<void>;
+  earlier?: React.ReactNode;
+  resolveFiles: boolean;
   openSessions: () => void;
   outgoing: Outgoing[];
   /** Absent when this session, or its computer, cannot fork. */
@@ -546,6 +567,39 @@ function LiveTabs({
     path: string;
     line: number;
   } | null>(null);
+  const [fileNote, setFileNote] = React.useState('');
+  const fileRequest = React.useRef(0);
+  const openChatFile = React.useCallback(
+    (path: string) => {
+      const request = ++fileRequest.current;
+      const show = (target: string) => {
+        if (request !== fileRequest.current) return;
+        setFileNote('');
+        setTrayOpen(false);
+        setFile({ path: target, line: 1 });
+      };
+      if (!resolveFiles) {
+        show(path);
+        return;
+      }
+      setFileNote('Opening file…');
+      void pageRelay()
+        .call(
+          computerId,
+          'resolveChatFile',
+          { sessionId, payload: { path } },
+          z.object({ path: z.string() }),
+        )
+        .then((result) => {
+          show(result.path);
+        })
+        .catch((e: unknown) => {
+          if (request === fileRequest.current)
+            setFileNote(e instanceof Error ? e.message : String(e));
+        });
+    },
+    [computerId, sessionId, resolveFiles],
+  );
   const aiComments = useAiComments(aiApi, {
     open: trayOpen || file !== null,
     turnEnds,
@@ -639,19 +693,20 @@ function LiveTabs({
   };
 
   const openMenu = (): void => {
-    if (handle === null) return;
     const popup = router.openPopup(
       <PhoneSessionMenu
         turnActions={
-          <SessionTurnActions
-            phone
-            snap={snap}
-            onClose={() => {
-              popup.hide();
-            }}
-            onUndo={askUndo}
-            {...(onFork ? { onFork } : {})}
-          />
+          handle && (
+            <SessionTurnActions
+              phone
+              snap={snap}
+              onClose={() => {
+                popup.hide();
+              }}
+              onUndo={askUndo}
+              {...(onFork ? { onFork } : {})}
+            />
+          )
         }
         handle={handle}
         running={running}
@@ -692,7 +747,7 @@ function LiveTabs({
         tab={tab}
         select={select}
         openSessions={openSessions}
-        {...(handle ? { openMenu } : {})}
+        openMenu={openMenu}
         error={error}
       />
       {/* Changes and Code have controls of their own on top: they start below the bar. */}
@@ -710,29 +765,33 @@ function LiveTabs({
             }}
           >
             <div style={{ flex: 1, minWidth: 0 }}>
-              <ChatList
-                outgoing={outgoing}
-                snap={snap}
-                ai={{
-                  scan: aiComments.scan,
-                  onOpenFile: (path, line) => {
-                    setTrayOpen(false);
-                    setFile({ path, line });
-                  },
-                }}
-                onAnswer={async (id, d) => {
-                  if (handle === null) return { ok: false };
-                  return handle.answer(id, d);
-                }}
-                onReview={(turn) => {
-                  setScopeTurn(turn);
-                  setChangesTick((n) => n + 1);
-                  setTab('changes');
-                }}
-                {...(onFork !== undefined ? { onFork } : {})}
-              />
+              <RemoteFileContext.Provider value={openChatFile}>
+                <ChatList
+                  earlier={earlier}
+                  outgoing={outgoing}
+                  snap={snap}
+                  ai={{
+                    scan: aiComments.scan,
+                    onOpenFile: (path, line) => {
+                      setTrayOpen(false);
+                      setFile({ path, line });
+                    },
+                  }}
+                  onAnswer={async (id, d) => {
+                    if (handle === null) return { ok: false };
+                    return handle.answer(id, d);
+                  }}
+                  onReview={(turn) => {
+                    setScopeTurn(turn);
+                    setChangesTick((n) => n + 1);
+                    setTab('changes');
+                  }}
+                  {...(onFork !== undefined ? { onFork } : {})}
+                />
+              </RemoteFileContext.Provider>
             </div>
           </div>
+          {fileNote && <Note id="phone-file-note">{fileNote}</Note>}
           <AiTray
             scan={aiComments.scan}
             scanError={aiComments.error}
@@ -759,8 +818,9 @@ function LiveTabs({
               </Note>
             </div>
           )}
-          {handle !== null && (
+          {(handle !== null || startAndSend) && (
             <Composer
+              {...(startAndSend ? { startAndSend } : {})}
               sessionId={sessionId}
               snap={snap}
               handle={handle}
@@ -894,7 +954,12 @@ function Session({
         setInfo(
           row === undefined
             ? { kind: 'missing', computerName: r.computer.name }
-            : { kind: 'ready', computerName: r.computer.name, row },
+            : {
+                kind: 'ready',
+                computerName: r.computer.name,
+                row,
+                history: r.computer.history === true,
+              },
         );
       })
       .catch((e: unknown) => {
@@ -946,9 +1011,10 @@ function Session({
       i.kind === 'ready' ? { ...i, row: { ...i.row, ...p } } : i,
     );
   }, []);
-  // The computer keeps names and favorites: pick up a change made elsewhere. Only
-  // those two, so a list that lags never closes a session that is open here.
+  // A session can start elsewhere while the phone reads its transcript.
+  // A list that lags must never close an already attached session.
   const ready = info.kind === 'ready';
+  const stopped = ready && info.row.status === 'not_running';
   const edits = React.useRef(0);
   React.useEffect(() => {
     if (!ready) return undefined;
@@ -960,18 +1026,31 @@ function Session({
           sessionRows.current = r.sessions;
           const row = r.sessions.find((s) => s.sessionId === sessionId);
           if (row !== undefined && at === edits.current)
-            patchRow({ title: row.title, favorite: row.favorite });
+            patchRow({
+              title: row.title,
+              favorite: row.favorite,
+              ...(stopped && row.status !== 'not_running'
+                ? { status: row.status }
+                : {}),
+            });
         })
         .catch(() => undefined); // offline: the page says so itself
     }, ROW_REFRESH_MS);
     return () => {
       clearInterval(t);
     };
-  }, [ready, computerId, sessionId, patchRow]);
+  }, [ready, computerId, sessionId, patchRow, stopped]);
 
   const live = info.kind === 'ready' && info.row.status !== 'not_running';
-  const view = useLiveSession(computerId, sessionId, live);
-  const { snap, handle } = view;
+  const supportsHistory = info.kind === 'ready' && info.history === true;
+  const saved = useSavedHistory(
+    computerId,
+    sessionId,
+    supportsHistory && !live,
+  );
+  const view = useLiveSession(computerId, sessionId, live, saved.page?.snap);
+  const snap = view.snap ?? saved.page?.snap ?? null;
+  const handle = view.snap ? view.handle : null;
 
   // A new Codex session can open under the page id its computer gave it before Codex
   // named the thread; the snapshot names the real id, so move the URL there.
@@ -1210,13 +1289,23 @@ function Session({
       title={row.title}
       sub={sub}
       star={star}
-      status={statusOf(snap, row)}
+      status={statusOf(view.snap, row)}
       footer
     >
       {forksPill}
     </SessionInfo>
   );
-  if (!live) {
+  const resume = async () => {
+    await startRemoteSession(pageRelay(), computerId, sessionId);
+    patchRow({ status: 'idle' });
+  };
+  if (!live && supportsHistory && !snap && !saved.error)
+    return (
+      <OpeningSession openSessions={openSessions} details={details}>
+        <Note id="remote-history-loading">Loading conversation…</Note>
+      </OpeningSession>
+    );
+  if (!live && !snap) {
     return (
       <OpeningSession
         openSessions={openSessions}
@@ -1232,8 +1321,11 @@ function Session({
           }}
         >
           <Note id="remote-session-stopped">
-            {agent} is not running this session right now. Resume it to chat; it
-            runs on {computerName}.
+            {saved.error ??
+              agent +
+                ' is not running on ' +
+                computerName +
+                '. Resume it to chat.'}
           </Note>
           <Button
             data-id="remote-session-resume"
@@ -1249,14 +1341,7 @@ function Session({
             onClick={() => {
               setStarting(true);
               setStartError(null);
-              startRemoteSession(pageRelay(), computerId, sessionId)
-                .then(() => {
-                  setInfo({
-                    kind: 'ready',
-                    computerName,
-                    row: { ...row, status: 'idle' },
-                  });
-                })
+              resume()
                 .catch((e: unknown) => {
                   setStartError(e instanceof Error ? e.message : String(e));
                 })
@@ -1312,6 +1397,34 @@ function Session({
   return (
     <>
       <LiveTabs
+        resolveFiles={supportsHistory}
+        {...(!view.snap && saved.page
+          ? {
+              startAndSend: (text: string) =>
+                view.track(text, async () => {
+                  if (!live) await resume();
+                  await sendRemoteMessage(
+                    pageRelay(),
+                    computerId,
+                    sessionId,
+                    text,
+                  );
+                }),
+              earlier: saved.page.before > 0 && (
+                <>
+                  <Button
+                    variant="ghost"
+                    data-id="history-earlier"
+                    disabled={saved.busy}
+                    onClick={saved.more}
+                  >
+                    {saved.busy ? 'Loading…' : 'Load earlier messages'}
+                  </Button>
+                  {saved.error && <Note id="history-error">{saved.error}</Note>}
+                </>
+              ),
+            }
+          : {})}
         openSessions={openSessions}
         outgoing={view.outgoing}
         computerId={computerId}

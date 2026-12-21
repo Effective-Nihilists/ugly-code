@@ -34,6 +34,20 @@ const InterruptSchema = z.object({
   queued: z.array(z.string()).optional(),
 });
 
+export async function sendRemoteMessage(
+  relay: PageRelay,
+  computerId: string,
+  sessionId: string,
+  text: string,
+) {
+  const r = await relay
+    .call(computerId, 'send', { sessionId, payload: { text } }, SendReplySchema)
+    .catch((e: unknown) => {
+      throw e instanceof LostReply ? new Error(SEND_LOST) : e;
+    });
+  return { queued: r.queued === true };
+}
+
 export function openRemoteProxy(o: {
   relay: PageRelay;
   computerId: string;
@@ -163,12 +177,7 @@ export function openRemoteProxy(o: {
       };
     },
     async send(text) {
-      const r = await call('send', SendReplySchema, { text }).catch(
-        (e: unknown) => {
-          throw e instanceof LostReply ? new Error(SEND_LOST) : e;
-        },
-      );
-      return { queued: r.queued === true };
+      return sendRemoteMessage(relay, computerId, sessionId, text);
     },
     async answer(approvalId, decision) {
       return call('answer', OkSchema, { approvalId, decision });

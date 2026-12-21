@@ -901,6 +901,100 @@ describe('remote host: new session, Changes, Code and undo', () => {
     expect(h.workspace.turns).not.toHaveBeenCalled();
   });
 
+  it('pages through a stopped conversation without starting or attaching a proxy', async () => {
+    const items = Array.from({ length: 151 }, (_, i) => ({
+      kind: 'assistant' as const,
+      id: String(i),
+      text: 'saved',
+      turn: 1,
+    }));
+    const history = vi.fn(async () =>
+      snap({ items, pending: [], state: 'idle' }),
+    );
+    const h = setup({ live: [], workspace: { history } });
+    await h.call({ method: 'sessionHistory', sessionId: 's1' });
+    expect(lastReply(h)).toMatchObject({
+      ok: true,
+      result: { before: 1, snap: { items: items.slice(1) } },
+    });
+    await h.call({
+      method: 'sessionHistory',
+      sessionId: 's1',
+      payload: { before: 1 },
+    });
+    expect(lastReply(h)).toMatchObject({
+      ok: true,
+      result: { before: 0, snap: { items: [items[0]] } },
+    });
+    expect(history).toHaveBeenCalledWith('s1');
+    expect(h.tasks.start).not.toHaveBeenCalled();
+    expect(h.calls).toEqual([]);
+  });
+
+  it('keeps a long reply intact and loads earlier turns on another page', async () => {
+    const items = [0, 1, 2].map((i) => ({
+      kind: 'assistant' as const,
+      id: String(i),
+      text: 'x'.repeat(50000),
+      turn: i + 1,
+    }));
+    const h = setup({
+      live: [],
+      workspace: {
+        history: async () => snap({ items, state: 'idle', pending: [] }),
+      },
+    });
+    await h.call({ method: 'sessionHistory', sessionId: 's1' });
+    expect(lastReply(h)).toMatchObject({
+      result: { before: 2, snap: { items: [items[2]] } },
+    });
+    expect(jsonBytes(lastReply(h))).toBeLessThan(MAX_FRAME_BYTES);
+    await h.call({
+      method: 'sessionHistory',
+      sessionId: 's1',
+      payload: { before: 2 },
+    });
+    expect(lastReply(h)).toMatchObject({
+      result: { before: 1, snap: { items: [items[1]] } },
+    });
+  });
+
+  it('resolves a missing link only in a unique child project, checking real paths', async () => {
+    const path = '/w/client/harness/ui/diffModel.ts';
+    const dirs = ['code', 'other'].map((name) => ({
+      name,
+      path: '/w/' + name,
+      isDir: true,
+    }));
+    const links: Record<string, string> = {
+      [path]: '/outside',
+      '/w/other/client/harness/ui/diffModel.ts': '/outside',
+    };
+    const h = setup({ workspace: { tree: async () => dirs }, links });
+    const call = () =>
+      h.call({ method: 'resolveChatFile', sessionId: 's1', payload: { path } });
+    await call();
+    expect(lastReply(h)).toMatchObject({
+      ok: true,
+      result: { path: '/w/code/client/harness/ui/diffModel.ts' },
+    });
+    delete links['/w/other/client/harness/ui/diffModel.ts'];
+    await call();
+    expect(lastReply(h)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('Multiple projects'),
+    });
+    delete links[path];
+    await call();
+    expect(lastReply(h)).toMatchObject({ ok: true, result: { path } });
+    await h.call({
+      method: 'resolveChatFile',
+      sessionId: 's1',
+      payload: { path: '/w/../another' },
+    });
+    expect(lastReply(h)).toMatchObject({ ok: false });
+  });
+
   it('readFile outside the session is blocked: .. and a symlink out are never read', async () => {
     const h = setup({ links: { '/w/link': '/etc/passwd' } });
     for (const path of ['/w/../x', '/w/link', '/etc/passwd']) {

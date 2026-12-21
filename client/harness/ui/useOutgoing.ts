@@ -46,9 +46,9 @@ export function useOutgoing(view: SessionView, refresh: () => void) {
       window.clearTimeout(timeout);
     };
   }, [missing, refresh]);
-  const tracked = React.useMemo(() => {
-    if (!handle || !snap) return handle;
-    const track = async <T>(text: string, transmit: () => Promise<T>) => {
+  const track = React.useCallback(
+    async <T>(text: string, transmit: () => Promise<T>) => {
+      if (!snap) return transmit();
       const id = crypto.randomUUID();
       const previous = new Set(
         snap.items.filter((i) => i.kind === 'user').map((i) => i.id),
@@ -71,7 +71,11 @@ export function useOutgoing(view: SessionView, refresh: () => void) {
         setOutgoing((prev) => prev.filter((m) => m.id !== id));
         throw e;
       }
-    };
+    },
+    [snap],
+  );
+  const tracked = React.useMemo(() => {
+    if (!handle || !snap) return handle;
     const send: ProxyHandle['send'] = (text) =>
       track(text, () => handle.send(text));
     const steer = handle.steerQueued?.bind(handle);
@@ -92,10 +96,11 @@ export function useOutgoing(view: SessionView, refresh: () => void) {
       }
     };
     return { ...handle, send, steerQueued };
-  }, [handle, snap, refresh]);
+  }, [handle, snap, refresh, track]);
   return {
     ...view,
     handle: tracked,
+    track,
     outgoing: snap ? outgoing.filter((m) => !echoed(snap, m)) : [],
   };
 }

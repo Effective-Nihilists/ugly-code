@@ -344,6 +344,7 @@ function CodexPermissions({
 }
 
 export function Composer({
+  startAndSend,
   sessionId,
   snap,
   handle,
@@ -353,7 +354,8 @@ export function Composer({
 }: {
   sessionId: string;
   snap: ProxySnapshot;
-  handle: ProxyHandle;
+  handle: ProxyHandle | null;
+  startAndSend?: (text: string) => Promise<void>;
   /** After a message was accepted (sent or queued). */
   onSent?: () => void;
   /** The model chip opens the picker (the computer); off, it only shows the model (the phone). */
@@ -417,26 +419,32 @@ export function Composer({
   };
   const matches = menuOpen ? slashMatches(text, snap.slashCommands) : [];
 
+  const [starting, setStarting] = React.useState(false);
   const send = (): void => {
     const t = text.trim();
-    if (t === '') return;
+    if (t === '' || starting) return;
+    const request = handle ? handle.send(t) : startAndSend?.(t);
+    if (!request) return;
+    if (!handle) setStarting(true);
     setText('');
     setError(null);
-    handle
-      .send(t)
+    request
       .then(() => {
         onSent?.();
       })
       .catch((e: unknown) => {
         setText((cur) => (cur ? joinAppend(t, cur) : t));
         setError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        setStarting(false);
       });
   };
 
   // Stopping hands any queued messages back to the box instead of sending them.
   const stop = (): void => {
     handle
-      .interrupt()
+      ?.interrupt()
       .then((back) => {
         if (back.length > 0)
           setText((cur) =>
@@ -626,7 +634,7 @@ export function Composer({
                     </span>
                   ) : (
                     steering === null &&
-                    handle.steerQueued &&
+                    handle?.steerQueued &&
                     token &&
                     !['/review', '/compact'].includes(q.trim()) && (
                       <Button
@@ -744,7 +752,13 @@ export function Composer({
             // The model the CLI reports it runs; a pick it did not take is
             // flagged here and explained in the picker.
             const label = [
-              snap.model !== '' ? snap.model : 'Default model',
+              !handle
+                ? starting
+                  ? 'Starting…'
+                  : 'Starts on send'
+                : snap.model !== ''
+                  ? snap.model
+                  : 'Default model',
               ...choiceSuffix(snap.choice, snap.harness),
               ...(snap.modelPending !== undefined ? ['pick not applied'] : []),
             ].join(' · ');
@@ -755,7 +769,7 @@ export function Composer({
               color: v('muted'),
               fontSize: 13,
             } as const;
-            return canPickModel ? (
+            return canPickModel && handle ? (
               <Pressable
                 data-id="composer-model"
                 aria-label={`Model: ${label}. Change model${snap.harness === 'codex' ? ' or effort' : ', effort or ultracode'}`}
@@ -791,7 +805,7 @@ export function Composer({
           })()}
           {canPickModel &&
             snap.harness === 'claude' &&
-            handle.setClaudePermission &&
+            handle?.setClaudePermission &&
             snap.claudePermission !== undefined && (
               <ClaudePermissions
                 mode={snap.claudePermission}
@@ -803,7 +817,7 @@ export function Composer({
           {canPickModel &&
             snap.harness === 'codex' &&
             snap.codexFullAccess !== undefined &&
-            handle.setCodexFullAccess && (
+            handle?.setCodexFullAccess && (
               <CodexPermissions
                 snap={snap}
                 handle={handle}
@@ -832,7 +846,7 @@ export function Composer({
             data-id="composer-send"
             aria-label="Send"
             variant="primary"
-            disabled={text.trim() === ''}
+            disabled={starting || text.trim() === ''}
             style={{
               width: 38,
               height: 38,

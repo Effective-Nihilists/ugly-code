@@ -46,6 +46,8 @@ export const SESSION_METHODS = [
   'commits',
   'repos',
   'sessionWork',
+  'sessionHistory',
+  'resolveChatFile',
   'codeReview',
   'commit',
   'tree',
@@ -323,10 +325,20 @@ export const RemoteSessionRowSchema = z.object({
 export type RemoteSessionRow = z.infer<typeof RemoteSessionRowSchema>;
 
 export const RemoteListResultSchema = z.object({
-  computer: z.object({ id: ComputerIdSchema, name: z.string() }),
+  computer: z.object({
+    id: ComputerIdSchema,
+    name: z.string(),
+    history: z.boolean().optional(),
+  }),
   sessions: z.array(RemoteSessionRowSchema),
 });
 export type RemoteListResult = z.infer<typeof RemoteListResultSchema>;
+
+export const HistoryPageSchema = z.object({
+  snap: ProxySnapshotSchema,
+  before: z.number().int().nonnegative(),
+});
+export type HistoryPage = z.infer<typeof HistoryPageSchema>;
 
 export const RemoteSnapshotSchema = z.object({
   snap: ProxySnapshotSchema,

@@ -113,6 +113,10 @@ function HoverCard({
   );
 }
 
+export const RemoteFileContext = React.createContext<
+  ((path: string) => void) | null
+>(null);
+
 export function FileLink({
   path,
   cwd,
@@ -128,7 +132,9 @@ export function FileLink({
 }): React.ReactElement {
   const abs = resolveInCwd(path, cwd);
   const outside = !isInside(abs, cwd);
-  const open = useOpenFile(cwd);
+  const localOpen = useOpenFile(cwd);
+  const remoteOpen = React.useContext(RemoteFileContext);
+  const open = remoteOpen ?? localOpen;
   const [hover, setHover] = React.useState<DOMRect | null>(null);
   const anchorRef = React.useRef<HTMLSpanElement>(null);
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -163,7 +169,7 @@ export function FileLink({
           : { display: 'inline', outlineOffset: 2 }
       }
       onMouseEnter={() => {
-        if (outside) return;
+        if (outside || remoteOpen) return;
         if (timer.current !== null) clearTimeout(timer.current);
         timer.current = setTimeout(() => {
           timer.current = null;

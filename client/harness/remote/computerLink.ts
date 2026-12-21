@@ -34,6 +34,7 @@ import type {
   SessionRow,
 } from '../../../shared/harness/types';
 import { collectAssetsFrom } from '../assets/sessionAssets';
+import { codexHistory } from '../index/codexHistory';
 import { itemsFromHistory } from '../claude/adapter';
 import { changedSinceFirstSnapshot } from '../git/turnSnapshots';
 import { detectClaudeCli } from '../../studio/agent/claudeCliDetect';
@@ -708,6 +709,7 @@ export function createHostWorkspace(o: {
   folders: HostWorkspace['folders'];
   /** Everything a session changed (absent: only what its chat shows). */
   sessionWork?: WorkReader;
+  codexPaths?: (sessionId: string) => Promise<string[]>;
   fs?: CodeFs;
   /** The session transcript (tests swap it). */
   loadHistory?: typeof getSessionMessages;
@@ -742,6 +744,33 @@ export function createHostWorkspace(o: {
     }
   };
   return {
+    async history(sessionId) {
+      const row = (await o.listSessionRows([])).find(
+        (r) => r.sessionId === sessionId,
+      );
+      if (!row?.cwd) return null;
+      const { harness, cwd } = row;
+      let chat;
+      if (harness === 'codex') {
+        const path = (await o.codexPaths?.(sessionId))?.[0];
+        if (!path) return null;
+        chat = await codexHistory(path);
+      } else chat = itemsFromHistory(await loadHistory(sessionId, cwd), cwd);
+      if (!chat.items.length) return null;
+      return {
+        ...chat,
+        sessionId,
+        cwd,
+        harness,
+        state: 'idle',
+        pending: [],
+        streamingText: '',
+        usage: {},
+        slashCommands: [],
+        model: '',
+        queued: [],
+      };
+    },
     async sessionCwd(sessionId) {
       const row = (await o.listSessionRows([])).find(
         (r) => r.sessionId === sessionId,
@@ -907,6 +936,7 @@ export function startComputerLink(o: {
   folders: HostWorkspace['folders'];
   /** Everything a session changed, from its transcripts and git. */
   sessionWork?: WorkReader;
+  codexPaths?: (sessionId: string) => Promise<string[]>;
   /** Studio's boot-task calls (tests pass a fake). */
   boot?: BootNative;
   /** The build this task bundle came from. */
@@ -987,6 +1017,7 @@ export function startComputerLink(o: {
     listSessionRows: (live) => tasks.listRows(live),
     tasks,
     folders: o.folders,
+    ...(o.codexPaths ? { codexPaths: o.codexPaths } : {}),
     ...(o.sessionWork !== undefined ? { sessionWork: o.sessionWork } : {}),
   });
 

@@ -249,6 +249,8 @@ describe('phone methods for new session, Changes, Code and undo', () => {
       'commits',
       'repos',
       'sessionWork',
+      'sessionHistory',
+      'resolveChatFile',
       'codeReview',
       'commit',
       'tree',

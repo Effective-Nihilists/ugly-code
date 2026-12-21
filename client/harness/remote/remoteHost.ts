@@ -61,6 +61,7 @@ import type {
   PendingApproval,
   ChatCursor,
   ProxyEvent,
+  ProxySnapshot,
 } from '../../../shared/harness/types';
 import type {
   FindReposReply,
@@ -103,6 +104,8 @@ export interface HostTasks {
  * the same code the desktop page calls does the work.
  */
 export interface HostWorkspace {
+  /** Read a saved conversation using only the index's own session records. */
+  history?(sessionId: string): Promise<ProxySnapshot | null>;
   /** The session's folder from this computer's own records (never from the phone). */
   sessionCwd(sessionId: string): Promise<string | null>;
   /** A turn is running, waiting on an answer, or queued (the desktop's canCommit rule). */
@@ -187,6 +190,8 @@ const WORKSPACE_METHODS = new Set<string>([
   'commits',
   'repos',
   'sessionWork',
+  'sessionHistory',
+  'resolveChatFile',
   'codeReview',
   'commit',
   'tree',
@@ -700,11 +705,75 @@ export function createRemoteHost(o: {
     f: Extract<RelayFrame, { kind: 'call' }>,
     sessionId: string,
   ): Promise<unknown> => {
+    if (f.method === 'sessionHistory') {
+      const { before } = z
+        .object({ before: z.number().int().nonnegative().optional() })
+        .parse(f.payload ?? {});
+      const snap = await ws.history?.(sessionId);
+      if (!snap)
+        throw new Error('No saved history is available for this session.');
+      let at = Math.min(before ?? snap.items.length, snap.items.length);
+      const items: ProxySnapshot['items'] = [];
+      let remaining =
+        MAX_FRAME_BYTES - 4096 - jsonBytes({ ...snap, items: [] });
+      while (at > 0 && items.length < 150) {
+        const original = snap.items[at - 1];
+        // Keep long answers intact when they fit on a page by themselves.
+        const item =
+          (original.kind === 'user' || original.kind === 'assistant') &&
+          jsonBytes(original) < MAX_FRAME_BYTES - 8192
+            ? original
+            : trimItem(original, 2000, 12000).item;
+        const size = jsonBytes(item) + 1;
+        if (size > remaining) {
+          if (items.length) break;
+          throw new Error('A saved message is too large for phone access.');
+        }
+        items.push(item);
+        remaining -= size;
+        at--;
+      }
+      return { snap: { ...snap, items: items.reverse() }, before: at };
+    }
     const cwd = await ws.sessionCwd(sessionId);
     if (cwd === null || cwd === '')
       throw new Error('That session is not on this computer.');
     if (f.method.startsWith('aiComments.')) return handleAi(f, sessionId, cwd);
     switch (f.method) {
+      case 'resolveChatFile': {
+        const { path } = ReadFilePayloadSchema.parse(f.payload);
+        // Prefer the exact path. A workspace session may contain links relative
+        // to one of its child repositories. Never guess between two matches.
+        if (!isInside(path, cwd))
+          throw new Error('That file is outside this session.');
+        if (await inside(path, cwd)) return { path };
+        const prefix = cwd.endsWith('/') ? cwd : cwd + '/';
+        if (!path.startsWith(prefix) || path.split('/').includes('..'))
+          return { path };
+        const suffix = path.slice(prefix.length);
+        const dirs = (await ws.tree(cwd)).filter(
+          (entry) => entry.isDir && !entry.name.startsWith('.'),
+        );
+        if (dirs.length > 250) return { path };
+        let match: string | undefined;
+        for (let start = 0; start < dirs.length; start += 16) {
+          const candidates = await Promise.all(
+            dirs.slice(start, start + 16).map(async (dir) => {
+              const file = dir.path + '/' + suffix;
+              return (await inside(file, cwd)) ? file : null;
+            }),
+          );
+          for (const candidate of candidates)
+            if (candidate) {
+              if (match)
+                throw new Error(
+                  'Multiple projects contain this file. Open it from Code.',
+                );
+              match = candidate;
+            }
+        }
+        return { path: match ?? path };
+      }
       case 'turns':
         return ws.turns(cwd, sessionId);
       case 'codeReview': {
@@ -1023,7 +1092,11 @@ export function createRemoteHost(o: {
         const p = ListPayloadSchema.safeParse(f.payload);
         if (!p.success) throw new Error('Bad list request');
         result = {
-          computer: { id: c.id, name: c.name },
+          computer: {
+            id: c.id,
+            name: c.name,
+            ...(ws.history ? { history: true } : {}),
+          },
           sessions: await o.listRows(p.data?.include),
         };
       } else if (f.method === 'start') {

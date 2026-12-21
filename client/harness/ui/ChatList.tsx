@@ -488,6 +488,7 @@ function ItemRow({
 }
 
 export function ChatList({
+  earlier,
   outgoing,
   snap,
   onAnswer,
@@ -496,6 +497,7 @@ export function ChatList({
   onOpenSubagent,
   ai,
 }: {
+  earlier?: React.ReactNode;
   snap: ProxySnapshot;
   outgoing?: readonly { id: string; text: string; accepted: boolean }[];
   /** Outcome cards for sent @ai messages. Absent: those messages render as plain chat. */
@@ -723,7 +725,12 @@ export function ChatList({
         data={rows}
         keyExtractor={(r) => r.id}
         // The phone's header floats over the list: start below it, scroll under it.
-        top={<div style={{ height: 'var(--h-pad-top, 0px)' }} />}
+        top={
+          <>
+            <div style={{ height: 'var(--h-pad-top, 0px)' }} />
+            {earlier}
+          </>
+        }
         bottom={bottom}
         renderItem={({ item: row }) =>
           row.kind === 'agent' ? (
