@@ -1,5 +1,12 @@
 // What a session changed, found from its whole transcript and git: real repos, and
 // transcripts shaped like the real ones (compacted, sub-agents, shell writes, commits).
+import type { ChangesSource } from '../../../client/harness/ui/sources';
+import {
+  sourceChanges,
+  reviewedCommit,
+  filePatches,
+} from '../../../client/harness/ui/sourceChanges';
+import { codeReview } from '../../../client/harness/git/codeReview';
 import { execFileSync } from 'node:child_process';
 import {
   appendFileSync,
@@ -563,4 +570,105 @@ describe('what the tabs say', () => {
     ]);
     expect(fitDiff(d)).toEqual({ diff: d });
   });
+});
+
+describe('session Code history', () => {
+  it('groups worktrees, tracks separate commits and reads the selected tree without checkout', async () => {
+    const b = base(),
+      cwd = join(b, 'workspace');
+    const app = mkRepo(join(cwd, 'app'), { 'a.ts': 'base\n' });
+    const wt = join(cwd, '.worktrees', 'app', 'editing');
+    sh(app, 'worktree', 'add', '--detach', '-q', wt);
+    const session = new Script(join(b, 'cfg'), cwd);
+    session.run(
+      `cd ${wt} && echo first > a.ts && git commit -am "First change"`,
+    );
+    const sha = sh(wt, 'rev-parse', 'HEAD').trim();
+    session.run(
+      `cd ${wt} && echo second > a.ts && git commit -am "Second change"`,
+    );
+    put(join(wt, 'a.ts'), 'unsaved\n');
+    put(join(app, 'a.ts'), 'theirs\n');
+    const read = session.reader();
+    const result = await codeReview(
+      {
+        kind: 'projects',
+        cwd,
+        sessionId: SID,
+        roots: [app, wt],
+        written: [join(wt, 'a.ts')],
+      },
+      read,
+    );
+    if (result.kind !== 'projects') throw new Error(JSON.stringify(result));
+    expect(result.projects).toHaveLength(1);
+    const project = result.projects[0];
+    expect(project.active).toBe(wt);
+    expect(project.trees.map((t) => t.root)).toEqual([app, wt]);
+    expect(project.commits.map((c) => c.subject).sort()).toEqual([
+      'First change',
+      'Second change',
+    ]);
+    const log = await codeReview({ kind: 'log', cwd: wt, skip: 0 }, read);
+    if (log.kind !== 'log') throw new Error('Expected log');
+    expect(log.commits.map((c) => c.subject)).toEqual([
+      'Second change',
+      'First change',
+      'init',
+    ]);
+    expect(
+      await codeReview({ kind: 'tree', cwd: app, sha, path: '' }, read),
+    ).toEqual({
+      kind: 'tree',
+      entries: [{ name: 'a.ts', isDir: false, path: join(app, 'a.ts') }],
+    });
+    expect(
+      await codeReview({ kind: 'blob', cwd: app, sha, path: 'a.ts' }, read),
+    ).toEqual({ kind: 'blob', text: 'first\n' });
+    expect(
+      await codeReview({ kind: 'blob', cwd: app, sha, path: '../a.ts' }, read),
+    ).toHaveProperty('error');
+    const diff = await handleDiff({
+      cwd: wt,
+      sessionId: SID,
+      scope: { kind: 'uncommitted' },
+    });
+    if ('error' in diff) throw new Error(diff.error);
+    expect(diff.diff).toContain('-second\n+unsaved');
+    expect(sh(app, 'diff')).toContain('+theirs');
+  });
+  it('marks replacement lines and trailing deletions independently of the git patch', () => {
+    const diff =
+      'diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -2,5 +2,3 @@\n-old\n-more\n+new\n same\n last\n-removed\n';
+    const [patch] = filePatches(diff);
+    expect(patch.raw).toBe(diff);
+    expect(sourceChanges(patch.file)).toEqual({
+      added: [2],
+      removed: [2, 5],
+      jumps: [2, 5],
+    });
+  });
+});
+
+it('rechecks only the selected patches before a commit', async () => {
+  const diff =
+    'diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-old\n+new\n';
+  let latest = diff.replace('+new', '+concurrent');
+  const calls: string[][] = [];
+  const source: ChangesSource = {
+    turns: async () => [],
+    commits: async () => [],
+    repos: async () => ({ kind: 'single', root: '/app' }),
+    diff: async () => ({ diff: latest, truncated: false }),
+    commit: async (_, paths) => {
+      calls.push(paths);
+      return { ok: true, out: 'ok' };
+    },
+  };
+  const guarded = reviewedCommit(source, filePatches(diff));
+  expect((await guarded.commit('/app', ['a'], 'save')).ok).toBe(false);
+  expect(calls).toEqual([]);
+  latest = diff + 'diff --git a/b b/b\n--- a/b\n+++ b/b\n@@ -1 +1 @@\n-z\n+q\n';
+  expect((await guarded.commit('/app', ['a'], 'save')).ok).toBe(true);
+  expect(calls).toEqual([['a']]);
 });

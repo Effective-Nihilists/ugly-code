@@ -39,6 +39,9 @@ export interface RepoWork {
 }
 
 export interface SessionWork {
+  /** Session-owned commits before collapsing per-file spans, including reverted edits. */
+  history?: { home: string; sha: string; subject: string; date: string }[];
+  checkouts?: string[];
   files: WorkFile[];
   /** Changed files that are not in this checkout now (deleted, or it is behind). */
   absent: string[];
@@ -366,6 +369,9 @@ export async function findSessionWork(
   for (const [top, common] of commonOf)
     checkouts.set(common, [...(checkouts.get(common) ?? []), top]);
 
+  work.checkouts = [...commonOf.keys()];
+  const history: NonNullable<SessionWork['history']> = [];
+  work.history = history;
   // ---- its commits, per repo ----
   const times = [
     ...ev.edits.values(),
@@ -414,6 +420,13 @@ export async function findSessionWork(
       const all = parseLog(log ?? '');
       const mainSet = new Set((onMain ?? '').split('\n').filter(Boolean));
       const own = ownCommits(all, ev.commands, mainSet);
+      for (const c of own)
+        history.push({
+          home,
+          sha: c.sha,
+          subject: c.subject,
+          date: new Date(c.committedAt).toISOString(),
+        });
       const committed = spansOf(own);
       homeOf.set(common, { home, committed });
 

@@ -450,16 +450,18 @@ test('switching sessions from the panel keeps the tab, and the keyboard moves th
   await open(page, 'cur-1', '/w/overhaul');
   await expect(page.locator('[data-id="assistant-a-cur-1"]')).toBeVisible();
 
-  await page.locator('[data-id="tab-changes"]').click();
-  await expect(page.locator('[data-id="changes-view"]')).toBeVisible();
+  await page.locator('[data-id="tab-code"]').click();
+  await expect(page.locator('[data-id="code-tab"]')).toBeVisible();
+  await expect(page.locator('[data-id="session-panel"]')).toHaveCount(0);
+  await page.locator('[data-id="panel-toggle"]').click();
   await page.locator('[data-id="panel-row-work-3"]').click();
   await switchedTo(page, 'work-3');
   await expect(page).toHaveURL(/\/s\/work-3\?.*cwd=%2Fw%2Fall-mine-sky/);
-  await expect(page.locator('[data-id="tab-changes"]')).toHaveAttribute(
+  await expect(page.locator('[data-id="tab-code"]')).toHaveAttribute(
     'aria-selected',
     'true',
   );
-  await expect(page.locator('[data-id="changes-view"]')).toBeVisible();
+  await expect(page.locator('[data-id="code-tab"]')).toBeVisible();
   await expect(page.locator('[data-id="panel-row-work-3"]')).toHaveAttribute(
     'aria-current',
     'page',
@@ -473,8 +475,8 @@ test('switching sessions from the panel keeps the tab, and the keyboard moves th
   await page.keyboard.press('Enter');
   await switchedTo(page, 'ask-2');
   await expect(page).toHaveURL(/\/s\/ask-2\?/);
-  await expect(page.locator('[data-id="assistant-a-ask-2"]')).toHaveCount(0); // still on Changes
-  await expect(page.locator('[data-id="tab-changes"]')).toHaveAttribute(
+  await expect(page.locator('[data-id="assistant-a-ask-2"]')).toHaveCount(0); // still on Code
+  await expect(page.locator('[data-id="tab-code"]')).toHaveAttribute(
     'aria-selected',
     'true',
   );

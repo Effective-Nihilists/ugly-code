@@ -1,4 +1,4 @@
-// Header: back, title, Chat / Code / Changes, usage badge and the "..." menu.
+// Header: back, title, Chat / Code, usage badge and the "..." menu.
 import React from 'react';
 import { Pressable } from 'ugly-app/client';
 import type {
@@ -50,7 +50,6 @@ export function SessionHeader({
   subtitle,
   tab,
   onTab,
-  changesCount,
   diskBytes,
   snap,
   handle,
@@ -73,7 +72,6 @@ export function SessionHeader({
   subtitle: string;
   tab: SessionTab;
   onTab: (t: SessionTab) => void;
-  changesCount: number;
   diskBytes?: number;
   snap: ProxySnapshot | null;
   handle: ProxyHandle | null;
@@ -286,12 +284,8 @@ export function SessionHeader({
           tabs={[
             { key: 'chat', label: 'Chat' },
             { key: 'code', label: 'Code' },
-            {
-              key: 'changes',
-              label: changesCount > 0 ? `Changes ${changesCount}` : 'Changes',
-            },
           ]}
-          selected={tab}
+          selected={tab === 'changes' ? 'code' : tab}
           onSelect={onTab}
         />
       </div>

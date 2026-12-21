@@ -138,6 +138,7 @@ export function CodeView({
   openAt,
   files = localFileSource,
   readOnly = false,
+  review,
 }: {
   cwd: string;
   assets: Asset[];
@@ -156,6 +157,13 @@ export function CodeView({
   files?: FileSource;
   /** Hides Edit and Save; "Ask about selection" stays. */
   readOnly?: boolean;
+  review?: {
+    path: string;
+    changes: { added: number[]; removed: number[] };
+    onDirty: (dirty: boolean) => void;
+    onSave: () => void;
+    onNavigate: (path: string) => void;
+  };
 }): React.ReactElement {
   const mode = useHarnessMode();
   const router = useRouter();
@@ -214,6 +222,12 @@ export function CodeView({
   const hasDirty =
     dirty !== null && loaded.kind === 'text' && dirty !== loaded.text;
 
+  React.useLayoutEffect(() => {
+    review?.onDirty(hasDirty);
+  }, [hasDirty, review?.onDirty]);
+  React.useEffect(() => {
+    if (selected !== null) review?.onNavigate(selected);
+  }, [selected]);
   // Latest values for async callbacks: a disk check resolves after the user may have typed.
   const hasDirtyRef = React.useRef(hasDirty);
   hasDirtyRef.current = hasDirty;
@@ -548,6 +562,7 @@ export function CodeView({
         setDiskChanged(false);
         setSaveError(null);
         lsp.didSave(text);
+        review?.onSave();
       }
       const note = pendingNote.current;
       if (note !== null && note.path === path) {
@@ -1210,6 +1225,7 @@ export function CodeView({
                 void save();
               }}
               extraExtensions={lsp.extensions}
+              changes={selected === review?.path ? review.changes : undefined}
               markLines={markLines}
               onAddAiComment={ai === undefined ? undefined : addAt}
               onSelectionChange={(next) => {
@@ -1309,7 +1325,7 @@ export function CodeView({
         fontFamily: SANS,
       }}
     >
-      {showList && list}
+      {showList && !review && list}
       {showEditor && editorPane}
     </div>
   );

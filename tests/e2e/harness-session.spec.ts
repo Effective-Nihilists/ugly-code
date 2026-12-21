@@ -147,7 +147,7 @@ async function installScriptedNative(page: Page): Promise<void> {
           payload: {
             id?: string;
             method?: string;
-            payload?: { approvalId?: string };
+            payload?: { approvalId?: string; sessionId?: string; cwd?: string };
           },
         ) => {
           calls.push({ channel, payload });
@@ -374,6 +374,21 @@ async function installScriptedNative(page: Page): Promise<void> {
           }
           if (channel === 'task.call' && payload.id === 'harness-index') {
             if (payload.method === 'list') return Promise.resolve([outsideRow]);
+            if (payload.method === 'codeReview')
+              return Promise.resolve({
+                kind: 'projects',
+                projects:
+                  payload.payload?.sessionId === 'term-3'
+                    ? [
+                        {
+                          root: '/w/ugly-studio',
+                          active: '/w/ugly-studio',
+                          trees: [{ root: '/w/ugly-studio', label: 'main' }],
+                          commits: [],
+                        },
+                      ]
+                    : [],
+              });
             if (payload.method === 'turns') return Promise.resolve([1]);
             if (payload.method === 'aiScan')
               return Promise.resolve({
@@ -406,7 +421,10 @@ async function installScriptedNative(page: Page): Promise<void> {
             if (payload.method === 'diff')
               return Promise.resolve({ diff: diffText });
             if (payload.method === 'repos')
-              return Promise.resolve({ kind: 'single', root: '/w/overhaul' });
+              return Promise.resolve({
+                kind: 'single',
+                root: payload.payload?.cwd ?? '/w/overhaul',
+              });
             if (payload.method === 'listFavorites')
               return Promise.resolve({
                 ids: JSON.parse(
@@ -786,10 +804,13 @@ test('a session started outside ugly-code opens through a resuming proxy, with c
   const starts = proxyStarts(await callsOf(page), 'term-3');
   expect(starts).toHaveLength(1);
   expect(JSON.stringify(starts[0].payload)).toContain('"resume":true');
-  await page.getByText('Changes', { exact: true }).first().click();
-  await expect(page.locator('[data-id="changes-view"]')).toBeVisible();
-  await expect(page.locator('[data-id="ask-claude-commit"]')).toBeVisible();
-  await expect(page.locator('[data-id="commit-open"]')).toBeVisible();
+  await page.locator('[data-id="tab-code"]').click();
+  await page
+    .locator('[data-id="include-/w/ugly-studio/server/leads/dedupe.ts"]')
+    .click();
+  await expect(
+    page.locator('[data-id="commit-open-/w/ugly-studio"]'),
+  ).toBeVisible();
 });
 
 test('Open in terminal confirms, stops the task, and Open here again starts the proxy again', async ({
@@ -1563,8 +1584,8 @@ test('assistant text renders as markdown with file links, user text in a bubble,
     'aria-selected',
     'true',
   );
-  await page.locator('[data-id="tab-changes"]').click();
-  await expect(page.locator('[data-id="tab-changes"]')).toHaveAttribute(
+  await page.locator('[data-id="tab-code"]').click();
+  await expect(page.locator('[data-id="tab-code"]')).toHaveAttribute(
     'aria-selected',
     'true',
   );
@@ -1572,8 +1593,8 @@ test('assistant text renders as markdown with file links, user text in a bubble,
     'aria-selected',
     'false',
   );
-  await page.locator('[data-id="tab-changes"]').press('ArrowLeft');
-  await expect(page.locator('[data-id="tab-code"]')).toHaveAttribute(
+  await page.locator('[data-id="tab-code"]').press('ArrowLeft');
+  await expect(page.locator('[data-id="tab-chat"]')).toHaveAttribute(
     'aria-selected',
     'true',
   );

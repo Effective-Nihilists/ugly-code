@@ -89,9 +89,28 @@ async function install(
         subscribe: () => () => undefined,
         invoke: (
           channel: string,
-          p: { id?: string; method?: string; payload?: { cwd?: string } },
+          p: {
+            id?: string;
+            method?: string;
+            payload?: {
+              cwd?: string;
+              path?: string;
+              kind?: string;
+              scope?: { kind: string; sha?: string };
+            };
+          },
         ) => {
           const ok = (v: unknown): Promise<unknown> => Promise.resolve(v);
+          if (channel === 'fs.realpath')
+            return ok({ path: (p as { path: string }).path });
+          if (channel === 'fs.readFileBytes') return ok({ data: 'a draft' });
+          if (channel === 'fs.stat')
+            return ok({
+              isFile: true,
+              isDirectory: false,
+              size: 7,
+              mtimeMs: 100,
+            });
           if (channel === 'permissions.query')
             return ok({
               granted: {
@@ -134,9 +153,61 @@ async function install(
             );
           if (p.id !== 'harness-index')
             return Promise.reject(new Error('unknown task'));
+          if (p.method === 'codeReview') {
+            const info = {
+              sha: 'a'.repeat(40),
+              subject: 'Ship',
+              date: '2026-12-21T10:00:00Z',
+              author: 'Ada',
+            };
+            if (p.payload?.kind === 'blob')
+              return ok({ kind: 'blob', text: 'two' });
+            if (p.payload?.kind === 'tree')
+              return ok({ kind: 'tree', entries: [] });
+            if (p.payload?.kind === 'log')
+              return ok({
+                kind: 'log',
+                commits: [
+                  { ...info, sha: 'b'.repeat(40), subject: 'Older change' },
+                ],
+                more: false,
+              });
+            const roots = (repos as typeof REPOS).repos;
+            return ok({
+              kind: 'projects',
+              projects: roots.map(({ root }, i) => ({
+                root,
+                active: root,
+                trees: [
+                  { root, label: 'main' },
+                  { root: root + '-wt', label: 'another' },
+                ],
+                commits: i ? [] : [info],
+              })),
+            });
+          }
           if (p.method === 'sessionWork') return ok(work);
           if (p.method === 'repos') return ok(repos);
           if (p.method === 'changedSince') return ok({ changes: null });
+          if (p.method === 'diff' && p.payload?.scope?.kind === 'uncommitted') {
+            const root = p.payload.cwd;
+            if (root !== '/w/app') return ok({ diff: '' });
+            const f =
+              (work as typeof WORK).files
+                .find((f) => f.path.includes('summaryTable'))
+                ?.path.slice(7) ?? 'draft.ts';
+            return ok({
+              diff: [
+                'diff --git a/' + f + ' b/' + f,
+                '--- a/' + f,
+                '+++ b/' + f,
+                '@@ -1 +1 @@',
+                '-old draft',
+                '+a draft',
+                '',
+              ].join('\n'),
+            });
+          }
           if (p.method === 'diff')
             return ok(
               (diffs as Record<string, unknown>)[p.payload?.cwd ?? ''] ?? {
@@ -158,48 +229,50 @@ const go = async (page: Page, width: number): Promise<void> => {
 };
 
 for (const width of [1280, 390])
-  test(`Code and Changes agree on committed and shell-written work (${width})`, async ({
+  test(`Code selects a session commit or current edits (${width})`, async ({
     page,
   }) => {
     await install(page);
     await go(page, width);
-    await page.getByRole('tab', { name: /^Code/ }).click();
-    const rows = page.locator('[data-id^="code-file-"]');
-    await expect(rows).toHaveText([
-      /app\/a\.ts.*edited/,
-      /app\/draft\.ts.*new/,
-      /lib\/b\.ts.*new/,
-    ]);
-    await expect(page.locator('[data-id="code-files-note"]')).toContainText(
-      '1 file it changed is not here now',
+    const at = (id: string) => page.locator('[data-id="' + id + '"]');
+    await at('tab-code').click();
+    await expect(at('tab-changes')).toHaveCount(0);
+    await expect(at('code-file-/w/app/draft.ts')).toBeVisible();
+    await expect(at('code-file-/w/app/a.ts')).toHaveCount(0);
+    await at('include-/w/app/draft.ts').click();
+    await at('commit-open-/w/app').click();
+    await expect(at('commit-modal')).toContainText('draft.ts');
+    await at('commit-cancel').click();
+    await at('code-file-/w/app/draft.ts').click();
+    await expect(page.locator('.cm-git-added')).toContainText('a draft');
+    await expect(page.locator('.cm-git-removed')).toBeVisible();
+    await at('format-git').click();
+    await expect(at('git-patch')).toContainText('-old draft');
+    await at('format-source').click();
+    if (width < 600) await at('code-files-toggle').click();
+    const commit = at('commit-' + 'a'.repeat(40));
+    await commit.click();
+    await at('code-file-/w/app/a.ts').click();
+    await expect(page.locator('.cm-content')).toContainText('two');
+    await expect(page.locator('.cm-content')).toHaveAttribute(
+      'contenteditable',
+      'false',
     );
-    await page.waitForTimeout(400);
+    await expect(at('code-save')).toHaveCount(0);
+    if (width < 600) await at('code-files-toggle').click();
+    await at('history-toggle').click();
+    await expect(
+      page.getByText('Older change', { exact: false }).first(),
+    ).toBeVisible();
+    await commit.click();
+    await expect(at('uncommitted')).toHaveAttribute('aria-pressed', 'true');
+    await expect(at('code-file-/w/app/a.ts')).toHaveCount(0);
+    await expect(at('code-file-/w/app/draft.ts')).toBeVisible();
+    await page.waitForTimeout(500);
     await expectClean(page);
     await page.screenshot({
       path: `test-results/session-work-code-${width}.png`,
     });
-
-    await page.getByRole('tab', { name: /^Changes/ }).click();
-    await expect(page.locator('[data-id="committed-a.ts"]')).toBeVisible();
-    await expect(page.locator('[data-id="diff-file-draft.ts"]')).toBeVisible();
-    await expect(page.locator('[data-id="committed-draft.ts"]')).toHaveCount(0);
-    await expect(page.locator('[data-id="changes-committed"]')).toHaveText(
-      '1 committed',
-    );
-    await page.waitForTimeout(400);
-    await expectClean(page);
-    await page.screenshot({
-      path: `test-results/session-work-changes-${width}.png`,
-    });
-    // Only what is not committed yet can be.
-    await page.locator('[data-id="commit-open"]').click();
-    await expect(page.locator('[data-id="commit-modal"]')).toContainText(
-      '1 file will be committed.',
-    );
-    await page.locator('[data-id="commit-cancel"]').click();
-    await page.locator('[data-id="changes-repo-lib"]').click();
-    await expect(page.locator('[data-id="committed-b.ts"]')).toBeVisible();
-    await expect(page.locator('[data-id="commit-open"]')).toBeDisabled();
   });
 
 test('with nothing found, the tabs say what is known, not "Nothing has changed yet"', async ({
@@ -214,10 +287,6 @@ test('with nothing found, the tabs say what is known, not "Nothing has changed y
   const empty = page.locator('[data-id="code-files-empty"]');
   await expect(empty).toContainText('It ran 9 commands');
   await expect(empty).not.toContainText('Nothing has changed yet');
-  await page.getByRole('tab', { name: /^Changes/ }).click();
-  await expect(page.locator('[data-id="changes-no-repos"]')).toContainText(
-    'It ran 9 commands',
-  );
 });
 
 test('a long path keeps its file name in view', async ({ page }) => {
@@ -232,8 +301,8 @@ test('a long path keeps its file name in view', async ({ page }) => {
   await expect(name).toBeVisible();
   // Not cut: all of its text fits in its box, and the folder gave way.
   expect(await name.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
-  const folder = row.getByText('app/client/features/reports/monthly/');
-  expect(await folder.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(
+  const folder = row.getByText('client/features/reports/monthly');
+  expect(await folder.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(
     true,
   );
 });

@@ -88,6 +88,7 @@ export interface CmEditorProps {
   onSelectionChange?: (sel: CmSelection | null) => void;
   /** 1-indexed lines drawn with the @ai highlight; may change while the file stays open. */
   markLines?: number[];
+  changes?: { added: number[]; removed: number[] } | undefined;
   /** Mod-Shift-A (selection's first line) and the "+" gutter (that line). Omit for no "+" gutter. */
   onAddAiComment?: (line1: number) => void;
   /** More extensions (the language server's, from Task 7). Reconfigured in place when the
@@ -96,6 +97,44 @@ export interface CmEditorProps {
   extraExtensions?: Extension[];
 }
 
+const setChanges = StateEffect.define<CmEditorProps['changes']>();
+const additions = Decoration.line({ class: 'cm-git-added' });
+const deletion = Decoration.line({ class: 'cm-git-removed' });
+const trailingDeletion = Decoration.line({ class: 'cm-git-removed-end' });
+const changeMarks = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(set, tr) {
+    const doc = tr.state.doc;
+    for (const effect of tr.effects)
+      if (effect.is(setChanges)) {
+        const changes = effect.value;
+        if (!changes) return Decoration.none;
+        return Decoration.set(
+          [
+            ...changes.added
+              .filter((n) => n >= 1 && n <= doc.lines)
+              .map((n) => additions.range(doc.line(n).from)),
+            ...changes.removed.map((n) =>
+              n > doc.lines
+                ? trailingDeletion.range(doc.line(doc.lines).from)
+                : deletion.range(doc.line(Math.max(1, n)).from),
+            ),
+          ],
+          true,
+        );
+      }
+    return set.map(tr.changes);
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+const changeTheme = EditorView.theme({
+  '.cm-line.cm-git-added': {
+    backgroundColor: 'color-mix(in srgb,var(--h-ok) 11%,transparent)',
+    boxShadow: 'inset 3px 0 var(--h-ok)',
+  },
+  '.cm-line.cm-git-removed': { borderTop: '2px solid var(--h-del)' },
+  '.cm-line.cm-git-removed-end': { borderBottom: '2px solid var(--h-del)' },
+});
 const setMarks = StateEffect.define<number[]>();
 const setHover = StateEffect.define<number>();
 
@@ -315,6 +354,8 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, CmEditorProps>(
         doc: props.value,
         extensions: [
           lineNumbers(),
+          changeMarks,
+          changeTheme,
           aiMarks,
           hoverLine,
           aiTheme,
@@ -486,6 +527,9 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, CmEditorProps>(
       }
     }, [props.value]);
 
+    useEffect(() => {
+      viewRef.current?.dispatch({ effects: setChanges.of(props.changes) });
+    }, [props.path, props.changes]);
     // The @ai highlight follows the scan; a new array each scan, so compare by content.
     const marksKey = (props.markLines ?? []).join(',');
     useEffect(() => {

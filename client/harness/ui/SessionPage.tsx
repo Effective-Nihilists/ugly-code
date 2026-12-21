@@ -27,7 +27,7 @@ import { openRename } from './RenamePopup';
 import { refreshSessionList, useListedTitle } from './useSessionList';
 import { ChatList } from './ChatList';
 import { ChangesView } from './ChangesView';
-import { CodeView } from './CodeView';
+import { SessionCode } from './SessionCode';
 import { desktopAiApi } from './aiCommentsApi';
 import { useAiComments } from './useAiComments';
 import { noteAiCommentViaTask } from '../index/indexClient';
@@ -189,15 +189,35 @@ function Frame({
   const router = useRouter();
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const [open, setOpen] = React.useState(readPanelOpen);
+  const [codeOpen, setCodeOpen] = React.useState(false);
+  const [codePanel, setCodePanel] = React.useState(() => {
+    try {
+      return sessionStorage.getItem('ugly-code:code-panel') === 'open';
+    } catch {
+      return false;
+    }
+  });
   const favorites = useFavorites();
   const tabRef = React.useRef<SessionTab>('chat');
   const togglePanel = React.useCallback(() => {
+    if (codeOpen) {
+      setCodePanel(!codePanel);
+      try {
+        sessionStorage.setItem(
+          'ugly-code:code-panel',
+          codePanel ? 'closed' : 'open',
+        );
+      } catch {
+        /* Use this session's setting only. */
+      }
+      return;
+    }
     setOpen((o) => {
       writePanelOpen(!o);
       return !o;
     });
-  }, []);
-  const panelOpen = desktop && open;
+  }, [codeOpen, codePanel]);
+  const panelOpen = desktop && (codeOpen ? codePanel : open);
   const startNew = (newTab: boolean): void => {
     if (newTab && at !== undefined) {
       openNewSessionInNewTab(sessionIdFromNew(), at.cwd, at.harness);
@@ -224,7 +244,7 @@ function Frame({
     );
   };
   const frame = React.useMemo<SessionFrame>(
-    () => ({ desktop, panelOpen, togglePanel, favorites, tabRef }),
+    () => ({ desktop, panelOpen, togglePanel, favorites, tabRef, setCodeOpen }),
     [desktop, panelOpen, togglePanel, favorites],
   );
   return (
@@ -354,8 +374,16 @@ function Loaded({
   const routerRef = useRouterRef();
   const view = useProxySession(sessionId, cwd, resume, harness);
   const h = harnessQuery(harness);
-  const { favorites, tabRef } = useFrame();
-  const [tab, setTab] = React.useState<SessionTab>(initialTab);
+  const { favorites, tabRef, setCodeOpen } = useFrame();
+  const [tab, setTab] = React.useState<SessionTab>(
+    initialTab === 'changes' ? 'code' : initialTab,
+  );
+  React.useLayoutEffect(() => {
+    setCodeOpen(tab !== 'chat');
+    return () => {
+      setCodeOpen(false);
+    };
+  }, [tab, setCodeOpen]);
   tabRef.current = tab;
   const [codeOpened, setCodeOpened] = React.useState(false);
   const [scopeTurn, setScopeTurn] = React.useState<number | undefined>(
@@ -529,7 +557,10 @@ function Loaded({
   ]);
 
   React.useEffect(() => {
-    if (tab === 'code') setCodeOpened(true);
+    if (tab === 'code') {
+      setCodeOpened(true);
+      setReposTick((n) => n + 1);
+    }
     if (tab === 'changes') setReposTick((n) => n + 1);
   }, [tab]);
 
@@ -634,13 +665,6 @@ function Loaded({
         );
       });
   };
-
-  const changed = React.useMemo(() => {
-    const s = new Set<string>();
-    for (const it of snap?.items ?? [])
-      if (it.kind === 'turnEnd') for (const p of it.paths) s.add(p);
-    return s.size;
-  }, [snap?.items]);
 
   // The name every list shows; the first message stands in until the session is listed.
   const listed = useListedTitle(sessionId);
@@ -823,7 +847,6 @@ function Loaded({
           setTab(t);
           if (t !== 'changes') setScopeTurn(undefined);
         }}
-        changesCount={changed}
         {...(diskBytes !== undefined ? { diskBytes } : {})}
         snap={snap}
         handle={handle}
@@ -1022,7 +1045,15 @@ function Loaded({
               flexDirection: 'column',
             }}
           >
-            <CodeView
+            <SessionCode
+              sessionId={sessionId}
+              repos={repos}
+              written={written}
+              refresh={turnEnds * 1000 + reposTick}
+              running={running}
+              onRefresh={() => {
+                setReposTick((n) => n + 1);
+              }}
               cwd={cwd}
               assets={assets}
               work={work}
@@ -1045,32 +1076,46 @@ function Loaded({
           </div>
         )}
         {tab === 'changes' && (
-          <ChangesView
-            sessionId={sessionId}
-            cwd={cwd}
-            repos={repos}
-            running={running}
-            ai={{
-              api: aiApi,
-              scan: aiComments.scan,
-              refresh: () => {
-                aiComments.refresh();
-              },
-            }}
-            onPrefill={(text) => {
-              setPendingPrefill(text);
-              setTab('chat');
-            }}
-            {...(scopeTurn !== undefined ? { scopeTurn } : {})}
-            agent={harnessLabel(harness)}
-            written={written}
-            work={work}
-            onAskClaudeToCommit={(text) => {
-              setPendingPrefill(text);
-              setScopeTurn(undefined);
-              setTab('chat');
-            }}
-          />
+          <>
+            <div style={{ padding: '4px 24px' }}>
+              <Button
+                data-id="back-to-code"
+                variant="ghost"
+                onClick={() => {
+                  setTab('code');
+                }}
+              >
+                ← Back to Code
+              </Button>{' '}
+              Turn {scopeTurn} review
+            </div>
+            <ChangesView
+              sessionId={sessionId}
+              cwd={cwd}
+              repos={repos}
+              running={running}
+              ai={{
+                api: aiApi,
+                scan: aiComments.scan,
+                refresh: () => {
+                  aiComments.refresh();
+                },
+              }}
+              onPrefill={(text) => {
+                setPendingPrefill(text);
+                setTab('chat');
+              }}
+              {...(scopeTurn !== undefined ? { scopeTurn } : {})}
+              agent={harnessLabel(harness)}
+              written={written}
+              work={work}
+              onAskClaudeToCommit={(text) => {
+                setPendingPrefill(text);
+                setScopeTurn(undefined);
+                setTab('chat');
+              }}
+            />
+          </>
         )}
       </div>
     </Shell>

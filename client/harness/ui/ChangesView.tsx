@@ -690,7 +690,7 @@ function FileBlock({
   );
 }
 
-function CommitModal({
+export function CommitModal({
   source,
   paths,
   cwd,
@@ -704,7 +704,7 @@ function CommitModal({
   /** Open @ai comments in the files being committed. */
   aiCount: number;
   onClose: () => void;
-  onDone: () => void;
+  onDone: (output: string) => void;
 }): React.ReactElement {
   const mode = useHarnessMode();
   const [msg, setMsg] = React.useState('');
@@ -730,6 +730,20 @@ function CommitModal({
         <div
           style={{ fontSize: 13.5, color: v('muted') }}
         >{`${paths.length} file${paths.length === 1 ? '' : 's'} will be committed.`}</div>
+        <div
+          style={{
+            fontFamily: MONO,
+            fontSize: 12,
+            overflowWrap: 'anywhere',
+            maxHeight: 180,
+            overflow: 'auto',
+          }}
+        >
+          <strong>{cwd}</strong>
+          {paths.map((p) => (
+            <div key={p}>{p}</div>
+          ))}
+        </div>
         {aiCount > 0 && (
           <div
             data-id="commit-ai-warning"
@@ -769,7 +783,7 @@ function CommitModal({
               setError(null);
               void source.commit(cwd, paths, msg).then((r) => {
                 setBusy(false);
-                if (r.ok) onDone();
+                if (r.ok) onDone(r.out);
                 else setError(r.out);
               });
             }}

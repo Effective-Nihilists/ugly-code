@@ -1,5 +1,10 @@
 // Page-side client for the harness-index task: ensures the singleton task, then
 // lists sessions (our own live proxies are passed along, so those rows read as running).
+import {
+  ReviewReply,
+  type ReviewQuery,
+  type ReviewResult,
+} from '../../../shared/harness/codeReview';
 import { native, taskEntryUrl } from 'ugly-app/native';
 import { z } from 'zod';
 import { buildId } from '../../../shared/Build';
@@ -569,4 +574,18 @@ export async function keepFork(
     await callFresh('forkKeep', payload),
     'forkKeep',
   );
+}
+
+export async function reviewQuery<K extends ReviewQuery['kind']>(
+  query: Extract<ReviewQuery, { kind: K }> & { kind: K },
+): Promise<Extract<ReviewResult, { kind: K }>> {
+  const out = parseReply(
+    ReviewReply,
+    await callFresh('codeReview', query),
+    'codeReview',
+  );
+  if (out.kind === 'error') throw new Error(out.error);
+  if (out.kind !== query.kind)
+    throw new Error('Unexpected code review response');
+  return out as Extract<ReviewResult, { kind: K }>;
 }

@@ -2,6 +2,7 @@
 // session with its disk size and last activity, from local files only; of a
 // Claude transcript it reads only the tail, of a Codex rollout only the head.
 // Every payload is safeParsed.
+import { codeReview } from '../git/codeReview';
 import {
   HOST_GOING_AWAY_METHOD,
   defineTask,
@@ -382,6 +383,7 @@ defineTask({
     totals: async (p: unknown) => totalsOf(await allRows(liveOf(p))),
     turns: (p: unknown) => handleTurns(p),
     diff: (p: unknown) => handleDiff(p, sessionWork),
+    codeReview: (p: unknown) => codeReview(p, sessionWork),
     commits: (p: unknown) => handleCommits(p),
     repos: (p: unknown) => handleRepos(p, sessionWork),
     sessionWork: (p: unknown) => handleSessionWork(p, sessionWork),
