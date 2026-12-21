@@ -10,6 +10,7 @@ import {
   RangeSet,
   StateEffect,
   StateField,
+  type Extension,
 } from '@codemirror/state';
 import {
   EditorView,
@@ -32,6 +33,7 @@ import { markdown } from '@codemirror/lang-markdown';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { useTheme } from '../theme/ThemeProvider';
 import { v } from '../../harness/ui/theme';
+import { grammarFor } from './editorLanguage';
 import { languageForPath, type CmLanguage, type EditorPos } from './editorLsp';
 
 export interface CmEditorHandle {
@@ -56,7 +58,7 @@ export interface CmSelection {
   left: number;
 }
 
-interface Props {
+export interface CmEditorProps {
   path: string;
   value: string;
   onChange(next: string): void;
@@ -72,6 +74,9 @@ interface Props {
   markLines?: number[];
   /** Mod-Shift-A (selection's first line) and the "+" gutter (that line). Omit for no "+" gutter. */
   onAddAiComment?: (line1: number) => void;
+  /** More extensions (the language server's, from Task 7). Reconfigured in place when the
+   *  array changes; the editor is not rebuilt. */
+  extraExtensions?: Extension[];
 }
 
 const setMarks = StateEffect.define<number[]>();
@@ -150,11 +155,17 @@ function posAt(view: EditorView, offset: number): EditorPos {
   return { line: line.number - 1, character: offset - line.from };
 }
 
-export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, Props>(
+const NO_EXTRA: Extension[] = [];
+
+export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, CmEditorProps>(
   function CodeMirrorFileEditor(props, ref) {
     const host = useRef<HTMLDivElement>(null);
     const viewRef = useRef<EditorView | null>(null);
     const theme = useRef(new Compartment());
+    const language = useRef(new Compartment());
+    const extra = useRef(new Compartment());
+    /** The extraExtensions the live view holds, so an unchanged array is not re-sent. */
+    const extraApplied = useRef<Extension[]>(NO_EXTRA);
     const { mode } = useTheme();
     // Keep the latest callbacks reachable from the (once-built) keymap.
     const cb = useRef(props);
@@ -249,6 +260,9 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, Props>(
       if (!host.current) return;
       const posOf = (v: EditorView): EditorPos =>
         posAt(v, v.state.selection.main.head);
+      // The hand-picked languages load with the editor; any other grammar loads on demand.
+      const fast = langExt(languageForPath(props.path));
+      extraApplied.current = props.extraExtensions ?? NO_EXTRA;
       const state = EditorState.create({
         doc: props.value,
         extensions: [
@@ -325,7 +339,8 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, Props>(
             ...historyKeymap,
             ...searchKeymap,
           ]),
-          ...langExt(languageForPath(props.path)),
+          language.current.of(fast),
+          extra.current.of(extraApplied.current),
           hoverTooltip(async (v, pos) => {
             const text = await cb.current.hoverAt(posAt(v, pos));
             if (!text) return null;
@@ -376,7 +391,23 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, Props>(
       const view = new EditorView({ state, parent: host.current });
       viewRef.current = view;
       view.dispatch({ effects: setMarks.of(cb.current.markLines ?? []) });
+      let live = true;
+      const grammar = fast.length === 0 ? grammarFor(props.path) : null;
+      if (grammar !== null)
+        grammar.load().then(
+          (support) => {
+            if (live)
+              view.dispatch({
+                effects: language.current.reconfigure(support),
+              });
+          },
+          (e: unknown) => {
+            // No highlighting is the only cost; the file still opens and edits.
+            console.error('Could not load the grammar for', props.path, e);
+          },
+        );
       return () => {
+        live = false;
         view.destroy();
         viewRef.current = null;
       };
@@ -400,6 +431,15 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, Props>(
         effects: setMarks.of(props.markLines ?? []),
       });
     }, [marksKey, props.path]);
+
+    // New language-server extensions without rebuilding the view.
+    const nextExtra = props.extraExtensions ?? NO_EXTRA;
+    useEffect(() => {
+      const v = viewRef.current;
+      if (!v || extraApplied.current === nextExtra) return;
+      extraApplied.current = nextExtra;
+      v.dispatch({ effects: extra.current.reconfigure(nextExtra) });
+    }, [nextExtra]);
 
     // Theme toggle without rebuilding the view.
     useEffect(() => {

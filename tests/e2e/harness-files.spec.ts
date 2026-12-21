@@ -418,6 +418,14 @@ test('the Code tab shows a markdown file rendered on Preview', async ({
   await expect(page.locator('[data-id="code-editor"]')).toContainText(
     '# Spec title',
   );
+  // Read is a view: the editor takes no typing.
+  await expect(page.locator('[data-id="code-mode-read"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(
+    page.locator('[data-id="code-editor"] .cm-content'),
+  ).toHaveAttribute('contenteditable', 'false');
 });
 
 test('a file outside the session folder opens read-only with a reason', async ({

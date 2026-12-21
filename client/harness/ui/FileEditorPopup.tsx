@@ -6,7 +6,6 @@
 import React from 'react';
 import { Button, Modal, Pressable } from 'ugly-app/client';
 import { native } from 'ugly-app/native';
-import { CodeMirrorFileEditor } from '../../studio/components/CodeMirrorFileEditor';
 import { assetKind } from '../assets/sessionAssets';
 import {
   loadEditableFile,
@@ -28,6 +27,7 @@ import {
 } from './fileViewMode';
 import { HtmlPreview } from './HtmlPreview';
 import { JsonTree, jsonTreeVars } from './JsonTree';
+import { LazyFileEditor } from './LazyFileEditor';
 import { Markdown } from './Markdown';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
@@ -369,7 +369,7 @@ function TextFile({
           </div>
         )}
         {view === 'source' && (
-          <CodeMirrorFileEditor
+          <LazyFileEditor
             path={abs}
             value={text}
             readOnly={!f.loaded.editable}

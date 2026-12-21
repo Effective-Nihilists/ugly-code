@@ -902,12 +902,20 @@ test('Code view: pick a changed file, select lines, Explain fills the composer i
   await expect(
     page.locator('[data-id="code-editor"] .cm-content'),
   ).toContainText('const seen = new Set();');
-  await expect(page.locator('[data-id="code-mode-edit"]')).toBeVisible();
+  // An editable file opens in Edit; Read stays one tap away.
+  await expect(page.locator('[data-id="code-mode-edit"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(
+    page.locator('[data-id="code-editor"] .cm-content'),
+  ).toHaveAttribute('contenteditable', 'true');
+  await expect(page.locator('[data-id="code-mode-read"]')).toBeVisible();
   await expect(page.locator('[data-id="selection-bar"]')).toHaveCount(0);
   await page.waitForTimeout(600); // tab indicator animation
   await expectClean(page);
 
-  // Select lines 2-3 by dragging, as a user would (Read mode is not editable, so no keyboard caret).
+  // Select lines 2-3 by dragging, as a user would.
   const dragLines = async (): Promise<void> => {
     const l2 = (await page
       .locator('[data-id="code-editor"] .cm-line')
@@ -1017,7 +1025,11 @@ test('Code view: Edit saves, and a file changed on disk asks before it is overwr
   await expect(
     page.locator('[data-id="code-editor"] .cm-content'),
   ).toContainText('const seen');
-  await page.locator('[data-id="code-mode-edit"]').click();
+  // Edit is the default: no tap needed before typing.
+  await expect(page.locator('[data-id="code-mode-edit"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await page.locator('[data-id="code-editor"] .cm-content').click();
   await page.keyboard.type('// mine\n');
   await expect(page.locator('[data-id="code-dirty"]')).toBeVisible();
@@ -1053,7 +1065,11 @@ test('Code view: Explain from Edit mode keeps the unsaved edit when you come bac
   await expect(
     page.locator('[data-id="code-editor"] .cm-content'),
   ).toContainText('const seen');
-  await page.locator('[data-id="code-mode-edit"]').click();
+  // Edit is the default: no tap needed before typing.
+  await expect(page.locator('[data-id="code-mode-edit"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await page.locator('[data-id="code-editor"] .cm-content').click();
   await page.keyboard.type('// mine\n');
   await expect(page.locator('[data-id="code-dirty"]')).toBeVisible();
@@ -1154,7 +1170,11 @@ test('Code view: a file changed on disk never replaces unsaved edits; a notice s
   await expect(
     page.locator('[data-id="code-editor"] .cm-content'),
   ).toContainText('const seen');
-  await page.locator('[data-id="code-mode-edit"]').click();
+  // Edit is the default: no tap needed before typing.
+  await expect(page.locator('[data-id="code-mode-edit"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await page.locator('[data-id="code-editor"] .cm-content').click();
   await page.keyboard.type('// mine\n');
   await expect(page.locator('[data-id="code-dirty"]')).toBeVisible();

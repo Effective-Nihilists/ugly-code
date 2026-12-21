@@ -4,10 +4,9 @@
 import React from 'react';
 import { Button, Input, Pressable } from 'ugly-app/client';
 import { native } from 'ugly-app/native';
-import {
-  CodeMirrorFileEditor,
-  type CmEditorHandle,
-  type CmSelection,
+import type {
+  CmEditorHandle,
+  CmSelection,
 } from '../../studio/components/CodeMirrorFileEditor';
 import type { AiOpener } from '../../../shared/harness/aiComments';
 import type { AiScan } from '../../../shared/harness/aiCommentSchemas';
@@ -27,6 +26,7 @@ import { CodeTree } from './CodeTree';
 import { ConfirmPopup } from './ConfirmPopup';
 import { useOpenFilePopup } from './FileLink';
 import { isMarkdownPath } from './fileViewMode';
+import { LazyFileEditor } from './LazyFileEditor';
 import { Markdown } from './Markdown';
 import { localFileSource, type FileSource } from './sources';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
@@ -121,7 +121,9 @@ export function CodeView({
   const [scope, setScope] = React.useState<'changed' | 'all'>('changed');
   const [selected, setSelected] = React.useState<string | null>(null);
   const [loaded, setLoaded] = React.useState<Loaded>({ kind: 'loading' });
-  const [edit, setEdit] = React.useState(false);
+  /** The user picked Read for this file. Edit is the default when the file can be edited. */
+  const [readChosen, setReadChosen] = React.useState(false);
+  const edit = !readChosen && canEditFile(readOnly, loaded);
   /** A markdown file shown rendered (the chat's renderer) instead of in the editor. */
   const [preview, setPreview] = React.useState(false);
   const [dirty, setDirty] = React.useState<string | null>(null);
@@ -141,7 +143,13 @@ export function CodeView({
   } | null>(null);
   const aiRef = React.useRef(ai);
   aiRef.current = ai;
-  const editorRef = React.useRef<CmEditorHandle>(null);
+  const editorRef = React.useRef<CmEditorHandle | null>(null);
+  /** Bumps when the editor mounts: it loads on demand, so it can arrive after the text. */
+  const [editorEpoch, setEditorEpoch] = React.useState(0);
+  const setEditor = React.useCallback((h: CmEditorHandle | null) => {
+    editorRef.current = h;
+    if (h !== null) setEditorEpoch((n) => n + 1);
+  }, []);
   const paneRef = React.useRef<HTMLDivElement>(null);
   const activeRef = React.useRef(active);
   activeRef.current = active;
@@ -265,13 +273,15 @@ export function CodeView({
     const want = revealRef.current;
     if (want?.path !== selected || loaded.kind !== 'text') return;
     const id = setTimeout(() => {
+      const editor = editorRef.current;
+      if (editor === null) return; // Still loading; the mount bumps editorEpoch.
       revealRef.current = null;
-      editorRef.current?.revealLine(want.line);
+      editor.revealLine(want.line);
     }, 0);
     return () => {
       clearTimeout(id);
     };
-  }, [selected, loaded, openAt?.nonce]);
+  }, [selected, loaded, openAt?.nonce, editorEpoch]);
 
   const choose = (abs: string): void => {
     if (!isInside(abs, cwd) || abs === selected) {
@@ -279,7 +289,7 @@ export function CodeView({
       return;
     }
     const go = (): void => {
-      setEdit(false);
+      setReadChosen(false);
       setPreview(false);
       setSelected(abs);
       if (compact) setListOpen(false);
@@ -329,7 +339,7 @@ export function CodeView({
       setSaveError(e instanceof Error ? e.message : String(e));
       // A failed save leaves the comment in the buffer; the Save button lives in Edit mode.
       if (pendingNote.current !== null) {
-        setEdit(true);
+        setReadChosen(false);
         setSaveNote(true);
       }
     }
@@ -742,8 +752,10 @@ export function CodeView({
             )}
             <Pressable
               data-id="code-mode-read"
+              aria-label="Read the file"
+              aria-pressed={!edit && !preview}
               onPress={() => {
-                setEdit(false);
+                setReadChosen(true);
                 setPreview(false);
                 setSel(null);
               }}
@@ -754,8 +766,10 @@ export function CodeView({
             {canEdit && (
               <Pressable
                 data-id="code-mode-edit"
+                aria-label="Edit the file"
+                aria-pressed={edit && !preview}
                 onPress={() => {
-                  setEdit(true);
+                  setReadChosen(false);
                   setPreview(false);
                   setSel(null);
                 }}
@@ -897,9 +911,9 @@ export function CodeView({
             fontSize: 13,
           }}
         >
-          <CodeMirrorFileEditor
+          <LazyFileEditor
             key={`${selected}:${edit ? 'edit' : 'read'}`}
-            ref={editorRef}
+            ref={setEditor}
             path={selected}
             value={dirty ?? loaded.text}
             readOnly={readOnly || !edit || !loaded.editable}
