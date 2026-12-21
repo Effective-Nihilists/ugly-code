@@ -77,6 +77,7 @@ export function createRelayLink(o: {
   let state: LinkState = 'connecting';
   let closed = false;
   let attempts = 0;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
   let ping: ReturnType<typeof setInterval> | null = null;
   let retry: ReturnType<typeof setTimeout> | null = null;
 
@@ -118,8 +119,26 @@ export function createRelayLink(o: {
       return;
     }
     ws = sock;
+    const down = (): void => {
+      if (ws !== sock) return;
+      ws = null;
+      state = 'closed';
+      clearTimeout(deadline);
+      if (ping !== null) clearInterval(ping);
+      ping = null;
+      scheduleRetry();
+    };
+    const expire = () => {
+      if (ws !== sock) return;
+      log('remote link: socket unresponsive, reconnecting');
+      down();
+      sock.close();
+    };
+    // A sleep or network switch can leave a socket open with no more frames.
+    deadline = setTimeout(expire, 15_000);
     sock.addEventListener('open', () => {
       if (ws !== sock) return;
+      clearTimeout(deadline);
       state = 'open';
       sock.send(
         JSON.stringify({
@@ -129,22 +148,21 @@ export function createRelayLink(o: {
         }),
       );
       ping = setInterval(() => {
-        if (sock.readyState === OPEN)
-          sock.send(JSON.stringify({ type: 'ping', data: {} }));
+        if (ws !== sock) return;
+        if (sock.readyState !== OPEN) {
+          expire();
+          return;
+        }
+        deadline = setTimeout(expire, 10_000);
+        sock.send(JSON.stringify({ type: 'ping', data: {} }));
       }, PING_MS);
       for (const cb of openCbs) cb();
     });
     sock.addEventListener('message', (e) => {
-      if (ws === sock) onMessage(e.data);
-    });
-    const down = (): void => {
       if (ws !== sock) return;
-      ws = null;
-      state = 'closed';
-      if (ping !== null) clearInterval(ping);
-      ping = null;
-      scheduleRetry();
-    };
+      clearTimeout(deadline);
+      onMessage(e.data);
+    });
     sock.addEventListener('close', down);
     sock.addEventListener('error', down);
   };
@@ -166,9 +184,7 @@ export function createRelayLink(o: {
       const res = await o.fetch(`${o.origin.replace(/\/$/, '')}/api/${name}`, {
         method: 'POST',
         // One stuck request would block every subsequent event for this session.
-        ...(name === 'remoteEvent'
-          ? { signal: AbortSignal.timeout(10_000) }
-          : {}),
+        signal: AbortSignal.timeout(10_000),
         headers: { 'Content-Type': 'application/json', 'Cookie': cookie },
         body: JSON.stringify({ input }),
       });
@@ -192,6 +208,7 @@ export function createRelayLink(o: {
     close() {
       closed = true;
       if (retry !== null) clearTimeout(retry);
+      clearTimeout(deadline);
       if (ping !== null) clearInterval(ping);
       ws?.close();
       ws = null;

@@ -58,7 +58,7 @@ type ComputerView = RemoteComputer & {
 
 async function loadAll(target?: string): Promise<ComputerView[]> {
   const r = ComputersSchema.safeParse(
-    await browserRelayIo().post('remoteComputers', {}),
+    await within(browserRelayIo().post('remoteComputers', {}), 8000),
   );
   if (!r.success) throw new Error('The server sent a malformed computer list.');
   return Promise.all(
@@ -66,11 +66,10 @@ async function loadAll(target?: string): Promise<ComputerView[]> {
       // The server already knows it is down: do not wait on a call that cannot land.
       if (c.status === 'offline') return { ...c, sessions: null };
       try {
-        const list = await listRemoteSessions(
-          pageRelay(),
-          c.computerId,
-          target ? { include: target } : {},
-        );
+        const list = await listRemoteSessions(pageRelay(), c.computerId, {
+          ...(target ? { include: target } : {}),
+          timeoutMs: 12000,
+        });
         return { ...c, name: list.computer.name, sessions: list.sessions };
       } catch (e) {
         return {
@@ -386,14 +385,7 @@ function ComputerCard({
             order[a.status] - order[b.status] ||
             b.lastActive - a.lastActive,
         );
-  // Online is the server's word and a session list that came back; a list that
-  // failed on a computer the server calls online reads as offline.
-  const status = computerStatusText(
-    c.sessions === null && c.status === 'online'
-      ? { ...c, status: 'offline' }
-      : c,
-    formatClock,
-  );
+  const status = computerStatusText(c, formatClock);
   return (
     <div
       data-id={`remote-computer-${c.computerId}`}
@@ -431,7 +423,7 @@ function ComputerCard({
                   : v('muted'),
           }}
         >
-          {status.pill}
+          {c.error && c.status === 'online' ? 'Reconnecting…' : status.pill}
         </div>
         <Button
           data-id="remote-computer-forget"
@@ -455,9 +447,11 @@ function ComputerCard({
           <Note id="remote-computer-hint">{status.hint}</Note>
         </div>
       )}
-      {sessions === null && c.error !== undefined && (
+      {c.error !== undefined && (
         <div style={{ padding: '0 16px 14px' }}>
-          <Note id="remote-computer-offline">{c.error}</Note>
+          <Note id="remote-computer-offline">
+            {sessions ? 'Showing the last session list. Retrying…' : c.error}
+          </Note>
         </div>
       )}
       {sessions !== null && (
@@ -546,19 +540,33 @@ export default function RemoteHomePage({
 
   // Bumped as a star is set and saved: a list asked for before then is out of date.
   const edits = React.useRef(0);
+  const loading = React.useRef(false);
   const refresh = React.useCallback(() => {
+    if (loading.current) return;
+    loading.current = true;
     setBusy(true);
     const at = edits.current;
     loadAll(target)
       .then((c) => {
         if (at !== edits.current) return;
-        setComputers(c);
+        setComputers((prev) =>
+          c.map((next) => {
+            if (!next.error || next.status === 'offline') return next;
+            const prior = prev?.find(
+              (old) => old.computerId === next.computerId,
+            );
+            return prior?.sessions
+              ? { ...next, sessions: prior.sessions }
+              : next;
+          }),
+        );
         setError(null);
       })
       .catch((e: unknown) => {
         setError(e instanceof Error ? e.message : String(e));
       })
       .finally(() => {
+        loading.current = false;
         setBusy(false);
       });
   }, [target]);
@@ -603,10 +611,15 @@ export default function RemoteHomePage({
 
   React.useEffect(() => {
     refresh();
-    const t = setInterval(() => {
+    const wake = () => {
       if (document.visibilityState === 'visible') refresh();
-    }, REFRESH_MS);
+    };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', wake);
+    const t = setInterval(wake, REFRESH_MS);
     return () => {
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('online', wake);
       clearInterval(t);
     };
   }, [refresh]);

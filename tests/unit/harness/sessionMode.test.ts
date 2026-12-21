@@ -48,7 +48,7 @@ describe('resolveSession', () => {
         liveSessionIds: async () => ['s1'],
         listRows,
       }),
-    ).toEqual({ exists: false });
+    ).toEqual({ exists: true });
   });
   it('fails when the index fails and nothing of ours runs it', async () => {
     const listRows = vi.fn(async () => {
@@ -80,4 +80,18 @@ describe('resolveSession', () => {
     expect(shouldResume(true, { exists: false })).toBe(false);
     expect(shouldResume(false, { exists: false })).toBe(true);
   });
+});
+
+it('resumes the live writer when the index hangs during reload', async () => {
+  vi.useFakeTimers();
+  try {
+    const pending = resolveSession('s1', {
+      liveSessionIds: async () => ['s1'],
+      listRows: () => new Promise(() => {}),
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(shouldResume(true, await pending)).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });

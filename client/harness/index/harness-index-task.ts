@@ -196,10 +196,10 @@ const codexPaths = async (id: string) =>
 const sessionWork = createWorkReader({ home: deps.home, codexPaths });
 
 /** Claude and Codex rows, forks marked; a failed Codex scan never hides the Claude list. */
-async function allRows(live: string[]): Promise<SessionRow[]> {
+async function scanRows(): Promise<SessionRow[]> {
   const [claude, codex, titles] = await Promise.all([
-    listSessionRows(deps, live),
-    codexSessionRows(codexDeps, live).catch((e: unknown) => {
+    listSessionRows(deps, []),
+    codexSessionRows(codexDeps, []).catch((e: unknown) => {
       console.warn('harness-index: scanning Codex sessions failed', e);
       return [];
     }),
@@ -210,6 +210,20 @@ async function allRows(live: string[]): Promise<SessionRow[]> {
     }),
   ]);
   return annotateForks([...claude, ...applyTitles(codex, titles)], forkRows);
+}
+
+// A sidebar poll, a session open and a phone refresh can coincide. Share
+// the in-progress filesystem scan only, then apply each caller's live ids.
+let scanning: Promise<SessionRow[]> | undefined;
+async function allRows(live: string[]): Promise<SessionRow[]> {
+  scanning ??= scanRows().finally(() => {
+    scanning = undefined;
+  });
+  const rows = await scanning;
+  const ids = new Set(live);
+  return rows.map((row) =>
+    ids.has(row.sessionId) ? { ...row, status: 'idle' } : row,
+  );
 }
 
 /** The page's and the phone's rename: one path, so both show the same name. */

@@ -99,7 +99,9 @@ export function createPageRelay(io: RelayIo): PageRelay {
           },
         });
       });
-      try {
+      // Listen for the reply immediately. A stalled HTTP acknowledgement must
+      // neither hide a socket reply nor prevent the call deadline from firing.
+      const dispatch = async () => {
         const sent = DeliveredSchema.safeParse(
           await io.post('remoteCall', {
             computerId,
@@ -113,12 +115,13 @@ export function createPageRelay(io: RelayIo): PageRelay {
         // Workers says how many sockets got it (null on Node): none means nobody is listening.
         if (sent.success && sent.data.delivered === 0)
           throw new Error(NOT_CONNECTED);
-      } catch (e) {
+      };
+      void dispatch().catch((e: unknown) => {
         pending
           .get(callId)
           ?.reject(e instanceof Error ? e : new Error(String(e)));
         pending.delete(callId);
-      }
+      });
       const raw = await answer;
       const r = schema.safeParse(raw);
       if (!r.success) {
@@ -151,6 +154,7 @@ export function browserRelayIo(): RelayIo {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
+        signal: AbortSignal.timeout(30_000),
         body: JSON.stringify({ input }),
       }).catch((e: unknown) => {
         // The connection dropped, before or after the server had it.

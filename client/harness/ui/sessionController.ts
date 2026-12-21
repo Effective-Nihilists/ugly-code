@@ -122,6 +122,7 @@ export function createSessionController(
   type Reason =
     | 'status'
     | 'heartbeat'
+    | 'ping-failed'
     | 'event-gap'
     | 'probe-timeout'
     | 'legacy-status'
@@ -247,20 +248,26 @@ export function createSessionController(
     };
     listen();
     const viewerId = globalThis.crypto.randomUUID();
+    let failedPing = false;
     const ping = (): void => {
+      const before = st.current;
       handle
         .ping({ viewerId, visible: looking.now() })
         .then((cursor) => {
           if (dead()) return;
+          if (failedPing) refreshLive?.('ping-failed');
+          failedPing = false;
           if (cursor) checkCursor(cursor, 'heartbeat');
         })
         .catch((e: unknown) => {
-          if (!dead())
-            console.warn(
-              '[chat-sync] ping failed',
-              diagnostic(),
-              e instanceof Error ? e.name : 'unknown',
-            );
+          if (dead() || !before || before !== st.current) return;
+          failedPing = true;
+          refreshLive?.('ping-failed');
+          console.warn(
+            '[chat-sync] ping failed',
+            diagnostic(),
+            e instanceof Error ? e.name : 'unknown',
+          );
         });
     };
     timer = setInterval(ping, PING_MS);
@@ -322,12 +329,14 @@ export function createSessionController(
             });
         })
         .catch((e: unknown) => {
-          if (!dead())
-            console.warn('[chat-sync] refresh failed', {
-              ...diagnostic(),
-              reason,
-              error: e instanceof Error ? e.name : 'unknown',
-            });
+          if (dead()) return;
+          if (reason === 'ping-failed' && st.current === before)
+            publishError('Connection lost. Retrying…');
+          console.warn('[chat-sync] refresh failed', {
+            ...diagnostic(),
+            reason,
+            error: e instanceof Error ? e.name : 'unknown',
+          });
         })
         .finally(() => {
           duringRead = null;
@@ -405,9 +414,23 @@ export function createSessionController(
       return view;
     },
     start() {
-      startLive().catch((e: unknown) => {
-        publishError(errText(e));
-      });
+      // A native bridge can hang without rejecting. Keep the original
+      // in-flight open eligible to succeed until the user explicitly retries.
+      const watchdog = setTimeout(() => {
+        if (dead() || view.snap || view.notice) return;
+        console.warn('[chat-sync] opening timed out', {
+          harness,
+          sessionId: a.sessionId,
+        });
+        publishError('The agent is taking too long to connect.');
+      }, 20000);
+      startLive()
+        .catch((e: unknown) => {
+          publishError(errText(e));
+        })
+        .finally(() => {
+          clearTimeout(watchdog);
+        });
     },
     dispose() {
       disposed = true;

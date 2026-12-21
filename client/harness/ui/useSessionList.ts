@@ -60,7 +60,7 @@ function subscribe(cb: () => void): () => void {
   listeners.add(cb);
   if (inFlight === 0) void refresh();
   timer ??= setInterval(() => {
-    void refresh();
+    if (!inFlight) void refresh();
   }, POLL_MS);
   return () => {
     listeners.delete(cb);

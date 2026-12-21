@@ -709,3 +709,50 @@ describe('drafts', () => {
     vi.unstubAllGlobals();
   });
 });
+
+it('preserves history on a broken heartbeat and reattaches without sending again', async () => {
+  const h = fakeHandle(async () => snap({ turn: 1 }));
+  const s = setup(h);
+  const c = createSessionController(
+    { sessionId: 's1', cwd: '/r', resume: true },
+    s.deps,
+    (v) => s.views.push(v),
+  );
+  c.start();
+  await flush();
+  vi.mocked(h.handle.ping).mockRejectedValueOnce(new Error('offline'));
+  vi.mocked(h.handle.attach)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(snap({ turn: 2 }));
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(s.last().error).toContain('Connection lost');
+  expect(s.last().snap?.turn).toBe(1);
+  await vi.advanceTimersByTimeAsync(15000);
+  expect(s.last().snap?.turn).toBe(2);
+  expect(s.last().error).toBeUndefined();
+  expect(h.handle.send).not.toHaveBeenCalled();
+  c.dispose();
+});
+
+it('offers retry for a hung native open and ignores the late result after disposal', async () => {
+  const h = fakeHandle(async () => snap());
+  let finish!: (h: ProxyHandle) => void;
+  const s = setup(h, {
+    openProxy: () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  });
+  const c = createSessionController(
+    { sessionId: 's1', cwd: '/r', resume: true },
+    s.deps,
+    (v) => s.views.push(v),
+  );
+  c.start();
+  await vi.advanceTimersByTimeAsync(20000);
+  expect(s.last().error).toContain('too long');
+  c.dispose();
+  finish(h.handle);
+  await flush();
+  expect(h.handle.attach).not.toHaveBeenCalled();
+});

@@ -765,7 +765,11 @@ function Loaded({
   };
 
   const overlay =
-    snap !== null && tab === 'chat' && agent === undefined && !trayOpen;
+    snap !== null &&
+    !view.error &&
+    tab === 'chat' &&
+    agent === undefined &&
+    !trayOpen;
   const bar = useBarHeight(overlay);
   if (stopped) {
     return (
@@ -926,7 +930,7 @@ function Loaded({
           flexDirection: 'column',
         }}
       >
-        {view.error !== undefined && snap === null && (
+        {view.error !== undefined && (
           <div
             data-id="session-load-error"
             style={{
@@ -1168,6 +1172,7 @@ function Resolving({
     }
     let alive = true;
     setResolved(null);
+    setError(null);
     // Always resolve, even for ?new=1: a reload of a new session must re-attach
     // to its running proxy rather than start a second one, and a session that
     // already exists on disk must be resumed.
@@ -1194,6 +1199,15 @@ function Resolving({
         id="session-resolve-error"
         text={`Could not open this session: ${error}`}
       >
+        <Button
+          data-id="session-resolve-retry"
+          variant="primary"
+          onClick={() => {
+            setAttempt((n) => n + 1);
+          }}
+        >
+          Try again
+        </Button>
         <BackButton />
       </Notice>
     );

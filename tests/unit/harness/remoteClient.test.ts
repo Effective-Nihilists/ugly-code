@@ -266,3 +266,16 @@ describe('remote proxy handle', () => {
     await expect(handle.stop()).rejects.toThrow(PHONE_ONLY);
   });
 });
+
+it('bounds a list call even when its HTTP acknowledgment hangs', async () => {
+  const relay = createPageRelay({
+    newId: () => 'id',
+    subscribe: () => () => undefined,
+    post: () => new Promise(() => {}),
+  });
+  const result = expect(
+    relay.call(C, 'list', { timeoutMs: 1000 }, z.unknown()),
+  ).rejects.toThrow(NO_ANSWER);
+  await vi.advanceTimersByTimeAsync(1000);
+  await result;
+});

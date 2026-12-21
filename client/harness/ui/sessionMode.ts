@@ -1,6 +1,7 @@
 // Every session opens through a proxy task (start one, or attach to the running one).
 // The index tells whether the session already exists on disk (then it must be
 // resumed, even from a `?new=1` link) and its disk size.
+import { withTimeout } from '../proxy/withTimeout';
 import type { SessionRow } from '../../../shared/harness/types';
 
 export interface ResolveDeps {
@@ -21,13 +22,15 @@ export async function resolveSession(
   d: ResolveDeps,
 ): Promise<ResolvedSession> {
   const live = await d.liveSessionIds();
-  const rows = await d.listRows(live).catch((e: unknown) => {
-    // Our proxy already runs it, so attaching works without the index.
-    if (live.includes(sessionId)) return [];
-    throw e;
-  });
+  const running = live.includes(sessionId);
+  // Keep disk usage when the index answers promptly. A running writer is
+  // sufficient to resume even while a cold index is still reading the disk.
+  const scan = d.listRows(live);
+  const rows = running
+    ? await withTimeout(scan, 1000).catch(() => [])
+    : await scan;
   const row = rows.find((r) => r.sessionId === sessionId);
-  if (row === undefined) return { exists: false };
+  if (row === undefined) return { exists: running };
   return {
     exists: true,
     diskBytes: row.diskBytes,

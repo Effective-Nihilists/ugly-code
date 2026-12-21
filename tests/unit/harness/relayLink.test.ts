@@ -154,3 +154,18 @@ describe('relay link', () => {
     expect(wsUrlFor('http://localhost:4650')).toBe('ws://localhost:4650/rpc');
   });
 });
+
+it('reconnects when a half-open socket stops answering pings and ignores late frames', async () => {
+  const { link, sockets } = setup();
+  sockets[0].fire('open');
+  await vi.advanceTimersByTimeAsync(25000);
+  sockets[0].fire('message', JSON.stringify({ type: 'pong' }));
+  await vi.advanceTimersByTimeAsync(35000);
+  expect(link.state()).toBe('closed');
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(sockets).toHaveLength(2);
+  sockets[0].fire('message', JSON.stringify({ type: 'pong' }));
+  await vi.advanceTimersByTimeAsync(17000);
+  expect(sockets).toHaveLength(3);
+  link.close();
+});

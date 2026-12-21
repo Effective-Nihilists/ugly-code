@@ -10,6 +10,7 @@ import {
   type ReviewQuery,
   type ReviewResult,
 } from '../../../shared/harness/codeReview';
+import { withTimeout } from '../proxy/withTimeout';
 import { native, taskEntryUrl } from 'ugly-app/native';
 import { z } from 'zod';
 import { buildId } from '../../../shared/Build';
@@ -89,33 +90,53 @@ function parseReply<S extends z.ZodType>(
 let ready: Promise<void> | null = null;
 
 export function ensureIndexTask(): Promise<void> {
-  ready ??= (async () => {
-    await native.task.ensure({
-      id: INDEX_TASK_ID,
-      entry: taskEntryUrl('harness-index', buildId),
-      kind: 'harness-index',
-      // With an origin, Studio gives the task the user's session token, which
-      // the computer link (phone access) uses. Not secret; no token in params.
-      // Production builds always link to production; only a dev build (Vite dev
-      // server) links to the server it is served from.
-      params: {
-        origin: import.meta.env.DEV ? window.location.origin : PROD_ORIGIN,
-      },
-    });
-    await waitForTaskRunning(INDEX_TASK_ID, () => native.task.enum());
-  })().catch((e: unknown) => {
-    ready = null;
+  if (ready) return ready;
+  const attempt = withTimeout(
+    (async () => {
+      await native.task.ensure({
+        id: INDEX_TASK_ID,
+        entry: taskEntryUrl('harness-index', buildId),
+        kind: 'harness-index',
+        // With an origin, Studio gives the task the user's session token, which
+        // the computer link (phone access) uses. Not secret; no token in params.
+        // Production builds always link to production; only a dev build (Vite dev
+        // server) links to the server it is served from.
+        params: {
+          origin: import.meta.env.DEV ? window.location.origin : PROD_ORIGIN,
+        },
+      });
+      await waitForTaskRunning(INDEX_TASK_ID, () => native.task.enum());
+    })(),
+    15000,
+  ).catch((e: unknown) => {
+    if (ready === attempt) ready = null;
     throw e;
   });
+  ready = attempt;
   return ready;
 }
 
 export async function listSessionRowsFromTask(
   live: string[],
 ): Promise<SessionRow[]> {
-  await ensureIndexTask();
-  const raw = await native.task.call(INDEX_TASK_ID, 'list', { live });
-  return parseReply(z.array(SessionRowSchema), raw, 'list');
+  const current = ensureIndexTask();
+  await current;
+  try {
+    const raw = await withTimeout(
+      native.task.call(INDEX_TASK_ID, 'list', { live }),
+      10000,
+    );
+    return parseReply(z.array(SessionRowSchema), raw, 'list');
+  } catch (e) {
+    // The task may have exited since its first successful ensure. Let the
+    // next poll ensure it again, without stopping a live phone connection.
+    if (ready === current) ready = null;
+    console.warn(
+      '[session-index] list failed; will recheck task',
+      e instanceof Error ? e.name : 'unknown',
+    );
+    throw e;
+  }
 }
 
 export async function sessionTotals(live: string[]) {

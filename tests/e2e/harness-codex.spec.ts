@@ -681,10 +681,11 @@ test('a new Codex session moves to its thread id with one URL replace, not a loo
   await expect(page).toHaveURL(/h=codex/);
   // The snapshot has a user message, so ?new=1 is dropped too.
   await expect(page).not.toHaveURL(/new=1/);
-  // One page is left once the page transitions end.
+  // The old page alone can satisfy a count of one before the new page
+  // mounts. Assert uniqueness after the transition has had time to settle.
+  await page.waitForTimeout(500);
   await expect(page.locator('[data-id="approval-card-ap1"]')).toHaveCount(1);
   await expect(page.locator('[data-id="approval-card-ap1"]')).toBeVisible();
-  await page.waitForTimeout(500);
   const n = await page.evaluate(
     () => (window as unknown as { __replaces: number }).__replaces,
   );

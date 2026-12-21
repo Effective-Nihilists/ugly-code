@@ -120,7 +120,7 @@ const ProxyTaskParamsSeenSchema = z.object({ resume: z.boolean() });
 
 /** Live running tasks with this prefix. */
 async function runningTasks(prefix: string) {
-  return (await native.task.enum()).filter(
+  return (await withTimeout(native.task.enum(), 5000)).filter(
     (t) => t.status === 'running' && t.id.startsWith(prefix),
   );
 }
@@ -140,7 +140,7 @@ export const CODEX_TASK_UNANSWERED =
   'A new Codex session on this computer did not say which thread it runs. Try again in a moment.';
 
 const nativeLookup: CodexTaskLookup = {
-  enum: () => native.task.enum(),
+  enum: () => withTimeout(native.task.enum(), 5000),
   call: (id, method, payload) => native.task.call(id, method, payload),
 };
 
@@ -292,7 +292,7 @@ export async function openProxy(o: {
   // never reuse it: stop it and start a fresh one that resumes the session.
   let raw: unknown = null;
   try {
-    raw = await native.task.call(id, 'status');
+    raw = await withTimeout(native.task.call(id, 'status'), STATUS_TIMEOUT_MS);
   } catch (e) {
     console.warn('harness proxy: status after start failed', e);
   }
@@ -319,7 +319,7 @@ export async function openProxy(o: {
     async attach() {
       return parseReply(
         ProxySnapshotSchema,
-        await native.task.call(taskId, 'attach'),
+        await withTimeout(native.task.call(taskId, 'attach'), 15000),
         'attach',
       );
     },
@@ -460,10 +460,9 @@ export async function openProxy(o: {
           : undefined;
       if (watcher && probe) watcher.token = probe;
       try {
-        const raw = await native.task.call(
-          taskId,
-          'ping',
-          probe ? { ...v, probe } : v,
+        const raw = await withTimeout(
+          native.task.call(taskId, 'ping', probe ? { ...v, probe } : v),
+          8000,
         );
         const reply = z
           .object({
