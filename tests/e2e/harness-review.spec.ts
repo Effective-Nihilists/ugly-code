@@ -406,13 +406,12 @@ test('a Codex session in the repo is a target and gets the message in its compos
   await target.click();
   await page.locator('[data-id="ai-put"]').click();
   await expect(page).toHaveURL(/\/s\/x1\?.*h=codex/);
-  await expect(page.locator('[data-id="composer-input"]')).toHaveAttribute(
-    'aria-label',
-    'Message Codex',
+  // The session page keeps the one it came from mounted; the Codex one has its own composer.
+  const codexComposer = page.locator(
+    '[data-id="composer-input"][aria-label="Message Codex"]',
   );
-  await expect(page.locator('[data-id="composer-input"]')).toHaveValue(
-    message([REF1, REF2]),
-  );
+  await expect(codexComposer).toBeVisible();
+  await expect(codexComposer).toHaveValue(message([REF1, REF2]));
 });
 
 test('append keeps a half-written message', async ({ page }) => {

@@ -115,7 +115,7 @@ function TurnMenu({
   const hint = !undoable
     ? 'No snapshot for this turn'
     : !canUndo
-      ? 'Wait until Claude is done'
+      ? 'Wait until the running turn ends'
       : undefined;
   const open = (): void => {
     openAnchoredMenu(

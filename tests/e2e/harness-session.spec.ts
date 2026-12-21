@@ -689,7 +689,7 @@ test('Undo lists the files it will touch, then tells Claude which ones', async (
   await page.locator('[data-id="turn-menu-open-1"]').click();
   await expect(page.locator('[data-id="undo-turn-1"]')).toBeDisabled();
   await expect(page.locator('[data-id="turn-menu-1"]')).toContainText(
-    'Wait until Claude is done',
+    'Wait until the running turn ends',
   );
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-id="turn-menu-1"]')).toHaveCount(0);
