@@ -1,7 +1,7 @@
 // Harness-neutral fork types, schemas and the conversation-copy interface.
 // Git, worktrees, compare and Keep are shared; a harness supplies only a
-// ConversationForker. Codex: build one with harness 'codex' and call
-// registerForker (client/harness/forks/forkers.ts). Design:
+// ConversationForker (client/harness/forks/claudeForker.ts, codexForker.ts),
+// registered in the harness-index task. Design:
 // docs/superpowers/specs/2026-12-20-harness-ui-forks-design.md
 import { z } from 'zod';
 import type { HarnessKind, SkippedPath } from './types';
@@ -76,6 +76,16 @@ export interface ConversationForker {
     title: string;
     newCwd: string;
   }): Promise<{ sessionId: string }>;
+}
+
+export const CODEX_FORK_NEEDS_A_TURN = 'Codex forks start from a finished turn';
+
+/**
+ * Whether a fork from `turn` can be offered. Codex cannot fork from turn 0
+ * (ruling in client/harness/forks/codexForker.ts); Claude can.
+ */
+export function forkTurnAllowed(h: HarnessKind, turn: number): boolean {
+  return h === 'codex' ? turn >= 1 : turn >= 0;
 }
 
 // ---- Payloads ----

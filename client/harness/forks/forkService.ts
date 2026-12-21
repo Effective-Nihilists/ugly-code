@@ -12,6 +12,10 @@ import type {
   ForkRecord,
   ForkSide,
 } from '../../../shared/harness/forks';
+import {
+  CODEX_FORK_NEEDS_A_TURN,
+  forkTurnAllowed,
+} from '../../../shared/harness/forks';
 import type { HarnessKind } from '../../../shared/harness/types';
 import { git } from '../../studio/agent/finish/gitExec';
 import {
@@ -103,6 +107,8 @@ export async function createFork(
 ): Promise<{ ok: true; record: ForkRecord } | { ok: false; error: string }> {
   const forker = d.forkerFor(p.harness);
   if (!forker) return { ok: false, error: `Forks are not available here yet` };
+  if (!forkTurnAllowed(p.harness, p.turn))
+    return { ok: false, error: CODEX_FORK_NEEDS_A_TURN };
   const sourceCwd = realOr(p.cwd);
   const sourceTop = await repoRootOf(sourceCwd);
   if (sourceTop === null) return { ok: false, error: 'Forks need a git repo' };

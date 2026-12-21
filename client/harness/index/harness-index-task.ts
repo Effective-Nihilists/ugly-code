@@ -87,6 +87,7 @@ import {
 import { rowTitle } from '../../../shared/harness/title';
 import { lastAssistantTextAfterTurn } from '../claude/adapter';
 import { claudeForker } from '../forks/claudeForker';
+import { codexForker } from '../forks/codexForker';
 import { forkerFor, registerForker } from '../forks/forkers';
 import {
   compareForks,
@@ -188,6 +189,7 @@ const favFs: FavoritesFs = {
   },
 };
 registerForker(claudeForker);
+registerForker(codexForker);
 
 const forkDeps: ForkServiceDeps = {
   home: deps.home,
