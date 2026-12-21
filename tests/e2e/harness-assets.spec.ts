@@ -363,6 +363,7 @@ test('usage badge shows Assets $0.40 of $5 and the popover lists the file', asyn
   const errors = errorsOf(page);
   await install(page, SPENT_SNAPSHOT);
   await page.goto(url);
+  await page.locator('[data-id="tools-t1-toggle"]').click();
   await expect(page.locator('[data-id="tool-t1"]')).toContainText(
     'Generate image',
   );

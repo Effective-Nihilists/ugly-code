@@ -1,4 +1,5 @@
 // Short human text for a tool call: what it runs or touches.
+import type { ChatItem } from '../../../shared/harness/types';
 import {
   ASSET_TOOL_PREFIX,
   assetToolName,
@@ -51,4 +52,77 @@ export function approvalTitle(name: string): string {
 export function waiting(askedAt: number, now: number): string {
   const min = Math.floor((now - askedAt) / 60_000);
   return min < 1 ? 'waiting now' : `waiting ${min} min`;
+}
+
+type ToolItem = Extract<ChatItem, { kind: 'tool' }>;
+
+/** A chat row: an item as it is, or a run of tool calls shown as one summary. */
+export type ChatRow =
+  | { kind: 'item'; id: string; item: ChatItem }
+  | { kind: 'tools'; id: string; turn: number; tools: ToolItem[] };
+
+/** Consecutive tool calls of one turn become one group, keyed by its first tool. */
+export function groupToolRuns(items: ChatItem[]): ChatRow[] {
+  const out: ChatRow[] = [];
+  for (const it of items) {
+    const last = out[out.length - 1];
+    if (it.kind === 'tool') {
+      if (last?.kind === 'tools' && last.turn === it.turn) {
+        last.tools.push(it);
+        continue;
+      }
+      out.push({
+        kind: 'tools',
+        id: `tools-${it.id}`,
+        turn: it.turn,
+        tools: [it],
+      });
+      continue;
+    }
+    out.push({ kind: 'item', id: it.id, item: it });
+  }
+  return out;
+}
+
+function toolKind(name: string): {
+  key: string;
+  verb: string;
+  noun?: [string, string];
+} {
+  if (name === 'Bash')
+    return { key: 'bash', verb: 'ran', noun: ['command', 'commands'] };
+  if (EDIT_TOOLS.has(name))
+    return { key: 'edit', verb: 'edited', noun: ['file', 'files'] };
+  if (name === 'Read')
+    return { key: 'read', verb: 'read', noun: ['file', 'files'] };
+  if (name === 'Grep' || name === 'Glob')
+    return { key: 'search', verb: 'searched' };
+  const asset = assetToolTitle(name);
+  if (asset !== null) return { key: name, verb: asset.toLowerCase() };
+  return { key: name, verb: `used ${name}` };
+}
+
+/** "Ran 3 commands, read 2 files": what a group of tool calls did, in plain words. */
+export function toolGroupSummary(tools: { name: string }[]): string {
+  const counts = new Map<
+    string,
+    { verb: string; noun?: [string, string]; n: number }
+  >();
+  for (const t of tools) {
+    const k = toolKind(t.name);
+    const c = counts.get(k.key);
+    if (c) c.n += 1;
+    else
+      counts.set(k.key, {
+        verb: k.verb,
+        ...(k.noun ? { noun: k.noun } : {}),
+        n: 1,
+      });
+  }
+  const parts = [...counts.values()].map((c) => {
+    if (c.noun) return `${c.verb} ${c.n} ${c.n === 1 ? c.noun[0] : c.noun[1]}`;
+    return c.n === 1 ? c.verb : `${c.verb} ${c.n} times`;
+  });
+  const s = parts.join(', ');
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }

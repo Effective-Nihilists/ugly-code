@@ -22,7 +22,12 @@ import { Markdown } from './Markdown';
 import { SubagentCard } from './SubagentCard';
 import { shownSubagent } from './subagentModel';
 import { MONO, v } from './theme';
-import { toolTarget, toolVerb } from './toolText';
+import {
+  groupToolRuns,
+  toolGroupSummary,
+  toolTarget,
+  toolVerb,
+} from './toolText';
 import { TurnEndRow } from './TurnEndRow';
 import { useStickToBottom } from './useStickToBottom';
 
@@ -92,6 +97,7 @@ function planRounds(items: ChatItem[], settled: boolean): RoundPlan {
 
 type Tool = Extract<ChatItem, { kind: 'tool' }>;
 
+/** One step, in full: the command or path wraps instead of being cut off. */
 function ToolRow({
   item,
   cwd,
@@ -107,10 +113,11 @@ function ToolRow({
       data-id={`tool-${item.id}`}
       style={{
         display: 'flex',
-        alignItems: 'center',
-        gap: 10,
-        padding: '6px 0',
-        fontSize: 13.5,
+        alignItems: 'baseline',
+        gap: 8,
+        padding: '3px 0',
+        fontSize: 12.5,
+        lineHeight: 1.45,
         color,
         minWidth: 0,
       }}
@@ -119,11 +126,11 @@ function ToolRow({
       <span
         style={{
           fontFamily: MONO,
-          fontSize: 12.5,
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
+          fontSize: 12,
           minWidth: 0,
+          flex: 1,
+          whiteSpace: 'pre-wrap',
+          overflowWrap: 'anywhere',
         }}
       >
         {linked !== null ? (
@@ -132,11 +139,92 @@ function ToolRow({
           target
         )}
       </span>
-      <span style={{ flexGrow: 1 }} />
       {item.status === 'running' && (
         <span style={{ flexShrink: 0 }}>running</span>
       )}
       {item.status === 'error' && <span style={{ flexShrink: 0 }}>failed</span>}
+    </div>
+  );
+}
+
+/**
+ * A run of tool calls: finished ones fold into one small line ("Ran 3 commands,
+ * read 2 files") that opens to every step in full; running and failed ones stay
+ * in view below it.
+ */
+function ToolGroupRow({
+  id,
+  tools,
+  cwd,
+  open,
+  onToggle,
+}: {
+  id: string;
+  tools: Tool[];
+  cwd: string;
+  open: boolean;
+  onToggle: (id: string) => void;
+}): React.ReactElement {
+  const done = tools.filter((t) => t.status === 'done');
+  const live = tools.filter((t) => t.status !== 'done');
+  return (
+    <div data-id={id} style={{ display: 'flex', flexDirection: 'column' }}>
+      {done.length > 0 && (
+        <Pressable
+          data-id={`${id}-toggle`}
+          aria-expanded={open}
+          aria-label={`${toolGroupSummary(done)}. ${open ? 'Hide' : 'Show'} the steps`}
+          onPress={() => {
+            onToggle(id);
+          }}
+          style={{
+            alignSelf: 'flex-start',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '2px 0',
+            fontSize: 12.5,
+            color: v('muted'),
+            textAlign: 'left',
+          }}
+        >
+          <svg
+            width="10"
+            height="10"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="3"
+            aria-hidden="true"
+            style={{
+              flexShrink: 0,
+              transform: open ? 'rotate(90deg)' : 'none',
+              transition: 'transform .15s',
+            }}
+          >
+            <path d="M9 6l6 6-6 6" />
+          </svg>
+          <span data-id={`${id}-summary`}>{toolGroupSummary(done)}</span>
+        </Pressable>
+      )}
+      {open && done.length > 0 && (
+        <div
+          data-id={`${id}-steps`}
+          style={{
+            marginTop: 4,
+            marginLeft: 4,
+            paddingLeft: 12,
+            borderLeft: `2px solid ${v('line')}`,
+          }}
+        >
+          {done.map((t) => (
+            <ToolRow key={t.id} item={t} cwd={cwd} />
+          ))}
+        </div>
+      )}
+      {live.map((t) => (
+        <ToolRow key={t.id} item={t} cwd={cwd} />
+      ))}
     </div>
   );
 }
@@ -408,6 +496,50 @@ export function ChatList({
     </div>
   );
 
+  const rows = React.useMemo(() => groupToolRuns(snap.items), [snap.items]);
+  // Opened step groups, kept here so a row scrolled out and back stays open.
+  const [openGroups, setOpenGroups] = React.useState<ReadonlySet<string>>(
+    new Set(),
+  );
+  const toggleGroup = React.useCallback((id: string) => {
+    setOpenGroups((s) => {
+      const next = new Set(s);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+  // A plain function, not a component: a component made here would remount every render.
+  const itemBlock = (item: ChatItem): React.ReactElement => (
+    <div style={{ paddingTop: 22 }}>
+      {ai &&
+        (plan?.before.get(item.id) ?? []).map((r) => (
+          <div key={r.userItemId} style={{ marginBottom: 22 }}>
+            <FallbackList round={r} ai={ai} cwd={snap.cwd} />
+          </div>
+        ))}
+      <ItemRow
+        ai={ai}
+        plan={plan}
+        item={item.kind === 'subagent' ? shownSubagent(item, snap.state) : item}
+        cwd={snap.cwd}
+        inFlight={item.turn === runningTurn}
+        epoch={epoch}
+        canUndo={canUndo}
+        {...(onReview ? { onReview } : {})}
+        {...(onUndo ? { onUndo } : {})}
+        {...(onFork && item.turn !== runningTurn ? { onFork } : {})}
+        {...(onOpenSubagent ? { onOpenSubagent } : {})}
+      />
+      {ai &&
+        (plan?.after.get(item.id) ?? []).map((r) => (
+          <div key={r.userItemId} style={{ marginTop: 22 }}>
+            <FallbackList round={r} ai={ai} cwd={snap.cwd} />
+          </div>
+        ))}
+    </div>
+  );
+
   return (
     <div
       ref={boxRef}
@@ -416,42 +548,32 @@ export function ChatList({
       <FlatList
         data-id="chat-list"
         listRef={listRef}
-        data={snap.items}
-        keyExtractor={(it) => it.id}
+        data={rows}
+        keyExtractor={(r) => r.id}
         bottom={bottom}
-        renderItem={({ item }) => (
-          <div style={{ paddingTop: 22 }}>
-            {ai &&
-              (plan?.before.get(item.id) ?? []).map((r) => (
-                <div key={r.userItemId} style={{ marginBottom: 22 }}>
-                  <FallbackList round={r} ai={ai} cwd={snap.cwd} />
-                </div>
-              ))}
-            <ItemRow
-              ai={ai}
-              plan={plan}
-              item={
-                item.kind === 'subagent'
-                  ? shownSubagent(item, snap.state)
-                  : item
-              }
-              cwd={snap.cwd}
-              inFlight={item.turn === runningTurn}
-              epoch={epoch}
-              canUndo={canUndo}
-              {...(onReview ? { onReview } : {})}
-              {...(onUndo ? { onUndo } : {})}
-              {...(onFork && item.turn !== runningTurn ? { onFork } : {})}
-              {...(onOpenSubagent ? { onOpenSubagent } : {})}
-            />
-            {ai &&
-              (plan?.after.get(item.id) ?? []).map((r) => (
-                <div key={r.userItemId} style={{ marginTop: 22 }}>
-                  <FallbackList round={r} ai={ai} cwd={snap.cwd} />
-                </div>
-              ))}
-          </div>
-        )}
+        renderItem={({ item: row }) =>
+          row.kind === 'tools' ? (
+            <div style={{ paddingTop: 12 }}>
+              <ToolGroupRow
+                id={row.id}
+                tools={row.tools}
+                cwd={snap.cwd}
+                open={openGroups.has(row.id)}
+                onToggle={toggleGroup}
+              />
+              {ai &&
+                row.tools.flatMap((t) =>
+                  (plan?.after.get(t.id) ?? []).map((r) => (
+                    <div key={r.userItemId} style={{ marginTop: 22 }}>
+                      <FallbackList round={r} ai={ai} cwd={snap.cwd} />
+                    </div>
+                  )),
+                )}
+            </div>
+          ) : (
+            itemBlock(row.item)
+          )
+        }
       />
       {away && (
         <Pressable

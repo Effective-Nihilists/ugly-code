@@ -448,6 +448,12 @@ test('approval card renders, Allow answers by id, and a reload re-attaches', asy
   await expect(page.locator('[data-id="user-u1"]')).toContainText(
     'Dedupe Meta leads',
   );
+  // Finished steps fold into one small line that opens to every step in full.
+  await expect(page.locator('[data-id="tools-t1-summary"]')).toHaveText(
+    'Edited 1 file',
+  );
+  await expect(page.locator('[data-id="tool-t1"]')).toHaveCount(0);
+  await page.locator('[data-id="tools-t1-toggle"]').click();
   await expect(page.locator('[data-id="tool-t1"]')).toContainText('dedupe.ts');
   await expect(page.locator('[data-id="turn-end-1"]')).toContainText(
     'Review 2 files',
@@ -842,6 +848,7 @@ test('file links render in chat and the assets rail lists the asset (desktop and
       '[data-id="assistant-a1"] [data-id^="file-link-/w/overhaul/dedupe.ts"]',
     ),
   ).toBeVisible();
+  await page.locator('[data-id="tools-t1-toggle"]').click();
   await expect(
     page.locator('[data-id="tool-t1"]').locator(`[data-id="file-link-${abs}"]`),
   ).toBeVisible();
@@ -909,6 +916,7 @@ test('clicking a link in history does not move the chat list', async ({
   const link = page.locator(
     `[data-id="tool-t1"] [data-id="file-link-open-${abs}"]`,
   );
+  await page.locator('[data-id="tools-t1-toggle"]').click();
   await expect(link).toBeVisible();
   await expect(page.locator('[data-id="assistant-a2"]')).toBeVisible();
   await page.waitForTimeout(500);
@@ -1319,6 +1327,74 @@ const MARKDOWN = [
   '| dedupe.ts | 4 |',
 ].join('\n');
 
+test('tool steps fold into one small line; open shows every step in full; running and failed stay in view', async ({
+  page,
+}) => {
+  const long = `cd ~/Documents/GitHub/ugly-app/src && grep -rn "listHosts\\|presence:query" --include=*.ts server/adapter/workers/ | head -40 && echo ${'x'.repeat(160)}`;
+  for (const size of [
+    { width: 1280, height: 800 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(size);
+    await installScriptedNative(page);
+    await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+    await expect(page.locator('[data-id="assistant-a2"]')).toBeVisible();
+    const tool = (
+      id: string,
+      name: string,
+      input: object,
+      status = 'done',
+    ) => ({
+      kind: 'tool',
+      id,
+      turn: 1,
+      name,
+      input,
+      status,
+      paths: [],
+    });
+    await page.evaluate(
+      (items) => {
+        (window as unknown as { __emit: (e: unknown) => void }).__emit({
+          type: 'items',
+          items,
+        });
+      },
+      [
+        { kind: 'assistant', id: 'g-a', turn: 1, text: 'Reading around.' },
+        tool('g1', 'Bash', { command: long }),
+        tool('g2', 'Read', { file_path: 'server/leads/dedupe.ts' }),
+        tool('g3', 'Bash', { command: 'pnpm test' }),
+        tool('g4', 'Bash', { command: 'pnpm run lint' }, 'error'),
+        tool('g5', 'Bash', { command: 'pnpm run build' }, 'running'),
+      ],
+    );
+    const group = page.locator('[data-id="tools-g1"]');
+    await expect(group.locator('[data-id="tools-g1-summary"]')).toHaveText(
+      'Ran 2 commands, read 1 file',
+    );
+    // Folded: the finished steps are hidden; the failed and running ones are not.
+    await expect(page.locator('[data-id="tool-g1"]')).toHaveCount(0);
+    await expect(page.locator('[data-id="tool-g4"]')).toContainText('failed');
+    await expect(page.locator('[data-id="tool-g5"]')).toContainText('running');
+    await page.locator('[data-id="tools-g1-toggle"]').click();
+    const step = page.locator('[data-id="tool-g1"]');
+    // The whole command, wrapped, never cut off.
+    await expect(step).toContainText(`echo ${'x'.repeat(160)}`);
+    const cut = await step.evaluate((el) =>
+      [...el.querySelectorAll('span')].some(
+        (s) => s.scrollWidth > s.clientWidth + 1,
+      ),
+    );
+    expect(cut).toBe(false);
+    await page.screenshot({
+      path: `test-results/harness-tool-steps-${size.width}.png`,
+    });
+    await page.locator('[data-id="tools-g1-toggle"]').click();
+    await expect(page.locator('[data-id="tool-g1"]')).toHaveCount(0);
+  }
+});
+
 test('assistant text renders as markdown with file links, user text in a bubble, tabs as a glass tablist', async ({
   page,
 }) => {
@@ -1664,6 +1740,7 @@ test('chat text, tool rows and panels can be selected', async ({ page }) => {
   await installScriptedNative(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await page.locator('[data-id="tools-t1-toggle"]').click();
   for (const id of [
     'assistant-a1',
     'user-u1',

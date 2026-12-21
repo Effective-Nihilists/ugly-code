@@ -403,6 +403,7 @@ test('opening a card shows prompt, tools and report; back returns to the chat; r
   await expect(view.locator('[data-id="user-d-u"]')).toContainText(
     'report how duplicates get through',
   );
+  await view.locator('[data-id="tools-d-t1-toggle"]').click();
   await expect(view.locator('[data-id="tool-d-t1"]')).toContainText(
     'dedupe.ts',
   );
@@ -455,6 +456,7 @@ test('a running sub-agent: live items arrive, Stop asks the proxy, the transcrip
   await install(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&agent=${RUN}`);
   const view = page.locator('[data-id="subagent-view"]');
+  await view.locator('[data-id="tools-r-t1-toggle"]').click();
   await expect(view.locator('[data-id="tool-r-t1"]')).toBeVisible();
   await expect(view.locator('[data-id="working-indicator"]')).toBeVisible();
 
