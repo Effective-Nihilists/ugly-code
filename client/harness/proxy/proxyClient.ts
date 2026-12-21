@@ -108,6 +108,25 @@ async function runningTasks(prefix: string) {
   );
 }
 
+/** The task calls the Codex task lookup needs (UglyNative's by default). */
+export interface CodexTaskLookup {
+  enum(): Promise<{ id: string; status: string; params?: unknown }[]>;
+  call(id: string, method: string, payload?: unknown): Promise<unknown>;
+}
+
+/** Status asks of a new-session Codex task before the open gives up on it. */
+export const CODEX_STATUS_TRIES = 3;
+/** Waits between those asks. */
+const CODEX_STATUS_BACKOFF_MS = [500, 1500];
+
+export const CODEX_TASK_UNANSWERED =
+  'A new Codex session on this computer did not say which thread it runs. Try again in a moment.';
+
+const nativeLookup: CodexTaskLookup = {
+  enum: () => native.task.enum(),
+  call: (id, method, payload) => native.task.call(id, method, payload),
+};
+
 /**
  * The running Codex proxy task for this thread, or null.
  *
@@ -118,34 +137,66 @@ async function runningTasks(prefix: string) {
  * the thread id. Reopening that id must reach the same task, never start a second
  * app-server on the thread: so a task named by the thread id wins, else any running
  * new-session Codex task whose status names this thread.
+ *
+ * A new-session task that cannot answer may be running this very thread, so its
+ * status is asked again (with backoff) while it still runs; if one still cannot
+ * answer, this throws CODEX_TASK_UNANSWERED rather than let the caller start a
+ * second app-server on the thread.
  */
-export async function findLiveCodexTask(
+export async function findLiveCodexTaskIn(
+  task: CodexTaskLookup,
   threadId: string,
+  sleep: (ms: number) => Promise<void> = (ms) =>
+    new Promise<void>((r) => {
+      setTimeout(r, ms);
+    }),
 ): Promise<string | null> {
   const direct = proxyTaskId('codex', threadId);
-  const tasks = await runningTasks('harness:codex:');
+  const running = async (): Promise<{ id: string; params?: unknown }[]> =>
+    (await task.enum()).filter(
+      (t) => t.status === 'running' && t.id.startsWith('harness:codex:'),
+    );
+  let tasks = await running();
   if (tasks.some((t) => t.id === direct)) return direct;
-  const fresh = tasks.filter((t) => {
-    const p = ProxyTaskParamsSeenSchema.safeParse(t.params);
-    return p.success && !p.data.resume;
-  });
-  const hits = await Promise.all(
-    fresh.map(async (t) => {
-      try {
-        const r = StatusSchema.safeParse(
-          await withTimeout(
-            native.task.call(t.id, 'status'),
-            STATUS_TIMEOUT_MS,
-          ),
-        );
-        return r.success && r.data.sessionId === threadId ? t.id : null;
-      } catch (e) {
-        console.warn('harness proxy: status failed for', t.id, e);
-        return null;
-      }
-    }),
-  );
-  return hits.find((x) => x !== null) ?? null;
+  let fresh = tasks
+    .filter((t) => {
+      const p = ProxyTaskParamsSeenSchema.safeParse(t.params);
+      return p.success && !p.data.resume;
+    })
+    .map((t) => t.id);
+  for (let attempt = 0; ; attempt++) {
+    if (fresh.length === 0) return null;
+    const answers = await Promise.all(
+      fresh.map(async (id): Promise<'hit' | 'miss' | 'unknown'> => {
+        try {
+          const r = StatusSchema.safeParse(
+            await withTimeout(task.call(id, 'status'), STATUS_TIMEOUT_MS),
+          );
+          if (!r.success) return 'unknown';
+          return r.data.sessionId === threadId ? 'hit' : 'miss';
+        } catch (e) {
+          console.warn('harness proxy: status failed for', id, e);
+          return 'unknown';
+        }
+      }),
+    );
+    const hit = fresh.find((_, i) => answers[i] === 'hit');
+    if (hit !== undefined) return hit;
+    const unknown = fresh.filter((_, i) => answers[i] === 'unknown');
+    if (unknown.length === 0) return null;
+    if (attempt + 1 >= CODEX_STATUS_TRIES)
+      throw new Error(CODEX_TASK_UNANSWERED);
+    await sleep(CODEX_STATUS_BACKOFF_MS[attempt] ?? 1500);
+    // A task that exited meanwhile is no longer in the way.
+    tasks = await running();
+    if (tasks.some((t) => t.id === direct)) return direct;
+    fresh = unknown.filter((id) => tasks.some((t) => t.id === id));
+  }
+}
+
+/** findLiveCodexTaskIn over UglyNative's tasks. */
+export function findLiveCodexTask(threadId: string): Promise<string | null> {
+  return findLiveCodexTaskIn(nativeLookup, threadId);
 }
 
 export async function openProxy(o: {

@@ -19,7 +19,10 @@ vi.mock('../../../shared/Build', () => ({ buildId: 'b123' }));
 import { native } from 'ugly-app/native';
 import {
   applyProxyEvent,
+  CODEX_STATUS_TRIES,
+  CODEX_TASK_UNANSWERED,
   findLiveCodexTask,
+  findLiveCodexTaskIn,
   liveProxyStatuses,
   openProxy,
   proxyTaskId,
@@ -447,6 +450,97 @@ describe('Codex tasks', () => {
     ]);
     expect(await findLiveCodexTask('thr1')).toBeNull();
   });
+
+  it('findLiveCodexTask asks a new-session task again when its status fails', async () => {
+    const enumT = vi.fn(async () => [
+      {
+        id: 'harness:codex:page1',
+        status: 'running',
+        params: { resume: false },
+      },
+    ]);
+    let asks = 0;
+    const call = vi.fn(async () => {
+      asks++;
+      if (asks === 1) throw new Error('timed out after 1500 ms');
+      return { state: 'idle', pending: 0, sessionId: 'thr1' };
+    });
+    const sleep = vi.fn(async () => undefined);
+    expect(
+      await findLiveCodexTaskIn({ enum: enumT, call }, 'thr1', sleep),
+    ).toBe('harness:codex:page1');
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(sleep).toHaveBeenCalledTimes(1);
+  });
+
+  it('findLiveCodexTask fails rather than guess when a new-session task never answers', async () => {
+    const enumT = vi.fn(async () => [
+      {
+        id: 'harness:codex:page1',
+        status: 'running',
+        params: { resume: false },
+      },
+    ]);
+    const call = vi.fn(async () => {
+      throw new Error('timed out after 1500 ms');
+    });
+    const sleep = vi.fn(async () => undefined);
+    await expect(
+      findLiveCodexTaskIn({ enum: enumT, call }, 'thr1', sleep),
+    ).rejects.toThrow(CODEX_TASK_UNANSWERED);
+    expect(call).toHaveBeenCalledTimes(CODEX_STATUS_TRIES);
+  });
+
+  it('findLiveCodexTask is null once the silent new-session task has exited', async () => {
+    const enumT = vi
+      .fn()
+      .mockResolvedValueOnce([
+        {
+          id: 'harness:codex:page1',
+          status: 'running',
+          params: { resume: false },
+        },
+      ])
+      .mockResolvedValue([
+        {
+          id: 'harness:codex:page1',
+          status: 'exited',
+          params: { resume: false },
+        },
+      ]);
+    const call = vi.fn(async () => {
+      throw new Error('start failed');
+    });
+    expect(
+      await findLiveCodexTaskIn(
+        { enum: enumT, call },
+        'thr1',
+        async () => undefined,
+      ),
+    ).toBeNull();
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
+  it('openProxy never starts a resume task while a new-session task cannot answer', async () => {
+    task.enum.mockResolvedValue([
+      {
+        id: 'harness:codex:page1',
+        status: 'running',
+        params: { resume: false },
+      },
+    ]);
+    task.call.mockRejectedValue(new Error('timed out after 1500 ms'));
+    await expect(
+      openProxy({
+        sessionId: 'thr1',
+        cwd: '/r',
+        resume: true,
+        harness: 'codex',
+        cliPath: '/opt/codex',
+      }),
+    ).rejects.toThrow(CODEX_TASK_UNANSWERED);
+    expect(task.ensure).not.toHaveBeenCalled();
+  }, 15_000);
 
   it('a page-id task in error is stopped and the thread resumes under its own id', async () => {
     task.enum.mockResolvedValue([

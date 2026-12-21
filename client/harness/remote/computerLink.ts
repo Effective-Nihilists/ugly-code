@@ -62,7 +62,12 @@ import {
   readCodeFile,
   type CodeFs,
 } from '../native/readCodeFile';
-import { openProxy, proxyTaskId, sessionIdFromNew } from '../proxy/proxyClient';
+import {
+  findLiveCodexTaskIn,
+  openProxy,
+  proxyTaskId,
+  sessionIdFromNew,
+} from '../proxy/proxyClient';
 import { z } from 'zod';
 import {
   loadOrCreateComputer,
@@ -467,6 +472,11 @@ export function createHostTasks(o: {
         // Installing Codex is the computer's to do: fail at once, never wait it out.
         const cliPath = await findCodex();
         if (cliPath === null) throw new Error(CODEX_NOT_FOUND_PHONE);
+        // The thread may run under a new session's page-id task (open reuses it): one
+        // that cannot say which thread it runs fails this start, never a second app-server.
+        const live = await findLiveCodexTaskIn(task, sessionId, sleep);
+        if (live !== null)
+          taskOf.set(sessionId, { id: live, harness: 'codex', cwd: row.cwd });
         await open({
           sessionId,
           cwd: row.cwd,

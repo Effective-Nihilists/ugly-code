@@ -1799,6 +1799,8 @@ describe('host tasks: Claude and Codex proxies (computer link)', () => {
   async function hostTasks(o: {
     tasks: Task[];
     status?: Record<string, unknown>;
+    /** Tasks whose status call fails. */
+    silent?: string[];
     rows?: SessionRowLike[];
     codexPath?: string | null;
     newId?: string;
@@ -1824,6 +1826,8 @@ describe('host tasks: Claude and Codex proxies (computer link)', () => {
         enum: async () => o.tasks,
         call: async (id, method, payload) => {
           calls.push({ id, method, payload });
+          if (method === 'status' && o.silent?.includes(id))
+            throw new Error('timed out after 1500 ms');
           if (method === 'status')
             return o.status?.[id] ?? { state: 'idle', pending: 0 };
           return { ok: true };
@@ -1974,6 +1978,48 @@ describe('host tasks: Claude and Codex proxies (computer link)', () => {
       origin: 'https://code.ugly.bot',
     });
     expect(findClaude).not.toHaveBeenCalled();
+  });
+
+  it('start reuses a new-session task that runs the thread', async () => {
+    const { t, open, calls } = await hostTasks({
+      tasks: [
+        {
+          id: 'harness:codex:page-1',
+          status: 'running',
+          params: { sessionId: 'page-1', resume: false },
+        },
+      ],
+      status: {
+        'harness:codex:page-1': {
+          state: 'idle',
+          pending: 0,
+          sessionId: 'thread-9',
+        },
+      },
+      rows: [row('thread-9', 'codex')],
+    });
+    await t.start('thread-9');
+    await t.call('thread-9', 'attach');
+    expect(calls.at(-1)?.id).toBe('harness:codex:page-1');
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('start fails, and starts nothing, while a new-session task cannot answer', async () => {
+    const { t, open } = await hostTasks({
+      tasks: [
+        {
+          id: 'harness:codex:page-1',
+          status: 'running',
+          params: { sessionId: 'page-1', resume: false },
+        },
+      ],
+      silent: ['harness:codex:page-1'],
+      rows: [row('thread-9', 'codex')],
+    });
+    await expect(t.start('thread-9')).rejects.toThrow(
+      /did not say which thread/,
+    );
+    expect(open).not.toHaveBeenCalled();
   });
 
   it('start fails at once when Codex is not on the computer', async () => {

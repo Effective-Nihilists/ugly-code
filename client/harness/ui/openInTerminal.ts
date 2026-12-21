@@ -39,12 +39,9 @@ async function liveTaskId(
 ): Promise<string> {
   const canonical = proxyTaskId(harness, sessionId);
   if (harness !== 'codex') return canonical;
-  try {
-    return (await findLiveCodexTask(sessionId)) ?? canonical;
-  } catch (e) {
-    console.warn('open in terminal: could not look for the Codex task', e);
-    return canonical;
-  }
+  // A new session's task that cannot say its thread throws: never open a second
+  // Codex on a thread a live proxy may still run.
+  return (await findLiveCodexTask(sessionId)) ?? canonical;
 }
 
 const CLI_NAME: Record<HarnessKind, string> = {
