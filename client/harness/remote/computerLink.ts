@@ -28,6 +28,7 @@ import {
 } from '../../../shared/harness/schemas';
 import type {
   ChatItem,
+  HarnessKind,
   ProxyState,
   SessionRow,
 } from '../../../shared/harness/types';
@@ -35,6 +36,7 @@ import { collectAssetsFrom } from '../assets/sessionAssets';
 import { itemsFromHistory } from '../claude/adapter';
 import { changedSinceFirstSnapshot } from '../git/turnSnapshots';
 import { detectClaudeCli } from '../../studio/agent/claudeCliDetect';
+import { detectCodexCli } from '../../studio/agent/codexCliDetect';
 import {
   CLAUDE_NOT_FOUND,
   findOrStartClaudeInstall,
@@ -213,6 +215,7 @@ export interface LiveStatus {
   sessionId: string;
   state: ProxyState;
   pending: number;
+  harness?: HarnessKind;
 }
 
 /** Home rows for a phone: newest first, status from our own live proxies. */
@@ -243,8 +246,203 @@ export function remoteRows(
         lastActive: r.lastActive,
         status,
         pending: s?.pending ?? 0,
+        harness: r.harness,
       };
     });
+}
+
+/** A phone cannot wait out a Codex install: it is started from the computer. */
+export const CODEX_NOT_FOUND_PHONE =
+  'Codex was not found on this computer. Start this session on the computer once to set it up.';
+
+/** A proxy task's status answers within this, or the task is skipped this round. */
+const STATUS_TIMEOUT_MS = 1500;
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`timed out after ${ms} ms`));
+    }, ms);
+  });
+  return Promise.race([p, timeout]).finally(() => {
+    clearTimeout(timer);
+  });
+}
+
+/** The task calls the host's session routing needs (UglyNative's by default). */
+export interface TaskApi {
+  enum(): Promise<{ id: string; status: string; params?: unknown }[]>;
+  call(id: string, method: string, payload?: unknown): Promise<unknown>;
+  listen(id: string, cb: (event: string, data: unknown) => void): () => void;
+}
+
+const FreshParamsSchema = z.object({ resume: z.literal(false) });
+
+/**
+ * The host's sessions over this computer's Claude and Codex proxy tasks. A phone
+ * names a session by its id; a Codex session started from a page runs under the
+ * task of that page's id (`harness:codex:<pageId>`) and reports its real thread id
+ * in `status.sessionId`, so every call goes through a sessionId -> task id map
+ * refreshed from the running tasks, else the index row's harness.
+ */
+export function createHostTasks(o: {
+  origin: string | undefined;
+  listSessionRows(live: string[]): Promise<SessionRow[]>;
+  task?: TaskApi;
+  findClaude?: typeof findOrStartClaudeInstall;
+  findCodex?: () => Promise<string | null>;
+  open?: (p: Parameters<typeof openProxy>[0]) => Promise<unknown>;
+}): HostTasks & {
+  liveStatuses(): Promise<LiveStatus[]>;
+  harnessOf(sessionId: string): HarnessKind | undefined;
+  /** The index rows; reading them also teaches the routing each session's harness. */
+  listRows(live: string[]): Promise<SessionRow[]>;
+} {
+  const task: TaskApi = o.task ?? {
+    enum: () => native.task.enum(),
+    call: (id, method, payload) => native.task.call(id, method, payload),
+    listen: (id, cb) => native.task.listen(id, cb),
+  };
+  const findClaude = o.findClaude ?? findOrStartClaudeInstall;
+  const findCodex = o.findCodex ?? detectCodexCli;
+  const open = o.open ?? openProxy;
+  /** sessionId -> its running task, from the last scan. */
+  let taskOf = new Map<string, { id: string; harness: HarnessKind }>();
+  /** sessionId -> harness from the index rows (sessions that are not running). */
+  const rowHarness = new Map<string, HarnessKind>();
+
+  const scan = async (): Promise<
+    Map<string, { id: string; harness: HarnessKind }>
+  > => {
+    const running = (await task.enum()).filter(
+      (t) => t.status === 'running' && t.id.startsWith('harness:'),
+    );
+    const direct = new Map<string, { id: string; harness: HarnessKind }>();
+    const fresh: { id: string; harness: HarnessKind; sessionId: string }[] = [];
+    await Promise.all(
+      running.map(async (t) => {
+        const harness: HarnessKind | null = t.id.startsWith('harness:claude:')
+          ? 'claude'
+          : t.id.startsWith('harness:codex:')
+            ? 'codex'
+            : null;
+        if (harness === null) return;
+        const fromId = t.id.slice(`harness:${harness}:`.length);
+        if (
+          harness === 'claude' ||
+          !FreshParamsSchema.safeParse(t.params).success
+        ) {
+          direct.set(fromId, { id: t.id, harness });
+          return;
+        }
+        // A new Codex session's task keeps the page's id; its status names the thread.
+        let sessionId = fromId;
+        try {
+          const r = StatusSchema.safeParse(
+            await withTimeout(task.call(t.id, 'status'), STATUS_TIMEOUT_MS),
+          );
+          if (r.success && r.data.sessionId !== undefined)
+            sessionId = r.data.sessionId;
+        } catch {
+          /* still starting: known by its page id this round */
+        }
+        fresh.push({ id: t.id, harness, sessionId });
+      }),
+    );
+    // A task named by the thread id wins over a page-id task on the same thread.
+    for (const f of fresh)
+      if (!direct.has(f.sessionId))
+        direct.set(f.sessionId, { id: f.id, harness: f.harness });
+    taskOf = direct;
+    return direct;
+  };
+
+  const harnessOf = (sessionId: string): HarnessKind | undefined =>
+    taskOf.get(sessionId)?.harness ?? rowHarness.get(sessionId);
+  const taskIdOf = (sessionId: string): string =>
+    taskOf.get(sessionId)?.id ??
+    proxyTaskId(rowHarness.get(sessionId) ?? 'claude', sessionId);
+
+  const listRows = async (live: string[]): Promise<SessionRow[]> => {
+    const rows = await o.listSessionRows(live);
+    for (const r of rows) rowHarness.set(r.sessionId, r.harness);
+    return rows;
+  };
+
+  const origin =
+    o.origin !== undefined && relayOriginAllowed(o.origin)
+      ? { origin: o.origin }
+      : {};
+
+  return {
+    liveSessions: async () => [...(await scan()).keys()],
+    call: (sessionId, method, payload) =>
+      task.call(taskIdOf(sessionId), method, payload),
+    listen: (sessionId, cb) =>
+      task.listen(taskIdOf(sessionId), (event, data) => {
+        if (event !== 'proxy') return;
+        const r = ProxyEventSchema.safeParse(data);
+        if (r.success) cb(r.data);
+      }),
+    harnessOf,
+    async start(sessionId) {
+      const row = (await listRows([])).find((r) => r.sessionId === sessionId);
+      if (!row || row.cwd === '')
+        throw new Error('That session is not on this computer.');
+      if (row.harness === 'codex') {
+        // Installing Codex is the computer's to do: fail at once, never wait it out.
+        const cliPath = await findCodex();
+        if (cliPath === null) throw new Error(CODEX_NOT_FOUND_PHONE);
+        await open({
+          sessionId,
+          cwd: row.cwd,
+          resume: true,
+          harness: 'codex',
+          cliPath,
+          ...origin,
+        });
+        return;
+      }
+      // No Claude Code at all: Studio installs in the background; the phone
+      // cannot wait that out, so this start fails saying to try again.
+      const found = await findClaude(row.cwd);
+      const claudePath = found.path;
+      if (claudePath === null)
+        throw new Error(found.failure ?? CLAUDE_NOT_FOUND);
+      await open({
+        sessionId,
+        cwd: row.cwd,
+        resume: true,
+        cliPath: claudePath,
+        ...origin,
+      });
+    },
+    async liveStatuses() {
+      const live = await scan();
+      const all = await Promise.all(
+        [...live].map(async ([sessionId, t]): Promise<LiveStatus | null> => {
+          try {
+            const r = StatusSchema.safeParse(
+              await withTimeout(task.call(t.id, 'status'), STATUS_TIMEOUT_MS),
+            );
+            return r.success
+              ? {
+                  sessionId,
+                  state: r.data.state,
+                  pending: r.data.pending,
+                  harness: t.harness,
+                }
+              : null;
+          } catch {
+            return null;
+          }
+        }),
+      );
+      return all.filter((x): x is LiveStatus => x !== null);
+    },
+    listRows,
+  };
 }
 
 /** A task handler's `{ error }` reply becomes a thrown error. */
@@ -521,71 +719,17 @@ export function startComputerLink(o: {
     return undefined;
   };
 
-  const prefix = 'harness:claude:';
-  const liveSessions = async (): Promise<string[]> =>
-    (await native.task.enum())
-      .filter((t) => t.status === 'running' && t.id.startsWith(prefix))
-      .map((t) => t.id.slice(prefix.length));
-
-  const tasks: HostTasks = {
-    liveSessions,
-    call: (sessionId, method, payload) =>
-      native.task.call(proxyTaskId('claude', sessionId), method, payload),
-    listen: (sessionId, cb) =>
-      native.task.listen(proxyTaskId('claude', sessionId), (event, data) => {
-        if (event !== 'proxy') return;
-        const r = ProxyEventSchema.safeParse(data);
-        if (r.success) cb(r.data);
-      }),
-    async start(sessionId) {
-      const row = (await o.listSessionRows([])).find(
-        (r) => r.sessionId === sessionId,
-      );
-      if (!row || row.cwd === '')
-        throw new Error('That session is not on this computer.');
-      // No Claude Code at all: Studio installs in the background; the phone
-      // cannot wait that out, so this start fails saying to try again.
-      const found = await findOrStartClaudeInstall(row.cwd);
-      const claudePath = found.path;
-      if (claudePath === null)
-        throw new Error(found.failure ?? CLAUDE_NOT_FOUND);
-      await openProxy({
-        sessionId,
-        cwd: row.cwd,
-        resume: true,
-        cliPath: claudePath,
-        ...(o.origin !== undefined && relayOriginAllowed(o.origin)
-          ? { origin: o.origin }
-          : {}),
-      });
-    },
-  };
+  const tasks = createHostTasks({
+    origin: o.origin,
+    listSessionRows: (live) => o.listSessionRows(live),
+  });
 
   const workspace = createHostWorkspace({
     origin: o.origin,
-    listSessionRows: (live) => o.listSessionRows(live),
+    listSessionRows: (live) => tasks.listRows(live),
     tasks,
     folders: o.folders,
   });
-
-  const liveStatuses = async (): Promise<LiveStatus[]> => {
-    const ids = await liveSessions();
-    const all = await Promise.all(
-      ids.map(async (sessionId) => {
-        try {
-          const r = StatusSchema.safeParse(
-            await native.task.call(proxyTaskId('claude', sessionId), 'status'),
-          );
-          return r.success
-            ? { sessionId, state: r.data.state, pending: r.data.pending }
-            : null;
-        } catch {
-          return null;
-        }
-      }),
-    );
-    return all.filter((x): x is LiveStatus => x !== null);
-  };
 
   const stop = (reason: string | undefined): void => {
     stopReason = reason;
@@ -634,9 +778,9 @@ export function startComputerLink(o: {
           tasks,
           workspace,
           async listRows() {
-            const live = await liveStatuses();
+            const live = await tasks.liveStatuses();
             return remoteRows(
-              await o.listSessionRows(live.map((s) => s.sessionId)),
+              await tasks.listRows(live.map((s) => s.sessionId)),
               live,
             );
           },

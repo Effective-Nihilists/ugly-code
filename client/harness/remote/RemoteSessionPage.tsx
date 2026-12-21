@@ -13,6 +13,7 @@ import {
   SessionIdSchema,
   type RemoteSessionRow,
 } from '../../../shared/harness/remote';
+import { harnessLabel } from '../../../shared/harness/harnessRoute';
 import { resolveInCwd } from '../../../shared/harness/paths';
 import type { ProxySnapshot } from '../../../shared/harness/types';
 import { collectAssetsFrom } from '../assets/sessionAssets';
@@ -119,6 +120,7 @@ function Header({
           {title}
         </div>
         <div
+          data-id="remote-session-sub"
           style={{
             fontSize: 13,
             color: v('muted'),
@@ -666,7 +668,11 @@ function Session({
         (r) => r.sessionId === sessionId,
       );
       if (row === undefined || !st.alive) return false;
-      router.replace('s/:sessionId', { sessionId, cwd: row.cwd });
+      router.replace('s/:sessionId', {
+        sessionId,
+        cwd: row.cwd,
+        ...(row.harness === 'codex' ? { h: 'codex' } : {}),
+      });
       return true;
     })()
       .catch(() => false)
@@ -737,7 +743,12 @@ function Session({
   }
 
   const { row, computerName } = info;
-  const sub = `${row.repo} · ${computerName}`;
+  const agent = harnessLabel(snap?.harness ?? row.harness ?? 'claude');
+  // Codex is named on the phone; Claude, the default, is not.
+  const sub =
+    agent === 'Codex'
+      ? `${row.repo} · Codex · ${computerName}`
+      : `${row.repo} · ${computerName}`;
   if (!live) {
     return (
       <>
@@ -751,7 +762,7 @@ function Session({
           }}
         >
           <Note id="remote-session-stopped">
-            Claude is not running this session right now. Resume it to chat; it
+            {agent} is not running this session right now. Resume it to chat; it
             runs on {computerName}.
           </Note>
           <Button

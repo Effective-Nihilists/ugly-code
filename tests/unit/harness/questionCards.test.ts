@@ -7,6 +7,7 @@ import {
   pick,
   PlanCard,
   PlanInputSchema,
+  QuestionCard,
 } from '../../../client/harness/ui/QuestionCards';
 
 const input = AskInputSchema.parse({
@@ -80,5 +81,39 @@ describe('PlanCard', () => {
     expect(html).toContain('Send for revision');
     expect(html).not.toContain('plan-deny');
     expect(html).not.toContain('Deny');
+  });
+});
+
+describe('QuestionCard: a Codex secret question', () => {
+  const secretInput = AskInputSchema.parse({
+    questions: [
+      { question: 'API key?', header: 'Key', options: [], secret: true },
+    ],
+  });
+  it('keeps the secret flag and answers from the typed text', () => {
+    expect(secretInput.questions[0]?.secret).toBe(true);
+    expect(
+      answersFor(secretInput, [
+        { picked: [], other: true, otherText: 'sk-123' },
+      ]),
+    ).toEqual({ 'API key?': 'sk-123' });
+  });
+  it('renders a password field and no Other toggle', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(QuestionCard, {
+        approval: {
+          id: 'q1',
+          toolName: 'AskUserQuestion',
+          askedAt: 0,
+          canAlwaysAllow: false,
+          input: secretInput,
+        },
+        input: secretInput,
+        onAnswer: () => Promise.resolve({ ok: true }),
+      }),
+    );
+    expect(html).toContain('data-id="question-0-secret"');
+    expect(html).toMatch(/type="password"/);
+    expect(html).not.toContain('data-id="question-0-other"');
   });
 });

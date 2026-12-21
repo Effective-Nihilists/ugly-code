@@ -81,6 +81,10 @@ import type {
 const SID = 'e2e-remote-session-1';
 /** The session the phone starts with New session (a scripted proxy answers for it). */
 const NEW_SID = 'e2e-remote-session-new';
+/** A Codex session (its thread id) waiting on a secret question. */
+const CODEX_SID = 'e2e-remote-codex-thread-1';
+const CODEX_QUESTION = 'Which API key should I use?';
+const CODEX_SECRET = 'sk-e2e-not-shown';
 /** When the scripted undo saved its recovery point. */
 const RECOVERY_AT = 1_766_000_000_000;
 const COMPUTER = { id: 'e2e-desk-k3m7q2zp', name: 'E2E Desk' };
@@ -167,6 +171,8 @@ interface Desktop {
   canUse: () => CanUse;
   host: RemoteHost;
   link: RelayLink;
+  /** What the phone answered the Codex session's question with. */
+  codexAnswers: unknown[];
   stop: () => void;
 }
 
@@ -241,6 +247,46 @@ function newSessionSnap(base: ProxySnapshot, cwd: string): ProxySnapshot {
   };
 }
 
+/** The Codex session's snapshot: a secret question until the phone answers it. */
+function codexSnap(
+  base: ProxySnapshot,
+  cwd: string,
+  answered: boolean,
+): ProxySnapshot {
+  return {
+    ...base,
+    sessionId: CODEX_SID,
+    harness: 'codex',
+    cwd,
+    state: answered ? 'idle' : 'needs_you',
+    items: [],
+    streamingText: '',
+    queued: [],
+    turn: 0,
+    pending: answered
+      ? []
+      : [
+          {
+            id: 'codex-q-1',
+            toolName: 'AskUserQuestion',
+            askedAt: Date.now(),
+            canAlwaysAllow: false,
+            input: {
+              questions: [
+                {
+                  question: CODEX_QUESTION,
+                  header: 'Key',
+                  options: [],
+                  multiSelect: false,
+                  secret: true,
+                },
+              ],
+            },
+          },
+        ],
+  };
+}
+
 async function startDesktop(
   origin: string,
   acct: TestAccount,
@@ -248,6 +294,9 @@ async function startDesktop(
   aiRepo: string,
 ): Promise<Desktop> {
   const newCalls: string[] = [];
+  const codexAnswers: unknown[] = [];
+  const codexListeners = new Set<(e: ProxyEvent) => void>();
+  let codexAnswered = false;
   let newStarted = false;
   let options: Options | undefined;
   const listeners = new Set<(e: ProxyEvent) => void>();
@@ -376,9 +425,36 @@ async function startDesktop(
       },
     },
     tasks: {
-      liveSessions: () => Promise.resolve(newStarted ? [SID, NEW_SID] : [SID]),
+      liveSessions: () =>
+        Promise.resolve(
+          newStarted ? [SID, CODEX_SID, NEW_SID] : [SID, CODEX_SID],
+        ),
       async call(sid, method, payload) {
         const p = rec(payload);
+        if (sid === CODEX_SID) {
+          // A Codex proxy: same wire, harness 'codex', one secret question pending.
+          switch (method) {
+            case 'attach':
+              return codexSnap(proxy.attach(), repo, codexAnswered);
+            case 'ping':
+              return { ok: true };
+            case 'status':
+              return codexAnswered
+                ? { state: 'idle', pending: 0 }
+                : { state: 'needs_you', pending: 1 };
+            case 'answer': {
+              codexAnswers.push(p['decision']);
+              codexAnswered = true;
+              for (const l of codexListeners) {
+                l({ type: 'pending', pending: [] });
+                l({ type: 'state', state: 'idle' });
+              }
+              return { ok: true };
+            }
+            default:
+              throw new Error(`unknown codex method ${method}`);
+          }
+        }
         if (sid === NEW_SID) {
           newCalls.push(method);
           switch (method) {
@@ -458,9 +534,10 @@ async function startDesktop(
             throw new Error(`unknown method ${method}`);
         }
       },
-      listen(_sid, cb) {
-        listeners.add(cb);
-        return () => listeners.delete(cb);
+      listen(sid, cb) {
+        const set = sid === CODEX_SID ? codexListeners : listeners;
+        set.add(cb);
+        return () => set.delete(cb);
       },
       start: () => Promise.resolve(),
     },
@@ -480,6 +557,15 @@ async function startDesktop(
           lastActive: Date.now() - 60_000,
           status,
           pending: s.pending.length,
+        },
+        {
+          sessionId: CODEX_SID,
+          title: 'Wire the payments API',
+          repo: 'pay-app',
+          lastActive: Date.now() - 120_000,
+          status: codexAnswered ? ('idle' as const) : ('needs_you' as const),
+          pending: codexAnswered ? 0 : 1,
+          harness: 'codex' as const,
         },
         ...(newStarted
           ? [
@@ -508,6 +594,7 @@ async function startDesktop(
   return {
     proxy,
     newCalls,
+    codexAnswers,
     canUse: () => canUse,
     host,
     link,
@@ -868,6 +955,59 @@ test.describe('phone access', () => {
     await expect(composer).toHaveValue(/About src\/app\.ts line 2:/);
     await expect(composer).toHaveValue(new RegExp(`${ASK_TEXT}$`));
     await expectClean(page);
+    await ctx.close();
+  });
+
+  test('a Codex session: its row and header say Codex, and a secret question is answered in a password field', async ({
+    browser,
+  }, info) => {
+    const { ctx, page } = await phonePage(browser, owner);
+    await page.goto('/remote');
+    const row = page.locator(`[data-id="remote-session-${CODEX_SID}"]`);
+    await expect(row).toContainText('Wire the payments API');
+    await expect(row).toContainText('pay-app · Codex ·');
+    await expect(
+      page.locator(`[data-id="remote-status-${CODEX_SID}"]`),
+    ).toHaveText('Needs you');
+    // The Claude row does not name its agent.
+    await expect(
+      page.locator(`[data-id="remote-session-${SID}"]`),
+    ).not.toContainText('Codex');
+    await page.screenshot({ path: info.outputPath('phone-home-codex.png') });
+    await expectClean(page);
+
+    await row.click();
+    await expect(page).toHaveURL(new RegExp(`/${COMPUTER.id}/${CODEX_SID}$`));
+    await expect(page.locator('[data-id="remote-session-title"]')).toHaveText(
+      'Wire the payments API',
+    );
+    await expect(page.locator('[data-id="remote-session-sub"]')).toHaveText(
+      `pay-app · Codex · ${COMPUTER.name}`,
+    );
+    const card = page.locator('[data-id="question-card-codex-q-1"]');
+    await expect(card).toBeVisible();
+    await expect(card).toContainText(CODEX_QUESTION);
+    await expect(card.locator('[data-id="question-0-other"]')).toHaveCount(0);
+    const field = card
+      .locator(
+        '[data-id="question-0-secret"] input, input[data-id="question-0-secret"]',
+      )
+      .first();
+    await expect(field).toHaveAttribute('type', 'password');
+    await field.fill(CODEX_SECRET);
+    await page.screenshot({
+      path: info.outputPath('phone-codex-question.png'),
+    });
+    await expectClean(page);
+    await card.locator('[data-id="question-submit"]').click();
+    await expect
+      .poll(() => desktop.codexAnswers)
+      .toEqual([
+        { behavior: 'allow', answers: { [CODEX_QUESTION]: CODEX_SECRET } },
+      ]);
+    await expect(card).toHaveCount(0);
+    // The secret is never shown back on the page.
+    expect(await page.locator('body').innerText()).not.toContain(CODEX_SECRET);
     await ctx.close();
   });
 

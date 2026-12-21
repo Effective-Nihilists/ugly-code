@@ -28,6 +28,8 @@ const QuestionSchema = z.object({
   header: z.string().optional().catch(undefined),
   options: z.array(OptionSchema),
   multiSelect: z.boolean().optional().catch(undefined),
+  /** Codex: the answer is a secret (a password field; never shown back). */
+  secret: z.boolean().optional().catch(undefined),
 });
 export const AskInputSchema = z.object({
   questions: z.array(QuestionSchema).min(1),
@@ -252,22 +254,35 @@ export function QuestionCard({
                 </Pressable>
               );
             })}
-            <Pressable
-              data-id={`question-${i}-other`}
-              aria-label="Other, type your own answer"
-              aria-pressed={s.other}
-              onPress={() => {
-                set(i, {
-                  ...s,
-                  other: !s.other,
-                  picked: multi || s.other ? s.picked : [],
-                });
-              }}
-              style={optStyle(s.other)}
-            >
-              <span style={{ fontWeight: 500, fontSize: 14 }}>Other</span>
-            </Pressable>
-            {s.other && (
+            {q.secret === true && (
+              <Input
+                data-id={`question-${i}-secret`}
+                type="password"
+                placeholder="Your answer"
+                value={s.otherText}
+                onChange={(t) => {
+                  set(i, { ...s, other: true, otherText: t });
+                }}
+              />
+            )}
+            {q.secret !== true && (
+              <Pressable
+                data-id={`question-${i}-other`}
+                aria-label="Other, type your own answer"
+                aria-pressed={s.other}
+                onPress={() => {
+                  set(i, {
+                    ...s,
+                    other: !s.other,
+                    picked: multi || s.other ? s.picked : [],
+                  });
+                }}
+                style={optStyle(s.other)}
+              >
+                <span style={{ fontWeight: 500, fontSize: 14 }}>Other</span>
+              </Pressable>
+            )}
+            {q.secret !== true && s.other && (
               <Input
                 data-id={`question-${i}-other-text`}
                 placeholder="Your answer"

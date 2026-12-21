@@ -245,6 +245,8 @@ export const RemoteSessionRowSchema = z.object({
   lastActive: z.number(),
   status: z.enum(['needs_you', 'working', 'idle', 'not_running']),
   pending: z.number().int().nonnegative(),
+  /** The agent running it; absent from a computer before Codex sessions (Claude). */
+  harness: z.enum(['claude', 'codex']).optional(),
 });
 export type RemoteSessionRow = z.infer<typeof RemoteSessionRowSchema>;
 

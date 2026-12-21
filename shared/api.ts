@@ -439,6 +439,8 @@ export const requests = defineRequests({
     input: z.object({
       computerId: ComputerIdSchema,
       sessionId: SessionIdSchema,
+      /** Names the agent in the push; absent means Claude. */
+      harness: z.enum(['claude', 'codex']).optional(),
     }),
     output: z.object({ sent: z.boolean() }),
     rateLimit: { max: 10, window: 60 },

@@ -216,6 +216,20 @@ describe('remote relay', () => {
     ]);
   });
 
+  it('notify names Codex for a Codex session', async () => {
+    const { h, pushes } = setup();
+    await h.remoteRegisterComputer('alice', {
+      computerId: 'mbp-abcd1234',
+      name: 'MacBook',
+    });
+    await h.remoteNotify('alice', {
+      computerId: 'mbp-abcd1234',
+      sessionId: 's1',
+      harness: 'codex',
+    });
+    expect(pushes[0]?.text.title).toBe('Codex is waiting for you');
+  });
+
   it('forget deletes the caller’s computer', async () => {
     const { h, rows } = setup();
     await h.remoteRegisterComputer('alice', {

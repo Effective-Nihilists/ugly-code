@@ -246,10 +246,8 @@ const link = startComputerLink({
   token: (
     globalThis as { process?: { env?: Record<string, string | undefined> } }
   ).process?.env?.UGLY_AUTH_TOKEN,
-  // Claude only until the phone learns Codex sessions (plan Task 8): the link
-  // starts every session it lists as a Claude proxy.
-  listSessionRows: (live) =>
-    listSessionRows({ ...deps, forks: forkRows }, live),
+  // Claude and Codex rows: the link starts each with its own harness.
+  listSessionRows: (live) => allRows(live),
   folders,
 });
 const writeFs = nodeWriteFs();

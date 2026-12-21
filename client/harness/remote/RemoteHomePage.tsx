@@ -141,7 +141,7 @@ function SessionRowView({
   return (
     <Pressable
       data-id={`remote-session-${s.sessionId}`}
-      aria-label={`${s.title}, ${s.repo}`}
+      aria-label={`${s.title}, ${s.repo}${s.harness === 'codex' ? ', Codex' : ''}`}
       onPress={() => {
         router.push(':computerId/:sessionId', {
           computerId: c.computerId,
@@ -179,7 +179,9 @@ function SessionRowView({
             whiteSpace: 'nowrap',
           }}
         >
-          {s.repo} · {formatActive(s.lastActive)}
+          {s.harness === 'codex'
+            ? `${s.repo} · Codex · ${formatActive(s.lastActive)}`
+            : `${s.repo} · ${formatActive(s.lastActive)}`}
         </div>
       </div>
       <StatusPill status={s.status} id={`remote-status-${s.sessionId}`} />

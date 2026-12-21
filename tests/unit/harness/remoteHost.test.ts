@@ -73,6 +73,7 @@ function setup(
     /** Real paths for containment checks (identity when absent). */
     links?: Record<string, string>;
     health?: () => Promise<ComputerHealth>;
+    harnessOf?: (sessionId: string) => 'claude' | 'codex' | undefined;
   } = {},
 ) {
   let clock = 1_000_000;
@@ -115,6 +116,7 @@ function setup(
       return unlisten;
     }),
     start: vi.fn(async () => undefined),
+    ...(opts.harnessOf ? { harnessOf: opts.harnessOf } : {}),
   };
   const workspace: HostWorkspace = {
     sessionCwd: vi.fn(async (id: string) => (id === 's1' ? '/w' : null)),
@@ -403,6 +405,34 @@ describe('remote host (computer link)', () => {
     expect(h.posts.filter((p) => p.name === 'remoteNotify')).toEqual([
       { name: 'remoteNotify', input: { computerId: ME, sessionId: 's1' } },
     ]);
+  });
+
+  it('pushes for a Codex session waiting on an approval with no viewer, naming Codex', async () => {
+    const thread = '019b3f2e-codex-thread';
+    const h = setup({
+      live: [thread],
+      harnessOf: (id) => (id === thread ? 'codex' : undefined),
+      status: {
+        state: 'needs_you',
+        pending: 1,
+        needsYouSince: 1_000_000,
+        lookingNow: false,
+        remoteViewers: 0,
+        sessionId: thread,
+      },
+    });
+    await h.host.tick();
+    h.advance(15_000);
+    await h.host.tick();
+    expect(h.posts.filter((p) => p.name === 'remoteNotify')).toEqual([
+      {
+        name: 'remoteNotify',
+        input: { computerId: ME, sessionId: thread, harness: 'codex' },
+      },
+    ]);
+    expect(h.calls.filter((c) => c.method === 'status')[0]?.sessionId).toBe(
+      thread,
+    );
   });
 
   it('start resumes a session that is not running and replies', async () => {
@@ -1578,6 +1608,7 @@ describe('remoteRows', () => {
         lastActive: 3,
         status: 'needs_you',
         pending: 2,
+        harness: 'claude',
       },
       {
         sessionId: 'c',
@@ -1586,6 +1617,7 @@ describe('remoteRows', () => {
         lastActive: 2,
         status: 'working',
         pending: 0,
+        harness: 'claude',
       },
       {
         sessionId: 'a',
@@ -1594,8 +1626,254 @@ describe('remoteRows', () => {
         lastActive: 1,
         status: 'not_running',
         pending: 0,
+        harness: 'claude',
       },
     ]);
+  });
+
+  it('lists Codex rows with their harness and live status', async () => {
+    vi.doMock('ugly-app/native', () => ({
+      native: {},
+      taskEntryUrl: () => '',
+    }));
+    const { remoteRows } =
+      await import('../../../client/harness/remote/computerLink');
+    const out = remoteRows(
+      [
+        {
+          sessionId: 'thread-1',
+          harness: 'codex',
+          title: 'Codex work',
+          cwd: '/w/app',
+          lastActive: 5,
+          diskBytes: 1,
+          status: 'not_running',
+        },
+      ],
+      [
+        {
+          sessionId: 'thread-1',
+          state: 'needs_you',
+          pending: 1,
+          harness: 'codex',
+        },
+      ],
+    );
+    expect(out).toEqual([
+      {
+        sessionId: 'thread-1',
+        title: 'Codex work',
+        repo: 'app',
+        lastActive: 5,
+        status: 'needs_you',
+        pending: 1,
+        harness: 'codex',
+      },
+    ]);
+  });
+});
+
+describe('host tasks: Claude and Codex proxies (computer link)', () => {
+  type Task = { id: string; status: string; params?: unknown };
+  async function hostTasks(o: {
+    tasks: Task[];
+    status?: Record<string, unknown>;
+    rows?: SessionRowLike[];
+    codexPath?: string | null;
+  }) {
+    vi.doMock('ugly-app/native', () => ({
+      native: {},
+      taskEntryUrl: () => '',
+    }));
+    const { createHostTasks, CODEX_NOT_FOUND_PHONE } =
+      await import('../../../client/harness/remote/computerLink');
+    const calls: { id: string; method: string; payload?: unknown }[] = [];
+    const listened: string[] = [];
+    const open = vi.fn(async () => ({}));
+    const findClaude = vi.fn(async () => ({ path: '/bin/claude' }));
+    const findCodex = vi.fn(async () =>
+      o.codexPath === undefined ? '/Users/me/.local/bin/codex' : o.codexPath,
+    );
+    const t = createHostTasks({
+      origin: 'https://code.ugly.bot',
+      listSessionRows: async () => (o.rows ?? []) as never,
+      task: {
+        enum: async () => o.tasks,
+        call: async (id, method, payload) => {
+          calls.push({ id, method, payload });
+          if (method === 'status')
+            return o.status?.[id] ?? { state: 'idle', pending: 0 };
+          return { ok: true };
+        },
+        listen: (id) => {
+          listened.push(id);
+          return () => undefined;
+        },
+      },
+      findClaude,
+      findCodex,
+      open,
+    });
+    return {
+      t,
+      calls,
+      listened,
+      open,
+      findClaude,
+      findCodex,
+      CODEX_NOT_FOUND_PHONE,
+    };
+  }
+  type SessionRowLike = {
+    sessionId: string;
+    harness: 'claude' | 'codex';
+    title: string;
+    cwd: string;
+    lastActive: number;
+    diskBytes: number;
+    status: 'not_running';
+  };
+  const row = (
+    sessionId: string,
+    harness: 'claude' | 'codex',
+  ): SessionRowLike => ({
+    sessionId,
+    harness,
+    title: sessionId,
+    cwd: '/w/app',
+    lastActive: 1,
+    diskBytes: 1,
+    status: 'not_running',
+  });
+
+  it('lists live sessions from both prefixes; a new Codex task by its thread id', async () => {
+    const { t, calls, listened } = await hostTasks({
+      tasks: [
+        { id: 'harness:claude:c1', status: 'running' },
+        {
+          id: 'harness:codex:thread-old',
+          status: 'running',
+          params: { sessionId: 'thread-old', resume: true },
+        },
+        {
+          id: 'harness:codex:page-1',
+          status: 'running',
+          params: { sessionId: 'page-1', resume: false },
+        },
+        { id: 'harness:claude:gone', status: 'exited' },
+        { id: 'harness-index', status: 'running' },
+      ],
+      status: {
+        'harness:codex:page-1': {
+          state: 'needs_you',
+          pending: 1,
+          sessionId: 'thread-new',
+        },
+      },
+    });
+    expect((await t.liveSessions()).sort()).toEqual([
+      'c1',
+      'thread-new',
+      'thread-old',
+    ]);
+    await t.call('thread-new', 'attach');
+    await t.call('thread-old', 'send', { text: 'hi' });
+    await t.call('c1', 'attach');
+    t.listen('thread-new', () => undefined);
+    expect(calls.filter((c) => c.method !== 'status').map((c) => c.id)).toEqual(
+      ['harness:codex:page-1', 'harness:codex:thread-old', 'harness:claude:c1'],
+    );
+    expect(listened).toEqual(['harness:codex:page-1']);
+    expect(t.harnessOf('thread-new')).toBe('codex');
+    expect(t.harnessOf('c1')).toBe('claude');
+  });
+
+  it('live statuses carry the harness and the thread id', async () => {
+    const { t } = await hostTasks({
+      tasks: [
+        { id: 'harness:claude:c1', status: 'running' },
+        {
+          id: 'harness:codex:page-1',
+          status: 'running',
+          params: { resume: false },
+        },
+      ],
+      status: {
+        'harness:codex:page-1': {
+          state: 'needs_you',
+          pending: 2,
+          sessionId: 'thread-new',
+        },
+      },
+    });
+    const st = await t.liveStatuses();
+    expect(st.sort((a, b) => a.sessionId.localeCompare(b.sessionId))).toEqual([
+      { sessionId: 'c1', state: 'idle', pending: 0, harness: 'claude' },
+      {
+        sessionId: 'thread-new',
+        state: 'needs_you',
+        pending: 2,
+        harness: 'codex',
+      },
+    ]);
+  });
+
+  it('a session that is not running routes by its index row harness', async () => {
+    const { t, calls } = await hostTasks({
+      tasks: [],
+      rows: [row('thread-9', 'codex'), row('c9', 'claude')],
+    });
+    await t.listRows([]);
+    await t.call('thread-9', 'status');
+    await t.call('c9', 'status');
+    expect(calls.map((c) => c.id)).toEqual([
+      'harness:codex:thread-9',
+      'harness:claude:c9',
+    ]);
+    expect(t.harnessOf('thread-9')).toBe('codex');
+  });
+
+  it('start resumes a Codex row with Codex by its path', async () => {
+    const { t, open, findClaude } = await hostTasks({
+      tasks: [],
+      rows: [row('thread-9', 'codex')],
+    });
+    await t.start('thread-9');
+    expect(open).toHaveBeenCalledWith({
+      sessionId: 'thread-9',
+      cwd: '/w/app',
+      resume: true,
+      harness: 'codex',
+      cliPath: '/Users/me/.local/bin/codex',
+      origin: 'https://code.ugly.bot',
+    });
+    expect(findClaude).not.toHaveBeenCalled();
+  });
+
+  it('start fails at once when Codex is not on the computer', async () => {
+    const { t, open, CODEX_NOT_FOUND_PHONE } = await hostTasks({
+      tasks: [],
+      rows: [row('thread-9', 'codex')],
+      codexPath: null,
+    });
+    await expect(t.start('thread-9')).rejects.toThrow(CODEX_NOT_FOUND_PHONE);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('start still resumes a Claude row with Claude', async () => {
+    const { t, open, findCodex } = await hostTasks({
+      tasks: [],
+      rows: [row('c9', 'claude')],
+    });
+    await t.start('c9');
+    expect(open).toHaveBeenCalledWith({
+      sessionId: 'c9',
+      cwd: '/w/app',
+      resume: true,
+      cliPath: '/bin/claude',
+      origin: 'https://code.ugly.bot',
+    });
+    expect(findCodex).not.toHaveBeenCalled();
   });
 });
 

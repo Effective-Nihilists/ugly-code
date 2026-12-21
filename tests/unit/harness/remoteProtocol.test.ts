@@ -18,6 +18,7 @@ import {
   RELAY_TAG,
   RelayFrameSchema,
   RemoteCallInputSchema,
+  RemoteListResultSchema,
   defaultComputerName,
   RemoteSnapshotSchema,
   jsonBytes,
@@ -380,5 +381,26 @@ describe('relay protocol: @ai comment methods', () => {
       text: 'hi',
     });
     expect('cwd' in p).toBe(false);
+  });
+});
+
+describe('session rows: harness', () => {
+  const base = {
+    sessionId: 's1',
+    title: 't',
+    repo: 'r',
+    lastActive: 1,
+    status: 'idle',
+    pending: 0,
+  };
+  it('carries a Codex row and still reads a row from an older computer', () => {
+    const r = RemoteListResultSchema.parse({
+      computer: { id: 'e2e-desk-k3m7q2zp', name: 'Desk' },
+      sessions: [
+        { ...base, harness: 'codex' },
+        { ...base, sessionId: 's2' },
+      ],
+    });
+    expect(r.sessions.map((s) => s.harness)).toEqual(['codex', undefined]);
   });
 });

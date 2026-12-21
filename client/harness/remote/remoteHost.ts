@@ -52,6 +52,7 @@ import type {
   AiWriteResult,
 } from '../../../shared/harness/aiCommentSchemas';
 import type {
+  HarnessKind,
   PendingApproval,
   ProxyEvent,
 } from '../../../shared/harness/types';
@@ -80,6 +81,8 @@ export interface HostTasks {
   listen(sessionId: string, cb: (e: ProxyEvent) => void): () => void;
   /** Start (or reuse) the session's proxy, resuming its transcript. */
   start(sessionId: string): Promise<void>;
+  /** The agent running a session (absent: Claude); names it in the push. */
+  harnessOf?(sessionId: string): HarnessKind | undefined;
 }
 
 /**
@@ -828,9 +831,11 @@ export function createRemoteHost(o: {
       }
       for (const sessionId of policy.decide(now, presence)) {
         try {
+          const harness = o.tasks.harnessOf?.(sessionId);
           await o.link.post('remoteNotify', {
             computerId: o.computer().id,
             sessionId,
+            ...(harness === 'codex' ? { harness } : {}),
           });
         } catch (e) {
           log(`remote: push for ${sessionId} failed: ${errText(e)}`);

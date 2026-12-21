@@ -56,4 +56,15 @@ describe('notify policy', () => {
     expect(p.decide(20_000, live)).toEqual(['a']);
     expect(p.decide(25_000, live)).toEqual(['c']);
   });
+
+  it('a Codex session waiting on an approval with no viewer pushes, by its thread id', () => {
+    const p = createNotifyPolicy();
+    const codex = waiting({
+      sessionId: '019b3f2e-0000-7000-8000-codexthread',
+      needsYouSince: 1_000,
+      lookingNow: false,
+    });
+    expect(p.decide(15_999, [codex])).toEqual([]);
+    expect(p.decide(16_000, [codex])).toEqual([codex.sessionId]);
+  });
 });

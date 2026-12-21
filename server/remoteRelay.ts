@@ -232,12 +232,16 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
 
     async remoteNotify(
       userId: string,
-      input: { computerId: string; sessionId: string },
+      input: {
+        computerId: string;
+        sessionId: string;
+        harness?: 'claude' | 'codex';
+      },
     ): Promise<{ sent: boolean }> {
       const row = await owned(userId, input.computerId);
       // No session content: the push provider and the short link keep what they are given.
       const sent = await d.push(userId, {
-        title: 'Claude is waiting for you',
+        title: `${input.harness === 'codex' ? 'Codex' : 'Claude'} is waiting for you`,
         body: `A session on ${row.name} needs your answer.`,
         computerId: input.computerId,
         sessionId: input.sessionId,
