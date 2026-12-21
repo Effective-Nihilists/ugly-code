@@ -421,8 +421,8 @@ function ItemRow({
             style={{
               maxWidth: '78%',
               padding: '10px 16px',
-              borderRadius: '20px 20px 6px 20px',
-              background: v('accentSoft'),
+              borderRadius: '14px 14px 4px 14px',
+              background: v('raised'),
               color: v('text'),
               fontSize: 'var(--chat-size,15px)',
               lineHeight: 1.55,

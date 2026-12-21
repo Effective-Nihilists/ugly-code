@@ -73,6 +73,8 @@ export interface CmSelection {
 }
 
 export interface CmEditorProps {
+  /** Harness appearance may override the Classic workspace theme. */
+  appearance?: 'light' | 'dark';
   path: string;
   value: string;
   onChange(next: string): void;
@@ -225,7 +227,8 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, CmEditorProps>(
     const extra = useRef(new Compartment());
     /** The extraExtensions the live view holds, so an unchanged array is not re-sent. */
     const extraApplied = useRef<Extension[]>(NO_EXTRA);
-    const { mode } = useTheme();
+    const studio = useTheme();
+    const mode = props.appearance ?? studio.mode;
     // Keep the latest callbacks reachable from the (once-built) keymap.
     const cb = useRef(props);
     cb.current = props;
@@ -560,6 +563,7 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, CmEditorProps>(
       <div
         ref={host}
         data-id="code-editor"
+        data-appearance={props.appearance}
         style={{ flex: 1, minHeight: 0, overflow: 'auto' }}
       />
     );

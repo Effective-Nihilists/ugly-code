@@ -100,16 +100,17 @@ const style = `
 .session-code.mobile .rail [role=button]{min-height:40px;box-sizing:border-box}
 .session-code.mobile .rail .project [role=button]{min-width:36px}
 .session-code.mobile .rail .project .minor{overflow-wrap:anywhere}
-.session-code.mobile [data-id=code-format]{background:var(--h-bg);border:1px solid var(--h-line)}
+
 .session-code.mobile .rail [data-id^=include-]{text-align:center;font-size:22px!important}
 .session-code.mobile .toolbar .fill .minor{overflow:hidden;text-overflow:ellipsis}
 .session-code.mobile .rail .drawer-title{position:sticky;top:0;background:var(--h-bg);z-index:1}
-.session-code{display:flex;flex:1;min-height:0;background:var(--h-surface);border-top:1px solid var(--h-line);font-size:13px}
+.session-code{display:flex;flex:1;min-height:0;background:var(--h-surface);font-size:13px}
 .session-code .rail{width:clamp(268px,27%,340px);overflow:auto;background:var(--h-bg);border-right:1px solid var(--h-line)}
 .session-code .pane{display:flex;flex-direction:column;min-width:0;min-height:0;flex:1}
 .session-code .lineup{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .session-code .toolbar{padding:10px 14px;border-bottom:1px solid var(--h-line)}
-.session-code .history{background:var(--h-surface);padding:10px;max-height:45%;overflow:auto;border-bottom:1px solid var(--h-line)}
+.session-code .history strong{font:500 20px var(--font-heading);letter-spacing:-.035em}
+.session-code .history{background:var(--h-bg);padding:12px;max-height:45%;overflow:auto;border-bottom:1px solid var(--h-line)}
 .session-code .minor{font-size:12px;color:var(--h-muted);overflow-wrap:anywhere}
 .session-code .fill{flex:1;min-width:0;overflow-wrap:anywhere}
 .session-code [role=button]:hover{background:var(--h-raised)}
@@ -412,6 +413,7 @@ export function SessionCode(props: Props): React.ReactElement {
               {!revision && !all && checked.length > 0 && (
                 <Button
                   data-id={'commit-open-' + p.root}
+                  style={{ background: v('accent'), color: v('accentText') }}
                   disabled={
                     props.running || dirty || model.loading || result?.truncated
                   }

@@ -75,8 +75,9 @@ export function SessionInfo({
         <div
           data-id="remote-session-title"
           style={{
-            fontSize: footer ? 14 : 16,
-            fontWeight: 650,
+            fontFamily: 'var(--font-heading)',
+            fontSize: footer ? 17 : 20,
+            fontWeight: 500,
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
@@ -147,7 +148,7 @@ export function PhoneBar({
             ...glassBand(mode),
             display: 'flex',
             alignItems: 'center',
-            borderRadius: 26,
+            borderRadius: 12,
             pointerEvents: 'auto',
             padding: '2px',
           }}

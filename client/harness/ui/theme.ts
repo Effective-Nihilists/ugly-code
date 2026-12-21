@@ -1,7 +1,4 @@
-// Visual tokens for the harness UI (from the canvas). Light by default; follows
-// Studio's resolved theme (the `data-theme` attribute Studio writes on <html>,
-// falling back to the OS scheme). No network font: Geist is used when the host
-// has it installed, otherwise the system sans.
+// Proof follows the host appearance unless the session UI has an explicit preference.
 import { usePreference } from './preferences';
 import React from 'react';
 
@@ -25,39 +22,40 @@ export const harnessColors: {
   dark: Record<ColorToken, string>;
 } = {
   light: {
-    bg: '#F6F6F3',
-    surface: '#FFFFFF',
-    raised: '#F0F0EC',
-    line: '#E8E7E2',
-    text: '#1A1A1E',
-    muted: '#64646C',
-    accent: '#4F46E5',
-    accentText: '#FFFFFF',
-    accentSoft: '#EEEDFD',
-    warn: '#A14A06',
-    warnSoft: '#FDF3E1',
-    ok: '#157A3A',
-    del: '#B42318',
+    bg: '#fcf9f3',
+    surface: '#fffdf9',
+    raised: '#f3eee6',
+    line: '#ded6ca',
+    text: '#331b22',
+    muted: '#735e61',
+    accent: '#931d35',
+    accentText: '#fff7e9',
+    accentSoft: '#f4e3e2',
+    warn: '#865013',
+    warnSoft: '#fbefd7',
+    ok: '#22652e',
+    del: '#b32723',
   },
   dark: {
-    bg: '#111113',
-    surface: '#19191C',
-    raised: '#232327',
-    line: '#2B2B30',
-    text: '#EDEDEF',
-    muted: '#A3A3AB',
-    accent: '#8B85FF',
-    accentText: '#0E0D1A',
-    accentSoft: '#25234A',
-    warn: '#F5B454',
-    warnSoft: '#2A2113',
-    ok: '#6BD68E',
-    del: '#FF8F86',
+    bg: '#1c191a',
+    surface: '#242122',
+    raised: '#2e292a',
+    line: '#453b3d',
+    text: '#f7eade',
+    muted: '#c5afae',
+    accent: '#f2a3ad',
+    accentText: '#30131a',
+    accentSoft: '#462c32',
+    warn: '#efc18c',
+    warnSoft: '#382e24',
+    ok: '#99d6a8',
+    del: '#ff9586',
   },
 };
 
+export const DISPLAY = 'Georgia, Cambria, serif';
 export const SANS =
-  "Geist, Inter, system-ui, -apple-system, 'Segoe UI', sans-serif";
+  "'Helvetica Neue', Arial, system-ui, -apple-system, 'Segoe UI', sans-serif";
 export const MONO = "'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace";
 
 export const SHADOW = {
@@ -111,7 +109,26 @@ export function themeVars(mode: HarnessMode): React.CSSProperties {
   const c = harnessColors[mode];
   const vars: Record<string, string> = {
     '--h-shadow': SHADOW[mode],
-    '--app-primary': c.accent,
+    '--accent': c.accent,
+    '--on-accent': c.accentText,
+    '--accent-dim': c.accentSoft,
+    '--app-primary-20': c.accentSoft,
+    // Framework buttons use white labels. Keep that fill dark in both modes.
+    '--app-primary': harnessColors.light.accent,
+    '--app-on-primary': harnessColors.light.accentText,
+    '--app-primary-rgb': '147,29,53',
+    '--app-background': c.surface,
+    '--app-secondary': c.raised,
+    '--app-border': c.line,
+    '--app-error': harnessColors.light.del,
+    '--app-font-body': SANS,
+    '--font-heading': DISPLAY,
+    '--text-primary': c.text,
+    '--text-secondary': c.muted,
+    '--bg-primary': c.surface,
+    '--bg-secondary': c.raised,
+    '--border': c.line,
+    'colorScheme': mode,
     '--app-foreground': c.text,
   };
   for (const [k, v] of Object.entries(c)) vars[`--h-${k}`] = v;

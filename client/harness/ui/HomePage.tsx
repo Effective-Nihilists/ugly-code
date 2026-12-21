@@ -43,7 +43,8 @@ import { openRename } from './RenamePopup';
 import { useFavorites } from './useFavorites';
 import { useMediaTools } from './useMediaTools';
 import { openSessionInNewTab } from './sessionUrl';
-import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
+import { ProofBrand, ProofRibbon, ThemeToggle } from './Proof';
+import { DISPLAY, SANS, themeVars, useHarnessMode, v } from './theme';
 
 // Fixed widths for the trailing star and "..." cells, shared by the header row so
 // every column header sits exactly over its cells.
@@ -56,7 +57,7 @@ const HEADER_PAD = '0 8px 10px 16px';
 // The framework Input carries Tailwind classes this app does not build, so the
 // field is styled here: a rounded search field as tall as the New session button.
 const SEARCH_CSS = `
-.h-search input{width:100%;height:44px;box-sizing:border-box;padding:0 18px 0 42px;border-radius:22px;border:1px solid var(--h-line);background:var(--h-surface);color:var(--h-text);font:inherit;font-size:14.5px;outline:none;box-shadow:var(--h-shadow);transition:border-color .15s,box-shadow .15s}
+.h-search input{width:100%;height:44px;box-sizing:border-box;padding:0 18px 0 42px;border-radius:7px;border:1px solid var(--h-line);background:var(--h-surface);color:var(--h-text);font:inherit;font-size:14.5px;outline:none;transition:border-color .15s,box-shadow .15s}
 .h-search input::placeholder{color:var(--h-muted)}
 .h-search input:focus{border-color:var(--h-accent);box-shadow:0 0 0 3px var(--h-accentSoft)}
 `;
@@ -65,6 +66,9 @@ const SEARCH_CSS = `
 // width; in a narrow window the Session column shrank to nothing and its header
 // printed over Status. Below this width Active and Disk step aside.
 const NARROW_CSS = `
+@media (max-width: 480px){[data-id=harness-home] h1 svg{width:15vw}}
+@media (max-width: 365px){[data-id=harness-home] h1 svg{display:none}}
+.h-row:hover{background:var(--h-raised)}
 @media (max-width: 640px){.h-wide{display:none!important}}
 `;
 
@@ -620,30 +624,15 @@ export default function HarnessHome(): React.ReactElement {
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 10,
-          padding: '18px 32px',
-          fontWeight: 600,
-          fontSize: 15,
+          gap: 8,
+          padding: '8px clamp(14px,4vw,56px)',
+          borderBottom: '1px solid ' + v('line'),
         }}
       >
-        <span
-          aria-hidden="true"
-          style={{
-            width: 28,
-            height: 28,
-            borderRadius: 9,
-            background: v('text'),
-            color: v('bg'),
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontFamily: MONO,
-            fontSize: 12,
-          }}
-        >
-          {'</>'}
-        </span>
-        ugly-code
+        <ProofBrand />
+        <span style={{ flex: 1 }} />
+        <ThemeToggle />
+        <SettingsButton id="home-settings" />
       </header>
       {/* ScrollView's root is a flex child: this column gives it the height left under the header. */}
       <div
@@ -658,13 +647,13 @@ export default function HarnessHome(): React.ReactElement {
           <main
             style={{
               width: '100%',
-              maxWidth: 1080,
+              maxWidth: 1160,
               margin: '0 auto',
-              padding: '16px 32px 56px',
+              padding: 'clamp(18px,4vw,52px) clamp(12px,3vw,32px) 56px',
               boxSizing: 'border-box',
               display: 'flex',
               flexDirection: 'column',
-              gap: 28,
+              gap: 22,
             }}
           >
             <div
@@ -677,72 +666,31 @@ export default function HarnessHome(): React.ReactElement {
             >
               <h1
                 style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 'clamp(8px,2vw,30px)',
                   margin: '0 auto 0 0',
-                  fontSize: 34,
-                  fontWeight: 600,
-                  letterSpacing: '-0.02em',
+                  fontFamily: DISPLAY,
+                  fontSize: 'clamp(36px,6vw,76px)',
+                  fontWeight: 400,
+                  letterSpacing: '-.055em',
+                  lineHeight: 1.12,
                 }}
               >
-                Sessions
+                Sessions <ProofRibbon />
               </h1>
-              <SettingsButton id="home-settings" />
-              <Button
-                data-id="home-mark-all-read"
-                variant="ghost"
-                disabled={marking || unseen.size === 0}
-                onClick={markAllRead}
-                style={{ color: v('accent'), borderRadius: 22, height: 44 }}
-              >
-                Mark all read
-              </Button>
-              <div
-                style={{
-                  flex: '0 1 340px',
-                  minWidth: 200,
-                  position: 'relative',
-                }}
-              >
-                <style>{SEARCH_CSS + FAVORITE_ROW_CSS + NARROW_CSS}</style>
-                <svg
-                  aria-hidden="true"
-                  width="16"
-                  height="16"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  style={{
-                    position: 'absolute',
-                    left: 16,
-                    top: 14,
-                    color: v('muted'),
-                    pointerEvents: 'none',
-                  }}
-                >
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="M20 20l-3.5-3.5" />
-                </svg>
-                <Input
-                  data-id="home-search"
-                  className="h-search"
-                  placeholder="Search sessions"
-                  value={query}
-                  onChange={setQuery}
-                />
-              </div>
               <Button
                 data-id="new-session"
                 variant="primary"
                 style={{
                   background: v('accent'),
                   color: v('accentText'),
-                  borderRadius: 22,
+                  borderRadius: 7,
                   height: 44,
                 }}
                 onClick={startNew}
               >
-                New session
+                <span aria-hidden="true">＋ </span>New session
               </Button>
             </div>
 
@@ -766,7 +714,14 @@ export default function HarnessHome(): React.ReactElement {
                 data-id="inbox"
                 style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
               >
-                <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>
+                <h2
+                  style={{
+                    margin: 0,
+                    fontSize: 21,
+                    fontFamily: DISPLAY,
+                    fontWeight: 500,
+                  }}
+                >
                   Waiting on you
                 </h2>
                 {inbox.map(({ kind, row: r, tone, label }, i) => (
@@ -792,12 +747,12 @@ export default function HarnessHome(): React.ReactElement {
                       alignItems: 'center',
                       gap: 14,
                       padding: '14px 16px 14px 20px',
-                      borderRadius: 18,
+                      borderRadius: 5,
+                      border: '1px solid ' + v('line'),
                       background:
                         i === 0
                           ? v(tone === 'warn' ? 'warnSoft' : 'accentSoft')
                           : v('surface'),
-                      boxShadow: i === 0 ? 'none' : 'var(--h-shadow)',
                     }}
                   >
                     <span
@@ -846,10 +801,7 @@ export default function HarnessHome(): React.ReactElement {
             <div
               data-id="home-card"
               style={{
-                background: v('surface'),
-                borderRadius: 20,
-                boxShadow: 'var(--h-shadow)',
-                padding: '18px 8px 6px',
+                minWidth: 0,
               }}
             >
               <div
@@ -857,22 +809,22 @@ export default function HarnessHome(): React.ReactElement {
                   display: 'flex',
                   flexWrap: 'wrap',
                   gap: 12,
-                  padding: '0 12px 16px',
+                  alignItems: 'center',
+                  paddingBottom: 12,
                 }}
               >
                 {/* Never wider than the card: on a narrow window the tabs scroll. */}
                 <div
                   data-id="home-filters-box"
                   style={{
-                    flex: '1 1 320px',
+                    flex: '1 1 360px',
                     minWidth: 0,
                     maxWidth: 480,
                     overflowX: 'auto',
                     scrollbarWidth: 'none',
-                    borderRadius: 19,
                   }}
                 >
-                  <div style={{ minWidth: 460 }}>
+                  <div style={{ minWidth: 360 }}>
                     <GlassTabs
                       data-id="home-filters"
                       ariaLabel="Filter sessions"
@@ -912,6 +864,51 @@ export default function HarnessHome(): React.ReactElement {
                     />
                   </div>
                 )}
+                <Button
+                  data-id="home-mark-all-read"
+                  variant="ghost"
+                  disabled={marking || unseen.size === 0}
+                  onClick={markAllRead}
+                  style={{ color: v('accent'), borderRadius: 6, height: 44 }}
+                >
+                  Mark all read
+                </Button>
+                <div
+                  style={{
+                    flex: '1 1 200px',
+                    minWidth: 0,
+                    position: 'relative',
+                  }}
+                >
+                  <style>{SEARCH_CSS + FAVORITE_ROW_CSS + NARROW_CSS}</style>
+                  <svg
+                    aria-hidden="true"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    style={{
+                      position: 'absolute',
+                      left: 16,
+                      top: 14,
+                      color: v('muted'),
+                      pointerEvents: 'none',
+                    }}
+                  >
+                    <circle cx="11" cy="11" r="7" />
+                    <path d="M20 20l-3.5-3.5" />
+                  </svg>
+                  <Input
+                    data-id="home-search"
+                    className="h-search"
+                    placeholder="Search sessions"
+                    value={query}
+                    onChange={setQuery}
+                  />
+                </div>
               </div>
               <div
                 role="table"

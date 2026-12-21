@@ -28,14 +28,14 @@ import type { Restored } from './undoFlow';
 import { MenuItem, openAnchoredMenu } from './AnchoredMenu';
 import { UsageDetails, type UsageView } from './UsageDetails';
 import { usageBadgeText } from './usageModel';
-import { v } from './theme';
+import { DISPLAY, v } from './theme';
 
 export type SessionTab = 'chat' | 'code' | 'changes';
 
 const round = {
   width: 36,
   height: 36,
-  borderRadius: 18,
+  borderRadius: 8,
   border: `1px solid ${v('line')}`,
   background: v('surface'),
   color: v('text'),
@@ -252,7 +252,7 @@ export function SessionHeader({
                 lineHeight: 1.45,
               }
             : { height: 36, padding: '0 14px', whiteSpace: 'nowrap' as const }),
-          borderRadius: 18,
+          borderRadius: 8,
           border: `1px solid ${v('line')}`,
           background: v('surface'),
           color: v('muted'),
@@ -305,8 +305,9 @@ export function SessionHeader({
         // collapses to its ring. Narrow (phone) widths still wrap.
         flexWrap: frame?.desktop === true ? 'nowrap' : 'wrap',
         alignItems: 'center',
-        gap: 12,
-        padding: '14px 24px',
+        gap: frame?.desktop ? 12 : 6,
+        padding: '10px clamp(10px,2vw,24px)',
+        borderBottom: '1px solid ' + v('line'),
         containerType: 'inline-size',
       }}
     >
@@ -315,7 +316,7 @@ export function SessionHeader({
       <style>{`.h-narrow { display: none; } @container (max-width: 860px) { .h-usage-text, .h-wide { display: none; } .h-narrow { display: inline-flex; } }`}</style>
       <div
         style={{
-          flex: frame?.desktop === true ? '1 1 0' : '1 1 240px',
+          flex: frame?.desktop === true ? '1 1 0' : '1 1 132px',
           display: 'flex',
           alignItems: 'center',
           gap: 12,
@@ -355,8 +356,10 @@ export function SessionHeader({
           <div
             data-id="session-title"
             style={{
-              fontWeight: 600,
-              fontSize: 14.5,
+              fontFamily: DISPLAY,
+              fontWeight: 500,
+              letterSpacing: '-.03em',
+              fontSize: 22,
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
@@ -384,9 +387,10 @@ export function SessionHeader({
       </div>
       <div
         style={{
-          flex: frame?.desktop === true ? '0 1 320px' : '1 1 260px',
+          flex: frame?.desktop === true ? '0 1 320px' : '1 0 100%',
+          order: frame?.desktop ? undefined : 1,
           minWidth: frame?.desktop === true ? 220 : undefined,
-          maxWidth: 360,
+          maxWidth: frame?.desktop ? 360 : undefined,
         }}
       >
         <GlassTabs
@@ -403,7 +407,8 @@ export function SessionHeader({
       </div>
       <div
         style={{
-          flex: frame?.desktop === true ? '1 0 0' : '1 1 160px',
+          flex: frame?.desktop === true ? '1 0 0' : '0 1 auto',
+          marginLeft: 'auto',
           display: 'flex',
           justifyContent: 'flex-end',
           alignItems: 'center',
@@ -419,7 +424,7 @@ export function SessionHeader({
             style={{
               height: 36,
               padding: '0 14px',
-              borderRadius: 18,
+              borderRadius: 8,
               background: v('accentSoft'),
               color: v('accent'),
               fontSize: 12.5,

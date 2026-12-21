@@ -416,6 +416,7 @@ function TextFile({
         {showSave && (
           <Button
             data-id="file-editor-save"
+            style={{ background: v('accent'), color: v('accentText') }}
             disabled={!f.hasDirty}
             onClick={() => {
               void f.save();

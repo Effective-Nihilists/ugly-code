@@ -11,12 +11,12 @@
      face is desired. */
   --font-label: var(--font-body);
 
-  --accent: #ff5500;
-  --accent-dim: rgba(255, 85, 0, 0.12);
-  --accent-hover: #e84d00;
-  --on-accent: #ffffff;
+  --accent: #931d35;
+  --accent-dim: rgba(147, 29, 53, 0.12);
+  --accent-hover: #76162a;
+  --on-accent: #fff7e9;
   --success: #4caf50;
-  --error: #e3120b;
+  --error: #b32723;
   --warning: #ff9800;
 
   /* ANSI palette — consumed by `<ConsoleText>` for bash/install/dev-server
@@ -40,16 +40,16 @@
   --ansi-bright-white: #a5a5a5;
 
   /* Light mode (default) */
-  --bg-primary: #ffffff;
-  --bg-secondary: #f4f4f5;
-  --bg-tertiary: #e4e4e7;
-  --bg-panel: #fafafa;
-  --bg-input: #ffffff;
-  --bg-preview: #e5e7eb;
-  --border: #d4d4d8;
-  --text-primary: #000000;
-  --text-secondary: #52525b;
-  --text-muted: #a1a1aa;
+  --bg-primary: #fcf9f3;
+  --bg-secondary: #f3eee6;
+  --bg-tertiary: #eee5db;
+  --bg-panel: #fffdf9;
+  --bg-input: #fffdf9;
+  --bg-preview: #f3eee6;
+  --border: #ded6ca;
+  --text-primary: #331b22;
+  --text-secondary: #735e61;
+  --text-muted: #806b6e;
 
   /* Aliases for legacy variable names referenced across panels.
      Resolve at use-time so they pick up the active theme. */
@@ -58,20 +58,20 @@
   --text-on-accent: var(--on-accent);
 
   /* ugly-app markdown editor theme bridge */
-  --app-foreground: #000000;
-  --app-background: #ffffff;
-  --app-secondary: #f4f4f5;
-  --app-border: #d4d4d8;
-  --app-primary: #ff5500;
-  --app-primary-rgb: 255, 85, 0;
+  --app-foreground: #331b22;
+  --app-background: #fcf9f3;
+  --app-secondary: #f3eee6;
+  --app-border: #ded6ca;
+  --app-primary: #931d35;
+  --app-primary-rgb: 147, 29, 53;
   /* Inverted vs --app-foreground so the floating selection toolbar
      (rgba(--app-main-rgb, 0.6) bg + --app-foreground text) has contrast. */
   --app-main-rgb: 255, 255, 255;
-  --app-on-primary: #ffffff;
-  --app-primary-20: rgba(255, 85, 0, 0.32);
+  --app-on-primary: #fff7e9;
+  --app-primary-20: rgba(147, 29, 53, 0.32);
   --app-black-10: rgba(0, 0, 0, 0.1);
   --app-black-20: rgba(0, 0, 0, 0.2);
-  --app-error: #e3120b;
+  --app-error: #b32723;
   --app-font-body: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --app-font-body-weight: 400;
 
@@ -94,16 +94,21 @@
 /* Dark palette — applied when ThemeProvider sets data-theme="dark" (auto + OS dark),
    and as a fallback via prefers-color-scheme before the provider mounts. */
 :root[data-theme='dark'] {
-  --bg-primary: #0f1115;
-  --bg-secondary: #1a1d23;
-  --bg-tertiary: #2a2d35;
-  --bg-panel: #141720;
-  --bg-input: #12141a;
-  --bg-preview: #1a1d23;
-  --border: #2a2d35;
-  --text-primary: #ffffff;
-  --text-secondary: #a1a1aa;
-  --text-muted: #52525b;
+  --accent: #f2a3ad;
+  --accent-hover: #ffc6cd;
+  --accent-dim: rgba(242, 163, 173, 0.15);
+  --on-accent: #30131a;
+  --error: #ff9586;
+  --bg-primary: #1c191a;
+  --bg-secondary: #242122;
+  --bg-tertiary: #2e292a;
+  --bg-panel: #242122;
+  --bg-input: #1c191a;
+  --bg-preview: #242122;
+  --border: #453b3d;
+  --text-primary: #f7eade;
+  --text-secondary: #c5afae;
+  --text-muted: #ab989a;
 
   --ansi-black: #1a1d23;
   --ansi-red: #f14c4c;
@@ -122,32 +127,33 @@
   --ansi-bright-cyan: #4dd0ee;
   --ansi-bright-white: #ffffff;
 
-  --app-foreground: #ffffff;
-  --app-background: #0f1115;
-  --app-secondary: #1a1d23;
-  --app-border: #2a2d35;
-  --app-primary: #ff5500;
-  --app-primary-rgb: 255, 85, 0;
+  --app-foreground: #f7eade;
+  --app-background: #1c191a;
+  --app-secondary: #242122;
+  --app-border: #453b3d;
   --app-main-rgb: 0, 0, 0;
-  --app-on-primary: #ffffff;
-  --app-primary-20: rgba(255, 85, 0, 0.4);
+  --app-primary-20: rgba(242, 163, 173, 0.4);
   --app-black-10: rgba(0, 0, 0, 0.3);
   --app-black-20: rgba(0, 0, 0, 0.5);
-  --app-error: #e3120b;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
-    --bg-primary: #0f1115;
-    --bg-secondary: #1a1d23;
-    --bg-tertiary: #2a2d35;
-    --bg-panel: #141720;
-    --bg-input: #12141a;
-    --bg-preview: #1a1d23;
-    --border: #2a2d35;
-    --text-primary: #ffffff;
-    --text-secondary: #a1a1aa;
-    --text-muted: #52525b;
+    --accent: #f2a3ad;
+    --accent-hover: #ffc6cd;
+    --accent-dim: rgba(242, 163, 173, 0.15);
+    --on-accent: #30131a;
+    --error: #ff9586;
+    --bg-primary: #1c191a;
+    --bg-secondary: #242122;
+    --bg-tertiary: #2e292a;
+    --bg-panel: #242122;
+    --bg-input: #1c191a;
+    --bg-preview: #242122;
+    --border: #453b3d;
+    --text-primary: #f7eade;
+    --text-secondary: #c5afae;
+    --text-muted: #ab989a;
 
     --ansi-black: #1a1d23;
     --ansi-red: #f14c4c;
@@ -166,18 +172,14 @@
     --ansi-bright-cyan: #4dd0ee;
     --ansi-bright-white: #ffffff;
 
-    --app-foreground: #ffffff;
-    --app-background: #0f1115;
-    --app-secondary: #1a1d23;
-    --app-border: #2a2d35;
-    --app-primary: #ff5500;
-    --app-primary-rgb: 255, 85, 0;
+    --app-foreground: #f7eade;
+    --app-background: #1c191a;
+    --app-secondary: #242122;
+    --app-border: #453b3d;
     --app-main-rgb: 0, 0, 0;
-    --app-on-primary: #ffffff;
-    --app-primary-20: rgba(255, 85, 0, 0.4);
+    --app-primary-20: rgba(242, 163, 173, 0.4);
     --app-black-10: rgba(0, 0, 0, 0.3);
     --app-black-20: rgba(0, 0, 0, 0.5);
-    --app-error: #e3120b;
   }
 }
 
@@ -185,6 +187,11 @@
    Body uses Cormorant Garamond (calm, readable); headings use Playfair
    Display italic for high-contrast editorial flourish. */
 :root[data-theme='cosmic-latte'] {
+  --accent: #ff5500;
+  --accent-dim: rgba(255, 85, 0, 0.12);
+  --accent-hover: #e84d00;
+  --on-accent: #ffffff;
+  --error: #e3120b;
   --font-body:
     'Cormorant Garamond', 'EB Garamond', Georgia, 'Times New Roman', serif;
   --font-heading: 'Playfair Display', 'Cormorant Garamond', Georgia, serif;
@@ -1519,4 +1526,18 @@ html {
   [data-id='chat-list'] {
     scroll-padding-top: var(--h-pad-top, 0px);
   }
+}
+
+/* Keep CodeMirror's language tokens, cursor and diagnostics on the session palette. */
+[data-id='code-editor'][data-appearance] .cm-editor,
+[data-id='code-editor'][data-appearance] .cm-gutters {
+  background-color: var(--h-surface);
+  color: var(--h-text);
+}
+[data-id='code-editor'][data-appearance] .cm-gutters {
+  border-right: 1px solid var(--h-line);
+  color: var(--h-muted);
+}
+[data-id='code-editor'][data-appearance] .cm-activeLineGutter {
+  background: var(--h-raised);
 }

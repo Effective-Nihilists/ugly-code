@@ -8,7 +8,7 @@ import type {
   CmEditorHandle,
   CmEditorProps,
 } from '../../studio/components/CodeMirrorFileEditor';
-import { v } from './theme';
+import { useHarnessMode, v } from './theme';
 
 type EditorComponent = React.ComponentType<
   CmEditorProps & React.RefAttributes<CmEditorHandle>
@@ -78,6 +78,7 @@ export function makeLazyFileEditor(
 
   return React.forwardRef<CmEditorHandle, CmEditorProps>(
     function LazyFileEditor(props, ref) {
+      const mode = useHarnessMode();
       return (
         <LoadBoundary>
           {() => (
@@ -88,7 +89,7 @@ export function makeLazyFileEditor(
                 </div>
               }
             >
-              <Editor ref={ref} {...props} />
+              <Editor ref={ref} {...props} appearance={mode} />
             </React.Suspense>
           )}
         </LoadBoundary>

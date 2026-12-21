@@ -201,7 +201,7 @@ function ClaudePermissions({
         onPress={open}
         style={{
           padding: '5px 10px',
-          borderRadius: 16,
+          borderRadius: 7,
           background: v('raised'),
           color: mode === 'bypassPermissions' ? v('del') : v('muted'),
           whiteSpace: 'nowrap',
@@ -288,7 +288,7 @@ function CodexPermissions({
         aria-pressed={snap.codexFullAccess}
         style={{
           padding: '5px 10px',
-          borderRadius: 16,
+          borderRadius: 7,
           background: v('raised'),
           color: unrestricted(current) ? v('del') : v('muted'),
           minWidth: 0,
@@ -542,7 +542,7 @@ export function Composer({
             bottom: '100%',
             marginBottom: -36,
             background: v('surface'),
-            borderRadius: 16,
+            borderRadius: 7,
             boxShadow: 'var(--h-shadow)',
             border: `1px solid ${v('line')}`,
             padding: 6,
@@ -673,7 +673,7 @@ export function Composer({
       )}
       <div
         style={{
-          borderRadius: 24,
+          borderRadius: 14,
           background: v('surface'),
           boxShadow: 'var(--h-shadow)',
           border: `1px solid ${v('line')}`,
@@ -764,7 +764,7 @@ export function Composer({
             ].join(' · ');
             const chip = {
               padding: '6px 12px',
-              borderRadius: 16,
+              borderRadius: 7,
               background: v('raised'),
               color: v('muted'),
               fontSize: 13,
@@ -834,7 +834,7 @@ export function Composer({
               style={{
                 width: 38,
                 height: 38,
-                borderRadius: 19,
+                borderRadius: 7,
                 border: `1px solid ${v('line')}`,
               }}
               onClick={stop}
@@ -850,7 +850,7 @@ export function Composer({
             style={{
               width: 38,
               height: 38,
-              borderRadius: 19,
+              borderRadius: 7,
               background: v('accent'),
               color: v('accentText'),
               padding: 0,

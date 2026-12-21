@@ -1,6 +1,7 @@
 // Phone Home: the user's computers and the sessions on each. Sessions always run
 // on the desktop; tapping one opens it at /<computer>/<session>, and New session
 // starts one in a folder picked from that computer. Touch-first.
+import { ProofBrand, ThemeToggle } from '../ui/Proof';
 import { SettingsButton } from '../ui/AppSettings';
 import { OpeningSession, SessionInfo } from './phoneSessionFrame';
 import { TaskTime } from '../ui/TaskTime';
@@ -640,10 +641,28 @@ export default function RemoteHomePage({
           padding: 'calc(14px + var(--safe-area-inset-top)) 16px 6px',
         }}
       >
-        <div style={{ fontSize: 24, fontWeight: 700, flex: 1 }}>
+        <ProofBrand />
+        <div style={{ flex: 1 }} />
+        <ThemeToggle />
+        <SettingsButton id="remote-home-settings" />
+      </div>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          padding: '10px 16px 4px',
+          borderTop: '1px solid ' + v('line'),
+        }}
+      >
+        <div
+          style={{
+            font: '500 27px var(--font-heading)',
+            letterSpacing: '-.04em',
+            flex: 1,
+          }}
+        >
           Your computers
         </div>
-        <SettingsButton id="remote-home-settings" />
         <Button
           data-id="remote-refresh"
           variant="ghost"

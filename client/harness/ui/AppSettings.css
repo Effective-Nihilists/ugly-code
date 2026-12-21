@@ -93,8 +93,8 @@
   padding: 12px 12px 2px 24px;
 }
 .uc-settings h2 {
-  font-size: 18px;
-  font-weight: 650;
+  font: 500 25px var(--font-heading);
+  letter-spacing: -0.035em;
   margin: 0;
 }
 .uc-settings header button,

@@ -33,7 +33,7 @@ const PANEL_CSS = `
 .h-pnew>button{all:unset;box-sizing:border-box;width:100%;height:34px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:10px;cursor:pointer;font-size:13.5px;font-weight:500;color:var(--h-accent)}
 .h-pnew>button:hover{background:var(--h-raised)}
 .h-pnew>button:focus-visible{outline:2px solid var(--h-accent);outline-offset:-2px}
-.h-psearch input{width:100%;height:32px;box-sizing:border-box;padding:0 12px;border-radius:16px;border:1px solid var(--h-line);background:var(--h-bg);color:var(--h-text);font:inherit;font-size:13px;outline:none;transition:border-color .15s,box-shadow .15s}
+.h-psearch input{width:100%;height:32px;box-sizing:border-box;padding:0 12px;border-radius:6px;border:1px solid var(--h-line);background:var(--h-bg);color:var(--h-text);font:inherit;font-size:13px;outline:none;transition:border-color .15s,box-shadow .15s}
 .h-psearch input::placeholder{color:var(--h-muted)}
 .h-psearch input:focus{border-color:var(--h-accent);box-shadow:0 0 0 3px var(--h-accentSoft)}
 ${FAVORITE_ROW_CSS}
@@ -326,11 +326,12 @@ export function SessionPanel({
           style={{
             flex: 1,
             fontWeight: 600,
-            fontSize: 14,
+            fontSize: 22,
+            letterSpacing: '-.04em',
             textAlign: 'left',
             border: 0,
             background: 'transparent',
-            fontFamily: 'inherit',
+            fontFamily: 'var(--font-heading)',
             padding: '6px 0',
             color: v('text'),
           }}

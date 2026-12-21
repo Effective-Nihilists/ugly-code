@@ -626,3 +626,38 @@ test('Code wraps at phone width and opens the current patch', async ({
   await page.waitForTimeout(500);
   await expectClean(page);
 });
+
+test('changing session appearance preserves unsaved Code edits and undo history', async ({
+  page,
+}) => {
+  await page.locator('[data-id="tab-code"]').click();
+  await page.locator(`[data-id="code-file-${SPEC}"]`).click();
+  const host = page.locator('[data-id="code-editor-host"]');
+  const editor = host.locator('.cm-content');
+  await expect(editor).toHaveAttribute('contenteditable', 'true');
+  await editor.click();
+  await page.keyboard.type('draft');
+  const dirty = page.locator('[data-id="code-dirty"]');
+  await expect(dirty).toBeVisible();
+  for (const mode of ['Dark', 'Light']) {
+    // Simulate the theme preference changing in another window.
+    await page.evaluate((value) => {
+      localStorage.setItem('ugly-code:preference:theme', value);
+      window.dispatchEvent(new StorageEvent('storage'));
+    }, mode);
+    await expect(host.locator('[data-id="code-editor"]')).toHaveAttribute(
+      'data-appearance',
+      mode.toLowerCase(),
+    );
+    await expect(host.locator('.cm-editor')).toHaveCSS(
+      'background-color',
+      mode === 'Dark' ? 'rgb(36, 33, 34)' : 'rgb(255, 253, 249)',
+    );
+    await expect(editor).toContainText('draft');
+    await expect(dirty).toBeVisible();
+    await shot(page, 'proof-editor-' + mode);
+  }
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(editor).not.toContainText('draft');
+  await expect(dirty).toHaveCount(0);
+});

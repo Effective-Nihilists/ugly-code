@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { scriptedSocket } from './helpers/scriptedSocket';
 import { expectClean } from 'ugly-app/playwright';
 
 // A session whose chat shows no edit at all (what is left after a compaction) but that
@@ -223,6 +224,7 @@ async function install(
 }
 
 const go = async (page: Page, width: number): Promise<void> => {
+  await scriptedSocket(page);
   await page.setViewportSize({ width, height: 844 });
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await expect(page.locator('[data-id="assistant-a1"]')).toBeVisible();
@@ -246,6 +248,10 @@ for (const width of [1280, 390])
     await at('code-file-/w/app/draft.ts').click();
     await expect(page.locator('.cm-git-added')).toContainText('a draft');
     await expect(page.locator('.cm-git-removed')).toBeVisible();
+    await expect(page.locator('.cm-content')).toHaveAttribute(
+      'contenteditable',
+      'true',
+    );
     await at('format-git').click();
     await expect(at('git-patch')).toContainText('-old draft');
     await at('format-source').click();

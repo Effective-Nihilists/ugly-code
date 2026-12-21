@@ -782,6 +782,7 @@ export function CommitModal({
           </Button>
           <Button
             data-id="commit-submit"
+            style={{ background: v('accent'), color: v('accentText') }}
             disabled={busy || msg.trim() === ''}
             onClick={() => {
               setBusy(true);

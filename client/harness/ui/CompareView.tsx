@@ -1152,8 +1152,8 @@ export function CompareView({
         style={{
           flex: 1,
           margin: 0,
-          fontSize: 17,
-          fontWeight: 600,
+          font: '500 26px var(--font-heading)',
+          letterSpacing: '-.035em',
           minWidth: 0,
         }}
       >

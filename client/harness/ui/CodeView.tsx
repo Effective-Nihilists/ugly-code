@@ -94,7 +94,7 @@ function relTo(path: string, cwd: string): string {
 const pill = (on: boolean): React.CSSProperties => ({
   height: 30,
   padding: '0 12px',
-  borderRadius: 15,
+  borderRadius: 6,
   border: `1px solid ${on ? v('accent') : v('line')}`,
   background: on ? v('accentSoft') : v('surface'),
   color: on ? v('accent') : v('text'),
@@ -949,6 +949,7 @@ export function CodeView({
           display: 'flex',
           alignItems: 'center',
           gap: 8,
+          flexWrap: 'wrap',
           padding: '8px 12px',
           borderBottom: `1px solid ${v('line')}`,
           minHeight: 28,
@@ -969,7 +970,7 @@ export function CodeView({
           data-id="code-path"
           style={{
             flex: 1,
-            minWidth: 0,
+            minWidth: 74,
             fontFamily: MONO,
             fontSize: 12.5,
             overflow: 'hidden',
@@ -1045,6 +1046,7 @@ export function CodeView({
         {!readOnly && edit && hasDirty && (
           <Button
             data-id="code-save"
+            style={{ background: v('accent'), color: v('accentText') }}
             onClick={() => {
               void save();
             }}

@@ -111,18 +111,15 @@ function GenericApprovalCard({
       });
   };
 
-  const pill = { height: 42, borderRadius: 21, fontSize: 14 } as const;
+  const pill = { height: 42, borderRadius: 7, fontSize: 14 } as const;
   return (
     <div
       role="group"
       aria-label="Approval needed"
       data-id={`approval-card-${approval.id}`}
       style={{
-        borderRadius: 20,
-        background: v('surface'),
-        border: `2px solid ${v('warn')}`,
-        boxShadow: 'var(--h-shadow)',
-        padding: 20,
+        borderBlock: `1px solid ${v('warn')}`,
+        padding: '16px 0',
         display: 'flex',
         flexDirection: 'column',
         gap: 14,
@@ -146,7 +143,15 @@ function GenericApprovalCard({
             background: v('warn'),
           }}
         />
-        <span data-id="approval-title">{approvalTitle(approval.toolName)}</span>
+        <span
+          data-id="approval-title"
+          style={{
+            font: '500 22px var(--font-heading)',
+            letterSpacing: '-.025em',
+          }}
+        >
+          {approvalTitle(approval.toolName)}
+        </span>
         <span style={{ flexGrow: 1 }} />
         <span style={{ fontSize: 12.5, color: v('muted'), fontWeight: 400 }}>
           {waiting(approval.askedAt, Date.now())}
@@ -213,8 +218,8 @@ function GenericApprovalCard({
             disabled={busy}
             style={{
               ...pill,
-              background: v('text'),
-              color: v('bg'),
+              background: v('accent'),
+              color: v('accentText'),
               fontWeight: 600,
               padding: '0 20px',
             }}

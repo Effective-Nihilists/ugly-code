@@ -806,3 +806,25 @@ test('phone Home opens app settings even before a computer connects', async ({
     animations: 'disabled',
   });
 });
+
+test('Proof appearance persists across reloads and keeps session actions visible', async ({
+  page,
+}, info) => {
+  await installScriptedNative(page, true);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  const home = page.locator('[data-id="harness-home"]');
+  const toggle = page.locator('[data-id="proof-theme"]');
+  await expect(page.locator('[data-id="session-row-live-1"]')).toBeVisible();
+  await expect(home).toHaveCSS('color-scheme', 'light');
+  await page.screenshot({ path: info.outputPath('light.png') });
+  await toggle.click();
+  await page.reload();
+  await expect(home).toHaveCSS('color-scheme', 'dark');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('[data-id="inbox-row-live-1"]')).toBeVisible();
+  await expect(page.locator('[data-id="new-session"]')).toBeInViewport();
+  await page.screenshot({ path: info.outputPath('dark.png') });
+  await toggle.click();
+  await expect(home).toHaveCSS('color-scheme', 'light');
+});
