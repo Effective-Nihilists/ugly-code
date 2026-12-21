@@ -653,7 +653,7 @@ test('the queue shows multiline messages and sends a selected message now', asyn
   await expect(input).toHaveValue(/run the relevant tests/);
 });
 
-test('a phone opens desktop links through the owning computer and keeps chat above the bottom inset', async ({
+test('a phone opens desktop links with top tabs and a title below the composer until typing', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -749,6 +749,19 @@ test('a phone opens desktop links through the owning computer and keeps chat abo
   await expect(page.getByText('All payment tests passed.')).toBeVisible();
   await expect(input).toHaveValue('Keep this draft');
   await expect(page.locator('[data-id="composer-stop"]')).toHaveCount(0);
+  const title = page.locator('[data-id="remote-session-title"]');
+  const tabs = page.locator('[data-id="phone-tabs"]');
+  const top = (id: string) =>
+    page
+      .locator(`[data-id="${id}"]`)
+      .evaluate((el) => el.getBoundingClientRect().top);
+  await expect(title).toHaveText(CODEX_ROW.title);
+  await expect(tabs).toBeVisible();
+  expect(await top('phone-tabs')).toBe(await top('remote-back'));
+  expect(await top('phone-tabs')).toBe(await top('phone-session-menu'));
+  expect(await top('remote-session-title')).toBeGreaterThanOrEqual(
+    await composer.evaluate((el) => el.getBoundingClientRect().bottom),
+  );
   await page.evaluate(() => {
     document.documentElement.style.setProperty(
       '--safe-area-inset-bottom',
@@ -773,6 +786,9 @@ test('a phone opens desktop links through the owning computer and keeps chat abo
       composer.evaluate((el) => Math.round(el.getBoundingClientRect().bottom)),
     )
     .toBe(544);
+  await expect(title).toBeHidden();
+  expect(await top('phone-tabs')).toBeGreaterThanOrEqual(40);
+  await expect(tabs).toBeVisible();
   await page.evaluate(() => {
     window.dispatchEvent(
       new CustomEvent('keyboard-height', { detail: { height: 0 } }),
@@ -782,7 +798,17 @@ test('a phone opens desktop links through the owning computer and keeps chat abo
     .poll(() =>
       composer.evaluate((el) => Math.round(el.getBoundingClientRect().bottom)),
     )
-    .toBe(802);
+    .toBeLessThanOrEqual(802);
+  await expect(title).toBeVisible();
+  expect(await top('remote-session-title')).toBeGreaterThanOrEqual(
+    await composer.evaluate((el) => el.getBoundingClientRect().bottom),
+  );
+  await page.setViewportSize({ width: 320, height: 650 });
+  expect(await top('phone-tabs')).toBe(await top('remote-back'));
+  expect(await top('phone-tabs')).toBe(await top('phone-session-menu'));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
   await expect(page.locator('[data-id="session-load-error"]')).toHaveCount(0);
   await expect(page.locator('[data-id^="turn-menu-open-"]')).toHaveCount(0);
   await page.locator('[data-id="phone-session-menu"]').click();

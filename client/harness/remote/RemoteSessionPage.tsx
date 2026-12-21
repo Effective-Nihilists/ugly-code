@@ -4,7 +4,7 @@
 // the desktop. Opened inside Studio on that same computer, the link goes to the
 // local session page instead.
 import React from 'react';
-import { Button, Modal } from 'ugly-app/client';
+import { Button, Modal, useSafeAreaInsets } from 'ugly-app/client';
 import { nativePlatform } from 'ugly-app/native';
 import { isDesktopShell } from '../../lib/homeView';
 import { z } from 'zod';
@@ -102,13 +102,30 @@ function statusOf(
   return 'idle';
 }
 
-function Header({
+function BackButton(): React.ReactElement {
+  const router = useRouter();
+  return (
+    <Button
+      data-id="remote-back"
+      aria-label="Back to your computers"
+      variant="ghost"
+      style={{ minHeight: 44, minWidth: 44, fontSize: 20 }}
+      onClick={() => {
+        router.push('remote', {});
+      }}
+    >
+      ‹
+    </Button>
+  );
+}
+
+function SessionInfo({
   title,
   sub,
   status,
   children,
   star,
-  floating = false,
+  footer = false,
 }: {
   title: string;
   sub: string;
@@ -116,36 +133,34 @@ function Header({
   /** The forks pill. */
   children?: React.ReactNode;
   star?: React.ReactNode;
-  /** Inside the glass bar, which draws the line under itself. */
-  floating?: boolean;
+  /** Live sessions show these details below the composer. */
+  footer?: boolean;
 }): React.ReactElement {
-  const router = useRouter();
   return (
     <div
       style={{
         display: 'flex',
         alignItems: 'center',
         gap: 8,
-        padding: 'calc(8px + var(--safe-area-inset-top)) 12px 8px',
-        ...(floating ? {} : { borderBottom: `1px solid ${v('line')}` }),
+        flexShrink: 0,
+        ...(footer
+          ? {
+              // Share the home indicator inset with the title, leaving the bottom edge clear.
+              minHeight: 44,
+              padding: '0 14px max(4px, calc(var(--h-pad-bottom, 0px) - 24px))',
+            }
+          : {
+              padding: 'calc(8px + var(--safe-area-inset-top)) 12px 8px',
+              borderBottom: `1px solid ${v('line')}`,
+            }),
       }}
     >
-      <Button
-        data-id="remote-back"
-        aria-label="Back to your computers"
-        variant="ghost"
-        style={{ minHeight: 44, minWidth: 44, fontSize: 20 }}
-        onClick={() => {
-          router.push('remote', {});
-        }}
-      >
-        ‹
-      </Button>
+      {!footer && <BackButton />}
       <div style={{ flex: 1, minWidth: 0 }}>
         <div
           data-id="remote-session-title"
           style={{
-            fontSize: 16,
+            fontSize: footer ? 14 : 16,
             fontWeight: 650,
             overflow: 'hidden',
             textOverflow: 'ellipsis',
@@ -157,7 +172,7 @@ function Header({
         <div
           data-id="remote-session-sub"
           style={{
-            fontSize: 13,
+            fontSize: footer ? 12 : 13,
             color: v('muted'),
             overflow: 'hidden',
             textOverflow: 'ellipsis',
@@ -380,7 +395,7 @@ function LiveTabs({
   snap,
   handle,
   onFork,
-  header,
+  error,
   onRename,
 }: {
   computerId: string;
@@ -389,13 +404,17 @@ function LiveTabs({
   handle: ProxyHandle | null;
   /** Absent when this session, or its computer, cannot fork. */
   onFork?: (turn: number, defaultText?: string) => void;
-  /** Drawn above the tabs, in the same glass bar. */
-  header: React.ReactNode;
+  error: React.ReactNode;
   onRename?: () => void;
 }): React.ReactElement {
   const router = useRouter();
   const bar = useBarHeight();
-  const pads: PhoneVars = { '--h-pad-top': `${bar.height}px` };
+  const { keyboard, top } = useSafeAreaInsets();
+  // The footer takes care of the bottom inset until the keyboard replaces it.
+  const pads: PhoneVars = {
+    '--h-pad-top': `${bar.height}px`,
+    ...(!keyboard.showing ? { '--h-pad-bottom': '0px' } : {}),
+  };
   const [tab, setTab] = React.useState<PhoneTab>('chat');
   const [codeOpened, setCodeOpened] = React.useState(false);
   const [changesTick, setChangesTick] = React.useState(0);
@@ -629,15 +648,15 @@ function LiveTabs({
           borderBottom: `1px solid ${v('line')}`,
         }}
       >
-        {header}
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: 6,
-            padding: '0 8px 8px 12px',
+            gap: 4,
+            padding: `calc(6px + max(${top}px, var(--safe-area-inset-top, 0px))) 6px 6px`,
           }}
         >
+          <BackButton />
           <div style={{ flex: 1, minWidth: 0 }}>
             <GlassTabs
               data-id="phone-tabs"
@@ -664,6 +683,7 @@ function LiveTabs({
             ⋯
           </Button>
         </div>
+        {error}
       </div>
       {/* Changes and Code have controls of their own on top: they start below the bar. */}
       {tab !== 'chat' && (
@@ -823,6 +843,7 @@ function Session({
 }): React.ReactElement {
   const router = useRouter();
   const routerRef = useRouterRef();
+  const { keyboard } = useSafeAreaInsets();
   const [info, setInfo] = React.useState<Info>({ kind: 'loading' });
   const [starting, setStarting] = React.useState(false);
   const [startError, setStartError] = React.useState<string | null>(null);
@@ -1028,7 +1049,7 @@ function Session({
   if (info.kind === 'loading') {
     return (
       <>
-        <Header title="Opening session" sub="Asking your computer..." />
+        <SessionInfo title="Opening session" sub="Asking your computer..." />
         <div style={{ padding: 16 }}>
           <Note id="remote-session-loading">
             Asking your computer for this session...
@@ -1040,7 +1061,7 @@ function Session({
   if (info.kind === 'error') {
     return (
       <>
-        <Header title="Session" sub={computerId} />
+        <SessionInfo title="Session" sub={computerId} />
         <div
           style={{
             padding: 16,
@@ -1067,7 +1088,7 @@ function Session({
   if (info.kind === 'missing') {
     return (
       <>
-        <Header title="Session not found" sub={info.computerName} />
+        <SessionInfo title="Session not found" sub={info.computerName} />
         <div style={{ padding: 16 }}>
           <Note id="remote-session-missing">
             This session is not on {info.computerName}. It may have been
@@ -1124,9 +1145,14 @@ function Session({
   if (!live) {
     return (
       <>
-        <Header title={row.title} sub={sub} star={star} status="not_running">
+        <SessionInfo
+          title={row.title}
+          sub={sub}
+          star={star}
+          status="not_running"
+        >
           {forksPill}
-        </Header>
+        </SessionInfo>
         <div
           style={{
             padding: 16,
@@ -1181,29 +1207,32 @@ function Session({
     );
   }
 
-  const header = (
-    <>
-      <Header
-        title={row.title}
-        sub={sub}
-        star={star}
-        status={statusOf(snap, row)}
-        floating={snap !== null}
-      >
-        {forksPill}
-      </Header>
-      {view.error !== undefined && (
-        <div style={{ padding: '12px 16px' }}>
-          <Note id="remote-session-error" tone="del">
-            {view.error}
-          </Note>
-        </div>
-      )}
-    </>
+  const details = (
+    <SessionInfo
+      title={row.title}
+      sub={sub}
+      star={star}
+      status={statusOf(snap, row)}
+      footer={snap !== null}
+    >
+      {forksPill}
+    </SessionInfo>
+  );
+  const error = view.error !== undefined && (
+    <div style={{ padding: '12px 16px' }}>
+      <Note id="remote-session-error" tone="del">
+        {view.error}
+      </Note>
+    </div>
   );
   return (
     <>
-      {snap === null && header}
+      {snap === null && (
+        <>
+          {details}
+          {error}
+        </>
+      )}
       {snap === null && view.error === undefined && (
         <div style={{ padding: 16 }}>
           <Note id="remote-session-loading">
@@ -1219,10 +1248,11 @@ function Session({
           handle={handle}
           // A computer too old for forks never answers the list: no Fork there.
           {...(forksView.loaded ? { onFork: openFork } : {})}
-          header={header}
+          error={error}
           {...(favorite !== undefined ? { onRename: rename } : {})}
         />
       )}
+      {snap !== null && !keyboard.showing && details}
     </>
   );
 }
@@ -1241,7 +1271,7 @@ export default function RemoteSessionPage(
         />
       ) : (
         <>
-          <Header title="Not a session link" sub="" />
+          <SessionInfo title="Not a session link" sub="" />
           <div style={{ padding: 16 }}>
             <Note id="remote-session-bad-link">
               This link does not name a computer and a session. Go back to your
