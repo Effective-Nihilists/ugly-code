@@ -65,7 +65,7 @@ export type ChatRow =
 export function groupToolRuns(items: ChatItem[]): ChatRow[] {
   const out: ChatRow[] = [];
   for (const it of items) {
-    const last = out[out.length - 1];
+    const last = out.at(-1);
     if (it.kind === 'tool') {
       if (last?.kind === 'tools' && last.turn === it.turn) {
         last.tools.push(it);
