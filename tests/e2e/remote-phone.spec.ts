@@ -184,6 +184,8 @@ interface Desktop {
   newHarness: unknown[];
   /** The diff scopes the phone asked for in the folder session. */
   folderScopes: { kind: string; paths?: string[] }[];
+  /** Every task id the phone's relay calls reached (method calls of any task). */
+  taskCalls: string[];
   stop: () => void;
 }
 
@@ -380,6 +382,7 @@ async function startDesktop(
   let codexAnswered = false;
   let newStarted = false;
   const newHarness: unknown[] = [];
+  const taskCalls: string[] = [];
   let codexNewStarted = false;
   /** The phone attached by the page id, so the computer now lists only the thread. */
   let codexMoved = false;
@@ -551,6 +554,7 @@ async function startDesktop(
           ...(codexNewStarted ? [CODEX_PAGE, CODEX_NEW] : []),
         ]),
       async call(sid, method, payload) {
+        taskCalls.push(sid);
         const p = rec(payload);
         if (sid === CODEX_PAGE || sid === CODEX_NEW) {
           // The new Codex session: one task, known by its page id and its thread id.
@@ -769,6 +773,7 @@ async function startDesktop(
     codexAnswers,
     newHarness,
     folderScopes,
+    taskCalls,
     canUse: () => canUse,
     host,
     link,
@@ -1238,6 +1243,10 @@ test.describe('phone access', () => {
     browser,
   }, info) => {
     const { ctx, page } = await phonePage(browser, owner);
+    let relayCalls = 0;
+    page.on('request', (r) => {
+      if (r.url().endsWith('/api/remoteCall')) relayCalls++;
+    });
     await page.goto('/remote');
     await page.locator(`[data-id="phone-new-session-${COMPUTER.id}"]`).click();
     const popup = page.locator('[data-id="new-session-popup"]');
@@ -1253,6 +1262,8 @@ test.describe('phone access', () => {
     await expect.poll(() => desktop.newHarness.at(-1)).toBe('codex');
     // It opens on the page id, then moves to the thread Codex named.
     await expect(page).toHaveURL(new RegExp(`/${COMPUTER.id}/${CODEX_NEW}$`));
+    // The page being left stays up for the length of the transition.
+    await expect(page.locator('[data-id="remote-session-sub"]')).toHaveCount(1);
     await expect(page.locator('[data-id="remote-session-sub"]')).toHaveText(
       `phone-repo · Codex · ${COMPUTER.name}`,
     );
@@ -1262,7 +1273,71 @@ test.describe('phone access', () => {
     );
     await page.screenshot({ path: info.outputPath('phone-new-codex.png') });
     await expectClean(page);
+    // The move happens once. It used to repeat about 1,000 times a second, each
+    // time asking the computer for its sessions again (the limit is 120 a minute).
+    await page.waitForTimeout(1000);
+    expect(relayCalls).toBeLessThan(30);
     await ctx.close();
+  });
+
+  test('the phone reads code read-only and highlighted with no language server, and media says to open it on the computer', async ({
+    browser,
+  }) => {
+    const app = join(aiRepo, 'src', 'app.ts');
+    const png = join(aiRepo, 'logo.png');
+    // A 1x1 PNG; the phone never reads it.
+    writeFileSync(
+      png,
+      Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64',
+      ),
+    );
+    const { ctx, page } = await phonePage(browser, owner);
+    const lspRequests: string[] = [];
+    page.on('request', (r) => {
+      if (/harness-lsp|editorLspSession/.test(r.url()))
+        lspRequests.push(r.url());
+    });
+    const callsBefore = desktop.taskCalls.length;
+    try {
+      await page.goto(`/${COMPUTER.id}/${SID}`);
+      await page.locator('[data-id="phone-tab-code"]').click();
+      await page.locator('[data-id="code-scope-all"]').click();
+      await page
+        .locator(`[data-id="code-tree-dir-${join(aiRepo, 'src')}"]`)
+        .click();
+      await page.locator(`[data-id="code-tree-file-${app}"]`).click();
+      const editor = page.locator('[data-id="code-editor"] .cm-content');
+      await expect(editor).toContainText('export function total');
+      await expect(editor).toHaveAttribute('contenteditable', 'false');
+      await expect(page.locator('[data-id="code-mode-edit"]')).toHaveCount(0);
+      // Highlighted: keywords sit in token spans.
+      await expect(
+        page.locator('[data-id="code-editor"] .cm-line span[class]').first(),
+      ).toBeVisible();
+      await expect(page.locator('[data-id="code-lsp-status"]')).toHaveCount(0);
+      await expectClean(page);
+
+      // A media file: the phone does not fetch it, it says where to open it.
+      const toggle = page.locator('[data-id="code-files-toggle"]');
+      if (await toggle.isVisible()) await toggle.click();
+      await page.locator(`[data-id="code-tree-file-${png}"]`).click();
+      await expect(page.locator('[data-id="code-media-remote"]')).toHaveText(
+        'Open this file on your computer.',
+      );
+      await expectClean(page);
+      // No harness-lsp anywhere: not over the relay, not as a page request.
+      expect(
+        desktop.taskCalls
+          .slice(callsBefore)
+          .filter((id) => id === 'harness-lsp'),
+      ).toEqual([]);
+      expect(lspRequests).toEqual([]);
+    } finally {
+      rmSync(png, { force: true });
+      await ctx.close();
+    }
   });
 
   test('a heartbeat that says the Mac is going to sleep makes the card read Asleep', async ({

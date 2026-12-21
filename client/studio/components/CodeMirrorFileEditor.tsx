@@ -18,6 +18,7 @@ import {
   lineNumbers,
   highlightActiveLine,
   hoverTooltip,
+  tooltips,
   Decoration,
   gutter,
   GutterMarker,
@@ -30,6 +31,10 @@ import { python } from '@codemirror/lang-python';
 import { css } from '@codemirror/lang-css';
 import { html } from '@codemirror/lang-html';
 import { markdown } from '@codemirror/lang-markdown';
+import {
+  defaultHighlightStyle,
+  syntaxHighlighting,
+} from '@codemirror/language';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { useTheme } from '../theme/ThemeProvider';
 import { v } from '../../harness/ui/theme';
@@ -161,6 +166,9 @@ function posAt(view: EditorView, offset: number): EditorPos {
 }
 
 const NO_EXTRA: Extension[] = [];
+/** oneDark brings its own token colours; the light theme needs a highlight style too,
+ *  or a parsed file shows as plain text. */
+const LIGHT_HIGHLIGHT = syntaxHighlighting(defaultHighlightStyle);
 
 export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, CmEditorProps>(
   function CodeMirrorFileEditor(props, ref) {
@@ -370,7 +378,13 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, CmEditorProps>(
               },
             };
           }),
-          theme.current.of(mode === 'dark' ? oneDark : []),
+          // The pane clips popups, so they fit inside it, not just the window:
+          // hover docs on the first lines open downwards instead of being cut off.
+          tooltips({
+            tooltipSpace: (v) =>
+              (host.current ?? v.scrollDOM).getBoundingClientRect(),
+          }),
+          theme.current.of(mode === 'dark' ? oneDark : LIGHT_HIGHLIGHT),
           EditorView.editable.of(!props.readOnly),
           EditorView.updateListener.of((u) => {
             if (u.docChanged) cb.current.onChange(u.state.doc.toString());
@@ -458,7 +472,9 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, CmEditorProps>(
     // Theme toggle without rebuilding the view.
     useEffect(() => {
       viewRef.current?.dispatch({
-        effects: theme.current.reconfigure(mode === 'dark' ? oneDark : []),
+        effects: theme.current.reconfigure(
+          mode === 'dark' ? oneDark : LIGHT_HIGHLIGHT,
+        ),
       });
     }, [mode]);
 
