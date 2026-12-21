@@ -130,6 +130,30 @@ function editsByFile(raw: unknown): Map<string, FileEdits> {
 const nameOf = (path: string): string =>
   path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
 
+/** What a write that failed midway leaves behind. Files that share a name show their path. */
+function halfDone(o: {
+  failed: string;
+  why: string;
+  written: string[];
+  left: string[];
+  /** The open file, when it got the new name in its buffer. */
+  own: string | null;
+}): string {
+  const names = [o.failed, ...o.written, ...o.left].map(nameOf);
+  const label = (p: string): string =>
+    names.filter((n) => n === nameOf(p)).length > 1 ? p : nameOf(p);
+  const list = (title: string, paths: string[]): string =>
+    paths.length === 0 ? '' : ` ${title}: ${paths.map(label).join(', ')}.`;
+  return [
+    `${label(o.failed)} was not saved: ${o.why.replace(/\.$/, '')}.`,
+    list('Renamed', o.written),
+    list('Not tried', o.left),
+    o.own === null
+      ? ''
+      : ` ${nameOf(o.own)} has the new name but is not saved.`,
+  ].join('');
+}
+
 const sameRead = (a: RenameRead, b: RenameRead): boolean =>
   a.kind === 'text'
     ? b.kind === 'text' && a.text === b.text
@@ -193,6 +217,11 @@ export async function crossFileRename(
     // This file too. The buffer is compared last, with nothing awaited before the edit:
     // a reload from disk replaces the whole text, and every position in it is lost.
     const ownNow = await deps.readFile(ownPath);
+    // A destroyed editor keeps its last text, so the text alone does not tell.
+    if (client.workspace.getFile(uri)?.getView(view) !== view)
+      throw new Error(
+        `${nameOf(ownPath)} was closed or switched before the rename. Nothing was renamed.`,
+      );
     if (!sameRead(ownNow, ownRead) || view.state.doc !== ownDoc)
       throw new Error(
         `${nameOf(ownPath)} changed while you were deciding. Nothing was renamed.`,
@@ -208,13 +237,18 @@ export async function crossFileRename(
       });
     }
     const written: string[] = [];
-    for (const o of others) {
+    for (const [i, o] of others.entries()) {
       try {
         await deps.writeFile(o.path, applyTextEdits(o.text, o.edits));
       } catch (e) {
-        const why = e instanceof Error ? e.message : String(e);
         throw new Error(
-          `${o.path} was not written (${why}). ${written.length} other files were.`,
+          halfDone({
+            failed: o.path,
+            why: e instanceof Error ? e.message : String(e),
+            written,
+            left: others.slice(i + 1).map((x) => x.path),
+            own: own ? ownPath : null,
+          }),
         );
       }
       written.push(o.path);
@@ -244,7 +278,11 @@ export function renameCommand(deps: () => RenameHost): Command {
       const name = input.value.trim();
       if (name === '') return;
       crossFileRename(view, name, deps()).catch((e: unknown) => {
-        plugin.reportError('Rename stopped', e);
+        // The editor may be gone; the one that shows the file now says it.
+        const live = plugin.client.workspace.getFile(plugin.uri)?.getView(view);
+        const target = live ? LSPPlugin.get(live) : null;
+        if (target) target.reportError('Rename stopped', e);
+        else console.warn('Rename stopped', e);
       });
     });
     return true;

@@ -329,6 +329,91 @@ describe('crossFileRename', () => {
     expect(view.state.doc.toString()).toBe('const bar = 1;\n');
   });
 
+  const OWN_CLOSED =
+    'a.ts was closed or switched before the rename. Nothing was renamed.';
+
+  it('its editor destroyed during the confirm stops the rename', async () => {
+    const { view } = await setup('const foo = 1;\n', twoFiles);
+    const { d } = deps({ '/s/a.ts': 'const foo = 1;\n', '/s/b.ts': 'foo;\n' });
+    d.confirm = () => {
+      view.destroy();
+      return Promise.resolve(true);
+    };
+    await expect(crossFileRename(view, 'bar', d)).rejects.toThrow(OWN_CLOSED);
+    expect(d.writeFile).not.toHaveBeenCalled();
+  });
+
+  it('another editor in its place during the request stops the rename', async () => {
+    const { view } = await setup('const foo = 1;\n', twoFiles);
+    const client = LSPPlugin.get(view)!.client;
+    const { d } = deps({ '/s/a.ts': 'const foo = 1;\n', '/s/b.ts': 'foo;\n' });
+    const renaming = crossFileRename(view, 'bar', d);
+    view.destroy();
+    const next = new EditorView({
+      state: EditorState.create({
+        doc: 'const foo = 1;\n',
+        extensions: client.plugin(A, 'typescript'),
+      }),
+      parent: document.body,
+    });
+    await expect(renaming).rejects.toThrow(OWN_CLOSED);
+    expect(d.writeFile).not.toHaveBeenCalled();
+    expect(next.state.doc.toString()).toBe('const foo = 1;\n');
+    next.destroy();
+  });
+
+  describe('a write that fails midway', () => {
+    const fail = async (uris: string[], bad: string, own = true) => {
+      const { view } = await setup('const foo = 1;\n', {
+        changes: Object.fromEntries([
+          ...(own ? [[A, [edit(0, 6, 9, 'bar')]]] : []),
+          ...uris.map((u) => [u, [edit(0, 0, 3, 'bar')]]),
+        ]),
+      });
+      const { d, written } = deps(
+        Object.fromEntries(
+          uris.map((u) => [u.slice('file://'.length), 'foo;\n']),
+        ),
+      );
+      const write = d.writeFile;
+      d.writeFile = (p, t) =>
+        p === bad
+          ? Promise.reject(new Error('The disk is full.'))
+          : write(p, t);
+      const message = await crossFileRename(view, 'bar', d).then(
+        () => 'no error',
+        (e: unknown) => (e instanceof Error ? e.message : String(e)),
+      );
+      return { message, written };
+    };
+
+    it('names what was renamed, what failed, what was left and the open file', async () => {
+      const { message, written } = await fail(
+        [B, 'file:///s/c.ts', 'file:///s/d.ts', 'file:///s/e.ts'],
+        '/s/c.ts',
+      );
+      expect(message).toBe(
+        'c.ts was not saved: The disk is full. Renamed: b.ts. Not tried: d.ts, e.ts. a.ts has the new name but is not saved.',
+      );
+      expect(Object.keys(written)).toEqual(['/s/b.ts']);
+    });
+
+    it('leaves out what there is none of', async () => {
+      const { message } = await fail([B], '/s/b.ts', false);
+      expect(message).toBe('b.ts was not saved: The disk is full.');
+    });
+
+    it('gives the path of files that share a name', async () => {
+      const { message } = await fail(
+        ['file:///s/x/i.ts', 'file:///s/y/i.ts'],
+        '/s/y/i.ts',
+      );
+      expect(message).toBe(
+        '/s/y/i.ts was not saved: The disk is full. Renamed: /s/x/i.ts. a.ts has the new name but is not saved.',
+      );
+    });
+  });
+
   it.each(['create', 'rename', 'delete'])(
     'a %s file operation refuses the whole rename',
     async (kind) => {
