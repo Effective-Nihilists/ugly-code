@@ -26,7 +26,8 @@ export interface IndexDeps {
   listSessions: () => Promise<SdkSessionLite[]>;
   stat: StatFn;
   readdir: ReaddirFn;
-  deleteSdkSession: (sessionId: string, cwd: string) => Promise<void>;
+  /** No `cwd`: search every project folder. */
+  deleteSdkSession: (sessionId: string, cwd?: string) => Promise<void>;
   rm: (path: string, o: { recursive: true; force: true }) => Promise<void>;
   /** Delete refs/ugly-code/<id>/* in the session's repo. */
   pruneRefs: (cwd: string, sessionId: string) => Promise<void>;
@@ -43,8 +44,8 @@ export interface ForkRowDeps {
 
 /**
  * Marks rows that are forks (any harness). An active fork whose worktree is
- * on disk runs there; otherwise it reopens in the folder it was forked from, or
- * (that folder was another fork's worktree, now gone) in the main checkout.
+ * on disk runs there; otherwise it reopens at its place in the main checkout (never
+ * the folder it was forked from: that may be another fork's worktree).
  */
 export async function annotateForks(
   rows: SessionRow[],
@@ -69,11 +70,7 @@ export async function annotateForks(
       const live = rec.status === 'active' && (await f.exists(rec.worktree));
       return {
         ...row,
-        cwd: live
-          ? rec.cwd
-          : (await f.exists(rec.sourceCwd))
-            ? rec.sourceCwd
-            : mainFolderOf(rec),
+        cwd: live ? rec.cwd : mainFolderOf(rec),
         fork: {
           sourceSessionId: rec.sourceSessionId,
           rootSessionId: rec.rootSessionId,

@@ -693,6 +693,7 @@ function Loaded({
     [router, title, harness, sessionId, cwd, refreshForks],
   );
   const here = { sessionId, cwd };
+  const ownFork = forksView.all.find((r) => r.forkId === sessionId);
   const openFamily = (side: FamilySide): void => {
     const rec = forksView.all.find((r) => r.forkId === side.sessionId);
     router.push('s/:sessionId', {
@@ -819,7 +820,7 @@ function Loaded({
           favorites.toggle(sessionId);
         }}
         title={title}
-        subtitle={`${repoName(cwd)} · ${harnessLabel(harness)}`}
+        subtitle={`${repoName(ownFork?.repoRoot ?? cwd)} · ${harnessLabel(harness)}`}
         tab={tab}
         onTab={(t) => {
           setTab(t);
@@ -1160,7 +1161,7 @@ function Resolving({
     <Loaded
       key={`${sessionId}:${attempt}`}
       sessionId={sessionId}
-      cwd={cwd}
+      cwd={resolved.cwd ?? cwd}
       harness={harness}
       resume={resolved.resume}
       isNew={isNew}

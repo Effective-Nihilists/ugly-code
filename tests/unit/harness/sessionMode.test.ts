@@ -26,6 +26,19 @@ describe('resolveSession', () => {
     ).toEqual({ exists: true, diskBytes: 4096 });
     expect(listRows).toHaveBeenCalledWith(['s1']);
   });
+  it('a fork opens in the folder the index names, not the one in a stale link', async () => {
+    const fork = {
+      sourceSessionId: 'a',
+      rootSessionId: 'a',
+      status: 'kept' as const,
+    };
+    expect(
+      await resolveSession('s1', {
+        liveSessionIds: async () => [],
+        listRows: async () => [{ ...row('not_running'), fork }],
+      }),
+    ).toEqual({ exists: true, diskBytes: 4096, cwd: '/r' });
+  });
   it('still opens when the index fails but our proxy is live', async () => {
     const listRows = vi.fn(async () => {
       throw new Error('index down');

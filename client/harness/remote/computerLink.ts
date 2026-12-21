@@ -92,6 +92,8 @@ import {
   type BootNative,
 } from './bootRegistration';
 import type { ForkBackend } from './hostForks';
+import { sessionHistory } from '../claude/sessionHistory';
+import { snapshotRunning } from '../forks/sessionBusy';
 import {
   checkClaudeSignIn,
   createHealthCache,
@@ -713,8 +715,7 @@ export function createHostWorkspace(o: {
 }): HostWorkspace {
   const fs = o.fs ?? nativeCodeFs;
   const loadHistory =
-    o.loadHistory ??
-    ((id: string, dir: string) => getSessionMessages(id, { dir }));
+    o.loadHistory ?? ((id: string, dir: string) => sessionHistory(id, dir));
   const changedSince = o.changedSince ?? changedSinceFirstSnapshot;
   /** The live proxy's snapshot, or null when it is not running or answers badly. */
   const liveSnapshot = async (sessionId: string) => {
@@ -751,14 +752,8 @@ export function createHostWorkspace(o: {
     },
     async sessionRunning(sessionId) {
       if (!(await o.tasks.liveSessions()).includes(sessionId)) return false;
-      const snap = await liveSnapshot(sessionId);
       // A proxy that does not answer cleanly might be mid-turn: refuse, never race it.
-      if (snap === null) return true;
-      return (
-        snap.state === 'running' ||
-        snap.state === 'needs_you' ||
-        snap.queued.length > 0
-      );
+      return snapshotRunning(o.tasks, sessionId);
     },
     folders: o.folders,
     async newSession(cwd, harness = 'claude') {

@@ -111,11 +111,14 @@ describe('forks on the session page', () => {
     const kept = rec({
       forkId: 'f1',
       status: 'kept',
-      cwd: '/w/f1',
-      sourceCwd: '/r',
+      worktree: '/w/f1',
+      cwd: '/w/f1/pkg',
+      repoRoot: '/r',
+      // Forked from another fork: never that one's worktree.
+      sourceCwd: '/w/f0/pkg',
     });
     expect(memberCwd(f1)).toBe('/w/f1');
-    expect(memberCwd(kept)).toBe('/r');
+    expect(memberCwd(kept)).toBe('/r/pkg');
     const f3 = rec({ forkId: 'f3', sourceSessionId: 'f1', sourceCwd: '/w/f1' });
     const here = { sessionId: 'f3', cwd: '/w/f3' };
     expect(sourceSide(f3, [f1, f3], here)).toEqual({
@@ -124,7 +127,7 @@ describe('forks on the session page', () => {
     });
     expect(sourceSide(f3, [kept, f3], here)).toEqual({
       sessionId: 'f1',
-      cwd: '/r',
+      cwd: '/r/pkg',
     });
     // From the source's own page: its own folder.
     expect(sourceSide(f3, [f1, f3], { sessionId: 'f1', cwd: '/x' })).toEqual({

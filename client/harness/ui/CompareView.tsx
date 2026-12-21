@@ -491,7 +491,12 @@ function Column({
   // The phone lists every file; its previews are the file view (ruling 16).
   const previews = onOpenFile !== undefined ? [] : previewable(side.files);
   const rest = restFiles(side.files, previews);
-  const title = side.title.trim() === '' ? 'Untitled session' : side.title;
+  const title =
+    side.gone === true
+      ? 'Deleted session'
+      : side.title.trim() === ''
+        ? 'Untitled session'
+        : side.title;
   return (
     <section
       data-id={`compare-col-${id}`}
@@ -947,12 +952,15 @@ function KeepPopup({
 
 function Actions({
   blocked,
+  offered,
   onDiff,
   onKeep,
   narrow,
   touch,
 }: {
   blocked: string | null;
+  /** The sides that can be kept: a deleted session cannot. */
+  offered: SideLabel[];
   onDiff: () => void;
   onKeep: (l: SideLabel) => void;
   narrow: boolean;
@@ -990,7 +998,7 @@ function Actions({
         >
           Diff A against B
         </Button>
-        {(['A', 'B'] as const).map((l) => (
+        {offered.map((l) => (
           <Button
             key={l}
             data-id={`compare-keep-${l.toLowerCase()}`}
@@ -1296,10 +1304,20 @@ function ActionsFor({
   const router = useRouter();
   const { cmp, live, records } = data;
   const byId = new Map(live.map((l) => [l.sessionId, l]));
+  const rootId = records.find((r) =>
+    [cmp.a.sessionId, cmp.b.sessionId].includes(r.forkId),
+  )?.rootSessionId;
   const blocked =
     settled(cmp.a) || settled(cmp.b)
       ? SETTLED_TEXT
-      : keepBlockedReason(byId.get(cmp.a.sessionId), byId.get(cmp.b.sessionId));
+      : keepBlockedReason(
+          byId.get(cmp.a.sessionId),
+          byId.get(cmp.b.sessionId),
+          rootId !== undefined ? byId.get(rootId) : undefined,
+        );
+  const offered = (['A', 'B'] as const).filter(
+    (l) => (l === 'A' ? cmp.a : cmp.b).gone !== true,
+  );
   const sideRef = (l: SideLabel): SideRef => {
     const s = l === 'A' ? cmp.a : cmp.b;
     // The same folders Compare read (ruling 10: Keep reads the same trees).
@@ -1387,6 +1405,7 @@ function ActionsFor({
   return (
     <Actions
       blocked={blocked}
+      offered={offered}
       onDiff={onDiff}
       onKeep={onKeep}
       narrow={narrow}

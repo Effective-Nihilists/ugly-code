@@ -95,6 +95,9 @@ export const CODEX_FORK_NEEDS_A_TURN = 'Codex forks start from a finished turn';
 /** Keep refuses a pair where either fork was already kept or discarded. */
 export const KEEP_SETTLED = 'Keep already ran for one of these';
 
+/** Keep writes into the folder the family's first session works in. */
+export const KEEP_WAIT_ORIGINAL = 'Wait for the original to finish';
+
 /**
  * Whether a fork from `turn` can be offered. Codex cannot fork from turn 0
  * (ruling in client/harness/forks/codexForker.ts); Claude can.
@@ -173,6 +176,8 @@ export interface ForkSide {
   ignored?: string[];
   /** How many of those there are. */
   ignoredCount?: number;
+  /** The session was deleted: it cannot be kept. */
+  gone?: boolean;
 }
 export interface ForkCompare {
   a: ForkSide;
@@ -230,6 +235,7 @@ export const ForkSideSchema = z.object({
   fileCount: z.number().optional(),
   ignored: z.array(z.string()).optional(),
   ignoredCount: z.number().optional(),
+  gone: z.boolean().optional(),
 });
 export const ForkCompareSchema = z.object({
   a: ForkSideSchema,

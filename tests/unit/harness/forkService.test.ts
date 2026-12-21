@@ -17,6 +17,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeUglyNative } from 'ugly-app/native';
+import { z } from 'zod';
 import {
   afterAll,
   afterEach,
@@ -120,6 +121,8 @@ function makeDeps(
     forkerFor: (h) => (h === 'claude' ? forker : undefined),
     readSummary: async () => 'a summary',
     titleOf: async () => 'Source',
+    busy: vi.fn(async () => []),
+    sessionExists: async () => true,
     stopProxy: vi.fn(async () => {}),
     deleteConversation: vi.fn(async () => {}),
     now: () => 1000,
@@ -737,6 +740,16 @@ describe('fork service', () => {
     await updateForks(fs, home, () => [
       { ...base, forkId: 'live-fork', worktree: '/wt/1', cwd: '/wt/1/pkg' },
       { ...base, forkId: 'gone-fork', worktree: '/wt/2', cwd: '/wt/2/pkg' },
+      // Discarded after it was forked from a fork that still works in its worktree.
+      {
+        ...base,
+        forkId: 'settled',
+        sourceSessionId: 'live-fork',
+        sourceCwd: '/wt/1/pkg',
+        worktree: '/wt/4',
+        cwd: '/wt/4/pkg',
+        status: 'discarded' as const,
+      },
       // Forked from another fork whose worktree is gone too: back to the main checkout.
       {
         ...base,
@@ -761,6 +774,7 @@ describe('fork service', () => {
           session('live-fork', 'L'),
           session('gone-fork', 'G'),
           session('orphan', 'O'),
+          session('settled', 'S'),
         ],
         stat: async () => null,
         readdir: async () => [],
@@ -770,7 +784,8 @@ describe('fork service', () => {
         readRange: async () => '',
         forks: {
           records: () => readForks(fs, home),
-          exists: async (p) => p === '/wt/1' || p === '/r/pkg',
+          // The missing worktrees' sources are there: never reopen in one.
+          exists: async (p) => !['/wt/2', '/wt/3'].includes(p),
         },
       },
       [],
@@ -787,7 +802,192 @@ describe('fork service', () => {
       repoRoot: '/r',
     });
     expect(by('gone-fork')?.cwd).toBe('/r/pkg');
+    expect(by('settled')?.cwd).toBe('/r/pkg');
     expect(by('orphan')?.cwd).toBe('/r/pkg/sub');
+  });
+
+  it('keep changes nothing while a session writes or will not stop', async () => {
+    const { repo, d, a, b, fork } = await twoForks();
+    const c = await fork();
+    writeFileSync(join(a.worktree, 'a.txt'), 'from A\n');
+    const p = { keep: sideOf(a), other: sideOf(b), live: [] };
+    const refused = async (over: Partial<ForkServiceDeps>, error: string) => {
+      const deps = { ...d, stopProxy: vi.fn(async () => {}), ...over };
+      expect(await keepFork(deps, p)).toEqual({ ok: false, error });
+      return deps;
+    };
+    // The page said idle: the computer asks the proxies itself.
+    const busy = await refused(
+      { busy: async () => [b.forkId] },
+      'Wait for both to finish',
+    );
+    expect(busy.stopProxy).not.toHaveBeenCalled();
+    // The original works in the main folder; another active fork does not.
+    const asked = vi.fn(async (ids: string[]) =>
+      ids.filter((id) => id === SRC || id === c.forkId),
+    );
+    await refused({ busy: asked }, 'Wait for the original to finish');
+    expect(asked).toHaveBeenCalledWith([a.forkId, b.forkId, SRC]);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await refused(
+      {
+        stopProxy: async () => {
+          throw new Error('no answer');
+        },
+      },
+      'A session did not stop, so nothing was changed. Try again.',
+    );
+    err.mockRestore();
+    expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('one\n');
+    expect(sh(repo, 'for-each-ref')).not.toContain('recovery-');
+    expect((await listForks(d)).every((r) => r.status === 'active')).toBe(true);
+    // None of these left the repo locked.
+    expect(await keepFork(d, p)).toMatchObject({ ok: true });
+  });
+
+  it('a deleted session cannot be kept', async () => {
+    const { repo, d, a } = await twoForks();
+    const gone = { ...d, sessionExists: async () => false };
+    const src = { sessionId: SRC, cwd: repo };
+    const cmp = await compareForks(gone, { a: src, b: sideOf(a) });
+    expect('error' in cmp ? cmp.error : cmp.a.gone).toBe(true);
+    expect(
+      await keepFork(gone, { keep: src, other: sideOf(a), live: [] }),
+    ).toMatchObject({ ok: false });
+    expect(existsSync(a.worktree)).toBe(true);
+  });
+
+  it('a kept fork can be forked from a link that names its old folder', async () => {
+    const { repo, d, a, b, fork } = await twoForks();
+    await keepFork(d, { keep: sideOf(a), other: sideOf(b), live: [] });
+    const again = await fork(a);
+    expect(again).toMatchObject({ sourceCwd: repo, repoRoot: repo });
+  });
+
+  it('a fork from the start is deleted by its id, also before its first message', async () => {
+    const { d, home } = await twoForks();
+    const id = '0a1b2c3d-1111-2222-3333-444455556666';
+    const make = async () => {
+      const r = await createFork(
+        {
+          ...d,
+          forkerFor: () => fakeForker(async () => ({ sessionId: id })),
+        },
+        {
+          harness: 'claude',
+          sessionId: SRC,
+          cwd: (await listForks(d))[0]?.repoRoot ?? '',
+          turn: 0,
+          title: 't',
+        },
+      );
+      if (!r.ok) throw new Error(r.error);
+      return r.record;
+    };
+    const del = async (sdk: (id: string, cwd?: string) => Promise<void>) => {
+      const deleteSdkSession = vi.fn(sdk);
+      const pruneRefs = vi.fn(async () => {});
+      const rec = await make();
+      const run = deleteClaudeSession(
+        {
+          home: '/h',
+          listSessions: async () => [],
+          stat: async () => null,
+          readdir: async () => [],
+          deleteSdkSession,
+          rm: async () => {},
+          pruneRefs,
+          readRange: async () => '',
+        },
+        d,
+        { sessionId: id, cwd: rec.cwd, live: [] },
+      );
+      return { run, deleteSdkSession, pruneRefs, rec };
+    };
+    const notThere = (dir?: string) =>
+      new Error(
+        dir !== undefined
+          ? `Session ${id} not found in project directory for ${dir}`
+          : `Session ${id} not found in any project directory`,
+      );
+    const elsewhere = await del(async (_id, dir) => {
+      if (dir !== undefined) throw notThere(dir);
+    });
+    expect(await elsewhere.run).toEqual({ ok: true });
+    expect(elsewhere.deleteSdkSession.mock.calls.at(-1)).toEqual([id]);
+    expect(elsewhere.pruneRefs).toHaveBeenCalledWith(
+      elsewhere.rec.repoRoot,
+      id,
+    );
+    const never = await del(async (_id, dir) => {
+      throw notThere(dir);
+    });
+    expect(await never.run).toEqual({ ok: true });
+    expect((await readForks(fs, home)).some((r) => r.forkId === id)).toBe(
+      false,
+    );
+    // Any other failure is one: the fork and its record stay.
+    const broken = await del(async () => {
+      throw new Error('EACCES');
+    });
+    await expect(broken.run).rejects.toThrow('EACCES');
+    expect(existsSync(broken.rec.worktree)).toBe(true);
+  });
+
+  it('a failed Codex fork deletes the copied thread', async () => {
+    const repo = mkRepo();
+    const d = makeDeps(tmp('ugly-code-home-'), {
+      fs: {
+        ...fs,
+        writeFile: async () => {
+          throw new Error('disk full');
+        },
+      },
+      forkerFor: () => ({
+        harness: 'codex',
+        fork: async () => ({ sessionId: 'thread-1' }),
+      }),
+    });
+    expect(
+      await createFork(d, {
+        harness: 'codex',
+        sessionId: SRC,
+        cwd: repo,
+        turn: 1,
+        title: 'x',
+      }),
+    ).toEqual({ ok: false, error: 'Could not fork: disk full' });
+    expect(d.deleteConversation).toHaveBeenCalledWith({
+      harness: 'codex',
+      sessionId: 'thread-1',
+      cwd: repo,
+    });
+  });
+
+  it('forkStore leaves out one bad record, keeps the rest and never loses it', async () => {
+    const { d, home, a } = await twoForks();
+    const path = forksPath(home);
+    const bad = { forkId: 'odd', status: 'paused' };
+    const file = z.object({ v: z.number(), forks: z.array(z.unknown()) });
+    const now = file.parse(JSON.parse(readFileSync(path, 'utf8')));
+    const raw = JSON.stringify({ v: 1, forks: [bad, ...now.forks] });
+    writeFileSync(path, raw);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await listForks(d)).toHaveLength(2);
+    expect(await listForks(d)).toHaveLength(2);
+    expect(err).toHaveBeenCalledTimes(1);
+    expect(readFileSync(path, 'utf8')).toBe(raw);
+    await forgetFork(d, a);
+    expect(
+      file.parse(JSON.parse(readFileSync(path, 'utf8'))).forks,
+    ).toContainEqual(bad);
+
+    // A session's proxy only reads: a file it cannot parse stays where it is.
+    writeFileSync(path, '{ not json');
+    expect(await readForks(fs, home, { repair: false })).toEqual([]);
+    expect(readFileSync(path, 'utf8')).toBe('{ not json');
+    expect(existsSync(`${path}.bak`)).toBe(false);
+    err.mockRestore();
   });
 
   it('forkStore survives a corrupt file', async () => {

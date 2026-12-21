@@ -688,9 +688,38 @@ for (const [name, viewport] of [
     await expect(page.locator('[data-id="fork-of-fork-8"]')).toHaveText(
       'Discarded fork of Add a login page',
     );
+    // The filter tabs stay inside their card; those that do not fit scroll.
+    const card = await page.locator('[data-id="home-card"]').boundingBox();
+    const tabs = await page
+      .locator('[data-id="home-filters-box"]')
+      .boundingBox();
+    if (card === null || tabs === null) throw new Error('no tabs');
+    expect(tabs.x).toBeGreaterThanOrEqual(card.x);
+    expect(tabs.x + tabs.width).toBeLessThanOrEqual(card.x + card.width);
+    const last = page.locator('[data-id="filter-largest"]');
+    await last.click();
+    await expect(last).toBeInViewport({ ratio: 0.9 });
+    await page.screenshot({ path: info.outputPath('home-tabs.png') });
+    await page.locator('[data-id="filter-all"]').click();
     // A session that is no fork has no such line.
     await expect(page.locator('[data-id="fork-of-src-1"]')).toHaveCount(0);
     await page.screenshot({ path: info.outputPath('home-forks.png') });
     await expectClean(page);
+    // Deleting an active fork deletes its folder: said first. A settled one has none.
+    const askDelete = async (id: string): Promise<void> => {
+      await page.locator(`[data-id="menu-${id}"]`).click();
+      await page.locator('[data-id="session-menu-delete"]').click();
+      await expect(
+        page.locator('[data-id="delete-session-modal"]'),
+      ).toBeVisible();
+    };
+    await askDelete('fork-8');
+    await expect(page.locator('[data-id="delete-session-fork"]')).toHaveCount(
+      0,
+    );
+    await page.locator('[data-id="delete-session-cancel"]').click();
+    await expect(page.locator('[data-id="delete-session-modal"]')).toHaveCount(
+      0,
+    );
     expect(errors).toEqual([]);
   });

@@ -79,6 +79,12 @@ describe('keepBlockedReason', () => {
     expect(keepBlockedReason(undefined, live({ pending: 1 }))).toBe(wait);
     expect(keepBlockedReason(live({ agents: 2 }), undefined)).toBe(wait);
   });
+  it('waits for the original, which works in the folder Keep writes to', () => {
+    expect(keepBlockedReason(live(), live(), live())).toBeNull();
+    expect(keepBlockedReason(live(), live(), live({ state: 'running' }))).toBe(
+      'Wait for the original to finish',
+    );
+  });
   it('busyIds lists the busy sessions only', () => {
     expect(
       busyIds([

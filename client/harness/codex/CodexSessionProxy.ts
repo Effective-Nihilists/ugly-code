@@ -119,7 +119,7 @@ export interface CodexProxyParams {
 export interface CodexProxyDeps {
   /** Spawn `codex app-server` (not yet initialized). */
   appServer(): AppServer;
-  /** Developer instructions sent on thread/resume: an active fork's "work only in your folder" note (forks ruling 18). */
+  /** Developer instructions sent on thread/resume: an active fork's "work only in your folder" note, or a settled one's "you moved" (forks ruling 18). */
   developerInstructions?(): Promise<string | undefined>;
   /** Turn numbers with a turn-<n> start snapshot for this session; history turns without one cannot be undone. */
   snapshotTurns?(sessionId: string): Promise<number[]>;

@@ -3,9 +3,9 @@
 // row switches to that session in place, keeping the current tab.
 import React from 'react';
 import { Input, Pressable, ScrollView } from 'ugly-app/client';
-import { repoName } from '../../../shared/harness/paths';
 import type { SessionRow } from '../../../shared/harness/types';
 import { MARK_LABEL, SessionMarkIcon } from './SessionMarkIcon';
+import { forkOfText, rowRepo } from './homeModel';
 import { newSessionIds, panelOrder, rowMark } from './sessionMarks';
 import { v } from './theme';
 import { useSeen } from './useSeen';
@@ -115,7 +115,8 @@ function PanelRow({
               whiteSpace: 'nowrap',
             }}
           >
-            {repoName(row.cwd)}
+            {rowRepo(row)}
+            {row.fork !== undefined ? ` · ${forkOfText(row.fork)}` : ''}
           </span>
         </span>
         <span

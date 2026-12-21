@@ -20,6 +20,7 @@ import {
   scanCodexSessions,
   type CodexDeps,
 } from '../../../client/harness/index/codexSessions';
+import { deleteCodexThread } from '../../../client/harness/forks/forkService';
 
 const PARENT = '01a26c06-e8ad-7d20-bdc2-793a4025875e';
 const CHILD = '01a26c07-0000-7000-8000-000000000001';
@@ -334,6 +335,53 @@ describe('deleteCodexSession', () => {
     await expect(stat(c)).rejects.toThrow();
     await expect(stat(keep)).resolves.toBeTruthy();
     expect(pruneRefs).toHaveBeenCalledWith('/repo', PARENT);
+  });
+
+  it('a fork prunes its refs in the main repo and is forgotten', async () => {
+    const p = await rollout('2026/12/05', PARENT, [meta(PARENT)], 1e12);
+    const pruneRefs = vi.fn(async () => {});
+    let file = JSON.stringify({
+      v: 1,
+      forks: [
+        {
+          forkId: PARENT,
+          harness: 'codex',
+          sourceSessionId: 's',
+          rootSessionId: 's',
+          sourceTurn: 1,
+          repoRoot: '/main',
+          sourceCwd: '/main',
+          cwd: '/wt/f',
+          worktree: '/wt/f',
+          baseCommit: 'c',
+          baseIsTurnEnd: true,
+          title: 't',
+          createdAt: 1,
+          status: 'kept',
+        },
+      ],
+    });
+    const f = {
+      home: '/h',
+      fs: {
+        readFile: async () => file,
+        writeFile: async (_p: string, d: string) => {
+          file = d;
+        },
+        rename: async () => {},
+        mkdir: async () => {},
+      },
+    };
+    const d = nodeDeps({ pruneRefs });
+    expect(
+      await deleteCodexThread(d, f, { sessionId: PARENT, live: [PARENT] }),
+    ).toEqual({ ok: false });
+    expect(
+      await deleteCodexThread(d, f, { sessionId: PARENT, live: [] }),
+    ).toEqual({ ok: true });
+    await expect(stat(p)).rejects.toThrow();
+    expect(pruneRefs).toHaveBeenCalledWith('/main', PARENT);
+    expect(JSON.parse(file)).toEqual({ v: 1, forks: [] });
   });
 
   it('refuses a live session, a bad id and an unknown one', async () => {

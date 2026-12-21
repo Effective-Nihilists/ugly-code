@@ -53,7 +53,18 @@ const ROWS = [
     'not_running',
   ),
   // Its turn ended but a background sub-agent still runs: Working.
-  row('bg-6', 'Background audit', 'ugly-chat', NOW - 150_000, 'idle'),
+  // A fork: its own folder is a worktree named by an id.
+  {
+    ...row('bg-6', 'Background audit', 'ugly-chat', NOW - 150_000, 'idle'),
+    cwd: '/Users/me/.ugly-code/forks/7715ca53-dab6',
+    fork: {
+      sourceSessionId: 'old-5',
+      rootSessionId: 'old-5',
+      status: 'active',
+      sourceTitle: 'Pinned: release checklist',
+      repoRoot: '/w/ugly-chat',
+    },
+  },
   // Finished before seen-tracking began: counts as seen.
   row(
     'old-5',
@@ -328,6 +339,13 @@ test('the panel lists sessions with one mark each on desktop, and hides on a pho
     'panel-row-work-3',
     'panel-row-bg-6',
   ]);
+  // The repo and what it came from, not the worktree's id.
+  await expect(page.locator('[data-id="panel-row-bg-6"]')).toContainText(
+    'ugly-chat · Fork of Pinned: release checklist',
+  );
+  await expect(page.locator('[data-id="panel-row-bg-6"]')).not.toContainText(
+    '7715ca53',
+  );
   await expect(panel.locator('[data-id="mark-working-bg-6"]')).toHaveAttribute(
     'aria-label',
     'Working',

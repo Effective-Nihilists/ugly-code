@@ -3,7 +3,6 @@
 // sides of a pair must belong to one fork family, and which sessions are busy is
 // checked here, whatever the phone sent. Replies are cut to fit a relayed frame and
 // say so (`truncated`, `fileCount`, `skippedCount`).
-import type { z } from 'zod';
 import type {
   ForkCompare,
   ForkCreateResult,
@@ -21,14 +20,16 @@ import {
   jsonBytes,
   type ForkFamilyResult,
 } from '../../../shared/harness/remote';
-import {
-  ProxySnapshotSchema,
-  StatusSchema,
-} from '../../../shared/harness/schemas';
+import { ProxySnapshotSchema } from '../../../shared/harness/schemas';
 import type { HarnessKind } from '../../../shared/harness/types';
 import { capDiff } from '../git/changesQueries';
-import { cwdFor, isBusy, keepCount } from '../ui/compareModel';
-import { STATUS_TIMEOUT_MS, withTimeout } from '../proxy/withTimeout';
+import {
+  SNAPSHOT_TIMEOUT_MS,
+  busySessions,
+  sessionStatus,
+} from '../forks/sessionBusy';
+import { cwdFor, keepCount } from '../ui/compareModel';
+import { withTimeout } from '../proxy/withTimeout';
 import type { SeenState } from '../ui/sessionMarks';
 import type { HostTasks } from './remoteHost';
 
@@ -73,9 +74,6 @@ export const NOT_FAMILY =
 export const UNKNOWN_SESSION = 'That session is not on this computer.';
 export const TURN_RUNNING = 'Wait for the turn to finish';
 export const SESSION_SILENT = 'That session did not answer. Try again.';
-
-/** A whole snapshot (a long chat) takes longer than a status; still inside the phone's wait. */
-const SNAPSHOT_TIMEOUT_MS = 10_000;
 
 /** Room left in a relayed frame for the reply's envelope. */
 const BUDGET = MAX_FRAME_BYTES - 4096;
@@ -244,20 +242,6 @@ export function createHostForks(o: {
     return { first: await side(first), other: await side(other) };
   };
 
-  /** What a running session says of itself; null when it is silent or makes no sense. */
-  const status = async (
-    sessionId: string,
-  ): Promise<z.infer<typeof StatusSchema> | null> => {
-    try {
-      const s = StatusSchema.safeParse(
-        await withTimeout(tasks.call(sessionId, 'status'), STATUS_TIMEOUT_MS),
-      );
-      return s.success ? s.data : null;
-    } catch {
-      return null;
-    }
-  };
-
   /** Marks the files the phone could not open: outside that side's own folder. */
   const markOutside = async (s: ForkSide): Promise<ForkSide> => {
     const cwd = await o.sessionCwd(s.sessionId);
@@ -272,22 +256,6 @@ export function createHostForks(o: {
     return { ...s, files };
   };
 
-  /** Working, waiting or queued; a proxy that does not answer might be mid-turn. */
-  const busy = async (sessionId: string, live: string[]): Promise<boolean> => {
-    if (!live.includes(sessionId)) return false;
-    try {
-      const s = await status(sessionId);
-      if (s === null || isBusy({ ...s, sessionId })) return true;
-      // Queued messages show only in the snapshot.
-      return await withTimeout(
-        o.sessionRunning(sessionId),
-        SNAPSHOT_TIMEOUT_MS,
-      );
-    } catch {
-      return true;
-    }
-  };
-
   const list = async (sessionId: string): Promise<ForkFamilyResult> => {
     const all = await forks.records();
     const root = familyRoot(all, sessionId);
@@ -300,7 +268,7 @@ export function createHostForks(o: {
     const running = (await tasks.liveSessions()).filter((id) => ids.has(id));
     const live = await Promise.all(
       running.map(async (id) => {
-        const s = await status(id);
+        const s = await sessionStatus(tasks, id);
         // Silent: it may be mid-turn, so it is busy, never missing (that reads as idle).
         if (s === null)
           return { sessionId: id, state: 'running' as const, pending: 0 };
@@ -389,14 +357,15 @@ export function createHostForks(o: {
       }
       case 'forkKeep': {
         const s = await pair(method, sessionId, payload);
-        const running = await tasks.liveSessions();
-        const ids = [s.first.sessionId, s.other.sessionId];
-        const state = await Promise.all(ids.map((id) => busy(id, running)));
         return fitKeep(
           await forks.keep({
             keep: s.first,
             other: s.other,
-            live: ids.filter((_, i) => state[i]),
+            live: await busySessions(
+              tasks,
+              [s.first.sessionId, s.other.sessionId],
+              (id) => o.sessionRunning(id),
+            ),
           }),
         );
       }

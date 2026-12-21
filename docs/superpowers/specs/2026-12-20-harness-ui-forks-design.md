@@ -102,16 +102,25 @@ A fork is described by `ForkRecord` (see `shared/harness/forks.ts`), kept in
 9. **A family is the root session plus every fork made from it or its forks.** Compare
    picks any two members. The source stays in its own folder.
 10. **Keep A makes the main folder hold A's version of every path either side changed
-    since the fork point**, after recording the main folder as a recovery point (the
-    existing "Restore what Undo replaced" list). Paths neither side touched are left
-    alone. Keep is disabled while either side is working or waiting on you ("Wait for
-    both to finish"). Why: deterministic, no merge conflicts, undoable. Cost: the
-    user's own edits to those paths since the fork point are replaced (recoverable).
-11. **After Keep, the forks involved leave their worktrees.** Their proxies are stopped,
-    their worktrees removed, and their records marked `kept` / `discarded`. Their
-    conversations stay in history and reopen in the main folder. Nothing is deleted.
-    Why: non-destructive; "Keep" is about files. Cost: a discarded fork reopened later
-    resumes against the kept files, which may confuse; its row says "Discarded fork".
+    since A's fork point in the main folder**, after recording the main folder as a
+    recovery point ("Restore what Undo replaced" in A's session). A fork of a fork
+    counts from the top of its chain, so the parent's work comes along. A's untracked
+    files too large for a snapshot (50 MiB) are copied. A main-folder file the recovery
+    point cannot hold (ignored, or too large) is never replaced: the path is reported as
+    left alone. Files git ignores in a fork are not copied; the confirm names them.
+    Keeping the original writes nothing. Keep is refused while either side, or a session
+    of the family that works in the main folder, is busy or silent (the index task asks
+    the proxies itself), and when a fork's proxy will not stop. Why: deterministic, no
+    merge conflicts, undoable. Cost: the user's own edits to those paths since the fork
+    point are replaced (recoverable).
+11. **After Keep, the forks involved leave their worktrees.** Each fork's files are first
+    saved as a recovery point under its own id, so its session menu can bring them into
+    the main folder. A worktree is removed only when everything in it is saved; one with a
+    skipped path, a nested repo, a large file that was not copied, or files that changed
+    meanwhile stays, and the result names it. Records are marked `kept` / `discarded`;
+    the conversations stay and reopen at the fork's place in the main folder, where the
+    agent is told it moved. Cost: ignored files go with the folder (the confirm says so),
+    and a folder that was left is the user's to remove.
 12. **Summary is the side's last reply since the fork point, first 300 characters**,
     read from the transcript by the index task. Why: works for forks with no running
     proxy, starts nothing. Cost: sometimes less useful than a written summary.
@@ -137,12 +146,14 @@ A fork is described by `ForkRecord` (see `shared/harness/forks.ts`), kept in
     quoted `<repo>/b.txt` as its file. So a fork's proxy (a) appends to Claude's system
     prompt: "This session is a fork. Work only in <fork cwd>. Files from earlier turns
     are at the same paths relative to it. Never edit files under <repo root>." and (b)
-    blocks Write, Edit, MultiEdit and NotebookEdit on paths inside the repo root but
-    outside the worktree with a PreToolUse hook (hooks run even when settings
-    auto-allow the tool), telling the agent the matching worktree path. Bash is not
-    policed. Why: without it a fork can silently change the main checkout, which breaks
-    compare and Keep. Cost if wrong: a fork that deliberately needs the main checkout
-    is refused and must be told to use Bash.
+    blocks Write, Edit, MultiEdit and NotebookEdit on paths inside the repo root or any
+    other fork's worktree (a fork of a fork knows its parent's paths) with a PreToolUse
+    hook (hooks run even when settings auto-allow the tool), telling the agent the
+    matching worktree path. Codex gets the note only. A kept or discarded fork gets a
+    replacing note instead: it now works in the main folder and its old folder is gone.
+    Bash is not policed. Why: without it a fork can silently change the main checkout,
+    which breaks compare and Keep. Cost if wrong: a fork that deliberately needs the
+    main checkout is refused and must be told to use Bash.
 
 ## Not in this phase
 

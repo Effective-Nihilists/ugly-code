@@ -26,6 +26,7 @@ import {
   type HarnessFilter,
   type HomeFilter,
 } from './homeModel';
+import { cwdFor } from './compareModel';
 import { budgetLines } from './usageModel';
 import { FAVORITE_ROW_CSS, FavoriteStar } from './FavoriteStar';
 import { GlassTabs } from './GlassTabs';
@@ -168,6 +169,12 @@ function ConfirmDelete({
           <b>{row.title}</b> will be deleted from this computer, freeing{' '}
           <b data-id="delete-session-size">{formatBytes(row.diskBytes)}</b>.
           This cannot be undone.
+          {row.fork?.status === 'active' && (
+            <span data-id="delete-session-fork">
+              {' '}
+              Its folder and any files you have not kept are deleted too.
+            </span>
+          )}
         </div>
         {error !== null && (
           <div data-id="delete-session-error" style={{ color: v('del') }}>
@@ -316,9 +323,7 @@ export default function HarnessHome(): React.ReactElement {
     let sourceCwd = model.rows.find((x) => x.sessionId === sourceId)?.cwd;
     if (sourceCwd === undefined)
       try {
-        sourceCwd = (await listForks()).find(
-          (f) => f.forkId === r.sessionId,
-        )?.sourceCwd;
+        sourceCwd = cwdFor(sourceId, await listForks()) ?? undefined;
       } catch (e) {
         console.warn('harness: listing forks failed', e);
       }
@@ -797,6 +802,7 @@ export default function HarnessHome(): React.ReactElement {
             )}
 
             <div
+              data-id="home-card"
               style={{
                 background: v('surface'),
                 borderRadius: 20,
@@ -812,27 +818,40 @@ export default function HarnessHome(): React.ReactElement {
                   padding: '0 12px 16px',
                 }}
               >
-                <div style={{ flex: '1 1 320px', maxWidth: 480 }}>
-                  <GlassTabs
-                    data-id="home-filters"
-                    ariaLabel="Filter sessions"
-                    idPrefix="filter-"
-                    height={38}
-                    tabs={[
-                      { key: 'all', label: 'All' },
-                      { key: 'favorites', label: 'Favorites' },
-                      {
-                        key: 'running',
-                        label:
-                          runningCount > 0
-                            ? `Running ${runningCount}`
-                            : 'Running',
-                      },
-                      { key: 'largest', label: 'Largest first' },
-                    ]}
-                    selected={filter}
-                    onSelect={setFilter}
-                  />
+                {/* Never wider than the card: on a narrow window the tabs scroll. */}
+                <div
+                  data-id="home-filters-box"
+                  style={{
+                    flex: '1 1 320px',
+                    minWidth: 0,
+                    maxWidth: 480,
+                    overflowX: 'auto',
+                    scrollbarWidth: 'none',
+                    borderRadius: 19,
+                  }}
+                >
+                  <div style={{ minWidth: 460 }}>
+                    <GlassTabs
+                      data-id="home-filters"
+                      ariaLabel="Filter sessions"
+                      idPrefix="filter-"
+                      height={38}
+                      tabs={[
+                        { key: 'all', label: 'All' },
+                        { key: 'favorites', label: 'Favorites' },
+                        {
+                          key: 'running',
+                          label:
+                            runningCount > 0
+                              ? `Running ${runningCount}`
+                              : 'Running',
+                        },
+                        { key: 'largest', label: 'Largest first' },
+                      ]}
+                      selected={filter}
+                      onSelect={setFilter}
+                    />
+                  </div>
                 </div>
                 {bothKinds && (
                   <div style={{ flex: '0 1 240px', minWidth: 200 }}>

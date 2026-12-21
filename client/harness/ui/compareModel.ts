@@ -4,6 +4,7 @@
 // (rulings 10 to 13).
 import {
   KEEP_SETTLED,
+  KEEP_WAIT_ORIGINAL,
   type ForkFile,
   type ForkRecord,
   type ForkSide,
@@ -28,12 +29,17 @@ export function isBusy(l: LiveStatus | undefined): boolean {
   );
 }
 
-/** Why Keep is off right now, or null when it may run (ruling 10). */
+/**
+ * Why Keep is off right now, or null when it may run (ruling 10). `root`: the
+ * family's first session, which works in the folder Keep writes to.
+ */
 export function keepBlockedReason(
   a: LiveStatus | undefined,
   b: LiveStatus | undefined,
+  root?: LiveStatus,
 ): string | null {
-  return isBusy(a) || isBusy(b) ? WAIT_TEXT : null;
+  if (isBusy(a) || isBusy(b)) return WAIT_TEXT;
+  return isBusy(root) ? KEEP_WAIT_ORIGINAL : null;
 }
 
 /** A side whose Keep already ran shows its main-folder files: Keep again makes no sense. */
@@ -162,7 +168,7 @@ export function mainFolderOf(r: ForkRecord): string {
   if (r.cwd === wt) return r.repoRoot;
   if (r.cwd.startsWith(`${wt}/`))
     return `${r.repoRoot.replace(/\/+$/, '')}${r.cwd.slice(wt.length)}`;
-  return r.sourceCwd;
+  return r.repoRoot;
 }
 
 /**

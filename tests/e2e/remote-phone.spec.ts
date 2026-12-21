@@ -642,6 +642,8 @@ function makeForkDesk(): ForkDesk {
     },
     titleOf: () => Promise.resolve(FORK_TITLE),
     deleteConversation: () => Promise.resolve(),
+    busy: () => Promise.resolve([]),
+    sessionExists: () => Promise.resolve(true),
     stopProxy: (_h, sid) => {
       started.delete(sid);
       return Promise.resolve();

@@ -4,6 +4,7 @@
 // any fork (a session with none only checks on focus).
 import React from 'react';
 import type { ForkRecord } from '../../../shared/harness/forks';
+import { mainFolderOf } from './compareModel';
 import { desktopForksApi, type ForksApi, type SideRef } from './forksApi';
 import type { LiveStatus } from './homeModel';
 import type { SeenState } from './sessionMarks';
@@ -18,7 +19,7 @@ export type FamilySide = SideRef;
 
 /** Where a fork's conversation lives: its worktree while active; after Keep the main folder. */
 export function memberCwd(r: ForkRecord): string {
-  return r.status === 'active' ? r.cwd : r.sourceCwd;
+  return r.status === 'active' ? r.cwd : mainFolderOf(r);
 }
 
 export interface Family {

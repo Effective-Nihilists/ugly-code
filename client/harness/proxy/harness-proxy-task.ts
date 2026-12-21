@@ -9,7 +9,7 @@ import {
   createNodeUglyNative,
   native,
 } from 'ugly-app/native';
-import { getSessionMessages, query } from '@anthropic-ai/claude-agent-sdk';
+import { query } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import type { ProxyEvent, ProxyState } from '../../../shared/harness/types';
 import {
@@ -20,6 +20,7 @@ import {
   ASSET_SERVER,
   isAutoAllowedAssetTool,
 } from '../../../shared/harness/assets';
+import { sessionHistory } from '../claude/sessionHistory';
 import { nodeAssetFs } from '../assetTools/nodeFs';
 import { AssetBudget } from '../assetTools/budget';
 import { assetQueryOptions } from '../assetTools/queryOptions';
@@ -58,7 +59,12 @@ import {
 } from '../codex/CodexSessionProxy';
 import { startAppServer } from '../codex/appServer';
 import { readForks } from '../forks/forkStore';
-import { forkPromptNote, withForkGuard } from '../forks/forkGuard';
+import {
+  forkMovedNote,
+  forkPromptNote,
+  withForkGuard,
+  withPromptNote,
+} from '../forks/forkGuard';
 import type { ForkRecord } from '../../../shared/harness/forks';
 import { existsSync } from 'node:fs';
 
@@ -89,14 +95,23 @@ const choiceFs: ChoiceFs = {
   },
 };
 
-/** This session's fork record when it is an active fork whose worktree exists (ruling 18). */
-async function activeFork(): Promise<ForkRecord | undefined> {
+/**
+ * This session's fork record, if it is a fork, and whether it still works in its own
+ * worktree (ruling 18); else it moved to the main folder. Reading never repairs the
+ * file: only the index task writes it.
+ */
+async function ownFork(): Promise<
+  { rec: ForkRecord; inWorktree: boolean } | undefined
+> {
   try {
-    const rec = (await readForks(choiceFs, homedir())).find(
+    const rec = (await readForks(choiceFs, homedir(), { repair: false })).find(
       (r) => r.forkId === params.sessionId,
     );
-    if (rec?.status !== 'active' || !existsSync(rec.worktree)) return undefined;
-    return rec;
+    if (rec === undefined) return undefined;
+    return {
+      rec,
+      inWorktree: rec.status === 'active' && existsSync(rec.worktree),
+    };
   } catch (e) {
     console.error('harness-proxy: fork guard unavailable', e);
     return undefined;
@@ -113,8 +128,7 @@ function noteUsage(e: ProxyEvent): void {
 function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
   const deps: ProxyDeps = {
     startQuery: (prompt, options) => query({ prompt, options }),
-    loadHistory: (sessionId, cwd) =>
-      getSessionMessages(sessionId, { dir: cwd }),
+    loadHistory: (sessionId, cwd) => sessionHistory(sessionId, cwd),
     maxSnapshotTurn: async () =>
       Math.max(0, ...(await listTurnSnapshots(params.cwd, params.sessionId))),
     historyTurnEnds: () => listTurnEnds(params.cwd, params.sessionId),
@@ -222,12 +236,15 @@ function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
       });
   }
 
-  /** An active fork whose worktree exists is kept in its own folder (ruling 18). */
+  /** An active fork is kept in its own folder; a settled one is told it moved (ruling 18). */
   async function wireForkGuard(): Promise<void> {
-    const rec = await activeFork();
-    if (rec === undefined) return;
+    const own = await ownFork();
+    if (own === undefined) return;
     const prior = deps.queryOptions?.bind(deps);
-    deps.queryOptions = () => withForkGuard(prior?.() ?? {}, rec);
+    deps.queryOptions = () =>
+      own.inWorktree
+        ? withForkGuard(prior?.() ?? {}, own.rec)
+        : withPromptNote(prior?.() ?? {}, forkMovedNote(own.rec));
   }
 
   // Calls made before start finishes wait for it; a failed start rejects every call.
@@ -258,10 +275,12 @@ function startCodex(): { proxy: CodexSessionProxy; started: Promise<void> } {
     appServer: () =>
       startAppServer({ bin: paramsCliPath(params), cwd, env: process.env }),
     // A fork is told where it lives through the thread's developer instructions
-    // (ruling 18's note). A fork always opens by resuming the thread thread/fork made.
+    // (ruling 18's note), and once settled, that it moved: the old note stays in its
+    // rollout. A fork always opens by resuming the thread thread/fork made.
     developerInstructions: async () => {
-      const rec = await activeFork();
-      return rec ? forkPromptNote(rec) : undefined;
+      const own = await ownFork();
+      if (own === undefined) return undefined;
+      return own.inWorktree ? forkPromptNote(own.rec) : forkMovedNote(own.rec);
     },
     snapshotTurns: (id) => listTurnSnapshots(cwd, id),
     historyTurnEnds: (id) => listTurnEnds(cwd, id),

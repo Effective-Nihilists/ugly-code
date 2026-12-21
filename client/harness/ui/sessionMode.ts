@@ -12,6 +12,8 @@ export interface ResolvedSession {
   /** The index has a row (a transcript) for this session. */
   exists: boolean;
   diskBytes?: number;
+  /** A fork's folder now: a link from before Keep names a worktree that is gone. */
+  cwd?: string;
 }
 
 export async function resolveSession(
@@ -26,7 +28,11 @@ export async function resolveSession(
   });
   const row = rows.find((r) => r.sessionId === sessionId);
   if (row === undefined) return { exists: false };
-  return { exists: true, diskBytes: row.diskBytes };
+  return {
+    exists: true,
+    diskBytes: row.diskBytes,
+    ...(row.fork !== undefined && row.cwd !== '' ? { cwd: row.cwd } : {}),
+  };
 }
 
 /** Resume whenever the session already exists; only a truly new id starts fresh. */

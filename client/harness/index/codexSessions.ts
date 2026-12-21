@@ -351,6 +351,8 @@ export async function deleteCodexSession(
   d: CodexDeps,
   sessionId: string,
   live: string[],
+  /** The repo whose refs/ugly-code/<id> to prune; default the thread's folder. */
+  refsCwd?: string,
 ): Promise<{ ok: boolean }> {
   if (!ID_RE.test(sessionId) || live.includes(sessionId)) return { ok: false };
   const s = (await scanCodexSessions(d)).find((x) => x.sessionId === sessionId);
@@ -360,7 +362,7 @@ export async function deleteCodexSession(
     cache.delete(p);
   }
   try {
-    await d.pruneRefs(s.cwd, sessionId);
+    await d.pruneRefs(refsCwd ?? s.cwd, sessionId);
   } catch (e) {
     console.warn('harness-index: pruning snapshot refs failed', e);
   }

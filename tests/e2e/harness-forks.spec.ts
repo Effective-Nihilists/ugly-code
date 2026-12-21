@@ -1075,6 +1075,27 @@ for (const [name, size] of [
       expect(errors).toEqual([]);
     });
 
+    test('a deleted session is not offered to keep', async ({ page }) => {
+      const errors = errorsOf(page);
+      await install(page, {
+        snap: IDLE,
+        forks: [record()],
+        compare: {
+          a: { ...SIDE_SRC, title: '', gone: true },
+          b: SIDE_FORK,
+          baseCommit: 'abc123',
+          keep: { a: 0, b: 4 },
+        },
+      });
+      await page.goto(SRC_VS_FORK);
+      await expect(page.locator('[data-id="compare-keep-b"]')).toBeEnabled();
+      await expect(page.locator('[data-id="compare-keep-a"]')).toHaveCount(0);
+      await expect(page.locator('[data-id="compare-title-a"]')).toHaveText(
+        'Deleted session',
+      );
+      expect(errors).toEqual([]);
+    });
+
     test('a settled pair shows Keep off with the reason', async ({ page }) => {
       const errors = errorsOf(page);
       await install(page, {

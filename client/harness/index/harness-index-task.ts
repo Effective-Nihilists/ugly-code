@@ -10,7 +10,7 @@ import {
   taskContext,
 } from 'ugly-app/native';
 import { z } from 'zod';
-import { startComputerLink } from '../remote/computerLink';
+import { createHostTasks, startComputerLink } from '../remote/computerLink';
 import { AwayReasonSchema } from '../../../shared/harness/remote';
 import {
   deleteSession,
@@ -101,14 +101,14 @@ import {
   compareForks,
   createFork,
   deleteClaudeSession,
+  deleteCodexThread,
   diffForks,
-  forgetFork,
-  forkRecordOf,
   keepFork,
   listForks,
   type ForkServiceDeps,
 } from '../forks/forkService';
 import { readForks } from '../forks/forkStore';
+import { busySessions } from '../forks/sessionBusy';
 import { proxyTaskId } from '../proxy/proxyClient';
 import {
   codexHomeDir,
@@ -149,7 +149,8 @@ const deps: IndexDeps = {
     }
   },
   readdir: (p) => readdir(p),
-  deleteSdkSession: (id, cwd) => deleteSession(id, { dir: cwd }),
+  deleteSdkSession: (id, cwd) =>
+    deleteSession(id, cwd !== undefined ? { dir: cwd } : {}),
   rm: (p, o) => rm(p, o),
   pruneRefs: async (cwd, sessionId) => {
     await pruneSessionRefs(cwd, sessionId);
@@ -235,6 +236,12 @@ const favFs: FavoritesFs = {
 registerForker(claudeForker);
 registerForker(codexForker);
 
+/** The running sessions of this computer, by session id. */
+const proxyTasks = createHostTasks({
+  origin: undefined,
+  listSessionRows: (live) => allRows(live),
+});
+
 const forkDeps: ForkServiceDeps = {
   home: deps.home,
   fs: favFs,
@@ -261,8 +268,26 @@ const forkDeps: ForkServiceDeps = {
     if (harness === 'claude') await deleteSession(sessionId, { dir: cwd });
     else await deleteCodexSession(codexDeps, sessionId, []);
   },
+  busy: (ids) => busySessions(proxyTasks, ids),
+  sessionExists: async (harness, sessionId) => {
+    const found =
+      harness === 'claude'
+        ? (await getSessionInfo(sessionId)) !== undefined
+        : (await scanCodexSessions(codexDeps)).some(
+            (s) => s.sessionId === sessionId,
+          );
+    // A new session is on disk only after its first message.
+    return found || (await proxyTasks.liveSessions()).includes(sessionId);
+  },
   stopProxy: async (harness, sessionId) => {
-    await native.task.stop(proxyTaskId(harness, sessionId));
+    const id = proxyTaskId(harness, sessionId);
+    const running = async (): Promise<boolean> =>
+      (await native.task.enum()).some(
+        (t) => t.id === id && t.status === 'running',
+      );
+    if (!(await running())) return;
+    await native.task.stop(id);
+    if (await running()) throw new Error(`${id} is still running`);
   },
   now: () => Date.now(),
   newId: () => crypto.randomUUID(),
@@ -407,15 +432,10 @@ defineTask({
       const { sessionId, cwd, live, harness } = r.data;
       let res: { ok: boolean };
       if (harness === 'codex') {
-        res = await deleteCodexSession(codexDeps, sessionId, live ?? []);
-        const fork = res.ok
-          ? await forkRecordOf(forkDeps, sessionId).catch(() => undefined)
-          : undefined;
-        if (fork) {
-          await forgetFork(forkDeps, fork).catch((e: unknown) => {
-            console.error('harness-index: forgetting a deleted fork failed', e);
-          });
-        }
+        res = await deleteCodexThread(codexDeps, forkDeps, {
+          sessionId,
+          live: live ?? [],
+        });
       } else {
         res = await deleteClaudeSession(deps, forkDeps, {
           sessionId,

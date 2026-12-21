@@ -15,6 +15,7 @@ import type {
 import {
   CODEX_FORK_NEEDS_A_TURN,
   KEEP_SETTLED,
+  KEEP_WAIT_ORIGINAL,
   forkTurnAllowed,
 } from '../../../shared/harness/forks';
 import type { HarnessKind } from '../../../shared/harness/types';
@@ -36,6 +37,8 @@ import {
 } from '../git/forkTrees';
 import { recordRecovery } from '../git/turnSnapshots';
 import { deleteSessionGuarded, type IndexDeps } from '../index/sessionIndex';
+import { deleteCodexSession, type CodexDeps } from '../index/codexSessions';
+import { mainFolderOf } from '../ui/compareModel';
 import { inside, real } from './forkGuard';
 import { readForks, updateForks, type ForkStoreFs } from './forkStore';
 
@@ -67,13 +70,18 @@ export interface ForkServiceDeps {
     sessionId: string;
     cwd: string;
   }) => Promise<void>;
-  /** Stop the session's proxy; fine when it is not running. */
+  /** Of these sessions, the ones that may be writing files now (sessionBusy.ts). */
+  busy: (sessionIds: string[]) => Promise<string[]>;
+  /** The session's conversation is still on this computer. */
+  sessionExists: (harness: HarnessKind, sessionId: string) => Promise<boolean>;
+  /** Stop the session's proxy; fine when it is not running, throws when it goes on. */
   stopProxy: (harness: HarnessKind, sessionId: string) => Promise<void>;
   now: () => number;
   newId: () => string;
 }
 
 const SUMMARY_CAP = 300;
+const KEEP_WAIT = 'Wait for both to finish';
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
@@ -116,11 +124,16 @@ export async function createFork(
   if (!forker) return { ok: false, error: `Forks are not available here yet` };
   if (!forkTurnAllowed(p.harness, p.turn))
     return { ok: false, error: CODEX_FORK_NEEDS_A_TURN };
-  const sourceCwd = realOr(p.cwd);
-  const sourceTop = await repoRootOf(sourceCwd);
-  if (sourceTop === null) return { ok: false, error: 'Forks need a git repo' };
   const records = await readForks(d.fs, d.home);
   const sourceRec = records.find((r) => r.forkId === p.sessionId);
+  // A link from before Keep names a worktree that is gone.
+  const sourceCwd = realOr(
+    sourceRec !== undefined && !inWorktree(sourceRec)
+      ? mainFolderOf(sourceRec)
+      : p.cwd,
+  );
+  const sourceTop = await repoRootOf(sourceCwd);
+  if (sourceTop === null) return { ok: false, error: 'Forks need a git repo' };
   // A fork of a fork still belongs to the main repo, not the source's worktree.
   const repoRoot = sourceRec?.repoRoot ?? sourceTop;
   const tempId = d.newId();
@@ -267,7 +280,7 @@ async function sideDir(
   fallback: string,
 ): Promise<{ top: string; cwd: string }> {
   if (rec) {
-    if (!inWorktree(rec)) return { top: rec.repoRoot, cwd: rec.sourceCwd };
+    if (!inWorktree(rec)) return { top: rec.repoRoot, cwd: mainFolderOf(rec) };
     // Without its .git file, git would read the files of a repo further up.
     const top = await repoRootOf(rec.worktree);
     if (top === null || realOr(top) !== realOr(rec.worktree))
@@ -287,6 +300,17 @@ function turnsBefore(
   if (own) return own.sourceTurn;
   if (pair.baseRec.sourceSessionId === id) return pair.baseRec.sourceTurn;
   return 0;
+}
+
+/** The session was deleted. A fork from the start has no conversation until its first message. */
+async function isGone(
+  d: ForkServiceDeps,
+  harness: HarnessKind,
+  sessionId: string,
+  rec: ForkRecord | undefined,
+): Promise<boolean> {
+  if (rec?.sourceTurn === 0) return false;
+  return !(await d.sessionExists(harness, sessionId).catch(() => true));
 }
 
 interface SideTree {
@@ -378,6 +402,9 @@ export async function compareForks(
           ...(ignored !== undefined && ignored.total > 0
             ? { ignored: ignored.paths, ignoredCount: ignored.total }
             : {}),
+          ...((await isGone(d, harness, ref.sessionId, rec))
+            ? { gone: true }
+            : {}),
         },
         at: { rec, top: dir.top, tree },
       };
@@ -425,6 +452,9 @@ export async function diffForks(
 const keeping = new Set<string>();
 
 export const KEEP_RUNNING = 'Keep is already running';
+export const KEEP_GONE = 'That session was deleted, so it cannot be kept';
+export const KEEP_NOT_STOPPED =
+  'A session did not stop, so nothing was changed. Try again.';
 
 /**
  * Save a fork's files under its own id, so "Restore what Undo replaced" in its
@@ -486,7 +516,7 @@ export async function keepFork(
   const keepId = p.keep.sessionId;
   const otherId = p.other.sessionId;
   if (p.live.includes(keepId) || p.live.includes(otherId))
-    return { ok: false, error: 'Wait for both to finish' };
+    return { ok: false, error: KEEP_WAIT };
   let locked: string | null = null;
   let wrote: string | null = null;
   try {
@@ -503,10 +533,30 @@ export async function keepFork(
     const forks = [pair.a, pair.b].filter(
       (r): r is ForkRecord => r !== undefined,
     );
+    if (await isGone(d, pair.baseRec.harness, keepId, pair.a))
+      return { ok: false, error: KEEP_GONE };
+    // Asked here too, whatever the caller saw. The family's sessions that work in
+    // the main folder must be still as well: Keep writes there.
+    const inMain = [
+      pair.baseRec.rootSessionId,
+      ...records
+        .filter(
+          (r) =>
+            r.rootSessionId === pair.baseRec.rootSessionId && !inWorktree(r),
+        )
+        .map((r) => r.forkId),
+    ].filter((id) => id !== keepId && id !== otherId);
+    const busy = await d.busy([keepId, otherId, ...inMain]);
+    if (busy.includes(keepId) || busy.includes(otherId))
+      return { ok: false, error: KEEP_WAIT };
+    if (busy.length > 0) return { ok: false, error: KEEP_WAIT_ORIGINAL };
     // Nothing may write into the trees while Keep reads them.
-    await Promise.all(
-      forks.map((r) => d.stopProxy(r.harness, r.forkId).catch(() => undefined)),
-    );
+    try {
+      await Promise.all(forks.map((r) => d.stopProxy(r.harness, r.forkId)));
+    } catch (e) {
+      console.error('harness-index: stopping a fork before Keep failed', e);
+      return { ok: false, error: KEEP_NOT_STOPPED };
+    }
     // The same folders Compare showed.
     const [dk, dother] = await Promise.all([
       sideDir(pair.a, p.keep.cwd, repo),
@@ -601,6 +651,49 @@ export async function forgetFork(
   );
 }
 
+const NOT_FOUND = /not found/i;
+
+/**
+ * A fork's transcript, wherever it is: a fork from the start has it under its own
+ * worktree's project folder, or nowhere before its first message.
+ */
+async function deleteForkTranscript(
+  d: IndexDeps,
+  id: string,
+  dir?: string,
+): Promise<void> {
+  try {
+    await d.deleteSdkSession(id, dir);
+    return;
+  } catch (e) {
+    if (!NOT_FOUND.test(errText(e))) throw e;
+  }
+  try {
+    await d.deleteSdkSession(id);
+  } catch (e) {
+    if (!NOT_FOUND.test(errText(e))) throw e;
+  }
+}
+
+/** Delete a Codex thread; a fork's refs live in the main repo, and it is forgotten. */
+export async function deleteCodexThread(
+  d: CodexDeps,
+  f: Pick<ForkServiceDeps, 'fs' | 'home'>,
+  p: { sessionId: string; live: string[] },
+): Promise<{ ok: boolean }> {
+  const fork = await forkRecordOf(f, p.sessionId).catch((e: unknown) => {
+    console.error('harness-index: reading fork records failed', e);
+    return undefined;
+  });
+  const res = await deleteCodexSession(d, p.sessionId, p.live, fork?.repoRoot);
+  if (res.ok && fork !== undefined) {
+    await forgetFork(f, fork).catch((e: unknown) => {
+      console.error('harness-index: forgetting a deleted fork failed', e);
+    });
+  }
+  return res;
+}
+
 /**
  * Delete a Claude session; a fork is deleted where its transcript is. The
  * forker wrote it with dir = sourceCwd, while the row's cwd is the worktree
@@ -617,11 +710,12 @@ export async function deleteClaudeSession(
   });
   if (!fork) return deleteSessionGuarded(d, p.sessionId, p.cwd, p.live);
   const res = await deleteSessionGuarded(
-    d,
+    { ...d, deleteSdkSession: (id, dir) => deleteForkTranscript(d, id, dir) },
     p.sessionId,
     fork.sourceCwd,
     p.live,
-    { alsoDirs: [fork.repoRoot], refsCwd: fork.repoRoot },
+    // A fork from the start writes under its worktree's project folder.
+    { alsoDirs: [fork.repoRoot, fork.cwd], refsCwd: fork.repoRoot },
   );
   if (res.ok) {
     await forgetFork(f, fork).catch((e: unknown) => {

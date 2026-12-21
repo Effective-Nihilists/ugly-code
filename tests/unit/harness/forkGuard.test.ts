@@ -4,9 +4,11 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ForkRecord } from '../../../shared/harness/forks';
 import {
+  forkMovedNote,
   forkPromptNote,
   guardEditPath,
   withForkGuard,
+  withPromptNote,
 } from '../../../client/harness/forks/forkGuard';
 import { assetQueryOptions } from '../../../client/harness/assetTools/queryOptions';
 import { ASSET_PROMPT } from '../../../shared/harness/assets';
@@ -51,6 +53,41 @@ describe('forkGuard', () => {
     symlinkSync(repo, link);
     const r = guardEditPath(rec, 'Write', { file_path: join(link, 'a.txt') });
     expect(r.block).toBe(true);
+  });
+
+  it('blocks an edit in another fork, and names its source folder', () => {
+    const parent = join(root, 'forks', 'f0');
+    mkdirSync(join(parent, 'src'), { recursive: true });
+    const child = { ...rec, sourceCwd: join(parent, 'src') };
+    const own = `This session is a fork. Edit ${join(wt, 'src', 'a.ts')} instead.`;
+    for (const file_path of [
+      join(parent, 'src', 'a.ts'),
+      '../f0/src/a.ts',
+      `../../repo/src/a.ts`,
+    ])
+      expect(guardEditPath(child, 'Edit', { file_path })).toEqual({
+        block: true,
+        reason: own,
+      });
+    expect(forkPromptNote(child)).toContain(
+      `Never edit files under ${repo} or ${join(parent, 'src')}.`,
+    );
+  });
+
+  it('a settled fork is told where it works now', () => {
+    const gone = {
+      ...rec,
+      status: 'kept' as const,
+      worktree: join(root, 'forks', 'gone'),
+      cwd: join(root, 'forks', 'gone', 'src'),
+    };
+    expect(forkMovedNote(gone)).toBe(
+      `This session was a fork. It now works in ${join(repo, 'src')}. Its old folder ${gone.worktree} is gone. Edit files under ${join(repo, 'src')}.`,
+    );
+    // Keep left the folder: it holds files saved nowhere else.
+    expect(forkMovedNote(rec)).toContain(`Do not use its old folder ${wt}.`);
+    expect(withPromptNote({}, 'n').systemPrompt).toMatchObject({ append: 'n' });
+    expect(withPromptNote({}, 'n').hooks).toBeUndefined();
   });
 
   it('allows an edit inside the worktree', () => {
