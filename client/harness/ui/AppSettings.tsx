@@ -3,6 +3,8 @@ import { Input, Modal, Pressable } from 'ugly-app/client';
 import { nativePlatform } from 'ugly-app/native';
 import { isDesktopShell } from '../../lib/homeView';
 import { useRouter } from '../../router';
+import { agentSections, AgentOptions } from './AgentOptions';
+import type { AgentTarget } from './AgentSettings';
 import { GlassTabs } from './GlassTabs';
 import {
   choices,
@@ -120,13 +122,34 @@ function PreferenceRow({ row }: { row: Row }): React.ReactElement {
     </div>
   );
 }
-function AppSettings({ onClose }: { onClose: () => void }): React.ReactElement {
+function AppSettings({
+  onClose,
+  initial,
+}: {
+  onClose: () => void;
+  initial: AgentTarget | undefined;
+}): React.ReactElement {
   const mode = useHarnessMode();
   const [section, setSection] = React.useState('Appearance');
   const [query, setQuery] = React.useState('');
   const terms = query.toLowerCase().trim().split(/\s+/);
   const searching = !!query.trim();
   const desktop = isDesktopShell(nativePlatform());
+  const preferred = usePreference('agent');
+  const [target, choose] = React.useState<AgentTarget>(
+    () => initial ?? { harness: preferred === 'Claude' ? 'claude' : 'codex' },
+  );
+  const agentSection = agentSections.find((s) => s.name === section);
+  const agentResults = searching
+    ? agentSections.filter((s) =>
+        terms.every((term) =>
+          [s.name, s.description, 'agent Claude Codex']
+            .join(' ')
+            .toLowerCase()
+            .includes(term),
+        ),
+      )
+    : [];
   const matches = sections
     .map(({ name, rows }) => ({
       name,
@@ -190,7 +213,7 @@ function AppSettings({ onClose }: { onClose: () => void }): React.ReactElement {
             />
           </div>
           <div className="uc-sections">
-            {sections.map((s) => (
+            {[...sections, ...agentSections].map((s) => (
               <Pressable
                 as="button"
                 key={s.name}
@@ -231,9 +254,45 @@ function AppSettings({ onClose }: { onClose: () => void }): React.ReactElement {
             </Pressable>
           </header>
           <div className="uc-settings-body" key={searching ? query : section}>
-            {matches.length === 0 && (
-              <p role="status">No matching settings. Try another search.</p>
-            )}
+            {matches.length === 0 &&
+              !agentResults.length &&
+              (searching || !agentSection) && (
+                <p role="status">No matching settings. Try another search.</p>
+              )}
+            {agentResults.map((s) => (
+              <div key={s.key}>
+                <h3>{s.name}</h3>
+                <Pressable
+                  as="button"
+                  data-id={'settings-result-' + s.key}
+                  onPress={() => {
+                    setSection(s.name);
+                    setQuery('');
+                  }}
+                >
+                  <span>{s.description}</span>
+                  <span aria-hidden="true">→</span>
+                </Pressable>
+              </div>
+            ))}
+            {!searching &&
+              agentSection &&
+              (desktop ? (
+                <AgentOptions
+                  target={target}
+                  choose={choose}
+                  section={agentSection.key}
+                />
+              ) : (
+                <p>
+                  Open App settings → {agentSection.name} in Ugly Code on your
+                  computer to manage{' '}
+                  {agentSection.key === 'mcp'
+                    ? 'MCP servers'
+                    : 'installed skills'}{' '}
+                  for Codex and Claude.
+                </p>
+              ))}
             {matches.map((group) => (
               <div key={group.name}>
                 {searching && <h3>{group.name}</h3>}
@@ -251,16 +310,24 @@ function AppSettings({ onClose }: { onClose: () => void }): React.ReactElement {
               </div>
             )}
           </div>
-          <footer>Settings are saved on this device.</footer>
+          <footer>
+            {agentSection && !searching
+              ? 'Agent settings apply on the computer that runs the agent.'
+              : 'Settings are saved on this device.'}
+          </footer>
         </section>
       </div>
     </Modal>
   );
 }
 
-export function openAppSettings(router: ReturnType<typeof useRouter>): void {
+export function openAppSettings(
+  router: ReturnType<typeof useRouter>,
+  initial?: AgentTarget,
+): void {
   const popup = router.openPopup(
     <AppSettings
+      initial={initial}
       onClose={() => {
         popup.hide();
       }}
@@ -272,10 +339,12 @@ export function SettingsButton({
   id,
   onClose,
   label = false,
+  initial,
 }: {
   id: string;
   onClose?: () => void;
   label?: boolean;
+  initial?: AgentTarget | undefined;
 }): React.ReactElement {
   const router = useRouter();
   return (
@@ -286,7 +355,7 @@ export function SettingsButton({
         aria-label="App settings"
         onPress={() => {
           onClose?.();
-          openAppSettings(router);
+          openAppSettings(router, initial);
         }}
       >
         <svg

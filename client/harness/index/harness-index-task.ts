@@ -2,6 +2,8 @@
 // session with its disk size and last activity, from local files only; of a
 // Claude transcript it reads only the tail, of a Codex rollout only the head.
 // Every payload is safeParsed.
+import { SettingsRequest } from '../../../shared/harness/agentSettings';
+import { personalSettings } from './personalSettings';
 import { agentFiles } from './agentFiles';
 import { codeReview } from '../git/codeReview';
 import {
@@ -614,6 +616,15 @@ defineTask({
       const r = ForkKeepPayloadSchema.safeParse(p);
       if (!r.success) return { ok: false, error: 'Invalid forkKeep request' };
       return keepFork(forkDeps, r.data);
+    },
+    personalSettings: async (p: unknown) => {
+      const { harness, request } = z
+        .object({
+          harness: z.enum(['claude', 'codex']),
+          request: SettingsRequest,
+        })
+        .parse(p);
+      return personalSettings(harness, request);
     },
     agentFiles: async (p: unknown) => {
       const { harness, cwd, skills } = z

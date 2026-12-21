@@ -189,7 +189,12 @@ export function SessionHeader({
             label="App settings"
             onPress={() => {
               close();
-              openAppSettings(router);
+              openAppSettings(router, {
+                handle,
+                harness: snap.harness,
+                cwd: snap.cwd,
+                sessionId: snap.sessionId,
+              });
             }}
           />
           <MenuItem

@@ -178,6 +178,9 @@ export function SessionPanel({
   onCollapse: () => void;
 }): React.ReactElement {
   const { rawRows, live, model, error } = useSessionList();
+  const current = model.rows.find(
+    (row) => row.sessionId === currentId && row.status !== 'not_running',
+  );
   const seen = useSeen();
   const [query, setQueryState] = React.useState(lastQuery);
   const setQuery = (q: string): void => {
@@ -338,7 +341,7 @@ export function SessionPanel({
         >
           Sessions
         </Pressable>
-        <SettingsButton id="panel-settings" />
+        <SettingsButton id="panel-settings" initial={current} />
         <Pressable
           data-id="panel-collapse"
           aria-label="Hide session list"

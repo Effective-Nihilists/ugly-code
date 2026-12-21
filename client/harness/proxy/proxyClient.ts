@@ -218,6 +218,28 @@ export function findLiveCodexTask(threadId: string): Promise<string | null> {
   return findLiveCodexTaskIn(nativeLookup, threadId);
 }
 
+async function taskSettings(taskId: string, request: SettingsRequest) {
+  return parseReply(
+    SettingsRows,
+    await native.task.call(taskId, 'agentSettings', request),
+    'agentSettings',
+  );
+}
+
+/** A settings view must never launch or replace a running session. */
+export async function liveAgentSettings(
+  harness: HarnessKind,
+  sessionId: string,
+  request: SettingsRequest,
+) {
+  const taskId =
+    harness === 'codex'
+      ? await findLiveCodexTask(sessionId)
+      : proxyTaskId(harness, sessionId);
+  if (!taskId) throw new Error('Session stopped.');
+  return taskSettings(taskId, request);
+}
+
 export async function openProxy(o: {
   sessionId: string;
   cwd: string;
@@ -392,11 +414,7 @@ export async function openProxy(o: {
       );
     },
     async agentSettings(request) {
-      return parseReply(
-        SettingsRows,
-        await native.task.call(taskId, 'agentSettings', request),
-        'agentSettings',
-      );
+      return taskSettings(taskId, request);
     },
     async models() {
       return parseReply(

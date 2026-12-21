@@ -349,6 +349,27 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
             const m = payload.method;
             if (payload.method === 'codeReview')
               return Promise.resolve({ kind: 'projects', projects: [] });
+            if (m === 'personalSettings') {
+              const request = payload.payload?.['request'] as {
+                section: string;
+                change?: { enabled: boolean };
+              };
+              if (payload.payload?.['harness'] === 'claude')
+                return Promise.resolve([
+                  {
+                    name: 'review',
+                    detail: 'Personal',
+                    path: '/home/.claude/skills/review/SKILL.md',
+                  },
+                ]);
+              return Promise.resolve([
+                {
+                  name: request.section === 'skills' ? 'Design' : 'notes',
+                  detail: 'Personal',
+                  enabled: request.change?.enabled ?? true,
+                },
+              ]);
+            }
             if (m === 'agentFiles')
               return Promise.resolve([
                 {
@@ -1126,4 +1147,49 @@ test('agent settings show MCP controls, skills and configuration files', async (
   await expect(byId('settings-toggle-Design')).toBeVisible();
   await byId('settings-files').click();
   await expect(byId('settings-open-config.toml')).toBeVisible();
+});
+
+test('app settings use the active session for MCP and skills', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  const byId = (id: string) => page.locator(`[data-id="${id}"]`);
+  await byId('session-menu-open').click();
+  await byId('menu-app-settings').click();
+  await byId('settings-section-MCP').click();
+  await expect(byId('settings-scope')).not.toContainText('Personal settings');
+  await byId('settings-toggle-notes').click();
+  await expect(byId('settings-toggle-notes')).toHaveText('Off');
+  await byId('settings-section-Skills').click();
+  await expect(byId('settings-toggle-Design')).toBeVisible();
+});
+
+test('app settings find personal MCP and skills from Home', async ({
+  page,
+}, info) => {
+  await installScriptedNative(page);
+  await page.goto('/');
+  const byId = (id: string) => page.locator(`[data-id="${id}"]`);
+  await byId('home-settings').click();
+  const search = byId('settings-search').locator('input');
+  await search.fill('MCP');
+  await byId('settings-result-mcp').click();
+  await expect(byId('settings-scope')).toContainText('Personal settings');
+  await byId('settings-toggle-notes').click();
+  await expect(byId('settings-toggle-notes')).toHaveText('Off');
+  await page.screenshot({
+    path: info.outputPath('mcp.png'),
+    animations: 'disabled',
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await search.fill('skills');
+  await byId('settings-result-skills').click();
+  await expect(byId('settings-toggle-Design')).toBeVisible();
+  await byId('settings-agent-claude').click();
+  await expect(byId('settings-open-review')).toBeVisible();
+  await page.screenshot({
+    path: info.outputPath('skills.png'),
+    animations: 'disabled',
+  });
 });

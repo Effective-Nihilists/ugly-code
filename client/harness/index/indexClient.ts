@@ -3,6 +3,7 @@
 import {
   SettingsRows,
   type SettingRow,
+  type SettingsRequest,
 } from '../../../shared/harness/agentSettings';
 import {
   ReviewReply,
@@ -396,6 +397,17 @@ async function callFresh(method: string, payload?: unknown): Promise<unknown> {
     await ensureIndexTask();
     return native.task.call(INDEX_TASK_ID, method, payload);
   }
+}
+
+export async function personalSettings(
+  harness: 'codex' | 'claude',
+  request: SettingsRequest,
+): Promise<SettingRow[]> {
+  return parseReply(
+    SettingsRows,
+    await callFresh('personalSettings', { harness, request }),
+    'personalSettings',
+  );
 }
 
 export async function listAgentFiles(
