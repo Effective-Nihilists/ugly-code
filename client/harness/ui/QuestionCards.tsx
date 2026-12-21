@@ -97,7 +97,8 @@ function Shell({
       style={{
         borderRadius: 20,
         background: v('surface'),
-        boxShadow: `0 0 0 2px ${v('warn')}, var(--h-shadow)`,
+        border: `2px solid ${v('warn')}`,
+        boxShadow: 'var(--h-shadow)',
         padding: 20,
         display: 'flex',
         flexDirection: 'column',

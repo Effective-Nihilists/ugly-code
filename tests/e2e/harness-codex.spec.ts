@@ -11,7 +11,8 @@ const CWD = '/w/payments';
 const TASK = `harness:codex:${SID}`;
 const QUESTION = 'Which API key should I use?';
 const SECRET = 'sk-e2e-not-shown';
-const SHOTS = '/private/tmp/claude-502/s/868197694408/scratchpad';
+/** Set CODEX_SHOTS to a folder to save screenshots. */
+const SHOTS = process.env['CODEX_SHOTS'];
 
 const SNAPSHOT = {
   sessionId: SID,
@@ -106,7 +107,7 @@ const MODELS = [
   { value: 'gpt-mini', displayName: 'Mini', effortLevels: ['low'] },
 ];
 
-async function installScriptedNative(page: Page): Promise<void> {
+async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
   await page.addInitScript(
     ([snapshot, taskId, rows, models, cwd]) => {
       const w = window as unknown as Record<string, unknown>;
@@ -323,7 +324,7 @@ async function installScriptedNative(page: Page): Promise<void> {
         },
       };
     },
-    [SNAPSHOT, TASK, [CODEX_ROW, CLAUDE_ROW], MODELS, CWD] as const,
+    [SNAPSHOT, taskId, [CODEX_ROW, CLAUDE_ROW], MODELS, CWD] as const,
   );
 }
 
@@ -405,10 +406,8 @@ for (const l of LAYOUTS) {
       );
       await expect(page.locator('body')).not.toContainText('Claude');
       await expectClean(page);
-      await page.screenshot({
-        path: `${SHOTS}/codex-session-${l.name}.png`,
-        fullPage: false,
-      });
+      if (SHOTS)
+        await page.screenshot({ path: `${SHOTS}/codex-session-${l.name}.png` });
 
       // Allow: the task hears the approval's id and an allow.
       await card.locator('[data-id="approval-allow"]').click();
@@ -535,3 +534,32 @@ for (const l of LAYOUTS) {
     });
   });
 }
+
+test('a new Codex session moves to its thread id with one URL replace, not a loop', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __replaces: number };
+    w.__replaces = 0;
+    const orig = history.replaceState.bind(history);
+    history.replaceState = (...a: Parameters<History['replaceState']>) => {
+      w.__replaces++;
+      orig(...a);
+    };
+  });
+  // The page opens under its own id; the proxy's snapshot names the real thread.
+  await installScriptedNative(page, 'harness:codex:page-1');
+  await page.goto(`/s/page-1?cwd=${encodeURIComponent(CWD)}&h=codex&new=1`);
+  await expect(page).toHaveURL(new RegExp(`/s/${SID}\\?`));
+  await expect(page).toHaveURL(/h=codex/);
+  // The snapshot has a user message, so ?new=1 is dropped too.
+  await expect(page).not.toHaveURL(/new=1/);
+  // One page is left once the page transitions end.
+  await expect(page.locator('[data-id="approval-card-ap1"]')).toHaveCount(1);
+  await expect(page.locator('[data-id="approval-card-ap1"]')).toBeVisible();
+  await page.waitForTimeout(500);
+  const n = await page.evaluate(
+    () => (window as unknown as { __replaces: number }).__replaces,
+  );
+  expect(n).toBeLessThan(15);
+});

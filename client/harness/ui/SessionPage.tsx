@@ -69,6 +69,7 @@ import {
 import { AiTray } from './AiTray';
 import { AiSendSheet, type AiTarget } from './AiSendSheet';
 import { NewSessionPopup } from './NewSessionPopup';
+import { useRouterRef } from './useRouterRef';
 import { sessionIdFromNew } from '../proxy/proxyClient';
 import { turnWritePaths } from '../../../shared/harness/turnWrites';
 
@@ -310,6 +311,7 @@ function Loaded({
   onReopen: () => void;
 }): React.ReactElement {
   const router = useRouter();
+  const routerRef = useRouterRef();
   const view = useProxySession(sessionId, cwd, resume, harness);
   const h = harnessQuery(harness);
   const { favorites, tabRef } = useFrame();
@@ -424,12 +426,12 @@ function Loaded({
   const hasUser = snap?.items.some((i) => i.kind === 'user') === true;
   React.useEffect(() => {
     if (isNew && hasUser)
-      router.replace('s/:sessionId', {
+      routerRef.current.replace('s/:sessionId', {
         sessionId,
         cwd,
         ...harnessQuery(harness),
       });
-  }, [isNew, hasUser, router, sessionId, cwd, harness]);
+  }, [isNew, hasUser, routerRef, sessionId, cwd, harness]);
 
   // A new Codex session opens under the page's id; Codex names the thread itself and the
   // proxy reports it as the snapshot's sessionId. Move the URL to the real id (the one the
@@ -444,7 +446,7 @@ function Loaded({
       return;
     }
     handOff(realId);
-    router.replace('s/:sessionId', {
+    routerRef.current.replace('s/:sessionId', {
       sessionId: realId,
       cwd,
       tab: tabRef.current,
@@ -452,7 +454,7 @@ function Loaded({
       ...(agent !== undefined ? { agent } : {}),
       h: 'codex',
     });
-  }, [harness, realId, sessionId, cwd, isNew, agent, handOff, router, tabRef]);
+  }, [harness, realId, sessionId, cwd, isNew, agent, handOff, routerRef, tabRef]);
 
   React.useEffect(() => {
     if (tab === 'code') setCodeOpened(true);

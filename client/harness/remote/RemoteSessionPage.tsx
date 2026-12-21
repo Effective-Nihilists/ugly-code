@@ -41,6 +41,7 @@ import type { ChangesSource } from '../ui/sources';
 import { openUndoConfirm, prefillRestored, RecoveryList } from '../ui/undoFlow';
 import { themeVars, useHarnessMode, v } from '../ui/theme';
 import { useAiComments } from '../ui/useAiComments';
+import { useRouterRef } from '../ui/useRouterRef';
 import { PhoneFileView } from './PhoneFileView';
 import { inferSessionCwd, phoneAiApi } from './phoneAiApi';
 import { pageRelay } from './remoteClient';
@@ -627,7 +628,7 @@ function Session({
   computerId: string;
   sessionId: string;
 }): React.ReactElement {
-  const router = useRouter();
+  const routerRef = useRouterRef();
   const [info, setInfo] = React.useState<Info>({ kind: 'loading' });
   const [starting, setStarting] = React.useState(false);
   const [startError, setStartError] = React.useState<string | null>(null);
@@ -668,7 +669,7 @@ function Session({
         (r) => r.sessionId === sessionId,
       );
       if (row === undefined || !st.alive) return false;
-      router.replace('s/:sessionId', {
+      routerRef.current.replace('s/:sessionId', {
         sessionId,
         cwd: row.cwd,
         ...(row.harness === 'codex' ? { h: 'codex' } : {}),
@@ -683,7 +684,7 @@ function Session({
     return () => {
       st.alive = false;
     };
-  }, [computerId, sessionId, load, router]);
+  }, [computerId, sessionId, load, routerRef]);
 
   const live = info.kind === 'ready' && info.row.status !== 'not_running';
   const view = useLiveSession(computerId, sessionId, live);
@@ -698,8 +699,11 @@ function Session({
       console.error('remote: Codex reported an unusable session id', realId);
       return;
     }
-    router.replace(':computerId/:sessionId', { computerId, sessionId: realId });
-  }, [realId, sessionId, computerId, router]);
+    routerRef.current.replace(':computerId/:sessionId', {
+      computerId,
+      sessionId: realId,
+    });
+  }, [realId, sessionId, computerId, routerRef]);
 
   if (info.kind === 'loading') {
     return (
