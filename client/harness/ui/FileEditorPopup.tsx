@@ -203,10 +203,17 @@ function useEditableFile(
     await write(text);
   };
 
+  const edit = (next: string): void => {
+    // Now, not on the next render: a disk check in between would load the file over
+    // this keystroke.
+    hasDirtyRef.current = loaded?.kind === 'text' && next !== loaded.text;
+    setDirty(next);
+  };
+
   return {
     loaded,
     dirty,
-    setDirty,
+    edit,
     hasDirty,
     saveError,
     diskChanged,
@@ -503,7 +510,7 @@ function TextFile({
             value={text}
             readOnly={!f.loaded.editable}
             onChange={(next) => {
-              f.setDirty(next);
+              f.edit(next);
             }}
             onSave={() => {
               void f.save();

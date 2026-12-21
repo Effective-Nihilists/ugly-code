@@ -1164,6 +1164,9 @@ export function CodeView({
               value={dirty ?? loaded.text}
               readOnly={readOnly || !edit || !loaded.editable}
               onChange={(next) => {
+                // Now, not on the next render: a disk check in between would load the
+                // file over this keystroke.
+                hasDirtyRef.current = next !== loaded.text;
                 setDirty(next);
               }}
               onSave={() => {

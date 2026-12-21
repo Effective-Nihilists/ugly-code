@@ -9,6 +9,8 @@ const h = vi.hoisted(() => ({
   disk: { text: 'one', mtime: 1, gone: false },
   /** Set to hold a write until it is called. */
   hold: null as Promise<void> | null,
+  /** Runs once, as the next read of the file ends. */
+  onRead: null as (() => void) | null,
   editor: null as {
     value: string;
     onChange: (t: string) => void;
@@ -32,6 +34,8 @@ vi.mock('ugly-app/native', () => {
         readFileBytes: async () => {
           await Promise.resolve();
           need();
+          h.onRead?.();
+          h.onRead = null;
           return new TextEncoder().encode(h.disk.text);
         },
         writeFile: async (_p: string, text: string) => {
@@ -96,6 +100,7 @@ const onClose = vi.fn();
 beforeEach(() => {
   h.disk = { text: 'one', mtime: 1, gone: false };
   h.hold = null;
+  h.onRead = null;
   h.editor = null;
   h.dismiss.mockReset().mockReturnValue(false);
   onClose.mockReset();
@@ -194,6 +199,21 @@ describe.each([
     await settle();
     expect(h.disk.text).toBe('two and more');
     expect(id(t.dirty)).toBeNull();
+  });
+
+  it('keeps a key pressed in the moment a disk change loads', async () => {
+    await t.open();
+    h.disk = { text: 'agent', mtime: 9, gone: false };
+    // Before React rendered the keystroke, the read is back.
+    h.onRead = () => {
+      h.editor!.onChange('one!');
+    };
+    await vi.waitFor(async () => {
+      await settle();
+      expect(id(t.reload)).not.toBeNull();
+    }, 4000);
+    expect(h.editor!.value).toBe('one!');
+    expect(id(t.dirty)).not.toBeNull();
   });
 
   it('Reload of a file that is gone keeps the edits and says so', async () => {

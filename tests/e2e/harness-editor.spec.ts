@@ -560,3 +560,127 @@ test('hover: HTML in a doc comment of the repo never runs', async ({
   expect(await page.evaluate(() => '__xss' in window)).toBe(false);
   expect(errors).toEqual([]);
 });
+
+test('one file in the hidden Code tab and the popup: the popup types, sees errors, renames, and follows the disk', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const dir = makeProject();
+  const main = join(dir, 'src', 'main.ts');
+  const util = join(dir, 'src', 'util.ts');
+  fs.writeFileSync(main, `${MAIN}addNumbers(1, 2);\n`);
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await installHost(page, dir);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(dir)}`);
+  const tab = (name: string) => page.getByText(name, { exact: true }).first();
+  await tab('Code').click();
+  await openCodeFile(page, util);
+  await expect(content(page)).toContainText('addNumbers');
+  await waitReady(page);
+
+  const popup = page.locator('[data-id="file-preview-popup"]');
+  const text = popup.locator('[data-id="code-editor"] .cm-content');
+  const openPopup = async (): Promise<void> => {
+    await tab('Chat').click();
+    await page
+      .locator(`[data-id="assets-rail"] [data-id="file-link-open-${util}"]`)
+      .click();
+    await expect(popup.locator('[data-id="code-lsp-status"]')).toHaveAttribute(
+      'data-state',
+      'ready',
+    );
+  };
+  /** F2 on `addNumbers` or its new name, on the popup's first line. */
+  const rename = async (word: string, to: string): Promise<void> => {
+    await text.click();
+    await page.keyboard.press('ControlOrMeta+Home');
+    const at = 'export function '.length + 1;
+    for (let i = 0; i < at; i++) await page.keyboard.press('ArrowRight');
+    await expect(text).toContainText(`function ${word}(`);
+    await page.keyboard.press('F2');
+    const name = popup.locator('.cm-lsp-rename-panel input[name="name"]');
+    await expect(name).toHaveValue(word);
+    await name.fill(to);
+    await page.keyboard.press('Enter');
+  };
+  await openPopup();
+
+  // Escape is for the completion list first, then for the rename box; the popup stays.
+  await text.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type('addNu');
+  const list = popup.locator('.cm-tooltip-autocomplete');
+  await expect(list).toContainText('addNumbers');
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await expect(popup).toBeVisible();
+  for (let i = 0; i < 'addNu'.length; i++)
+    await page.keyboard.press('Backspace');
+
+  // What is typed here reaches the server, though the Code tab opened the file first.
+  await page.keyboard.type('const x: string = 1;');
+  await expect(popup.locator('.cm-lintRange-error')).toHaveCount(1);
+  await expect(popup.locator('[data-id="code-lsp-problems"]')).toHaveText(
+    '1 error',
+  );
+  for (let i = 0; i < 'const x: string = 1;'.length; i++)
+    await page.keyboard.press('Backspace');
+  await expect(popup.locator('.cm-lintRange-error')).toHaveCount(0);
+  await expect(popup.locator('[data-id="file-editor-dirty"]')).toHaveCount(0);
+
+  await rename('addNumbers', 'sum');
+  await expect(page.locator('[data-id="code-rename-modal"]')).toContainText(
+    'Rename in 2 files?',
+  );
+  await page.locator('[data-id="code-rename-yes"]').click();
+  // It keeps the focus until it is off the page: keys typed before that go to its button.
+  await expect(page.locator('[data-id="code-rename-modal"]')).toHaveCount(0);
+  await expect
+    .poll(() => fs.readFileSync(main, 'utf8'))
+    .toBe("import { sum } from './util';\nsum(1, 2);\n");
+  await expect(text).toContainText('function sum(');
+  await popup.locator('[data-id="file-editor-save"]').click();
+  await expect(popup.locator('[data-id="file-editor-dirty"]')).toHaveCount(0);
+  expect(fs.readFileSync(util, 'utf8')).toContain('function sum(');
+
+  // The file changes on disk under unsaved text: Keep mine, then Reload.
+  const saved = fs.readFileSync(util, 'utf8');
+  const notice = popup.locator('[data-id="file-editor-disk-changed"]');
+  await text.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type('// mine');
+  await expect(text).toContainText('// mine');
+  await expect(popup.locator('[data-id="file-editor-dirty"]')).toBeVisible();
+  fs.writeFileSync(util, `${saved}// agent 1\n`);
+  await expect(notice).toBeVisible();
+  await popup.locator('[data-id="file-editor-disk-keep"]').click();
+  await expect(notice).toHaveCount(0);
+  await expect(text).toContainText('// mine');
+  fs.writeFileSync(util, `${saved}// agent 2\n`);
+  await expect(notice).toBeVisible();
+  await popup.locator('[data-id="file-editor-disk-reload"]').click();
+  await expect(notice).toHaveCount(0);
+  await expect(text).toContainText('// agent 2');
+  await expect(text).not.toContainText('// mine');
+  await page.keyboard.press('Escape');
+  await expect(popup).toHaveCount(0);
+
+  // The Code tab follows, and its unsaved text in main.ts stops a rename from the popup.
+  await tab('Code').click();
+  await expect(content(page)).toContainText('// agent 2');
+  await openCodeFile(page, main);
+  await expect(content(page)).toContainText('sum(1, 2)');
+  await content(page).click();
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.type('// not saved\n');
+  const before = fs.readFileSync(main, 'utf8');
+  await openPopup();
+  await rename('sum', 'total');
+  await expect(popup.locator('.cm-lsp-message')).toContainText(
+    'main.ts has unsaved changes or changed on disk. Nothing was renamed.',
+  );
+  await expect(text).toContainText('function sum(');
+  expect(fs.readFileSync(main, 'utf8')).toBe(before);
+  expect(errors).toEqual([]);
+});
