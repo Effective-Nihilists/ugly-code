@@ -137,7 +137,7 @@ async function readComments(
     if ((await stat(abs)).size > MAX_FILE_BYTES) return null;
     const text = await readFile(abs, 'utf8');
     const lines = text.split(/\r?\n/);
-    const comments = findAiComments(text).map((m) => ({
+    const comments = findAiComments(text, abs).map((m) => ({
       rel,
       abs,
       line: m.line,

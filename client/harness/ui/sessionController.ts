@@ -80,6 +80,7 @@ export interface SessionArgs {
 
 export interface SessionController {
   start: () => void;
+  refresh: () => void;
   dispose: () => void;
   /** Hand the live controller to another view: it publishes there from now on, and
    *  this returns what it shows now. */
@@ -115,6 +116,7 @@ export function createSessionController(
   let view: SessionView = { snap: null, handle: null };
   let unsubscribe: (() => void) | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
+  let refreshLive: (() => void) | undefined;
   let stopLooking: (() => void) | null = null;
 
   const publish = (next: SessionView): void => {
@@ -182,7 +184,29 @@ export function createSessionController(
       });
     };
     timer = setInterval(ping, PING_MS);
-    stopLooking = looking.subscribe(ping);
+    // A backgrounded desktop can miss the last task event. Keep the current
+    // controller and never overwrite events that arrive during a refresh.
+    refreshLive = () => {
+      const before = st.current;
+      if (!before || dead()) return;
+      handle
+        .attach()
+        .then((snap) => {
+          if (dead() || st.current !== before) return;
+          st.current = snap;
+          publish({ snap, handle });
+        })
+        .catch((e: unknown) => {
+          console.warn('harness: refresh failed', e);
+        });
+    };
+    let visible = looking.now();
+    stopLooking = looking.subscribe(() => {
+      const next = looking.now();
+      if (!visible && next && !handle.id.startsWith('remote:')) refreshLive?.();
+      visible = next;
+      ping();
+    });
     ping();
 
     let snap = await handle.attach();
@@ -206,6 +230,9 @@ export function createSessionController(
   }
 
   return {
+    refresh() {
+      refreshLive?.();
+    },
     adopt(cb) {
       notify = cb;
       return view;

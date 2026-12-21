@@ -1,6 +1,4 @@
-// Files the session created or edited: image thumbnails in a 2-column grid, then
-// the other files with new/edited labels. On a phone the rail collapses into a
-// "Files (N)" button that opens the same list in a popup.
+// Files created or edited in this session, opened on demand.
 import React from 'react';
 import { Button, Modal, Pressable } from 'ugly-app/client';
 import type { Asset } from '../assets/sessionAssets';
@@ -275,7 +273,7 @@ export function AssetsList({
   );
 }
 
-function RailPopup({
+function FilesPopup({
   assets,
   cwd,
   generated,
@@ -305,80 +303,47 @@ function RailPopup({
   );
 }
 
-export function AssetsRail({
+export function SessionFilesButton({
   assets,
   cwd,
-  compact,
   generated,
 }: {
   assets: Asset[];
   cwd: string;
-  compact: boolean;
   generated?: ReadonlySet<string>;
 }): React.ReactElement | null {
   const router = useRouter();
   const local = React.useContext(LocalFilesContext);
-  if (compact && assets.length === 0) return null;
-  if (compact) {
-    return (
-      <div style={{ padding: '6px 16px 0', display: 'flex' }}>
-        <Button
-          data-id="assets-button"
-          variant="ghost"
-          onClick={() => {
-            const popup = router.openPopup(
-              <LocalFilesContext.Provider value={local}>
-                <RailPopup
-                  assets={assets}
-                  cwd={cwd}
-                  {...(generated !== undefined ? { generated } : {})}
-                  onClose={() => {
-                    popup.hide();
-                  }}
-                />
-              </LocalFilesContext.Provider>,
-              { mode: 'transient' },
-            );
-          }}
-        >
-          {`Files (${assets.length})`}
-        </Button>
-      </div>
-    );
-  }
+  if (assets.length === 0) return null;
   return (
-    <aside
-      data-id="assets-rail"
+    <Button
+      data-id="assets-button"
+      aria-label={`Files (${assets.length})`}
       style={{
-        width: 280,
-        flexShrink: 0,
-        overflowY: 'auto',
-        paddingTop: 'calc(22px + var(--safe-area-inset-top))',
-        paddingBottom: 'calc(22px + var(--safe-area-inset-bottom))',
-        paddingLeft: 20,
-        paddingRight: 'calc(20px + var(--safe-area-inset-right))',
-        borderLeft: `1px solid ${v('line')}`,
-        boxSizing: 'border-box',
+        whiteSpace: 'nowrap',
+        padding: '6px 10px',
+        borderRadius: 18,
+        color: v('muted'),
+        fontSize: 13,
+      }}
+      variant="ghost"
+      onClick={() => {
+        const popup = router.openPopup(
+          <LocalFilesContext.Provider value={local}>
+            <FilesPopup
+              assets={assets}
+              cwd={cwd}
+              {...(generated !== undefined ? { generated } : {})}
+              onClose={() => {
+                popup.hide();
+              }}
+            />
+          </LocalFilesContext.Provider>,
+          { mode: 'transient' },
+        );
       }}
     >
-      <div
-        style={{
-          fontSize: 12.5,
-          fontWeight: 600,
-          color: v('muted'),
-          marginBottom: 12,
-        }}
-      >{`Files (${assets.length})`}</div>
-      {assets.length === 0 && (
-        <div data-id="assets-empty" style={{ color: v('muted'), fontSize: 13 }}>
-          No files in this session yet.
-        </div>
-      )}
-      <AssetsList
-        assets={assets}
-        cwd={cwd}
-        {...(generated !== undefined ? { generated } : {})}
-      />
-    </aside>
+      {`Files (${assets.length})`}
+    </Button>
   );
 }

@@ -300,6 +300,8 @@ export const RemoteSessionRowSchema = z.object({
   sessionId: SessionIdSchema,
   title: z.string(),
   repo: z.string(),
+  turnStartedAt: z.number().optional(),
+  turnDurationMs: z.number().optional(),
   lastActive: z.number(),
   status: z.enum(['needs_you', 'working', 'idle', 'not_running']),
   pending: z.number().int().nonnegative(),

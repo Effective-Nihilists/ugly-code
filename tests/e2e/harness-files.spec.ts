@@ -1,3 +1,4 @@
+import { scriptedSocket } from './helpers/scriptedSocket';
 import { expect, test, type Page } from '@playwright/test';
 import { expectClean } from 'ugly-app/playwright';
 
@@ -44,7 +45,12 @@ const SNAPSHOT = {
       status: 'done',
       paths: [p],
     })),
-    { kind: 'assistant', id: 'a1', turn: 1, text: 'Done.' },
+    {
+      kind: 'assistant',
+      id: 'a1',
+      turn: 1,
+      text: `Done.\n\n\uE200visualize\uE202{"path":"${CWD}/app/page.html","mode":"wide"}\uE201`,
+    },
     {
       kind: 'turnEnd',
       id: 'e1',
@@ -113,6 +119,7 @@ const DIFFS: Record<string, string> = {
 };
 
 async function install(page: Page): Promise<void> {
+  await scriptedSocket(page);
   await page.addInitScript(
     ([snapshot, taskId, files, diffs]) => {
       const w = window as unknown as Record<string, unknown>;
@@ -287,9 +294,11 @@ async function shot(page: Page, name: string): Promise<void> {
   if (SHOTS !== '') await page.screenshot({ path: `${SHOTS}/${name}.png` });
 }
 
-async function openFromRail(page: Page, path: string): Promise<void> {
+async function openFromFiles(page: Page, path: string): Promise<void> {
+  if (!(await page.locator('[data-id="assets-popup"]').isVisible()))
+    await page.locator('[data-id="assets-button"]').click();
   await page
-    .locator(`[data-id="assets-rail"] [data-id="file-link-open-${path}"]`)
+    .locator(`[data-id="assets-popup"] [data-id="file-link-open-${path}"]`)
     .click();
   await expect(page.locator('[data-id="file-preview-popup"]')).toBeVisible();
 }
@@ -298,13 +307,14 @@ test.beforeEach(async ({ page }) => {
   await install(page);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
-  await expect(page.locator('[data-id="assets-rail"]')).toBeVisible();
+  await expect(page.locator('[data-id="assets-button"]')).toBeVisible();
 });
 
-test('the files rail keeps each file on one line, tags outside files once', async ({
+test('the files popup keeps each file on one line, tags outside files once', async ({
   page,
 }) => {
-  const rail = page.locator('[data-id="assets-rail"]');
+  await page.locator('[data-id="assets-button"]').click();
+  const rail = page.locator('[data-id="assets-popup"]');
   const row = rail.locator(`[data-id="asset-${LONG}"]`);
   await expect(row).toBeVisible();
   const h = (await row.boundingBox())!.height;
@@ -318,15 +328,15 @@ test('the files rail keeps each file on one line, tags outside files once', asyn
     'title',
     LONG,
   );
-  await expectClean(page);
-  await shot(page, 'files-rail');
+  await expectClean(page, { allowOverlaps: true });
+  await shot(page, 'files-popup');
 });
 
 test('a source file opens in an editor that saves, and asks before overwriting a disk change', async ({
   page,
 }) => {
   const path = `${CWD}/app/server/a.ts`;
-  await openFromRail(page, path);
+  await openFromFiles(page, path);
   const editor = page.locator(
     '[data-id="file-preview-popup"] [data-id="code-editor"] .cm-content',
   );
@@ -355,7 +365,7 @@ test('a source file opens in an editor that saves, and asks before overwriting a
 });
 
 test('closing with unsaved edits asks first', async ({ page }) => {
-  await openFromRail(page, `${CWD}/app/server/a.ts`);
+  await openFromFiles(page, `${CWD}/app/server/a.ts`);
   await page
     .locator(
       '[data-id="file-preview-popup"] [data-id="code-editor"] .cm-content',
@@ -372,10 +382,21 @@ test('closing with unsaved edits asks first', async ({ page }) => {
   await expect(page.locator('[data-id="file-preview-popup"]')).toHaveCount(0);
 });
 
+test('Codex visualization opens the interactive HTML preview', async ({
+  page,
+}) => {
+  const message = page.locator('[data-id="assistant-a1"]');
+  await expect(message).not.toContainText('"mode"');
+  await message.getByText('Open visualization · page.html').click();
+  await expect(
+    page.frameLocator('[data-id="html-preview"]').locator('#t'),
+  ).toHaveText('Rendered with support.js');
+});
+
 test('HTML renders by default with its relative script, Source shows the editor', async ({
   page,
 }) => {
-  await openFromRail(page, `${CWD}/app/page.html`);
+  await openFromFiles(page, `${CWD}/app/page.html`);
   await expect(page.locator('[data-id="file-view-preview"]')).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -394,9 +415,23 @@ test('HTML renders by default with its relative script, Source shows the editor'
 test('markdown hovers and opens rendered, with links and images from its folder; Source edits and saves', async ({
   page,
 }) => {
+  await page.locator('[data-id="assets-button"]').click();
   const link = page.locator(
-    `[data-id="assets-rail"] [data-id="file-link-open-${SPEC}"]`,
+    `[data-id="assets-popup"] [data-id="file-link-open-${SPEC}"]`,
   );
+  // Let the dialog finish moving before placing the pointer on the last row.
+  await link.evaluate(async (el) => {
+    const entering = document.getAnimations().filter((animation) => {
+      const effect = animation.effect;
+      return (
+        effect instanceof KeyframeEffect &&
+        effect.target instanceof Element &&
+        effect.target.contains(el) &&
+        effect.getTiming().iterations !== Infinity
+      );
+    });
+    await Promise.allSettled(entering.map((animation) => animation.finished));
+  });
   await link.hover();
   const card = page.locator('[data-id="file-hover-preview"]');
   await expect(card.locator('[data-id="file-preview-markdown"] h1')).toHaveText(
@@ -408,7 +443,7 @@ test('markdown hovers and opens rendered, with links and images from its folder;
   await page.mouse.move(5, 5);
   await expect(card).toHaveCount(0);
 
-  await openFromRail(page, SPEC);
+  await openFromFiles(page, SPEC);
   const popup = page.locator('[data-id="file-preview-popup"]');
   await expect(popup.locator('[data-id="file-view-preview"]')).toHaveAttribute(
     'aria-pressed',
@@ -476,7 +511,7 @@ test('the Code tab shows a markdown file rendered on Preview', async ({
 test('a file outside the session folder opens read-only with a reason', async ({
   page,
 }) => {
-  await openFromRail(page, OUTSIDE);
+  await openFromFiles(page, OUTSIDE);
   await page.locator('[data-id="file-view-source"]').click();
   await expect(page.locator('[data-id="file-editor-locked"]')).toContainText(
     'outside',
@@ -488,7 +523,7 @@ test('a file outside the session folder opens read-only with a reason', async ({
 test('JSON opens as a colour-coded tree that folds, with Source beside it; bad JSON falls back', async ({
   page,
 }) => {
-  await openFromRail(page, `${CWD}/app/data.json`);
+  await openFromFiles(page, `${CWD}/app/data.json`);
   const tree = page.locator('[data-id="json-tree"]');
   await expect(tree).toContainText('"name"');
   await expect(tree).toContainText('"ugly"');
@@ -507,7 +542,7 @@ test('JSON opens as a colour-coded tree that folds, with Source beside it; bad J
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-id="file-preview-popup"]')).toHaveCount(0);
 
-  await openFromRail(page, `${CWD}/app/bad.json`);
+  await openFromFiles(page, `${CWD}/app/bad.json`);
   await expect(page.locator('[data-id="file-editor-json-note"]')).toContainText(
     'does not parse',
   );

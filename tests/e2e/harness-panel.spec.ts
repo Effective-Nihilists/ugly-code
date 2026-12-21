@@ -15,7 +15,7 @@ const row = (
   status: string,
 ) => ({
   sessionId,
-  harness: 'claude',
+  harness: sessionId === 'old-5' ? 'codex' : 'claude',
   title,
   cwd: `/w/${repo}`,
   branch: 'main',
@@ -77,11 +77,22 @@ const ROWS = [
 ];
 const LIVE: Record<
   string,
-  { state: string; pending: number; agents?: number }
+  {
+    state: string;
+    pending: number;
+    agents?: number;
+    turnStartedAt?: number;
+    lastTurnEndedAt?: number;
+  }
 > = {
-  'cur-1': { state: 'idle', pending: 0 },
+  'cur-1': {
+    state: 'idle',
+    pending: 0,
+    turnStartedAt: NOW - 95000,
+    lastTurnEndedAt: NOW - 30000,
+  },
   'ask-2': { state: 'needs_you', pending: 1 },
-  'work-3': { state: 'running', pending: 0 },
+  'work-3': { state: 'running', pending: 0, turnStartedAt: NOW - 5000 },
   'bg-6': { state: 'idle', pending: 0, agents: 1 },
 };
 
@@ -354,6 +365,21 @@ test('the panel lists sessions with one mark each on desktop, and hides on a pho
     'panel-row-work-3',
     'panel-row-bg-6',
   ]);
+  await expect(page.locator('[data-id="task-time-work-3"]')).toHaveAttribute(
+    'aria-label',
+    /Current task duration/,
+  );
+  const pinned = page.locator('[data-id="panel-row-old-5"]');
+  await expect(pinned).toContainText('Codex · ugly-app');
+  await expect(page.locator('[data-id="panel-row-cur-1"]')).toContainText(
+    'Claude · 1m 05s · overhaul',
+  );
+  const star = page.locator('[data-id="panel-star-old-5"]');
+  expect(
+    await star.evaluate((el) => el.getBoundingClientRect().right),
+  ).toBeLessThanOrEqual(
+    await pinned.evaluate((el) => el.getBoundingClientRect().left),
+  );
   // The repo and what it came from, not the worktree's id.
   await expect(page.locator('[data-id="panel-row-bg-6"]')).toContainText(
     'ugly-chat · Fork of Pinned: release checklist',
@@ -659,9 +685,40 @@ test('sidebar stars persist without opening the other session', async ({
   const star = page.locator('[data-id="panel-star-done-4"]');
   await star.click();
   await expect(star).toHaveAttribute('aria-pressed', 'true');
+  await expect(panelRows(page).first()).toHaveAttribute(
+    'data-id',
+    'panel-row-done-4',
+  );
   await expect(page).toHaveURL(/cur-1/);
   await page.reload();
   await expect(star).toHaveAttribute('aria-pressed', 'true');
   await star.click();
   await expect(star).toHaveAttribute('aria-pressed', 'false');
+  await expect(panelRows(page).nth(1)).toHaveAttribute(
+    'data-id',
+    'panel-row-done-4',
+  );
+});
+
+test('dragging sessions reorders the sidebar across reloads without opening them', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await open(page, 'cur-1', '/w/overhaul');
+  const work = page.locator('[data-id="panel-row-work-3"]');
+  await expect(panelRows(page).first()).toHaveAttribute(
+    'data-id',
+    'panel-row-old-5',
+  );
+  await work.dragTo(page.locator('[data-id="panel-row-cur-1"]'));
+  await expect(panelRows(page).nth(1)).toHaveAttribute(
+    'data-id',
+    'panel-row-work-3',
+  );
+  await expect(page).toHaveURL(/cur-1/);
+  await page.reload();
+  await expect(panelRows(page).nth(1)).toHaveAttribute(
+    'data-id',
+    'panel-row-work-3',
+  );
 });

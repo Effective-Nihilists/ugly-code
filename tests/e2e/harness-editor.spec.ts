@@ -1,3 +1,4 @@
+import { scriptedSocket } from './helpers/scriptedSocket';
 import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -155,6 +156,7 @@ async function installHost(page: Page, cwd: string): Promise<void> {
     fs.realpathSync(rp(p)),
   );
   await lsp.attach(page);
+  await scriptedSocket(page);
   await page.addInitScript(
     ([snap, taskId]) => {
       type Fn = (...a: unknown[]) => Promise<unknown>;
@@ -592,8 +594,9 @@ test('one file in the hidden Code tab and the popup: the popup types, sees error
   const text = popup.locator('[data-id="code-editor"] .cm-content');
   const openPopup = async (): Promise<void> => {
     await tab('Chat').click();
+    await page.locator('[data-id="assets-button"]').click();
     await page
-      .locator(`[data-id="assets-rail"] [data-id="file-link-open-${util}"]`)
+      .locator(`[data-id="assets-popup"] [data-id="file-link-open-${util}"]`)
       .click();
     await expect(popup.locator('[data-id="code-lsp-status"]')).toHaveAttribute(
       'data-state',
@@ -675,6 +678,8 @@ test('one file in the hidden Code tab and the popup: the popup types, sees error
   await page.keyboard.press('Escape');
   await expect(popup).toHaveCount(0);
 
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-id="assets-popup"]')).toHaveCount(0);
   // The Code tab follows, and its unsaved text in main.ts stops a rename from the popup.
   await tab('Code').click();
   await expect(content(page)).toContainText('// agent 2');

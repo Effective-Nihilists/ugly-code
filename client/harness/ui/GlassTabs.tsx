@@ -37,6 +37,17 @@ const GLASS = {
   },
 } as const;
 
+export function glassBand(mode: keyof typeof GLASS): React.CSSProperties {
+  const g = GLASS[mode];
+  return {
+    background: g.band,
+    backdropFilter: 'blur(18px) saturate(1.8)',
+    WebkitBackdropFilter: 'blur(18px) saturate(1.8)',
+    border: `1px solid ${g.edge}`,
+    boxShadow: g.inner,
+  };
+}
+
 export interface GlassTab<K extends string> {
   key: K;
   label: string;
@@ -51,6 +62,7 @@ export function GlassTabs<K extends string>({
   idPrefix,
   ariaLabel,
   height = 40,
+  embedded = false,
   'data-id': dataId,
 }: {
   'tabs': readonly GlassTab<K>[];
@@ -60,6 +72,7 @@ export function GlassTabs<K extends string>({
   'idPrefix': string;
   'ariaLabel': string;
   'height'?: number;
+  'embedded'?: boolean;
   'data-id'?: string;
 }): React.ReactElement {
   const mode = useHarnessMode();
@@ -107,11 +120,7 @@ export function GlassTabs<K extends string>({
         padding: 4,
         boxSizing: 'border-box',
         borderRadius: height / 2,
-        background: g.band,
-        backdropFilter: 'blur(18px) saturate(1.8)',
-        WebkitBackdropFilter: 'blur(18px) saturate(1.8)',
-        border: `1px solid ${g.edge}`,
-        boxShadow: g.inner,
+        ...(embedded ? {} : glassBand(mode)),
       }}
     >
       <style>{STYLE}</style>
@@ -174,7 +183,7 @@ export function GlassTabs<K extends string>({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              padding: '0 14px',
+              padding: embedded ? '0 2px' : '0 14px',
               fontSize: 13.5,
               fontWeight: on ? 600 : 500,
               color: on ? v('text') : v('muted'),

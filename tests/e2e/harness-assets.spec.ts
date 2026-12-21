@@ -1,3 +1,4 @@
+import { scriptedSocket } from './helpers/scriptedSocket';
 import { expect, test, type Page } from '@playwright/test';
 import { expectClean } from 'ugly-app/playwright';
 import {
@@ -107,6 +108,7 @@ async function install(
   snapshot: unknown,
   answerOk = true,
 ): Promise<void> {
+  await scriptedSocket(page);
   await page.addInitScript(
     ([snap, taskId, ok, sid, cwd]) => {
       const w = window as unknown as Record<string, unknown>;
@@ -485,11 +487,12 @@ test('the usage popover follows the job: running while open, then the settled sp
   expect(errors).toEqual([]);
 });
 
-test('generated tag in the assets rail', async ({ page }) => {
+test('generated tag in the files popup', async ({ page }) => {
   await install(page, SPENT_SNAPSHOT);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(url);
-  const rail = page.locator('[data-id="assets-rail"]');
+  await page.locator('[data-id="assets-button"]').click();
+  const rail = page.locator('[data-id="assets-popup"]');
   await expect(rail).toBeVisible();
   await expect(rail).toContainText('generated');
   await expect(rail).toContainText('new');

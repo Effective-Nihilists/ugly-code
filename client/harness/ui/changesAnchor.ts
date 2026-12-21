@@ -1,5 +1,5 @@
 // Maps a line (or dragged range) picked in a Changes diff onto the working file, so an
-// @ai comment can be inserted there. Pure. Planner's call 7: find the target by text,
+// `@ai` comment can be inserted there. Pure. Planner's call 7: find the target by text,
 // first at the diff's own line number, then the nearest exact match whose neighbours
 // match the surrounding diff lines, then the nearest exact match.
 import { normalize } from '../../../shared/harness/paths';

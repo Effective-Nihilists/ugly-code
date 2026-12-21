@@ -250,7 +250,8 @@ export class SessionProxy implements HarnessProxy {
   private mode: string | undefined;
   private lastTask = '';
   private lastTouch: number;
-  /** Epoch ms the last turn ended; unset until one does. */
+  /** Start and end times in epoch milliseconds, recorded as each event occurs. */
+  private turnStartedAt: number | undefined;
   private turnEndedAt: number | undefined;
   /** Who is looking, and since when questions have waited. */
   private viewers = new PresenceTracker();
@@ -400,6 +401,7 @@ export class SessionProxy implements HarnessProxy {
 
   private reportMode(mode: string): void {
     if (this.mode === mode) return;
+    if (mode !== 'bypassPermissions') this.confirmedFullAccess = false;
     this.mode = mode;
     this.d.emit({
       type: 'meta',
@@ -409,6 +411,8 @@ export class SessionProxy implements HarnessProxy {
     });
   }
 
+  // Only a confirmed choice in this live session grants host-side approval.
+  private confirmedFullAccess = false;
   private changingMode = false;
   async changePermission(mode: ClaudePermission): Promise<void> {
     if (!this.query?.setPermissionMode)
@@ -425,6 +429,8 @@ export class SessionProxy implements HarnessProxy {
       const response = await this.query.setPermissionMode(mode);
       const actual = response?.mode ?? mode;
       this.reportMode(actual);
+      this.confirmedFullAccess =
+        mode === 'bypassPermissions' && actual === mode;
       if (actual !== mode)
         throw new Error('Claude kept a different permission mode.');
     } finally {
@@ -437,7 +443,10 @@ export class SessionProxy implements HarnessProxy {
     return this.mode;
   }
 
-  /** When the last turn ended (epoch ms), for "finished since you last looked". */
+  lastTurnStartedAt(): number | undefined {
+    return this.turnStartedAt;
+  }
+
   lastTurnEndedAt(): number | undefined {
     return this.turnEndedAt;
   }
@@ -852,6 +861,11 @@ export class SessionProxy implements HarnessProxy {
       suggestions?: PermissionSuggestions;
       toolUseID?: string;
       agentID?: string;
+      matchedAskRule?: unknown;
+      defaultToNo?: boolean;
+      autoModeUnchecked?: boolean;
+      suppressAlwaysAllowRule?: boolean;
+      decisionReason?: string;
     },
   ): Promise<PermissionResult> {
     const id = o.toolUseID ?? newId();
@@ -866,9 +880,33 @@ export class SessionProxy implements HarnessProxy {
       : undefined;
     // ugly-code's own asset tools need no prompt; the budget card is their gate. They are
     // in allowedTools, so this is only a fallback: the tool itself awaits turnSnapshotReady.
-    const asked: Promise<PermissionResult> = isAutoAllowedAssetTool(toolName)
-      ? Promise.resolve({ behavior: 'allow', updatedInput: input })
-      : this.ask(id, toolName, input, o);
+    // The SDK can still delegate ordinary command and edit approvals to
+    // the host in bypass mode. Keep explicit ask rules, safety prompts,
+    // approval-gated tools, plan transitions and questions interactive.
+    const approved =
+      this.confirmedFullAccess &&
+      this.mode === 'bypassPermissions' &&
+      !this.changingMode &&
+      !o.signal.aborted &&
+      !o.matchedAskRule &&
+      !o.defaultToNo &&
+      !o.autoModeUnchecked &&
+      !o.suppressAlwaysAllowRule &&
+      !/rule|safety|policy|explicit/i.test(o.decisionReason ?? '') &&
+      [
+        'Bash',
+        'Read',
+        'Edit',
+        'Write',
+        'MultiEdit',
+        'NotebookEdit',
+        'Glob',
+        'Grep',
+      ].includes(toolName);
+    const asked: Promise<PermissionResult> =
+      approved || isAutoAllowedAssetTool(toolName)
+        ? Promise.resolve({ behavior: 'allow', updatedInput: input })
+        : this.ask(id, toolName, input, o);
     return snap === undefined
       ? asked
       : asked.then(async (r) => {
@@ -976,6 +1014,7 @@ export class SessionProxy implements HarnessProxy {
         message: { role: 'user', content: text },
         parent_tool_use_id: null,
       };
+      this.turnStartedAt = this.d.now();
       this.turnActive = true;
       this.dispatchingText = null;
       this.publishQueued();
@@ -1206,6 +1245,7 @@ export class SessionProxy implements HarnessProxy {
     this.setSuggestion('');
     const turn = this.adapter.turn + 1;
     this.adapter = { ...this.adapter, turn };
+    this.turnStartedAt = this.d.now();
     this.turnActive = true;
     // If the last turn is still recording its end, snapshot after it (same git refs).
     const after = this.ending ?? Promise.resolve();

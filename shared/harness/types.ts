@@ -180,6 +180,7 @@ export interface ProxySnapshot {
   nestedAgents?: SubagentItem[];
   /** The session's model, effort and ultracode as picked (unset: Claude Code's defaults). */
   choice?: SessionChoice;
+  codexTurnFullAccess?: boolean;
   codexFullAccess?: boolean;
   claudePermission?: string;
   /** Why the picked model is not the one running (see modelPendingNote); unset when it is. */
@@ -194,7 +195,12 @@ export type ProxyEvent =
   | { type: 'items'; items: ChatItem[] } // upsert by id, in order
   | { type: 'streaming'; text: string } // replaces streamingText; '' clears
   | { type: 'pending'; pending: PendingApproval[] } // full replacement
-  | { type: 'state'; state: ProxyState; error?: string }
+  | {
+      type: 'state';
+      state: ProxyState;
+      codexTurnFullAccess?: boolean;
+      error?: string;
+    }
   | { type: 'queued'; queued: string[]; steerToken?: string } // full replacement
   | { type: 'suggestion'; text: string }
   | { type: 'warning'; text: string }
@@ -221,6 +227,9 @@ export interface SessionRow {
   title: string;
   cwd: string;
   branch?: string;
+  turnStartedAt?: number;
+  turnDurationMs?: number;
+  createdAt?: number;
   lastActive: number;
   diskBytes: number;
   /** From our own proxy task: needs_you / working / idle while it runs; not_running when none does. */

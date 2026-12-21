@@ -16,6 +16,7 @@ export interface SdkSessionLite {
   customTitle?: string;
   firstPrompt?: string;
   lastModified: number;
+  createdAt?: number;
   gitBranch?: string;
   cwd?: string;
   fileSize?: number;
@@ -122,12 +123,15 @@ export async function lastMessageAt(
   path: string,
   size: number,
   read: ReadRangeFn,
+  timing?: { turnDurationMs?: number },
 ): Promise<number | null> {
   let end = size;
   let carry = ''; // the start of a record cut by the previous chunk
   while (end > 0 && size - end < TAIL_MAX) {
     const start = Math.max(0, end - TAIL_CHUNK);
     const text = (await read(path, start, end - start)) + carry;
+    if (timing && end === size)
+      Object.assign(timing, recordedDuration(text, 'claude'));
     const lines = text.split('\n');
     // The first piece may be cut, unless the chunk starts the file.
     carry = start > 0 ? (lines.shift() ?? '') : '';
@@ -144,28 +148,85 @@ export async function lastMessageAt(
 // reads files that changed. The index task is one long-lived local process.
 const activityCache = new Map<
   string,
-  { size: number; mtime: number; at: number | null }
+  { size: number; mtime: number; at: number | null; turnDurationMs?: number }
 >();
 
-async function lastActiveOf(d: IndexDeps, s: SdkSessionLite): Promise<number> {
-  if (!s.cwd) return s.lastModified;
+async function lastActiveOf(
+  d: IndexDeps,
+  s: SdkSessionLite,
+): Promise<{ lastActive: number; turnDurationMs?: number }> {
+  const fallback = { lastActive: s.lastModified };
+  if (!s.cwd) return fallback;
   const [jsonl] = claudeSessionPaths(d.home, s.cwd, s.sessionId);
   try {
     const st = await d.stat(jsonl);
-    if (!st || st.isDirectory) return s.lastModified;
-    const hit = activityCache.get(jsonl);
-    let at: number | null;
-    if (hit?.size === st.size && hit.mtime === s.lastModified) {
-      at = hit.at;
-    } else {
-      at = await lastMessageAt(jsonl, st.size, d.readRange);
-      activityCache.set(jsonl, { size: st.size, mtime: s.lastModified, at });
+    if (!st || st.isDirectory) return fallback;
+    let hit = activityCache.get(jsonl);
+    if (hit?.size !== st.size || hit.mtime !== s.lastModified) {
+      const timing: { turnDurationMs?: number } = {};
+      const at = await lastMessageAt(jsonl, st.size, d.readRange, timing);
+      hit = { size: st.size, mtime: s.lastModified, at, ...timing };
+      activityCache.set(jsonl, hit);
     }
-    // No message yet (a brand-new session): the file time is all there is.
-    return at ?? s.lastModified;
+    return {
+      lastActive: hit.at ?? s.lastModified,
+      ...(hit.turnDurationMs !== undefined
+        ? { turnDurationMs: hit.turnDurationMs }
+        : {}),
+    };
   } catch {
-    return s.lastModified;
+    return fallback;
   }
+}
+
+/** Only use recorded turn times, never the gap between sessions or the file mtime. */
+export function recordedDuration(
+  tail: string,
+  harness: 'claude' | 'codex',
+): { turnDurationMs?: number } {
+  let end: number | undefined;
+  for (const line of tail.split('\n').reverse()) {
+    if (!/turn_duration|task_started|task_complete|turn_aborted/.test(line))
+      continue;
+    try {
+      const row = JSON.parse(line) as {
+        type?: string;
+        subtype?: string;
+        durationMs?: unknown;
+        timestamp?: string;
+        payload?: { type?: string; duration_ms?: unknown };
+      };
+      const event =
+        harness === 'claude'
+          ? row.type === 'system'
+            ? row.subtype
+            : undefined
+          : row.type === 'event_msg'
+            ? row.payload?.type
+            : undefined;
+      if (
+        event === 'turn_duration' ||
+        event === 'task_complete' ||
+        event === 'turn_aborted'
+      ) {
+        if (end !== undefined) return {};
+        const ms =
+          harness === 'claude' ? row.durationMs : row.payload?.duration_ms;
+        if (typeof ms === 'number' && Number.isFinite(ms) && ms >= 0)
+          return { turnDurationMs: ms };
+        if (harness === 'claude') return {};
+        end = Date.parse(row.timestamp ?? '');
+      } else if (event === 'task_started') {
+        const start = Date.parse(row.timestamp ?? '');
+        return end !== undefined && Number.isFinite(start) && end >= start
+          ? { turnDurationMs: end - start }
+          : {};
+      }
+    } catch {
+      /* A chunk can start in the middle of a record. */
+    }
+  }
+  return {};
 }
 
 export const SESSION_ID_RE = /^[0-9a-f-]{8,64}$/i;
@@ -199,7 +260,8 @@ export async function listSessionRows(
     title: rowTitle(s),
     cwd: s.cwd ?? '',
     ...(s.gitBranch !== undefined ? { branch: s.gitBranch } : {}),
-    lastActive: active[i] ?? s.lastModified,
+    ...(s.createdAt !== undefined ? { createdAt: s.createdAt } : {}),
+    ...active[i],
     diskBytes: bytes[i],
     // Only our own proxies count as running; homeModel refines idle to working / needs_you.
     status: liveIds.has(s.sessionId)

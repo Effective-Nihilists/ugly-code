@@ -115,6 +115,18 @@ describe('panelOrder', () => {
     }),
     row('fav-new', { lastActive: 800, title: 'Pinned new' }),
   ];
+  it('uses creation time before recent activity', () => {
+    expect(
+      panelOrder(
+        [
+          row('old', { createdAt: 1, lastActive: 9 }),
+          row('new', { createdAt: 2, lastActive: 3 }),
+        ],
+        new Set(),
+        '',
+      ).map((r) => r.sessionId),
+    ).toEqual(['new', 'old']);
+  });
   it('favorites first, then by most recent activity', () => {
     expect(
       panelOrder(rows, new Set(['fav-old', 'fav-new']), '').map(

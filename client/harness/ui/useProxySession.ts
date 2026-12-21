@@ -2,6 +2,7 @@
 // resume, harness), disposed on unmount and whenever any of them changes, unless it
 // was handed off (handOff below) to the page that shows the same session by its real id.
 import React from 'react';
+import { useOutgoing, type Outgoing } from './useOutgoing';
 import { findOrInstallClaudeCli } from '../../studio/agent/claudeCliInstall';
 import { findOrInstallCodexCli } from '../../studio/agent/codexCliDetect';
 import { PROD_ORIGIN } from '../../../shared/harness/remote';
@@ -62,6 +63,7 @@ export function hasHandoff(
 }
 
 export interface ProxySessionView extends SessionView {
+  outgoing: Outgoing[];
   /** Keep this live session for the page that opens it as `sessionId` (same cwd and
    *  harness); call right before navigating there. */
   handOff: (sessionId: string) => void;
@@ -117,5 +119,9 @@ export function useProxySession(
     },
     [harness, cwd],
   );
-  return React.useMemo(() => ({ ...view, handOff }), [view, handOff]);
+  const refresh = React.useCallback(() => {
+    ctl.current?.c.refresh();
+  }, []);
+  const tracked = useOutgoing(view, refresh);
+  return { ...tracked, handOff };
 }

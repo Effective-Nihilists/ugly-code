@@ -1,5 +1,6 @@
 // The Home screen: "Waiting on you" inbox, search + filters, and a table of
 // every local Claude and Codex session with status, last active and disk size.
+import { TaskTime } from './TaskTime';
 import React from 'react';
 import { Button, Input, Modal, Pressable, ScrollView } from 'ugly-app/client';
 import type { SessionRow } from '../../../shared/harness/types';
@@ -503,6 +504,7 @@ export default function HarnessHome(): React.ReactElement {
             }}
           >
             {rowSubtitle(r, bothKinds)}
+            <TaskTime row={r} />
           </div>
         </span>
         <span
@@ -778,7 +780,8 @@ export default function HarnessHome(): React.ReactElement {
                     >
                       <b style={{ fontWeight: 600 }}>{r.title}</b>{' '}
                       <span style={{ color: v('muted') }}>
-                        {rowRepo(r)} · {formatActive(r.lastActive)}
+                        {rowRepo(r)}
+                        <TaskTime row={r} /> · {formatActive(r.lastActive)}
                       </span>
                     </span>
                     <span

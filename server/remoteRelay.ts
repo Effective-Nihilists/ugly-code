@@ -240,7 +240,7 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
         computerId: string;
         sessionId: string;
         harness?: 'claude' | 'codex';
-        kind?: 'needs_you' | 'fork_done';
+        kind?: 'needs_you' | 'fork_done' | 'turn_done';
       },
     ): Promise<{ sent: boolean }> {
       const row = await owned(userId, input.computerId);
@@ -254,9 +254,13 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
             sessionId: input.sessionId,
           }),
         };
+      const agent = input.harness === 'codex' ? 'Codex' : 'Claude';
+      const done = input.kind === 'turn_done';
       const sent = await d.push(userId, {
-        title: `${input.harness === 'codex' ? 'Codex' : 'Claude'} is waiting for you`,
-        body: `A session on ${row.name} needs your answer.`,
+        title: done ? `${agent} finished` : `${agent} is waiting for you`,
+        body: done
+          ? `A session on ${row.name} finished. Open it to see the result.`
+          : `A session on ${row.name} needs your answer.`,
         computerId: input.computerId,
         sessionId: input.sessionId,
       });

@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import type { SessionRow } from '../../../shared/harness/types';
 import { rowTitle, titleFromText } from '../../../shared/harness/title';
-import type { ReadRangeFn } from './sessionIndex';
+import { recordedDuration, type ReadRangeFn } from './sessionIndex';
 import type { ReaddirFn } from './sessionDisk';
 
 export interface CodexStat {
@@ -37,7 +37,9 @@ export interface CodexSession {
   cwd: string;
   branch?: string;
   title: string;
+  turnDurationMs?: number;
   lastActive: number;
+  createdAt?: number;
   diskBytes: number;
   /** Its own rollout first, then its sub-agents' rollouts. */
   paths: string[];
@@ -59,6 +61,7 @@ export function codexHomeDir(
 
 const MetaLineSchema = z.object({
   type: z.literal('session_meta'),
+  timestamp: z.unknown().optional(),
   payload: z.object({
     id: z.string().regex(ID_RE),
     cwd: z.string(),
@@ -89,11 +92,13 @@ const UserItemSchema = z.object({
 const IndexLineSchema = z.object({ id: z.string(), thread_name: z.string() });
 
 interface Parsed {
+  createdAt?: number;
   id: string;
   cwd: string;
   branch?: string;
   /** Set for a sub-agent rollout; '' when its parent is not named. */
   parentId?: string;
+  turnDurationMs?: number;
   firstPrompt?: string;
 }
 
@@ -109,6 +114,8 @@ function parseMeta(line: string): Parsed | null {
   const r = MetaLineSchema.safeParse(parseJson(line));
   if (!r.success) return null;
   const p = r.data.payload;
+  const createdAt =
+    typeof r.data.timestamp === 'string' ? Date.parse(r.data.timestamp) : NaN;
   const sub = SubagentSourceSchema.safeParse(p.source);
   const parentId = sub.success
     ? sub.data.subagent.thread_spawn.parent_thread_id
@@ -118,6 +125,7 @@ function parseMeta(line: string): Parsed | null {
   const branch = p.git?.branch ?? undefined;
   return {
     id: p.id,
+    ...(Number.isFinite(createdAt) ? { createdAt } : {}),
     cwd: p.cwd,
     ...(branch !== undefined ? { branch } : {}),
     ...(parentId !== undefined ? { parentId } : {}),
@@ -163,7 +171,7 @@ function firstPromptOf(text: string, whole: boolean): string | undefined {
 
 // Per rollout, keyed on size + mtime. The meta line never changes once written,
 // and neither does the first prompt once found, so a growing rollout keeps those
-// and is not read again. The index task is one long-lived local process.
+// and only refreshes the tail for timing. The index task is one long-lived local process.
 const cache = new Map<
   string,
   { size: number; mtime: number; parsed: Parsed | null }
@@ -185,8 +193,18 @@ async function parseRollout(
   size: number,
   prev: Parsed | null | undefined,
 ): Promise<Parsed | null> {
-  if (prev && (prev.parentId !== undefined || prev.firstPrompt !== undefined))
-    return prev;
+  if (prev?.parentId !== undefined) return prev;
+  const tail = async () => {
+    const bytes = Math.min(size, 64 * 1024);
+    return recordedDuration(
+      await d.readRange(path, size - bytes, bytes),
+      'codex',
+    );
+  };
+  if (prev?.firstPrompt !== undefined) {
+    const { turnDurationMs: _old, ...rest } = prev;
+    return { ...rest, ...(await tail()) };
+  }
   let meta = prev ?? null;
   let head: string | null = null;
   if (meta === null) {
@@ -201,7 +219,13 @@ async function parseRollout(
   const text =
     head !== null && size <= META_MAX ? head : await d.readRange(path, 0, len);
   const firstPrompt = firstPromptOf(text, len === size);
-  return firstPrompt !== undefined ? { ...meta, firstPrompt } : meta;
+  const timing =
+    len === size ? recordedDuration(text.slice(-65536), 'codex') : await tail();
+  return {
+    ...meta,
+    ...timing,
+    ...(firstPrompt !== undefined ? { firstPrompt } : {}),
+  };
 }
 
 async function listDir(d: CodexDeps, path: string): Promise<string[]> {
@@ -310,7 +334,11 @@ export async function scanCodexSessions(d: CodexDeps): Promise<CodexSession[]> {
           ? { firstPrompt: f.p.firstPrompt }
           : {}),
       }),
+      ...(f.p.createdAt !== undefined ? { createdAt: f.p.createdAt } : {}),
       lastActive: f.st.mtimeMs,
+      ...(f.p.turnDurationMs !== undefined
+        ? { turnDurationMs: f.p.turnDurationMs }
+        : {}),
       diskBytes: f.st.size,
       paths: [f.path],
     });

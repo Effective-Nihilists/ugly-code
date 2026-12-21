@@ -230,6 +230,29 @@ describe('remote relay', () => {
     expect(pushes[0]?.text.title).toBe('Codex is waiting for you');
   });
 
+  it('links completion pushes to the session without including transcript text', async () => {
+    const { h, pushes } = setup();
+    const computerId = 'mbp-abcd1234';
+    await h.remoteRegisterComputer('alice', { computerId, name: 'MacBook' });
+    await h.remoteNotify('alice', {
+      computerId,
+      sessionId: 's1',
+      harness: 'codex',
+      kind: 'turn_done',
+    });
+    expect(pushes).toEqual([
+      {
+        userId: 'alice',
+        text: {
+          computerId,
+          sessionId: 's1',
+          title: 'Codex finished',
+          body: 'A session on MacBook finished. Open it to see the result.',
+        },
+      },
+    ]);
+  });
+
   it('relay fork_done push carries no session text', async () => {
     const { h, pushes } = setup();
     await h.remoteRegisterComputer('alice', {

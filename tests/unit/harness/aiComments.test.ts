@@ -45,6 +45,19 @@ describe('findAiComments', () => {
     expect(findAiComments(text)).toEqual([]);
   });
 
+  it('ignores quoted examples while keeping actual comments in tests', () => {
+    const example = "expect('  // @ai example');";
+    expect(findAiComments(example, 'sample.test.ts')).toEqual([]);
+    expect(
+      findAiComments(example + ' // @ai real', 'sample.test.ts').map(
+        (m) => m.body,
+      ),
+    ).toEqual(['real']);
+    expect(findAiComments('Example: `x(); // @ai sample`', 'guide.md')).toEqual(
+      [],
+    );
+  });
+
   it('trailing comment after code matches', () => {
     const m = findAiComments('run(); // @ai why is this here');
     expect(m).toHaveLength(1);

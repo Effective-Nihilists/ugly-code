@@ -57,13 +57,39 @@ function afterMarker(line: string, m: RegExpExecArray): string {
   return rest.replace(/^\s*:/, '');
 }
 
-export function findAiComments(text: string): AiMatch[] {
+// Exclude examples inside quoted JS/TS strings and Markdown inline code.
+// Keep scanning the same line for a real trailing comment after the example.
+function marker(
+  line: string,
+  script: boolean,
+  markdown: boolean,
+): RegExpExecArray | null {
+  const first = AI_RE.exec(line);
+  if (!first || (!script && !markdown)) return first;
+  let quote = '';
+  let i = 0;
+  for (const match of line.matchAll(new RegExp(AI_RE, 'g'))) {
+    for (; i < match.index; i++) {
+      const c = line.charAt(i);
+      if (quote) {
+        if (c === '\\') i++;
+        else if (c === quote) quote = '';
+      } else if (c === '`' || (script && (c === "'" || c === '"'))) quote = c;
+    }
+    if (!quote) return match;
+  }
+  return null;
+}
+
+export function findAiComments(text: string, path = ''): AiMatch[] {
+  const script = /\.[cm]?[jt]sx?$/i.test(path);
+  const markdown = /\.mdx?$/i.test(path);
   const lines = text.split(/\r?\n/);
   const out: AiMatch[] = [];
   let i = 0;
   while (i < lines.length) {
     const line = lines[i] ?? '';
-    const m = AI_RE.exec(line);
+    const m = marker(line, script, markdown);
     if (!m) {
       i++;
       continue;

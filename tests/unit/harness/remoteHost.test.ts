@@ -558,7 +558,7 @@ describe('remote host (computer link)', () => {
     expect(h.posts.filter((p) => p.name === 'remoteNotify')).toHaveLength(1);
   });
 
-  it('a finished session that is not a fork does not push', async () => {
+  it('a regular session pushes once for an unseen completed turn', async () => {
     const h = setup({
       forkIds: async () => new Set(['other']),
       status: { state: 'idle', pending: 0, lastTurnEndedAt: 1_000_000 },
@@ -566,7 +566,33 @@ describe('remote host (computer link)', () => {
     await h.host.tick();
     h.advance(30_000);
     await h.host.tick();
-    expect(h.posts.filter((p) => p.name === 'remoteNotify')).toEqual([]);
+    await h.host.tick();
+    expect(h.posts.filter((p) => p.name === 'remoteNotify')).toEqual([
+      {
+        name: 'remoteNotify',
+        input: { computerId: ME, sessionId: 's1', kind: 'turn_done' },
+      },
+    ]);
+  });
+
+  it('does not push for an open session, a seen turn or a working subagent', async () => {
+    for (const extra of [
+      { lookingNow: true },
+      { lastVisibleAt: 1_000_001 },
+      { agents: 1 },
+    ]) {
+      const h = setup({
+        status: {
+          state: 'idle',
+          pending: 0,
+          lastTurnEndedAt: 1_000_000,
+          ...extra,
+        },
+      });
+      h.advance(30_000);
+      await h.host.tick();
+      expect(h.posts.filter((p) => p.name === 'remoteNotify')).toEqual([]);
+    }
   });
 
   it('start resumes a session that is not running and replies', async () => {

@@ -32,9 +32,10 @@ import { ChangesView } from '../ui/ChangesView';
 import { ChatList } from '../ui/ChatList';
 import { CodeView } from '../ui/CodeView';
 import { SessionTurnActions } from '../ui/SessionTurnActions';
+import { useOutgoing, type Outgoing } from '../ui/useOutgoing';
 import { Composer } from '../ui/Composer';
 import { FavoriteStar } from '../ui/FavoriteStar';
-import { GlassTabs } from '../ui/GlassTabs';
+import { glassBand, GlassTabs } from '../ui/GlassTabs';
 import { openRename } from '../ui/RenamePopup';
 import {
   appendComposer,
@@ -147,7 +148,8 @@ function SessionInfo({
           ? {
               // Share the home indicator inset with the title, leaving the bottom edge clear.
               minHeight: 44,
-              padding: '0 14px max(4px, calc(var(--h-pad-bottom, 0px) - 24px))',
+              padding:
+                '0 14px max(4px, calc(var(--h-pad-bottom, 0px) - 24px)) 24px',
             }
           : {
               padding: 'calc(8px + var(--safe-area-inset-top)) 12px 8px',
@@ -221,7 +223,7 @@ function useLiveSession(
   computerId: string,
   sessionId: string,
   enabled: boolean,
-): SessionView {
+): SessionView & { outgoing: Outgoing[] } {
   const [view, setView] = React.useState<SessionView>({
     snap: null,
     handle: null,
@@ -277,7 +279,10 @@ function useLiveSession(
       c.dispose();
     };
   }, [computerId, sessionId, enabled, epoch]);
-  return view;
+  const refresh = React.useCallback(() => {
+    setEpoch((n) => n + 1);
+  }, []);
+  return useOutgoing(view, refresh);
 }
 
 type PhoneTab = 'chat' | 'changes' | 'code';
@@ -390,6 +395,7 @@ function PhoneSessionMenu({
 
 /** Chat, Changes and Code of a live session (the session runs on the computer). */
 function LiveTabs({
+  outgoing,
   computerId,
   sessionId,
   snap,
@@ -402,12 +408,14 @@ function LiveTabs({
   sessionId: string;
   snap: ProxySnapshot;
   handle: ProxyHandle | null;
+  outgoing: Outgoing[];
   /** Absent when this session, or its computer, cannot fork. */
   onFork?: (turn: number, defaultText?: string) => void;
   error: React.ReactNode;
   onRename?: () => void;
 }): React.ReactElement {
   const router = useRouter();
+  const mode = useHarnessMode();
   const bar = useBarHeight();
   const { keyboard, top } = useSafeAreaInsets();
   // The footer takes care of the bottom inset until the keyboard replaces it.
@@ -481,7 +489,7 @@ function LiveTabs({
     snap.state === 'needs_you' ||
     snap.queued.length > 0;
 
-  // @ai comments: the host scans the session's folder; the phone lists, adds and sends them.
+  // `@ai` comments: the host scans the session's folder; the phone lists, adds and sends them.
   const aiApi = React.useMemo(
     () => phoneAiApi(pageRelay(), computerId, sessionId),
     [computerId, sessionId],
@@ -642,23 +650,25 @@ function LiveTabs({
           left: 0,
           right: 0,
           zIndex: 10,
-          background: `color-mix(in srgb, ${v('bg')} 72%, transparent)`,
-          backdropFilter: 'blur(18px) saturate(1.8)',
-          WebkitBackdropFilter: 'blur(18px) saturate(1.8)',
-          borderBottom: `1px solid ${v('line')}`,
+          padding: `calc(6px + max(${top}px, var(--safe-area-inset-top, 0px))) 10px 6px`,
+          pointerEvents: 'none',
         }}
       >
         <div
+          data-id="phone-glass-bar"
           style={{
+            ...glassBand(mode),
             display: 'flex',
             alignItems: 'center',
-            gap: 4,
-            padding: `calc(6px + max(${top}px, var(--safe-area-inset-top, 0px))) 6px 6px`,
+            borderRadius: 26,
+            pointerEvents: 'auto',
+            padding: '2px',
           }}
         >
           <BackButton />
           <div style={{ flex: 1, minWidth: 0 }}>
             <GlassTabs
+              embedded
               data-id="phone-tabs"
               ariaLabel="Session views"
               idPrefix="phone-tab-"
@@ -701,6 +711,7 @@ function LiveTabs({
           >
             <div style={{ flex: 1, minWidth: 0 }}>
               <ChatList
+                outgoing={outgoing}
                 snap={snap}
                 ai={{
                   scan: aiComments.scan,
@@ -1219,7 +1230,13 @@ function Session({
     </SessionInfo>
   );
   const error = view.error !== undefined && (
-    <div style={{ padding: '12px 16px' }}>
+    <div
+      style={{
+        padding: '12px 16px',
+        pointerEvents: 'auto',
+        background: v('bg'),
+      }}
+    >
       <Note id="remote-session-error" tone="del">
         {view.error}
       </Note>
@@ -1242,6 +1259,7 @@ function Session({
       )}
       {snap !== null && (
         <LiveTabs
+          outgoing={view.outgoing}
           computerId={computerId}
           sessionId={sessionId}
           snap={snap}

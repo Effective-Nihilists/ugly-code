@@ -13,6 +13,8 @@ import {
 } from '../../../shared/harness/sessionChoice';
 import {
   loadChoice,
+  loadPermission,
+  savePermission,
   saveChoice,
   startChoice,
   type ChoiceFs,
@@ -127,6 +129,29 @@ describe('session choice', () => {
 });
 
 describe('choice store', () => {
+  it('remembers permissions separately by agent and computer and honors revocation', async () => {
+    const fs = memFs();
+    expect(await loadPermission(fs, HOME, 'claude')).toBeNull();
+    await savePermission(fs, HOME, { harness: 'claude', mode: 'acceptEdits' });
+    await savePermission(fs, HOME, { harness: 'codex', fullAccess: true });
+    expect(await loadPermission(fs, HOME, 'claude')).toEqual({
+      harness: 'claude',
+      mode: 'acceptEdits',
+    });
+    expect(await loadPermission(fs, HOME, 'codex')).toEqual({
+      harness: 'codex',
+      fullAccess: true,
+    });
+    expect(await loadPermission(fs, '/Users/b', 'codex')).toBeNull();
+    await savePermission(fs, HOME, { harness: 'codex', fullAccess: false });
+    expect(await loadPermission(fs, HOME, 'codex')).toMatchObject({
+      fullAccess: false,
+    });
+    for (const path of fs.files.keys())
+      fs.files.set(path, '{"harness":"codex","fullAccess":"yes"}');
+    expect(await loadPermission(fs, HOME, 'codex')).toBeNull();
+    expect(await loadPermission(fs, HOME, 'claude')).toBeNull();
+  });
   it('a pick is kept for the session and becomes the default for a new one', async () => {
     const fs = memFs();
     expect(await loadChoice(fs, HOME, 'claude', S1)).toEqual({});

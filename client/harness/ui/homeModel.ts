@@ -16,6 +16,7 @@ export interface LiveStatus {
   state: ProxyState;
   pending: number;
   /** Epoch ms the proxy's last turn ended; absent until one does. */
+  turnStartedAt?: number;
   lastTurnEndedAt?: number;
   /** Sub-agents running now: a background one keeps the session working after the turn. */
   agents?: number;
@@ -36,8 +37,19 @@ export const MB = 1024 * 1024;
 export const GB = 1024 * MB;
 
 /** Status comes only from our own proxy tasks: no proxy means not running. */
-function applyLive(row: SessionRow, live: LiveStatus | undefined): SessionRow {
+export function applyLive(
+  row: SessionRow,
+  live: LiveStatus | undefined,
+): SessionRow {
   if (!live) return { ...row, status: 'not_running' };
+  const start = live.turnStartedAt;
+  if (start !== undefined) {
+    const end = live.lastTurnEndedAt;
+    if (end !== undefined && end >= start)
+      row = { ...row, turnDurationMs: end - start };
+    else if (live.state === 'running' || live.state === 'needs_you')
+      row = { ...row, turnStartedAt: start };
+  }
   if (live.pending > 0 || live.state === 'needs_you')
     return { ...row, status: 'needs_you' };
   if (live.state === 'running' || (live.agents ?? 0) > 0)

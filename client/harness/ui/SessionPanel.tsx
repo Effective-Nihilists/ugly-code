@@ -1,17 +1,19 @@
 // The session page's left panel (desktop widths only): every session, favorites
-// first then most recent, each with one mark (Needs you, Working, New). Clicking a
+// first then newest, each with one mark (Needs you, Working, New). Clicking a
 // row switches to that session in place, keeping the current tab.
+import { TaskTime } from './TaskTime';
 import { FavoriteStar, FAVORITE_ROW_CSS } from './FavoriteStar';
 import React from 'react';
 import { Input, Pressable, ScrollView } from 'ugly-app/client';
 import type { SessionRow } from '../../../shared/harness/types';
+import { harnessLabel } from '../../../shared/harness/harnessRoute';
 import { MARK_LABEL, SessionMarkIcon } from './SessionMarkIcon';
 import { forkOfText, rowRepo } from './homeModel';
 import { newSessionIds, panelOrder, rowMark } from './sessionMarks';
 import { v } from './theme';
 import { useSeen } from './useSeen';
 import { useSessionList } from './useSessionList';
-import { useHeldOrder, useHold } from './heldOrder';
+import { readPanelLayout, savePanelLayout } from './panelLayout';
 
 export const PANEL_WIDTH = 260;
 
@@ -34,8 +36,8 @@ const PANEL_CSS = `
 .h-psearch input::placeholder{color:var(--h-muted)}
 .h-psearch input:focus{border-color:var(--h-accent);box-shadow:0 0 0 3px var(--h-accentSoft)}
 ${FAVORITE_ROW_CSS}
-.h-prow{display:flex;align-items:center;border-radius:10px;padding-right:5px}
-.h-prow>button{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:8px 5px 8px 12px;border-radius:10px;cursor:pointer}
+.h-prow{display:flex;align-items:center;border-radius:10px;padding-left:4px}
+.h-prow>button{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:8px 12px 8px 4px;border-radius:10px;cursor:pointer}
 .h-prow:hover{background:var(--h-raised)}
 .h-prow:has(>button[aria-current="page"]){background:var(--h-accentSoft)}
 .h-prow>button:focus-visible{outline:2px solid var(--h-accent);outline-offset:-2px}
@@ -59,6 +61,7 @@ export function PanelToggleIcon(): React.ReactElement {
 }
 
 function PanelRow({
+  drag,
   row,
   current,
   unseen,
@@ -66,6 +69,7 @@ function PanelRow({
   onToggleFavorite,
   onOpen,
 }: {
+  drag: React.HTMLAttributes<HTMLDivElement>;
   row: SessionRow;
   current: boolean;
   unseen: boolean;
@@ -79,10 +83,20 @@ function PanelRow({
   return (
     <div
       className="h-prow h-row"
+      {...drag}
       onClickCapture={(e) => {
         mod.current = e.metaKey || e.ctrlKey;
       }}
     >
+      <div className="h-fav" data-on={favorite ? '1' : '0'}>
+        <FavoriteStar
+          idPrefix="panel-star"
+          sessionId={row.sessionId}
+          on={favorite}
+          onToggle={onToggleFavorite}
+          size={30}
+        />
+      </div>
       <Pressable
         as="button"
         data-id={`panel-row-${row.sessionId}`}
@@ -122,7 +136,8 @@ function PanelRow({
               whiteSpace: 'nowrap',
             }}
           >
-            {rowRepo(row)}
+            {harnessLabel(row.harness)}
+            <TaskTime row={row} /> · {rowRepo(row)}
             {row.fork !== undefined ? ` · ${forkOfText(row.fork)}` : ''}
           </span>
         </span>
@@ -137,15 +152,6 @@ function PanelRow({
           <SessionMarkIcon mark={mark} sessionId={row.sessionId} />
         </span>
       </Pressable>
-      <div className="h-fav" data-on={favorite ? '1' : '0'}>
-        <FavoriteStar
-          idPrefix="panel-star"
-          sessionId={row.sessionId}
-          on={favorite}
-          onToggle={onToggleFavorite}
-          size={30}
-        />
-      </div>
     </div>
   );
 }
@@ -173,24 +179,82 @@ export function SessionPanel({
     lastQuery = q;
     setQueryState(q);
   };
-  const sorted = React.useMemo(
-    () => panelOrder(model.rows, favorites, query),
-    [model.rows, favorites, query],
+  const [layout, setLayout] = React.useState(readPanelLayout);
+  const previousFavorites = React.useRef(favorites);
+  const [dragging, setDragging] = React.useState<string | null>(null);
+  const [target, setTarget] = React.useState<string | null>(null);
+  const all = React.useMemo(
+    () => panelOrder(model.rows, favorites, '', layout),
+    [model.rows, favorites, layout],
   );
-  // Rows hold still under the pointer; the list re-sorts when it leaves. Each
-  // group holds on its own, so a favorite is never held below the others.
-  const { held, holdProps } = useHold();
-  const favRows = useHeldOrder(
-    sorted.filter((r) => favorites.has(r.sessionId)),
-    held,
-    `fav${query}`,
+  const rows = React.useMemo(
+    () => (query ? panelOrder(model.rows, favorites, query, layout) : all),
+    [model.rows, favorites, query, layout, all],
   );
-  const restRows = useHeldOrder(
-    sorted.filter((r) => !favorites.has(r.sessionId)),
-    held,
-    `rest${query}`,
-  );
-  const rows = [...favRows, ...restRows];
+  React.useLayoutEffect(() => {
+    const before = previousFavorites.current;
+    previousFavorites.current = favorites;
+    // A whole set arriving from the index on first load must not undo a drag.
+    if (before === favorites || !all.length) return;
+    const changed = all.filter(
+      (r) => before.has(r.sessionId) !== favorites.has(r.sessionId),
+    );
+    if (changed.length !== 1) return;
+    const id = changed[0].sessionId;
+    setLayout(
+      savePanelLayout([
+        id,
+        ...all.map((r) => r.sessionId).filter((x) => x !== id),
+      ]),
+    );
+  }, [favorites, all]);
+  const dragProps = (id: string): React.HTMLAttributes<HTMLDivElement> => {
+    const valid =
+      dragging !== null &&
+      dragging !== id &&
+      favorites.has(id) === favorites.has(dragging);
+    const index = (sid: string) => all.findIndex((r) => r.sessionId === sid);
+    const finish = () => {
+      setDragging(null);
+      setTarget(null);
+    };
+    return {
+      draggable: true,
+      onDragStart: (e) => {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('application/x-ugly-session', id);
+        setDragging(id);
+      },
+      onDragOver: (e) => {
+        if (!valid) {
+          setTarget(null);
+          return;
+        }
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        setTarget(id);
+      },
+      onDrop: (e) => {
+        if (!valid) return;
+        e.preventDefault();
+        const ids = all.map((r) => r.sessionId).filter((x) => x !== dragging);
+        ids.splice(index(id), 0, dragging);
+        setLayout(savePanelLayout(ids));
+        finish();
+      },
+      onDragEnd: finish,
+      style: {
+        opacity: dragging === id ? 0.5 : 1,
+        boxShadow:
+          valid && target === id
+            ? 'inset 0 ' +
+              (index(dragging) < index(id) ? '-2px' : '2px') +
+              ' ' +
+              v('accent')
+            : undefined,
+      },
+    };
+  };
   const unseen = React.useMemo(
     () => newSessionIds(model.rows, live, seen),
     [model.rows, live, seen],
@@ -322,7 +386,6 @@ export function SessionPanel({
             ref={listRef}
             data-id="panel-list"
             onKeyDown={onKeyDown}
-            {...holdProps}
             style={{
               display: 'flex',
               flexDirection: 'column',
@@ -348,6 +411,7 @@ export function SessionPanel({
             {rows.map((r) => (
               <PanelRow
                 key={r.sessionId}
+                drag={dragProps(r.sessionId)}
                 row={r}
                 favorite={favorites.has(r.sessionId)}
                 onToggleFavorite={() => {

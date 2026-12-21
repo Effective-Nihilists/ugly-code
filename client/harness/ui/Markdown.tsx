@@ -168,6 +168,27 @@ function kids(n: MdastNode, ctx: Ctx): React.ReactNode {
   ));
 }
 
+// Codex emits a private-use marker for an interactive local artifact.
+// Reuse the HTML preview so opening it stays an explicit user action.
+function visualization(text: string): string | null {
+  const match = /^\uE200visualize\uE202(.+)\uE201$/u.exec(text);
+  if (!match) return null;
+  try {
+    const payload: unknown = JSON.parse(match[1]);
+    if (
+      payload &&
+      typeof payload === 'object' &&
+      'path' in payload &&
+      typeof payload.path === 'string' &&
+      /^\/(?!\/).+\.html?$/i.test(payload.path)
+    )
+      return payload.path;
+  } catch {
+    // Leave unrecognized markup as plain text.
+  }
+  return null;
+}
+
 function Node({
   node,
   ctx,
@@ -185,12 +206,22 @@ function Node({
       const H = `h${n.depth}` as const;
       return <H>{kids(n, ctx)}</H>;
     }
-    case 'text':
+    case 'text': {
+      const path = ctx.base === undefined ? visualization(n.value) : null;
+      if (path)
+        return (
+          <FileLink
+            path={path}
+            cwd={ctx.cwd}
+            label={`Open visualization · ${path.split('/').pop()}`}
+          />
+        );
       return ctx.linkify ? (
         <LinkedText text={n.value} cwd={ctx.cwd} epoch={ctx.epoch} />
       ) : (
         <>{n.value}</>
       );
+    }
     case 'strong':
       return <strong>{kids(n, ctx)}</strong>;
     case 'emphasis':

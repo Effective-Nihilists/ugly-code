@@ -560,7 +560,9 @@ describe('CodexSessionProxy turns', () => {
       approvalPolicy: 'never',
       sandboxPolicy: { type: 'dangerFullAccess' },
     });
+    expect(h.proxy.attach().codexTurnFullAccess).toBe(true);
     h.proxy.setFullAccess(false);
+    expect(h.proxy.attach().codexTurnFullAccess).toBe(true);
     expect(h.proxy.attach().codexFullAccess).toBe(false);
     runTurn(h, 'turn-1');
     complete(h, 'turn-1');

@@ -59,7 +59,7 @@ import type { WorkReader } from '../index/sessionWorkQueries';
 import { scanAiComments } from '../index/aiCommentScan';
 import { insertedRecord } from '../index/aiInserted';
 import { mainFolderOf } from '../ui/compareModel';
-import { forkDoneRows, rowRepo } from '../ui/homeModel';
+import { applyLive, forkDoneRows, rowRepo } from '../ui/homeModel';
 import type { SeenState } from '../ui/sessionMarks';
 import { listTree } from '../native/listTree';
 import {
@@ -234,19 +234,11 @@ export interface LiveStatus {
   /** Sub-agents running now; a background one keeps the session working. */
   agents?: number;
   /** When its last turn ended (absent until one does). */
+  turnStartedAt?: number;
   lastTurnEndedAt?: number;
   /** The proxy's folder (its task params): a new session has no index row yet. */
   cwd?: string;
 }
-
-const liveStatus = (s: LiveStatus | undefined): RemoteSessionRow['status'] =>
-  s === undefined
-    ? 'not_running'
-    : s.pending > 0
-      ? 'needs_you'
-      : s.state === 'running' || (s.agents ?? 0) > 0
-        ? 'working'
-        : 'idle';
 
 /** A phone row's source title is cut to this. */
 const SOURCE_TITLE_MAX = 120;
@@ -334,7 +326,7 @@ export function remoteRows(
     }));
   const all = [...rows, ...fresh]
     .filter((r) => /^[A-Za-z0-9_-]{1,80}$/.test(r.sessionId))
-    .map((r) => ({ ...r, status: liveStatus(byId.get(r.sessionId)) }));
+    .map((r) => applyLive(r, byId.get(r.sessionId)));
   const done = new Set(
     forkDoneRows(all, live, o.seen ?? null).map((r) => r.sessionId),
   );
@@ -368,6 +360,12 @@ export function remoteRows(
       sessionId: r.sessionId,
       title: r.title,
       repo: rowRepo(r),
+      ...(r.turnStartedAt !== undefined
+        ? { turnStartedAt: r.turnStartedAt }
+        : {}),
+      ...(r.turnDurationMs !== undefined
+        ? { turnDurationMs: r.turnDurationMs }
+        : {}),
       lastActive: r.lastActive,
       status: r.status,
       pending: s?.pending ?? 0,
@@ -656,6 +654,9 @@ export function createHostTasks(o: {
                   harness: t.harness,
                   ...(r.data.agents !== undefined
                     ? { agents: r.data.agents }
+                    : {}),
+                  ...(r.data.turnStartedAt !== undefined
+                    ? { turnStartedAt: r.data.turnStartedAt }
                     : {}),
                   ...(r.data.lastTurnEndedAt !== undefined
                     ? { lastTurnEndedAt: r.data.lastTurnEndedAt }

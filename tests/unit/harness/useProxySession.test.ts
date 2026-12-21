@@ -106,6 +106,30 @@ afterEach(() => {
 });
 
 describe('createSessionController', () => {
+  it('recovers a missing desktop prompt and never overwrites newer events', async () => {
+    let current = snap();
+    const h = fakeHandle(async () => current);
+    const s = setup(h);
+    const c = createSessionController(
+      { sessionId: 's1', cwd: '/r', resume: true },
+      s.deps,
+      (v) => s.views.push(v),
+    );
+    c.start();
+    await flush();
+    current = snap({
+      items: [{ id: 'sent', kind: 'user', turn: 1, text: 'hello' }],
+    });
+    c.refresh();
+    await flush();
+    expect(s.last().snap?.items).toEqual(current.items);
+    c.refresh();
+    h.emit({ type: 'state', state: 'running' });
+    await flush();
+    expect(s.last().snap?.state).toBe('running');
+    c.dispose();
+  });
+
   it('a session with a transcript opens through a resuming proxy', async () => {
     const h = fakeHandle(async () =>
       snap({

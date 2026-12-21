@@ -1,6 +1,7 @@
 // Phone Home: the user's computers and the sessions on each. Sessions always run
 // on the desktop; tapping one opens it at /<computer>/<session>, and New session
 // starts one in a folder picked from that computer. Touch-first.
+import { TaskTime } from '../ui/TaskTime';
 import React from 'react';
 import { Button, Pressable, ScrollView } from 'ugly-app/client';
 import { z } from 'zod';
@@ -100,7 +101,8 @@ function NotifyButton(): React.ReactElement | null {
   if (state === 'on')
     return (
       <Note id="notify-on">
-        This phone gets a notification when a session needs you.
+        This phone gets a notification when a session needs you or finishes
+        while you’re away.
       </Note>
     );
   if (state === 'unknown') return null;
@@ -263,9 +265,9 @@ function SessionRowView({
             whiteSpace: 'nowrap',
           }}
         >
-          {s.harness === 'codex'
-            ? `${s.repo} · Codex · ${formatActive(s.lastActive)}`
-            : `${s.repo} · ${formatActive(s.lastActive)}`}
+          {s.repo}
+          {s.harness === 'codex' ? ' · Codex' : ''}
+          <TaskTime row={s} /> · {formatActive(s.lastActive)}
         </div>
       </div>
       <StatusPill status={s.status} id={`remote-status-${s.sessionId}`} />
@@ -455,6 +457,32 @@ function ComputerCard({
           <Note id="remote-computer-offline">{c.error}</Note>
         </div>
       )}
+      {sessions !== null && (
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+            padding: '0 16px 10px',
+          }}
+        >
+          <Button
+            data-id={`phone-new-session-${c.computerId}`}
+            aria-label={`New session on ${c.name}`}
+            variant="secondary"
+            disabled={starting}
+            style={{ minHeight: 44, borderRadius: 22 }}
+            onClick={newSession}
+          >
+            {starting ? 'Starting...' : '+ New session'}
+          </Button>
+          {startError !== null && (
+            <Note id="phone-new-session-error" tone="del">
+              {startError}
+            </Note>
+          )}
+        </div>
+      )}
       {sessions?.length === 0 && (
         <div style={{ padding: '0 16px 14px' }}>
           <Note id="remote-computer-empty">
@@ -482,33 +510,6 @@ function ComputerCard({
           }}
         />
       ))}
-      {sessions !== null && (
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 8,
-            padding: '10px 16px 14px',
-            borderTop: `1px solid ${v('line')}`,
-          }}
-        >
-          <Button
-            data-id={`phone-new-session-${c.computerId}`}
-            aria-label={`New session on ${c.name}`}
-            variant="secondary"
-            disabled={starting}
-            style={{ minHeight: 44, borderRadius: 22, alignSelf: 'flex-start' }}
-            onClick={newSession}
-          >
-            {starting ? 'Starting...' : 'New session'}
-          </Button>
-          {startError !== null && (
-            <Note id="phone-new-session-error" tone="del">
-              {startError}
-            </Note>
-          )}
-        </div>
-      )}
     </div>
   );
 }

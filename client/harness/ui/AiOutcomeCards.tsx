@@ -1,4 +1,4 @@
-// @ai comments in chat: the compact card for a sent message, and the outcome rows that
+// `@ai` comments in chat: the compact card for a sent message, and the outcome rows that
 // replace the agent's ai-comments block, each checked against a fresh scan of the files.
 import React from 'react';
 import { Button } from 'ugly-app/client';

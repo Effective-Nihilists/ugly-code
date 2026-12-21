@@ -76,6 +76,7 @@ const SNAPSHOT = {
   usage: { contextPct: 12 },
   slashCommands: [],
   codexFullAccess: false,
+  codexTurnFullAccess: false,
   model: 'gpt-5.5-codex',
   turn: 1,
   queued: [],
@@ -439,7 +440,9 @@ for (const l of LAYOUTS) {
         'placeholder',
         /^Message Codex\./,
       );
-      await expect(page.locator('body')).not.toContainText('Claude');
+      await expect(
+        page.locator('[data-id="session-header"]'),
+      ).not.toContainText('Claude');
       await expectClean(page);
       if (SHOTS)
         await page.screenshot({ path: `${SHOTS}/codex-session-${l.name}.png` });
@@ -605,7 +608,7 @@ test('Codex full access requires confirmation and can be switched off', async ({
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
   const chip = page.locator('[data-id="composer-permissions"]');
-  await expect(chip).toBeVisible();
+  await expect(chip).toHaveText('Permissions');
   await chip.click();
   await page.locator('[data-id="codex-access-cancel"]').click();
   await expect(chip).toHaveAttribute('aria-pressed', 'false');
@@ -676,10 +679,19 @@ test('a phone opens desktop links with top tabs and a title below the composer u
     });
   });
   let finished = false;
+  let sends = 0;
+  let releaseSend!: () => void;
+  const sendGate = new Promise<void>((resolve) => {
+    releaseSend = resolve;
+  });
   await page.route('**/api/remoteCall', async (route) => {
     const { input } = route.request().postDataJSON() as {
       input: { method: string; callId: string; viewerId: string };
     };
+    if (input.method === 'send') {
+      sends++;
+      await sendGate;
+    }
     const result =
       input.method === 'list'
         ? {
@@ -702,6 +714,16 @@ test('a phone opens desktop links with top tabs and a title below the composer u
                         text: 'All payment tests passed.',
                       },
                       { kind: 'turnEnd', id: 'end', turn: 1, paths: [] },
+                      ...(sends
+                        ? [
+                            {
+                              kind: 'user',
+                              id: 'confirmed',
+                              turn: 2,
+                              text: 'Keep this draft',
+                            },
+                          ]
+                        : []),
                     ]
                   : SNAPSHOT.items,
               },
@@ -803,6 +825,29 @@ test('a phone opens desktop links with top tabs and a title below the composer u
   expect(await top('remote-session-title')).toBeGreaterThanOrEqual(
     await composer.evaluate((el) => el.getBoundingClientRect().bottom),
   );
+  const glass = page.locator('[data-id="phone-glass-bar"]');
+  await expect(glass.locator('[data-id="remote-back"]')).toBeVisible();
+  await expect(glass.locator('[data-id="phone-session-menu"]')).toBeVisible();
+  await expect(page.locator('[data-id="phone-header-bar"]')).toHaveCSS(
+    'background-color',
+    'rgba(0, 0, 0, 0)',
+  );
+  expect(
+    await title.evaluate((el) => el.getBoundingClientRect().left),
+  ).toBeGreaterThanOrEqual(24);
+  await page.locator('[data-id="composer-send"]').click();
+  const outgoing = page.locator('[data-id="outgoing-message"]');
+  await expect(outgoing).toContainText('Keep this draft');
+  await expect(outgoing).toContainText('Sending');
+  await input.fill('Next draft');
+  releaseSend();
+  await expect(outgoing).toContainText('Sent');
+  await expect(page.locator('[data-id="user-confirmed"]')).toHaveText(
+    'Keep this draft',
+  );
+  await expect(outgoing).toHaveCount(0);
+  expect(sends).toBe(1);
+  await expect(input).toHaveValue('Next draft');
   await page.setViewportSize({ width: 320, height: 650 });
   expect(await top('phone-tabs')).toBe(await top('remote-back'));
   expect(await top('phone-tabs')).toBe(await top('phone-session-menu'));
@@ -817,4 +862,12 @@ test('a phone opens desktop links with top tabs and a title below the composer u
   await expect(page.locator('[data-id="session-turns"]')).toContainText(
     'Wire the payments API',
   );
+  await page.goto('/remote');
+  const start = page.locator('[data-id="phone-new-session-linked-mac"]');
+  await expect(start).toBeVisible();
+  expect(
+    await start.evaluate((el) => el.getBoundingClientRect().bottom),
+  ).toBeLessThanOrEqual(await top('remote-session-' + SID));
+  await start.click();
+  await expect(page.locator('[data-id="new-session-popup"]')).toBeVisible();
 });

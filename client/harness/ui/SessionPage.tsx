@@ -22,7 +22,7 @@ import {
 } from '../index/indexClient';
 import { forkableHarness } from '../forks/forkers';
 import { liveProxyStatuses } from '../proxy/proxyClient';
-import { AssetsRail } from './AssetsRail';
+import { SessionFilesButton } from './AssetsRail';
 import { openRename } from './RenamePopup';
 import { refreshSessionList, useListedTitle } from './useSessionList';
 import { ChatList } from './ChatList';
@@ -129,16 +129,14 @@ function takeAgentPushed(id: string): boolean {
 
 /**
  * The page beside the side panel. Theme comes from the Frame around it. Each
- * surface (side panel, main column, optional right-hand `aside`) paints its own
+ * surface (side panel and main column) paints its own
  * background up into the safe-area insets and pads only its content, so no strip
  * of bare page colour shows at the top or bottom edge.
  */
 function Shell({
   children,
-  aside,
 }: {
   children: React.ReactNode;
-  aside?: React.ReactNode;
 }): React.ReactElement {
   const frame = React.useContext(SessionFrameContext);
   return (
@@ -163,12 +161,11 @@ function Shell({
           paddingBottom: 'var(--safe-area-inset-bottom)',
           paddingLeft:
             frame?.panelOpen === true ? 0 : 'var(--safe-area-inset-left)',
-          paddingRight: aside ? 0 : 'var(--safe-area-inset-right)',
+          paddingRight: 'var(--safe-area-inset-right)',
         }}
       >
         {children}
       </div>
-      {aside}
     </div>
   );
 }
@@ -802,21 +799,17 @@ function Loaded({
     );
   }
 
-  const showRail = tab === 'chat' && agent === undefined && !compact;
+  const files =
+    snap !== null &&
+    tab === 'chat' &&
+    agent === undefined &&
+    assets.length > 0 ? (
+      <SessionFilesButton assets={assets} cwd={cwd} generated={generated} />
+    ) : null;
   return (
-    <Shell
-      aside={
-        showRail ? (
-          <AssetsRail
-            assets={assets}
-            cwd={cwd}
-            compact={false}
-            generated={generated}
-          />
-        ) : undefined
-      }
-    >
+    <Shell>
       <SessionHeader
+        files={compact ? null : files}
         onUndo={askUndo}
         sessionId={sessionId}
         favorite={favorites.ids.has(sessionId)}
@@ -955,13 +948,10 @@ function Loaded({
         )}
         {snap !== null && tab === 'chat' && agent === undefined && (
           <>
-            {compact && (
-              <AssetsRail
-                assets={assets}
-                cwd={cwd}
-                compact
-                generated={generated}
-              />
+            {compact && files && (
+              <div style={{ padding: '6px 16px 0', display: 'flex' }}>
+                {files}
+              </div>
             )}
             <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
               <div
@@ -975,6 +965,7 @@ function Loaded({
                 }}
               >
                 <ChatList
+                  outgoing={view.outgoing}
                   snap={snap}
                   onAnswer={async (id, d) => {
                     if (handle === null) return { ok: false };

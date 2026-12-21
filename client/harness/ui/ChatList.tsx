@@ -487,6 +487,7 @@ function ItemRow({
 }
 
 export function ChatList({
+  outgoing,
   snap,
   onAnswer,
   onReview,
@@ -495,6 +496,7 @@ export function ChatList({
   ai,
 }: {
   snap: ProxySnapshot;
+  outgoing?: readonly { id: string; text: string; accepted: boolean }[];
   /** Outcome cards for sent @ai messages. Absent: those messages render as plain chat. */
   ai?: ChatAi;
   onAnswer: (
@@ -555,9 +557,9 @@ export function ChatList({
     expireMissing();
   }, [epoch]);
   // Sending a message always jumps to the bottom.
-  const lastUserId = [...snap.items]
-    .reverse()
-    .find((i) => i.kind === 'user')?.id;
+  const lastUserId =
+    outgoing?.at(-1)?.id ??
+    [...snap.items].reverse().find((i) => i.kind === 'user')?.id;
   const seenUser = React.useRef(lastUserId);
   React.useEffect(() => {
     if (lastUserId === seenUser.current) return;
@@ -574,6 +576,26 @@ export function ChatList({
         paddingTop: 22,
       }}
     >
+      {outgoing?.map((m) => (
+        <div key={m.id} data-id="outgoing-message">
+          <ItemRow
+            item={{ kind: 'user', id: m.id, text: m.text, turn: snap.turn + 1 }}
+            cwd={snap.cwd}
+            epoch={epoch}
+            inFlight
+          />
+          <div
+            style={{
+              textAlign: 'right',
+              fontSize: 12,
+              color: v('muted'),
+              marginTop: 4,
+            }}
+          >
+            {m.accepted ? 'Sent' : 'Sending…'}
+          </div>
+        </div>
+      ))}
       {snap.streamingText !== '' && (
         <Markdown
           data-id="streaming-text"

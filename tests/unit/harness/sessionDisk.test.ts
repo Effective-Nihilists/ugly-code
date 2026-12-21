@@ -11,6 +11,7 @@ import {
 import {
   deleteSessionGuarded,
   lastMessageAt,
+  recordedDuration,
   listSessionRows,
   totalsOf,
   type IndexDeps,
@@ -147,6 +148,28 @@ function transcript(text: string) {
   return { readRange, size: text.length };
 }
 
+describe('recordedDuration', () => {
+  it('uses Claude turn duration even with trailing metadata', () => {
+    expect(
+      recordedDuration(
+        line({ type: 'system', subtype: 'turn_duration', durationMs: 61000 }) +
+          line({ type: 'cost-state' }),
+        'claude',
+      ),
+    ).toEqual({ turnDurationMs: 61000 });
+  });
+  it('pairs only the newest Codex turn and never estimates an incomplete one', () => {
+    const event = (type: string, timestamp: string) =>
+      line({ type: 'event_msg', timestamp, payload: { type } });
+    const start = event('task_started', '2026-12-14T18:00:01Z');
+    const end = event('task_complete', '2026-12-14T18:01:20Z');
+    expect(recordedDuration(start + end, 'codex')).toEqual({
+      turnDurationMs: 79000,
+    });
+    expect(recordedDuration(start + end + start, 'codex')).toEqual({});
+    expect(recordedDuration(end, 'codex')).toEqual({});
+  });
+});
 describe('lastMessageAt', () => {
   it('is the last user or assistant message, not the metadata the CLI appends later', async () => {
     const t = transcript(

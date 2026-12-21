@@ -865,7 +865,7 @@ test('a link without a cwd shows a clear error and a Back button', async ({
   await expect(page.locator('[data-id="session-error-back"]')).toBeVisible();
 });
 
-test('file links render in chat and the assets rail lists the asset (desktop and phone)', async ({
+test('file links render in chat and the files popup lists the asset (desktop and phone)', async ({
   page,
 }) => {
   await installScriptedNative(page);
@@ -881,9 +881,13 @@ test('file links render in chat and the assets rail lists the asset (desktop and
   await expect(
     page.locator('[data-id="tool-t1"]').locator(`[data-id="file-link-${abs}"]`),
   ).toBeVisible();
-  const rail = page.locator('[data-id="assets-rail"]');
+  await expect(page.locator('[data-id="assets-rail"]')).toHaveCount(0);
+  await page.locator('[data-id="assets-button"]').click();
+  const rail = page.locator('[data-id="assets-popup"]');
   await expect(rail).toBeVisible();
   await expect(rail.locator(`[data-id="asset-${abs}"]`)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(rail).toHaveCount(0);
   await expectClean(page);
 
   // Outside-repo and home paths in prose are never linked (fs.stat says yes to everything here).
@@ -920,7 +924,7 @@ test('file links render in chat and the assets rail lists the asset (desktop and
   await expect(page.locator('[data-id="file-preview-popup"]')).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // Phone: the rail collapses into a "Files (N)" button that opens the list in a popup.
+  // Phone: a "Files (N)" button that opens the list in a popup.
   await page.setViewportSize({ width: 390, height: 844 });
   await setDevice(page, 'ios');
   await expect(page.locator('[data-id="assets-rail"]')).toHaveCount(0);
@@ -1820,8 +1824,8 @@ test('the composer lines up with the message column in every layout', async ({
   await installScriptedNative(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
-  await expect(page.locator('[data-id="assets-rail"]')).toBeVisible();
-  // Side panel open (if this run starts with it) and the Files panel visible.
+  await expect(page.locator('[data-id="assets-button"]')).toBeVisible();
+  await expect(page.locator('[data-id="assets-rail"]')).toHaveCount(0);
   const panel = page.locator('[data-id="session-panel"]');
   if ((await panel.count()) === 0) {
     await page.locator('[data-id="panel-toggle"]').click();
@@ -1829,7 +1833,7 @@ test('the composer lines up with the message column in every layout', async ({
   await expect(panel).toBeVisible();
   await page.screenshot({ path: 'test-results/align-panel-open.png' });
   await expectAligned(page);
-  // The header stays on one line with both panels open: the title shrinks, nothing wraps.
+  // The header stays on one line with the session panel open: the title shrinks, nothing wraps.
   const ys = await Promise.all(
     ['panel-toggle', 'tab-chat', 'usage-badge'].map(async (id) => {
       const b = await page.locator(`[data-id="${id}"]`).boundingBox();
@@ -1838,19 +1842,13 @@ test('the composer lines up with the message column in every layout', async ({
     }),
   );
   expect(Math.max(...ys) - Math.min(...ys)).toBeLessThanOrEqual(4);
-  // The Files panel runs the full height of the page, beside header and composer alike.
-  const railBox = await page.locator('[data-id="assets-rail"]').boundingBox();
-  expect(railBox!.y).toBeLessThanOrEqual(1);
-  expect(Math.abs(railBox!.y + railBox!.height - 800)).toBeLessThanOrEqual(1);
-  await page.screenshot({ path: 'test-results/align-panel-open.png' });
-
   // Side panel collapsed.
   await page.locator('[data-id="panel-collapse"]').click();
   await expect(panel).toHaveCount(0);
   await expectAligned(page);
   await page.screenshot({ path: 'test-results/align-panel-closed.png' });
 
-  // Narrow window: the Files panel folds away, the column fills the width.
+  // Narrow window: the column fills the width.
   await page.setViewportSize({ width: 640, height: 800 });
   await expect(page.locator('[data-id="assets-rail"]')).toHaveCount(0);
   await expectAligned(page);
@@ -1861,13 +1859,7 @@ test('chat text, tool rows and panels can be selected', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await page.locator('[data-id="tools-t1-toggle"]').click();
-  for (const id of [
-    'assistant-a1',
-    'user-u1',
-    'tool-t1',
-    'assets-rail',
-    'session-panel',
-  ]) {
+  for (const id of ['assistant-a1', 'user-u1', 'tool-t1', 'session-panel']) {
     const el = page.locator(`[data-id="${id}"]`).first();
     await expect(el).toBeVisible();
     const selectable = await el.evaluate((node) => {
@@ -1913,7 +1905,7 @@ test('first send retains the composer and tab positions', async ({ page }) => {
   expect((await tabs.boundingBox())?.x).toBe(before?.x);
 });
 
-test('the empty files rail keeps the chat still and Claude suggestions only fill an empty draft', async ({
+test('adding files keeps the chat still and Claude suggestions only fill an empty draft', async ({
   page,
 }) => {
   await installScriptedNative(page);
@@ -1921,17 +1913,17 @@ test('the empty files rail keeps the chat still and Claude suggestions only fill
     sessionStorage.setItem('emptySession', '1');
   });
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
-  await expect(page.locator('[data-id="assets-empty"]')).toBeVisible();
   const input = page.locator('[data-id="composer-input"]');
+  await expect(input).toBeVisible();
+  await expect(page.locator('[data-id="assets-button"]')).toHaveCount(0);
   const before = await input.boundingBox();
   await input.fill('my draft');
   await emitFromPage(page, [
     { type: 'suggestion', text: 'Check the tests' },
     { type: 'items', items: [SNAPSHOT.items[2]] },
   ]);
-  await expect(page.locator('[data-id="assets-rail"]')).toContainText(
-    'dedupe.ts',
-  );
+  await expect(page.locator('[data-id="assets-button"]')).toBeVisible();
+  await expect(page.locator('[data-id="assets-rail"]')).toHaveCount(0);
   expect((await input.boundingBox())?.x).toBe(before?.x);
   await expect(input).toHaveValue('my draft');
   await input.fill('');

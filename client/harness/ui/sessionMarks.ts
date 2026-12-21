@@ -53,12 +53,20 @@ export function rowMark(
   return unseen ? 'new' : null;
 }
 
-/** Favorites first, then most recent activity; filtered by title or folder. */
+/** New sessions lead each group. Preserve manual ordering across activity updates. */
 export function panelOrder(
   rows: SessionRow[],
   favorites: ReadonlySet<string>,
   query: string,
+  layout?: import('./panelLayout').PanelLayout,
 ): SessionRow[] {
+  const ranks = new Map(layout?.ids.map((id, i) => [id, i]));
+  const rank = (r: SessionRow): number =>
+    ranks.get(r.sessionId) ??
+    (r.createdAt !== undefined && r.createdAt > (layout?.savedAt ?? 0)
+      ? -1
+      : ranks.size);
+
   const q = query.trim().toLowerCase();
   const hit = rows
     .filter(
@@ -67,7 +75,11 @@ export function panelOrder(
         r.title.toLowerCase().includes(q) ||
         r.cwd.toLowerCase().includes(q),
     )
-    .sort((a, b) => b.lastActive - a.lastActive);
+    .sort(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        (b.createdAt ?? b.lastActive) - (a.createdAt ?? a.lastActive),
+    );
   return [
     ...hit.filter((r) => favorites.has(r.sessionId)),
     ...hit.filter((r) => !favorites.has(r.sessionId)),

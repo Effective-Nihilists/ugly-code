@@ -64,6 +64,7 @@ export function SessionHeader({
   forks,
   onFork,
   onUndo,
+  files,
 }: {
   sessionId: string;
   favorite: boolean;
@@ -86,6 +87,7 @@ export function SessionHeader({
   onOpenAgent?: (toolUseId: string) => void;
   /** The session family's forks for the pill; absent when this harness cannot fork. */
   forks?: React.ComponentProps<typeof ForksPill>;
+  files: React.ReactNode;
   onUndo: (turn: number) => void;
   onFork?: (turn: number) => void;
 }): React.ReactElement {
@@ -197,7 +199,7 @@ export function SessionHeader({
       }}
     >
       {/* A narrow header keeps the counts and drops the words (usage keeps its ring),
-          so the title, tabs and pills all fit beside the session list and the rail. */}
+          so the title, tabs and pills all fit beside the session list. */}
       <style>{`.h-narrow { display: none; } @container (max-width: 860px) { .h-usage-text, .h-wide { display: none; } .h-narrow { display: inline-flex; } }`}</style>
       <div
         style={{
@@ -339,6 +341,7 @@ export function SessionHeader({
             </span>
           </Pressable>
         )}
+        {files}
         {forks !== undefined && <ForksPill {...forks} />}
         {usage !== null && (
           <Pressable

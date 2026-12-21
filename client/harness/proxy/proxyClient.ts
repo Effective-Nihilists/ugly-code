@@ -407,6 +407,7 @@ export interface LiveProxyStatus {
   harness: HarnessKind;
   state: ProxyState;
   pending: number;
+  turnStartedAt?: number;
   lastTurnEndedAt?: number;
   /** Sub-agents running now. */
   agents?: number;
@@ -480,6 +481,9 @@ export function applyProxyEvent(
       return {
         ...rest,
         state: e.state,
+        ...(e.codexTurnFullAccess !== undefined
+          ? { codexTurnFullAccess: e.codexTurnFullAccess }
+          : {}),
         ...(e.error !== undefined ? { error: e.error } : {}),
       };
     }

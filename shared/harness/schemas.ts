@@ -201,6 +201,7 @@ export const ProxySnapshotSchema = z.object({
   warning: z.string().optional(),
   nestedAgents: z.array(SubagentItemSchema).optional(),
   choice: SessionChoiceSchema.optional(),
+  codexTurnFullAccess: z.boolean().optional(),
   codexFullAccess: z.boolean().optional(),
   claudePermission: z.string().optional(),
   modelPending: z.string().optional(),
@@ -217,6 +218,7 @@ export const ProxyEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('state'),
+    codexTurnFullAccess: z.boolean().optional(),
     state: ProxyStateSchema,
     error: z.string().optional(),
   }),
@@ -295,13 +297,14 @@ export const StatusSchema = z.object({
   pending: z.number(),
   /** Sub-agents running now; absent from proxies started by an older build. */
   agents: z.number().optional(),
+  turnStartedAt: z.number().optional(),
   lastTurnEndedAt: z.number().optional(),
   // Presence (push notifications): absent from proxies started by an older build.
   lookingNow: z.boolean().optional(),
   remoteViewers: z.number().optional(),
   needsYouSince: z.number().optional(),
   lastLookedAt: z.number().optional(),
-  /** Last moment a view was known to be visible; read only for fork pushes. */
+  /** Last moment a view was known to be visible; used for completion pushes. */
   lastVisibleAt: z.number().optional(),
   /** A Codex proxy's thread id, which a new session's task id (the page's id) is not. */
   sessionId: z.string().optional(),
@@ -315,6 +318,9 @@ export const SessionRowSchema = z.object({
   title: z.string(),
   cwd: z.string(),
   branch: z.string().optional(),
+  turnStartedAt: z.number().optional(),
+  turnDurationMs: z.number().optional(),
+  createdAt: z.number().optional(),
   lastActive: z.number(),
   diskBytes: z.number(),
   status: z.enum(['needs_you', 'working', 'idle', 'not_running']),

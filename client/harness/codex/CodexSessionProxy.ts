@@ -313,6 +313,7 @@ export class CodexSessionProxy implements HarnessProxy {
   private usage: UsageInfo = {};
   private model = '';
   private fullAccess = false;
+  private turnFullAccess = false;
   private defaults?: { approvalPolicy: unknown; sandboxPolicy: unknown };
   private restorePending = false;
   private choice: SessionChoice = {};
@@ -320,6 +321,7 @@ export class CodexSessionProxy implements HarnessProxy {
   private modelList: Promise<ModelOption[]> | undefined;
   private lastTask = '';
   private lastTouch: number;
+  private turnStartedAt: number | undefined;
   private turnEndedAt: number | undefined;
   private cliVersion: string | undefined;
   private viewers = new PresenceTracker();
@@ -523,10 +525,19 @@ export class CodexSessionProxy implements HarnessProxy {
       ...(this.errorText !== undefined ? { error: this.errorText } : {}),
       ...(this.warning !== undefined ? { warning: this.warning } : {}),
       choice: { ...this.choice },
-      ...(this.defaults ? { codexFullAccess: this.fullAccess } : {}),
+      ...(this.defaults
+        ? {
+            codexFullAccess: this.fullAccess,
+            codexTurnFullAccess: this.turnFullAccess,
+          }
+        : {}),
       ...(this.cliVersion !== undefined ? { cliVersion: this.cliVersion } : {}),
       ...(this.turnsUnknown ? { noFork: CODEX_TURNS_UNKNOWN } : {}),
     };
+  }
+
+  lastTurnStartedAt(): number | undefined {
+    return this.turnStartedAt;
   }
 
   lastTurnEndedAt(): number | undefined {
@@ -916,6 +927,7 @@ export class CodexSessionProxy implements HarnessProxy {
     if (!app || threadId === undefined) throw new Error('not started');
     // Lock the policy before snapshotting so later changes only affect future turns.
     const fullAccess = this.fullAccess;
+    this.turnFullAccess = fullAccess;
     this.dispatching = true;
     this.ending = null;
     this.dispatchingText = text;
@@ -932,6 +944,7 @@ export class CodexSessionProxy implements HarnessProxy {
       if (!ok) this.noSnapshot.add(n);
       this.turn = n;
       this.awaitingStart = n;
+      this.turnStartedAt = this.d.now();
       this.turnActive = true;
       this.dispatchingText = null;
       this.publishQueued();
@@ -1044,6 +1057,7 @@ export class CodexSessionProxy implements HarnessProxy {
     const n = this.turn + 1;
     this.turn = n;
     this.recordTurn(n, turnId);
+    this.turnStartedAt = this.d.now();
     this.turnActive = true;
     const after = this.ending ?? Promise.resolve();
     this.ending = null;
@@ -1482,12 +1496,13 @@ export class CodexSessionProxy implements HarnessProxy {
   private publishState(): void {
     this.viewers.pending(this.pending.size, this.d.now());
     this.state = this.computeState();
-    const key = `${this.state}:${this.pending.size}:${this.errorText ?? ''}`;
+    const key = `${this.turnFullAccess}:${this.state}:${this.pending.size}:${this.errorText ?? ''}`;
     if (key === this.lastTask) return;
     this.lastTask = key;
     this.d.emit({
       type: 'state',
       state: this.state,
+      ...(this.defaults ? { codexTurnFullAccess: this.turnFullAccess } : {}),
       ...(this.errorText !== undefined ? { error: this.errorText } : {}),
     });
     this.d.setTaskSnapshot({ state: this.state, pending: this.pending.size });

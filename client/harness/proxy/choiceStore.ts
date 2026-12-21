@@ -5,6 +5,8 @@
 // it whenever it starts the session (reload, idle-stop, resume, the phone).
 // Writes are atomic (temp + rename); a missing or corrupt file reads as no pick.
 import { join } from 'node:path';
+import { z } from 'zod';
+import { ClaudePermissionSchema } from '../../../shared/harness/claudePermissions';
 import {
   resolveChoice,
   SessionChoiceSchema,
@@ -56,7 +58,7 @@ async function read(fs: ChoiceFs, path: string): Promise<SessionChoice | null> {
 async function write(
   fs: ChoiceFs,
   path: string,
-  c: SessionChoice,
+  c: SessionChoice | PermissionChoice,
 ): Promise<void> {
   const tmp = `${path}.${Math.random().toString(36).slice(2)}.tmp`;
   await fs.writeFile(tmp, `${JSON.stringify(c)}\n`);
@@ -108,4 +110,39 @@ export async function startChoice(
   await fs.mkdir(dir(home));
   await write(fs, path, last);
   return last;
+}
+
+// Permissions are per agent on this computer. They are separate from model
+// choices so an old session's model cannot restore previously revoked access.
+const PermissionChoiceSchema = z.discriminatedUnion('harness', [
+  z
+    .object({ harness: z.literal('claude'), mode: ClaudePermissionSchema })
+    .strict(),
+  z.object({ harness: z.literal('codex'), fullAccess: z.boolean() }).strict(),
+]);
+type PermissionChoice = z.infer<typeof PermissionChoiceSchema>;
+function permissionPath(home: string, harness: HarnessKind): string {
+  return join(dir(home), `permissions-${harness}.json`);
+}
+export async function loadPermission(
+  fs: ChoiceFs,
+  home: string,
+  harness: HarnessKind,
+): Promise<PermissionChoice | null> {
+  try {
+    const pick = PermissionChoiceSchema.parse(
+      JSON.parse(await fs.readFile(permissionPath(home, harness))),
+    );
+    return pick.harness === harness ? pick : null;
+  } catch {
+    return null;
+  }
+}
+export async function savePermission(
+  fs: ChoiceFs,
+  home: string,
+  pick: PermissionChoice,
+): Promise<void> {
+  await fs.mkdir(dir(home));
+  await write(fs, permissionPath(home, pick.harness), pick);
 }

@@ -150,8 +150,8 @@ function ClaudePermissions({
                 const pop = router.openPopup(
                   <ConfirmPopup
                     title="Allow dangerously?"
-                    body="Claude can run commands and change files without approval. This affects everyone using this live session until you switch back or stop the session."
-                    confirmLabel="Allow dangerously"
+                    body="Claude can run commands and change files without approval. Explicit permission rules, safety checks and questions can still prompt you. This affects everyone using this session and becomes the default for future Claude sessions on this computer until you switch back."
+                    confirmLabel="Allow and remember"
                     idPrefix="claude-access"
                     onCancel={() => {
                       pop.hide();
@@ -261,7 +261,7 @@ export function Composer({
         onSent?.();
       })
       .catch((e: unknown) => {
-        setText(t);
+        setText((cur) => (cur ? joinAppend(t, cur) : t));
         setError(e instanceof Error ? e.message : String(e));
       });
   };
@@ -649,8 +649,8 @@ export function Composer({
                   const pop = router.openPopup(
                     <ConfirmPopup
                       title="Allow dangerously?"
-                      body="Starting with the next regular turn, Codex can run commands without approval, modify files outside this project and access the network. This applies to everyone using this live session until you switch back or stop the session."
-                      confirmLabel="Allow dangerously"
+                      body="Starting with the next regular turn, Codex can run commands without approval, modify files outside this project and access the network. This applies to everyone using this session and becomes the default for future Codex sessions on this computer until you switch back."
+                      confirmLabel="Allow and remember"
                       idPrefix="codex-access"
                       onCancel={() => {
                         pop.hide();
@@ -664,7 +664,11 @@ export function Composer({
                   );
                 }}
               >
-                {running ? 'Next: ' : ''}
+                {running &&
+                snap.codexTurnFullAccess !== undefined &&
+                snap.codexTurnFullAccess !== snap.codexFullAccess
+                  ? 'Next: '
+                  : ''}
                 {snap.codexFullAccess ? 'Full access' : 'Permissions'}
               </Pressable>
             )}

@@ -74,11 +74,7 @@ import type { SessionReposInfo } from '../index/indexClient';
 import { resolveInside, type Realpath } from '../native/containment';
 import type { TreeEntry } from '../native/listTree';
 import type { CodeFileResult } from '../native/readCodeFile';
-import {
-  createNotifyPolicy,
-  type ForkPresence,
-  type LivePresence,
-} from './notifyPolicy';
+import { createNotifyPolicy, type TurnPresence } from './notifyPolicy';
 import { createHostForks, isForkMethod, type ForkBackend } from './hostForks';
 import { timeZone, unknownHealth } from './machineChecks';
 import type { LinkTransport } from './relayLink';
@@ -958,8 +954,8 @@ export function createRemoteHost(o: {
         } catch (e) {
           log(`remote: listing forks failed: ${errText(e)}`);
         }
-      const presence: LivePresence[] = [];
-      const forkPresence: ForkPresence[] = [];
+      const presence: TurnPresence[] = [];
+      const activeForks = new Set<string>();
       for (const sessionId of live) {
         try {
           const r = StatusSchema.safeParse(
@@ -967,43 +963,31 @@ export function createRemoteHost(o: {
           );
           if (!r.success) continue;
           const s = r.data;
+          if (
+            forks.has(sessionId) ||
+            (s.sessionId !== undefined && forks.has(s.sessionId))
+          )
+            activeForks.add(sessionId);
           presence.push({
             sessionId,
+            ...(s.sessionId !== undefined ? { threadId: s.sessionId } : {}),
             pending: s.pending,
+            // A background agent can still be working after the main turn ends.
+            state: (s.agents ?? 0) > 0 ? 'running' : s.state,
             ...(s.needsYouSince !== undefined
               ? { needsYouSince: s.needsYouSince }
+              : {}),
+            ...(s.lastTurnEndedAt !== undefined
+              ? { lastTurnEndedAt: s.lastTurnEndedAt }
               : {}),
             ...(s.lastLookedAt !== undefined
               ? { lastLookedAt: s.lastLookedAt }
               : {}),
+            ...(s.lastVisibleAt !== undefined
+              ? { lastVisibleAt: s.lastVisibleAt }
+              : {}),
             ...(s.lookingNow !== undefined ? { lookingNow: s.lookingNow } : {}),
           });
-          // A Codex fork is recorded under its thread id, which the task id may not be.
-          const forkId = forks.has(sessionId)
-            ? sessionId
-            : s.sessionId !== undefined && forks.has(s.sessionId)
-              ? s.sessionId
-              : undefined;
-          if (forkId !== undefined)
-            forkPresence.push({
-              sessionId,
-              pending: s.pending,
-              // Background sub-agents keep a fork working after its turn, as on Home.
-              state: (s.agents ?? 0) > 0 ? 'running' : s.state,
-              forkOf: forkId,
-              ...(s.lastTurnEndedAt !== undefined
-                ? { lastTurnEndedAt: s.lastTurnEndedAt }
-                : {}),
-              ...(s.lastLookedAt !== undefined
-                ? { lastLookedAt: s.lastLookedAt }
-                : {}),
-              ...(s.lookingNow !== undefined
-                ? { lookingNow: s.lookingNow }
-                : {}),
-              ...(s.lastVisibleAt !== undefined
-                ? { lastVisibleAt: s.lastVisibleAt }
-                : {}),
-            });
         } catch {
           /* a busy proxy answers next tick */
         }
@@ -1020,7 +1004,14 @@ export function createRemoteHost(o: {
           log(`remote: push for ${sessionId} failed: ${errText(e)}`);
         }
       }
-      if (forkPresence.length === 0) return;
+      const completed = presence.filter(
+        (s) =>
+          s.lastTurnEndedAt !== undefined &&
+          s.state === 'idle' &&
+          !s.pending &&
+          !s.lookingNow,
+      );
+      if (!completed.length) return;
       let seen: Readonly<Record<string, number>> = {};
       try {
         seen = (await o.seenTimes?.()) ?? {};
@@ -1029,25 +1020,25 @@ export function createRemoteHost(o: {
         log(`remote: reading seen times failed: ${errText(e)}`);
         return;
       }
-      const forksNow = forkPresence.map((f): ForkPresence => {
+      const turns = completed.map((f): TurnPresence => {
         // A new Codex session's page marks its own id, compare the thread id.
         const at = Math.max(
           seen[f.sessionId] ?? 0,
-          f.forkOf !== undefined ? (seen[f.forkOf] ?? 0) : 0,
+          f.threadId !== undefined ? (seen[f.threadId] ?? 0) : 0,
         );
         return at > 0 ? { ...f, seenAt: at } : f;
       });
-      for (const sessionId of policy.decideForkDone(now, forksNow)) {
+      for (const sessionId of policy.decideTurnDone(now, turns)) {
         try {
           const harness = o.tasks.harnessOf?.(sessionId);
           await o.link.post('remoteNotify', {
             computerId: o.computer().id,
             sessionId,
-            kind: 'fork_done',
+            kind: activeForks.has(sessionId) ? 'fork_done' : 'turn_done',
             ...(harness === 'codex' ? { harness } : {}),
           });
         } catch (e) {
-          log(`remote: fork push for ${sessionId} failed: ${errText(e)}`);
+          log(`remote: completion push for ${sessionId} failed: ${errText(e)}`);
         }
       }
     },

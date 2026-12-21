@@ -22,6 +22,7 @@ export interface HarnessProxy {
   /** `agents`: sub-agents running now (a background one can outlive the turn). */
   status(): { state: ProxyState; pending: number; agents?: number };
   attach(): ProxySnapshot;
+  lastTurnStartedAt(): number | undefined;
   lastTurnEndedAt(): number | undefined;
   ping(v?: ViewerReport): void;
   presence(now: number): Presence;

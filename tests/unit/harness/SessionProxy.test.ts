@@ -199,6 +199,37 @@ function harness(
 const sig = () => new AbortController().signal;
 
 describe('SessionProxy', () => {
+  it('honors confirmed full access for ordinary Bash calls but still asks for explicit rules and questions', async () => {
+    const h = harness();
+    h.query.setPermissionMode = vi.fn(async () => ({
+      mode: 'bypassPermissions' as const,
+    }));
+    await h.proxy.start();
+    await h.proxy.changePermission('bypassPermissions');
+    await h.proxy.send('work');
+    const input = { command: 'git status' };
+    await expect(
+      h.canUse()('Bash', input, { signal: sig(), toolUseID: 'normal' }),
+    ).resolves.toMatchObject({ behavior: 'allow', updatedInput: input });
+    const forced = h.canUse()('Bash', input, {
+      signal: sig(),
+      toolUseID: 'forced',
+      matchedAskRule: { source: 'user', toolName: 'Bash' },
+    });
+    const question = h.canUse()(
+      'AskUserQuestion',
+      {},
+      { signal: sig(), toolUseID: 'question' },
+    );
+    expect(h.proxy.attach().pending.map((p) => p.id)).toEqual([
+      'forced',
+      'question',
+    ]);
+    for (const id of ['forced', 'question'])
+      h.proxy.answer(id, { behavior: 'deny', message: 'skip' });
+    await Promise.all([forced, question]);
+  });
+
   it('only changes permissions on request and reports the mode Claude actually accepted', async () => {
     const h = harness();
     h.query.setPermissionMode = vi.fn(async () => ({

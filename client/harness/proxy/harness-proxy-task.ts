@@ -49,7 +49,13 @@ import {
 import { takeEnvSecret } from './envSecret';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { saveChoice, startChoice, type ChoiceFs } from './choiceStore';
+import {
+  saveChoice,
+  startChoice,
+  type ChoiceFs,
+  loadPermission,
+  savePermission,
+} from './choiceStore';
 import { ClaudePermissionSchema } from '../../../shared/harness/claudePermissions';
 import { SessionChoiceSchema } from '../../../shared/harness/sessionChoice';
 import { ERROR_EXIT_MS, SessionProxy, type ProxyDeps } from './SessionProxy';
@@ -335,7 +341,21 @@ function startCodex(): { proxy: CodexSessionProxy; started: Promise<void> } {
 }
 
 const codex = params.harness === 'codex' ? startCodex() : undefined;
-const { proxy, started } = codex ?? startClaude();
+const { proxy, started: ready } = codex ?? startClaude();
+const started = ready.then(async () => {
+  const pick = await loadPermission(choiceFs, homedir(), params.harness);
+  try {
+    if (pick?.harness === 'claude' && proxy instanceof SessionProxy)
+      await proxy.changePermission(pick.mode);
+    if (pick?.harness === 'codex' && pick.fullAccess && codex)
+      codex.proxy.setFullAccess(true);
+  } catch (e) {
+    // A CLI may have disabled a previously supported mode. Leave its actual
+    // permissions in place, and keep the session available to change them.
+    console.warn('harness-proxy: saved permission unavailable', e);
+  }
+});
+void started.catch(() => undefined); // startup failures are logged by the launchers
 
 // Exit on our own once the session ended (so the next open starts a fresh one) or
 // after IDLE_STOP_MS with nothing running and no viewer pinging.
@@ -383,11 +403,13 @@ defineTask({
       // A read, not a viewer: polling the Sessions list must not keep the session alive.
       const s: { state: ProxyState; pending: number; agents?: number } =
         proxy.status();
+      const began = proxy.lastTurnStartedAt();
       const ended = proxy.lastTurnEndedAt();
       return {
         state: s.state,
         pending: s.pending,
         ...(s.agents !== undefined ? { agents: s.agents } : {}),
+        ...(began !== undefined ? { turnStartedAt: began } : {}),
         ...(ended !== undefined ? { lastTurnEndedAt: ended } : {}),
         // A Codex thread id, which a new session's task id (the page's id) is not.
         ...(codex !== undefined ? { sessionId: codex.proxy.sessionId() } : {}),
@@ -449,6 +471,7 @@ defineTask({
         throw new Error('Only available for Claude');
       await started;
       await proxy.changePermission(mode);
+      await savePermission(choiceFs, homedir(), { harness: 'claude', mode });
       return { ok: true };
     },
     setCodexFullAccess: async (p: unknown) => {
@@ -460,6 +483,10 @@ defineTask({
       if (!codex) throw new Error('Only available for Codex');
       await started;
       codex.proxy.setFullAccess(enabled);
+      await savePermission(choiceFs, homedir(), {
+        harness: 'codex',
+        fullAccess: enabled,
+      });
       return { ok: true };
     },
     setChoice: async (p: unknown) => {
