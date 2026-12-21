@@ -278,6 +278,36 @@ describe('fork service', () => {
     expect(by(b.forkId)).toMatchObject({ status: 'discarded', endedAt: 777 });
   });
 
+  it('keep refuses a pair whose Keep already ran', async () => {
+    const { repo, home, d, a, b } = await twoForks();
+    writeFileSync(join(a.worktree, 'a.txt'), 'from A\n');
+    const first = await keepFork(d, {
+      keep: { sessionId: a.forkId, cwd: a.cwd },
+      other: { sessionId: b.forkId, cwd: b.cwd },
+      live: [],
+    });
+    if (!first.ok) throw new Error(first.error);
+    writeFileSync(join(repo, 'a.txt'), 'my edit\n');
+    const after = await readForks(fs, home);
+    vi.mocked(d.stopProxy).mockClear();
+    // The same Keep again (a double submit), and B against A from a stale page.
+    for (const [keep, other] of [
+      [a, b],
+      [b, a],
+    ] as const) {
+      expect(
+        await keepFork(d, {
+          keep: { sessionId: keep.forkId, cwd: keep.cwd },
+          other: { sessionId: other.forkId, cwd: other.cwd },
+          live: [],
+        }),
+      ).toEqual({ ok: false, error: 'Keep already ran for one of these' });
+    }
+    expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('my edit\n');
+    expect(await readForks(fs, home)).toEqual(after);
+    expect(d.stopProxy).not.toHaveBeenCalled();
+  });
+
   it('forkCreate deletes the copied conversation when the store write fails', async () => {
     const repo = mkRepo();
     const home = tmp('ugly-code-home-');

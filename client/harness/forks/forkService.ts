@@ -14,6 +14,7 @@ import type {
 } from '../../../shared/harness/forks';
 import {
   CODEX_FORK_NEEDS_A_TURN,
+  KEEP_SETTLED,
   forkTurnAllowed,
 } from '../../../shared/harness/forks';
 import type { HarnessKind } from '../../../shared/harness/types';
@@ -345,6 +346,9 @@ export async function keepFork(
   try {
     const pair = pairOf(await readForks(d.fs, d.home), keepId, otherId);
     if ('error' in pair) return { ok: false, error: pair.error };
+    // A second Keep (double submit, a stale page) must not write the main folder again.
+    if ([pair.a, pair.b].some((r) => r !== undefined && r.status !== 'active'))
+      return { ok: false, error: KEEP_SETTLED };
     const repo = pair.baseRec.repoRoot;
     const forks = [pair.a, pair.b].filter(
       (r): r is ForkRecord => r !== undefined,

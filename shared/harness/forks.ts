@@ -80,6 +80,9 @@ export interface ConversationForker {
 
 export const CODEX_FORK_NEEDS_A_TURN = 'Codex forks start from a finished turn';
 
+/** Keep refuses a pair where either fork was already kept or discarded. */
+export const KEEP_SETTLED = 'Keep already ran for one of these';
+
 /**
  * Whether a fork from `turn` can be offered. Codex cannot fork from turn 0
  * (ruling in client/harness/forks/codexForker.ts); Claude can.

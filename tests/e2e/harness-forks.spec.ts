@@ -948,6 +948,94 @@ for (const [name, size] of [
       expect(errors).toEqual([]);
     });
 
+    test('keep on a settled pair is refused before it runs', async ({
+      page,
+    }) => {
+      const errors = errorsOf(page);
+      // The page still shows B active, but Keep already ran elsewhere.
+      await install(page, {
+        snap: IDLE,
+        forks: [record({ status: 'discarded', endedAt: now })],
+        compare: { a: SIDE_SRC, b: SIDE_FORK, baseCommit: 'abc123' },
+        keep: {
+          ok: true,
+          recoveryRef: 'refs/ugly-code/x',
+          written: [],
+          deleted: [],
+          skipped: [],
+        },
+      });
+      await page.goto(SRC_VS_FORK);
+      await page.locator('[data-id="compare-keep-a"]').click();
+      await page.locator('[data-id="compare-keep-yes"]').click();
+      await expect(page.locator('[data-id="compare-keep-error"]')).toHaveText(
+        'Keep already ran for one of these',
+      );
+      expect(
+        method(await callsOf(page), 'harness-index', 'forkKeep'),
+      ).toHaveLength(0);
+      await expect(page).toHaveURL(/\/compare\//);
+      expect(errors).toEqual([]);
+    });
+
+    test('a settled pair shows Keep off with the reason', async ({ page }) => {
+      const errors = errorsOf(page);
+      await install(page, {
+        snap: IDLE,
+        forks: [record({ status: 'discarded', endedAt: now })],
+        compare: {
+          a: SIDE_SRC,
+          b: { ...SIDE_FORK, status: 'discarded' },
+          baseCommit: 'abc123',
+        },
+      });
+      await page.goto(SRC_VS_FORK);
+      await expect(page.locator('[data-id="compare-keep-a"]')).toBeDisabled();
+      await expect(page.locator('[data-id="compare-keep-reason"]')).toHaveText(
+        'Keep already ran for one of these',
+      );
+      await page.waitForTimeout(400);
+      await expectClean(page);
+      expect(errors).toEqual([]);
+    });
+
+    test('a large diff starts collapsed', async ({ page }) => {
+      const errors = errorsOf(page);
+      const big = Array.from({ length: 31 }, (_, i) =>
+        [
+          `diff --git a/f${i}.ts b/f${i}.ts`,
+          `--- a/f${i}.ts`,
+          `+++ b/f${i}.ts`,
+          '@@ -1 +1 @@',
+          `-old ${i}`,
+          `+new ${i}`,
+        ].join('\n'),
+      ).join('\n');
+      await install(page, {
+        snap: IDLE,
+        forks: [record()],
+        compare: { a: SIDE_SRC, b: SIDE_FORK, baseCommit: 'abc123' },
+        diff: { text: `${big}\n`, truncated: false },
+      });
+      await page.goto(SRC_VS_FORK);
+      await page.locator('[data-id="compare-diff-open"]').click();
+      await expect(
+        page.locator('[data-id="compare-diff-collapsed-note"]'),
+      ).toHaveText(
+        'Large change: files start collapsed. Open the ones you want to read.',
+      );
+      const toggle = page.locator('[data-id="compare-diff-toggle-f0.ts"]');
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.locator('[data-id="compare-diff"]')).not.toContainText(
+        'new 0',
+      );
+      await toggle.click();
+      await expect(
+        page.locator('[data-id="compare-diff-file-f0.ts"]'),
+      ).toContainText('new 0');
+      expect(errors).toEqual([]);
+    });
+
     test('a refused keep shows why and stays on the page', async ({ page }) => {
       const errors = errorsOf(page);
       await install(page, {

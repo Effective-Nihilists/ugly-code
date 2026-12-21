@@ -2,10 +2,11 @@
 // which changed files get a preview, the Keep copy, and the folder a kept session
 // reopens in. Design: docs/superpowers/specs/2026-12-20-harness-ui-forks-design.md
 // (rulings 10 to 13).
-import type {
-  ForkFile,
-  ForkRecord,
-  ForkSide,
+import {
+  KEEP_SETTLED,
+  type ForkFile,
+  type ForkRecord,
+  type ForkSide,
 } from '../../../shared/harness/forks';
 import { assetKind, type AssetKind } from '../assets/sessionAssets';
 import type { LiveStatus } from './homeModel';
@@ -13,7 +14,7 @@ import type { LiveStatus } from './homeModel';
 export type SideLabel = 'A' | 'B';
 
 export const WAIT_TEXT = 'Wait for both to finish';
-export const SETTLED_TEXT = 'Keep already ran for one of these';
+export const SETTLED_TEXT = KEEP_SETTLED;
 export const MAX_PREVIEWS = 12;
 
 /** Working, waiting on you, or running sub-agents: its files may still change. */
@@ -133,8 +134,11 @@ export function keptFolder(
 ): string {
   if (keep.status === 'source') return keep.cwd;
   if (otherSide.status === 'source') return otherSide.cwd;
-  const rec = records.find((r) => r.forkId === keep.sessionId);
-  return rec !== undefined ? mainFolderOf(rec) : keep.cwd;
+  // Never the kept side's own cwd: that worktree is gone.
+  const rec =
+    records.find((r) => r.forkId === keep.sessionId) ??
+    records.find((r) => r.forkId === otherSide.sessionId);
+  return rec !== undefined ? mainFolderOf(rec) : otherSide.cwd;
 }
 
 export type SideMark = 'needs_you' | 'working' | 'idle' | 'kept' | 'discarded';

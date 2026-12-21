@@ -186,6 +186,13 @@ describe('keptFolder', () => {
       '/w/app',
     );
   });
+  it('never falls back to a removed worktree', () => {
+    const f2 = side({ sessionId: 'f2', cwd: '/Users/me/.ugly-code/forks/f2' });
+    // No record for the kept side: the other fork's place in the main checkout.
+    expect(
+      keptFolder(f2, fork, [rec({ cwd: '/Users/me/.ugly-code/forks/f1' })]),
+    ).toBe('/w/app');
+  });
   it('locates a side missing from the link', () => {
     expect(cwdFor('f1', [rec()])).toBe('/Users/me/.ugly-code/forks/f1/web');
     expect(cwdFor('f1', [rec({ status: 'kept' })])).toBe('/w/app/web');

@@ -34,7 +34,7 @@ import {
   listForks,
 } from '../index/indexClient';
 import { liveProxyStatuses } from '../proxy/proxyClient';
-import { FileBody } from './ChangesView';
+import { AUTO_EXPAND_FILES, AUTO_EXPAND_LINES, FileBody } from './ChangesView';
 import {
   busyIds,
   cwdFor,
@@ -140,7 +140,11 @@ function useCompare(
         const cmp = await compareForks(r);
         if (!isAlive()) return;
         setRefs(r);
-        if ('error' in cmp) setState({ kind: 'error', text: cmp.error });
+        // An error on a refresh keeps what the page already shows.
+        if ('error' in cmp)
+          setState((prev) =>
+            prev.kind === 'ready' ? prev : { kind: 'error', text: cmp.error },
+          );
         else setState({ kind: 'ready', data: { cmp, records, live } });
       } catch (e) {
         console.error('compare: loading failed', e);
@@ -278,7 +282,7 @@ function HtmlTile({ f }: { f: ForkFile }): React.ReactElement {
         transformOrigin: '0 0',
         pointerEvents: 'none',
         display: 'flex',
-        background: '#fff',
+        background: v('surface'),
       }}
     >
       <HtmlPreview path={f.abs} html={pv.text} />
@@ -576,8 +580,14 @@ function Column({
 
 // ---- Diff popup ----
 
-function DiffFileCard({ file }: { file: DiffFile }): React.ReactElement {
-  const [open, setOpen] = React.useState(true);
+function DiffFileCard({
+  file,
+  defaultOpen,
+}: {
+  file: DiffFile;
+  defaultOpen: boolean;
+}): React.ReactElement {
+  const [open, setOpen] = React.useState(defaultOpen);
   return (
     <div
       data-id={`compare-diff-file-${file.path}`}
@@ -662,6 +672,10 @@ function DiffPopup({
     () => (res !== null && 'text' in res ? parseUnifiedDiff(res.text) : []),
     [res],
   );
+  // The Changes view's rule: a large diff starts collapsed.
+  const collapsed =
+    files.length > AUTO_EXPAND_FILES ||
+    files.reduce((n, f) => n + f.added + f.removed, 0) > AUTO_EXPAND_LINES;
   return (
     <Modal
       title="A against B"
@@ -701,8 +715,16 @@ function DiffPopup({
             The diff is too large to show in full.
           </div>
         )}
+        {collapsed && (
+          <div
+            data-id="compare-diff-collapsed-note"
+            style={{ color: v('muted'), fontSize: 13 }}
+          >
+            Large change: files start collapsed. Open the ones you want to read.
+          </div>
+        )}
         {files.map((f) => (
-          <DiffFileCard key={f.path} file={f} />
+          <DiffFileCard key={f.path} file={f} defaultOpen={!collapsed} />
         ))}
       </div>
     </Modal>
@@ -750,10 +772,15 @@ function KeepPopup({
       });
   };
   const done = step.kind === 'skipped';
+  const inFlight = step.kind === 'confirm' && step.busy;
+  // While Keep runs the popup stays: closing it would invite a second Keep.
+  const close = (): void => {
+    if (!inFlight) onClose();
+  };
   return (
     <Modal
       title={done ? 'Kept' : keepTitle(label)}
-      onClose={done ? onOpen : onClose}
+      onClose={done ? onOpen : close}
       width={420}
       data-id="compare-keep-modal"
     >
@@ -798,7 +825,8 @@ function KeepPopup({
               <Button
                 data-id="compare-keep-cancel"
                 variant="ghost"
-                onClick={onClose}
+                disabled={inFlight}
+                onClick={close}
               >
                 Cancel
               </Button>
@@ -949,6 +977,7 @@ function Compare({
   const narrow = useMediaQuery(NARROW);
   const [tab, setTab] = React.useState<'a' | 'b'>('a');
   const { state, refs, refresh } = useCompare(a, b, acwd, bcwd);
+  const keeping = React.useRef(false);
   const data = state.kind === 'ready' ? state.data : null;
   const harness = data !== null ? harnessOf(data.records, a, b) : 'claude';
 
@@ -1018,6 +1047,7 @@ function Compare({
           narrow={false}
           onDone={openSession}
           refresh={refresh}
+          keeping={keeping}
         />
       )}
     </div>
@@ -1115,6 +1145,7 @@ function Compare({
             narrow
             onDone={openSession}
             refresh={refresh}
+            keeping={keeping}
           />
         </div>
       )}
@@ -1128,12 +1159,15 @@ function ActionsFor({
   narrow,
   onDone,
   refresh,
+  keeping,
 }: {
   data: Loaded;
   refs: { a: SideRef; b: SideRef } | null;
   narrow: boolean;
   onDone: (sessionId: string, cwd: string, replace?: boolean) => void;
   refresh: () => void;
+  /** Set while a Keep runs on this page: a second one is refused. */
+  keeping: { current: boolean };
 }): React.ReactElement {
   const router = useRouter();
   const { cmp, live, records } = data;
@@ -1162,6 +1196,7 @@ function ActionsFor({
     );
   };
   const onKeep = (l: SideLabel): void => {
+    if (keeping.current) return;
     const keep = l === 'A' ? cmp.a : cmp.b;
     const otherSide = l === 'A' ? cmp.b : cmp.a;
     const open = (): void => {
@@ -1174,18 +1209,33 @@ function ActionsFor({
         count={keepCount(cmp.a, cmp.b)}
         otherIsSource={otherSide.status === 'source'}
         onKeep={async () => {
-          // Fresh statuses: a side may have started working since the last refresh.
-          const now = await liveProxyStatuses();
-          const r = await keepFork({
-            keep: sideRef(l),
-            other: sideRef(l === 'A' ? 'B' : 'A'),
-            live: busyIds(now),
-          });
-          if (!r.ok) {
+          if (keeping.current) throw new Error('Keep is already running');
+          keeping.current = true;
+          try {
+            // Fresh records and statuses: Keep may have run elsewhere, or a side
+            // started working, since the last refresh.
+            const [recs, now] = await Promise.all([
+              listForks(),
+              liveProxyStatuses(),
+            ]);
+            const ids = [cmp.a.sessionId, cmp.b.sessionId];
+            if (
+              recs.some((r) => ids.includes(r.forkId) && r.status !== 'active')
+            ) {
+              refresh();
+              throw new Error(SETTLED_TEXT);
+            }
+            const r = await keepFork({
+              keep: sideRef(l),
+              other: sideRef(l === 'A' ? 'B' : 'A'),
+              live: busyIds(now),
+            });
             refresh();
-            throw new Error(r.error);
+            if (!r.ok) throw new Error(r.error);
+            return r.skipped.map((s) => s.path);
+          } finally {
+            keeping.current = false;
           }
-          return r.skipped.map((s) => s.path);
         }}
         onOpen={open}
         onClose={() => {
