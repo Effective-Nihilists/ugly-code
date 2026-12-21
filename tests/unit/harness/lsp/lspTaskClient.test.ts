@@ -130,9 +130,8 @@ describe('lspTaskClient', () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     task.call.mockResolvedValueOnce({ ok: false, error: 'Server is stopped.' });
     task.call.mockRejectedValueOnce(new Error('ipc down'));
-    const tr = c.taskTransport('k');
-    tr.send('1');
-    tr.send('2');
+    c.taskTransport('k').send('1');
+    c.taskTransport('k2').send('2');
     await vi.waitFor(() => expect(err).toHaveBeenCalledTimes(2));
   });
 
@@ -170,5 +169,60 @@ describe('lspTaskClient', () => {
     await expect(c.ensureLspTask()).rejects.toThrow('host down');
     await c.ensureLspTask();
     expect(task.listen).toHaveBeenCalledTimes(3);
+  });
+
+  it('the task exiting tells the page and renews the subscription', async () => {
+    const c = await load();
+    const down = vi.fn();
+    c.onLspDown(down);
+    await c.ensureLspTask();
+    fire('exit', { code: null, signal: null, intentional: true });
+    expect(down).toHaveBeenCalledWith({ replacing: false });
+    await c.ensureLspTask();
+    expect(task.ensure).toHaveBeenCalledTimes(2);
+    expect(task.listen).toHaveBeenCalledTimes(2);
+  });
+
+  it('the exit of an older task this page is replacing is marked as such', async () => {
+    const c = await load();
+    const down = vi.fn();
+    c.onLspDown(down);
+    c.onLspStatus(() => undefined);
+    task.ensure.mockImplementation(() => {
+      fire('exit', { code: null, signal: null, intentional: true });
+      return Promise.resolve({ handle: {}, reused: false });
+    });
+    await c.ensureLspTask();
+    expect(down).toHaveBeenCalledWith({ replacing: true });
+    await c.ensureLspTask();
+    // The exit did not throw away the task just started.
+    expect(task.ensure).toHaveBeenCalledTimes(1);
+  });
+
+  it('a send the task never answered tells the page, once per outage', async () => {
+    const c = await load();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const down = vi.fn();
+    c.onLspDown(down);
+    task.call.mockRejectedValue(new Error('unknown task: harness-lsp'));
+    const tr = c.taskTransport('k');
+    tr.send('1');
+    tr.send('2');
+    await vi.waitFor(() => expect(down).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 10));
+    expect(down).toHaveBeenCalledTimes(1);
+    expect(task.call).toHaveBeenCalledTimes(1);
+  });
+
+  it('a send the server refused stops only its key', async () => {
+    const c = await load();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const down = vi.fn();
+    c.onLspDown(down);
+    task.call.mockResolvedValue({ ok: false, error: 'Server is stopped.' });
+    c.taskTransport('k').send('1');
+    await vi.waitFor(() =>
+      expect(down).toHaveBeenCalledWith({ replacing: false, key: 'k' }),
+    );
   });
 });

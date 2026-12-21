@@ -1,14 +1,17 @@
 // @vitest-environment happy-dom
 // The Code tab's LSP workspace: references list files that are not open (read from
 // disk), and jumps open the target through the Code tab, read-only outside the folder.
-import { LSPClient } from '@codemirror/lsp-client';
+import { forEachDiagnostic } from '@codemirror/lint';
+import { LSPClient, serverDiagnostics } from '@codemirror/lsp-client';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { describe, expect, it, vi } from 'vitest';
 import {
   HarnessWorkspace,
+  followUse,
   type WorkspaceDeps,
 } from '../../../../client/harness/lsp/harnessWorkspace';
+import { crossFileRename } from '../../../../client/harness/lsp/crossFileRename';
 import { fakeServer, flush } from './fakeLsp';
 
 function make(over: Partial<WorkspaceDeps> = {}) {
@@ -121,5 +124,160 @@ describe('HarnessWorkspace', () => {
     b.destroy();
     await flush();
     expect(closes()).toBe(1);
+  });
+});
+
+describe('one file in two editors', () => {
+  const uri = 'file:///s/a.ts';
+  async function two(docA = 'let x = 1;', docB = docA) {
+    const server = fakeServer({ textDocumentSync: 1 });
+    let ws!: HarnessWorkspace;
+    const client = new LSPClient({
+      workspace: (c) =>
+        (ws = new HarnessWorkspace(c, {
+          sessionRoot: '/s',
+          readFile: () => Promise.resolve(null),
+          openPath: () => Promise.resolve(null),
+        })),
+      extensions: [serverDiagnostics(), followUse],
+    });
+    client.connect(server.transport);
+    const mk = (doc: string) =>
+      new EditorView({
+        state: EditorState.create({
+          doc,
+          extensions: client.plugin(uri, 'typescript'),
+        }),
+        parent: document.body,
+      });
+    const a = mk(docA);
+    const b = mk(docB);
+    await client.initializing;
+    await flush();
+    /** The text the server has now. */
+    const serverText = (): string => {
+      let text = docA;
+      for (const m of server.sent)
+        if (m.method === 'textDocument/didChange')
+          text = (m.params as { contentChanges: { text: string }[] })
+            .contentChanges[0]!.text;
+      return text;
+    };
+    const publish = (message: string): void => {
+      server.notify('textDocument/publishDiagnostics', {
+        uri,
+        diagnostics: [
+          {
+            message,
+            severity: 1,
+            range: {
+              start: { line: 0, character: 4 },
+              end: { line: 0, character: 5 },
+            },
+          },
+        ],
+      });
+    };
+    const shown = (v: EditorView): string[] => {
+      const out: string[] = [];
+      forEachDiagnostic(v.state, (d) => out.push(d.message));
+      return out;
+    };
+    const type = (v: EditorView, insert: string): void => {
+      v.dispatch({ changes: { from: 0, insert }, userEvent: 'input.type' });
+    };
+    return { server, client, ws, a, b, serverText, publish, shown, type };
+  }
+
+  it('typing in the second editor reaches the server', async () => {
+    const t = await two();
+    t.type(t.b, '/*b*/');
+    t.client.sync();
+    await flush();
+    expect(t.ws.getFile(uri)?.getView()).toBe(t.b);
+    expect(t.serverText()).toBe('/*b*/let x = 1;');
+  });
+
+  it('focus alone sends the whole text of the editor now in use', async () => {
+    const t = await two('let x = 1;', 'let y = 2;');
+    t.b.contentDOM.dispatchEvent(new FocusEvent('focus'));
+    await flush();
+    expect(t.serverText()).toBe('let y = 2;');
+    t.a.contentDOM.dispatchEvent(new FocusEvent('focus'));
+    await flush();
+    expect(t.serverText()).toBe('let x = 1;');
+  });
+
+  it('a reload from disk in an unused editor does not take over', async () => {
+    const t = await two();
+    t.type(t.b, '/*b*/');
+    t.a.dispatch({ changes: { from: 0, insert: '// disk\n' } });
+    t.client.sync();
+    await flush();
+    expect(t.ws.getFile(uri)?.getView()).toBe(t.b);
+    expect(t.serverText()).toBe('/*b*/let x = 1;');
+  });
+
+  it('positions of a request in flight survive a switch with unsynced edits', async () => {
+    const t = await two();
+    const mapping = t.client.workspaceMapping();
+    t.type(t.a, '12');
+    t.type(t.b, '3');
+    expect(() =>
+      mapping.mapPosition(uri, { line: 0, character: 4 }),
+    ).not.toThrow();
+    mapping.destroy();
+  });
+
+  it('diagnostics show in the editor in use, and follow a switch', async () => {
+    const t = await two();
+    t.publish('one');
+    expect(t.shown(t.a)).toEqual(['one']);
+    t.b.contentDOM.dispatchEvent(new FocusEvent('focus'));
+    await flush();
+    // Same text, so the server has no reason to publish again.
+    expect(t.shown(t.b)).toEqual(['one']);
+    t.publish('two');
+    expect(t.shown(t.b)).toEqual(['two']);
+  });
+
+  it('an editor opened later shows the diagnostics the first one has', async () => {
+    const t = await two();
+    t.publish('one');
+    const c = new EditorView({
+      state: EditorState.create({
+        doc: 'let x = 1;',
+        extensions: t.client.plugin(uri, 'typescript'),
+      }),
+      parent: document.body,
+    });
+    await flush();
+    expect(t.shown(c)).toEqual(['one']);
+  });
+
+  it('rename from the second editor uses its own text', async () => {
+    const t = await two('let x = 1;', '\nlet x = 1;');
+    t.server.answers['textDocument/rename'] = {
+      changes: {
+        [uri]: [
+          {
+            range: {
+              start: { line: 1, character: 4 },
+              end: { line: 1, character: 5 },
+            },
+            newText: 'z',
+          },
+        ],
+      },
+    };
+    t.b.dispatch({ selection: { anchor: 5 } });
+    await crossFileRename(t.b, 'z', {
+      readFile: () => Promise.resolve({ kind: 'refused', why: 'is not here' }),
+      writeFile: () => Promise.resolve(),
+      confirm: () => Promise.resolve(true),
+    });
+    expect(t.serverText()).toBe('\nlet x = 1;');
+    expect(t.b.state.doc.toString()).toBe('\nlet z = 1;');
+    expect(t.a.state.doc.toString()).toBe('let x = 1;');
   });
 });

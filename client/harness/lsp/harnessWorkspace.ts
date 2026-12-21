@@ -4,13 +4,23 @@
 // (read-only outside the session folder, spec ruling 9) and matches URIs by path,
 // because servers may escape them differently.
 import {
+  forEachDiagnostic,
+  setDiagnostics,
+  type Diagnostic,
+} from '@codemirror/lint';
+import {
   LSPPlugin,
   Workspace,
   type LSPClient,
   type WorkspaceFile,
 } from '@codemirror/lsp-client';
-import { ChangeSet, Text } from '@codemirror/state';
-import type { EditorView } from '@codemirror/view';
+import {
+  ChangeSet,
+  Text,
+  Transaction,
+  type Extension,
+} from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
 import { languageIdForPath, opensReadOnly, uriToPath } from './catalog';
 
 export interface WorkspaceDeps {
@@ -25,9 +35,9 @@ export interface WorkspaceDeps {
 type FileUpdate = ReturnType<Workspace['syncFiles']>[number];
 
 class HarnessFile implements WorkspaceFile {
-  /** The first view is the one synced to the server. */
+  /** The first view is the one synced to the server: the editor used last. */
   views: EditorView[] = [];
-  /** Set when the synced view went away: the next sync sends the new view's text in full. */
+  /** Set when another view became the synced one: the next sync sends its whole text. */
   resync = false;
   constructor(
     readonly uri: string,
@@ -98,6 +108,10 @@ export class HarnessWorkspace extends Workspace {
       let changes = plugin.unsyncedChanges;
       if (file.resync) {
         file.resync = false;
+        if (view.state.doc.eq(file.doc)) {
+          plugin.clear();
+          continue;
+        }
         changes = ChangeSet.of(
           { from: 0, to: file.doc.length, insert: view.state.doc },
           file.doc.length,
@@ -115,8 +129,9 @@ export class HarnessWorkspace extends Workspace {
   openFile(uri: string, languageId: string, view: EditorView): void {
     const known = this.getFile(uri);
     if (known) {
-      // Another editor on the same file: it shares the server's copy of the first one.
+      // Another editor on the same file: it takes over once it is used (followUse).
       if (!known.views.includes(view)) known.views.push(view);
+      this.copyDiagnostics(known, view);
       return;
     }
     const file = new HarnessFile(
@@ -130,13 +145,50 @@ export class HarnessWorkspace extends Workspace {
     this.client.didOpen(file);
   }
 
+  /**
+   * `view` is the editor in use: the server gets its text, and requests and diagnostics
+   * go by it. Two editors on one file can hold different unsaved text.
+   */
+  use(view: EditorView): void {
+    const file = this.files.find((f) => f.views.includes(view));
+    if (!file || file.views[0] === view) return;
+    const from = file.views[0];
+    file.views = [view, ...file.views.filter((v) => v !== view)];
+    file.resync = true;
+    this.copyDiagnostics(file, view, from);
+    // At once: until then, positions of requests in flight cannot be mapped.
+    this.client.sync();
+  }
+
+  /** The server does not publish again for a text it knows, so take the other editor's. */
+  private copyDiagnostics(
+    file: HarnessFile,
+    to: EditorView,
+    from = file.views[0],
+  ): void {
+    if (!from.state.doc.eq(to.state.doc)) return;
+    const found: Diagnostic[] = [];
+    forEachDiagnostic(from.state, (d, a, b) => {
+      found.push({ ...d, from: a, to: b });
+    });
+    const doc = to.state.doc;
+    // The view may be in the middle of an update (it is just being built).
+    queueMicrotask(() => {
+      if (file.views.includes(to) && to.state.doc.eq(doc))
+        to.dispatch(setDiagnostics(to.state, found));
+    });
+  }
+
   closeFile(uri: string, view: EditorView): void {
     const file = this.getFile(uri);
     if (!file) return;
     const wasMain = file.views[0] === view;
     file.views = file.views.filter((v) => v !== view);
     if (file.views.length > 0) {
-      if (wasMain) file.resync = true;
+      if (wasMain) {
+        file.resync = true;
+        this.client.sync();
+      }
       return;
     }
     this.files = this.files.filter((f) => f !== file);
@@ -167,3 +219,40 @@ export class HarnessWorkspace extends Workspace {
     });
   }
 }
+
+function markUsed(view: EditorView): void {
+  const workspace = LSPPlugin.get(view)?.client.workspace;
+  if (workspace instanceof HarnessWorkspace) workspace.use(view);
+}
+
+/**
+ * Makes an editor the synced one when the user turns to it: focus, a press, the mouse
+ * over it (hover asks by position), a key or an edit of theirs. A reload from disk is
+ * no use, so a second editor that only follows the file never takes over.
+ */
+export const followUse: Extension = [
+  EditorView.domEventObservers({
+    focus: (_e, view) => {
+      markUsed(view);
+    },
+    mousedown: (_e, view) => {
+      markUsed(view);
+    },
+    mousemove: (_e, view) => {
+      markUsed(view);
+    },
+    keydown: (_e, view) => {
+      markUsed(view);
+    },
+  }),
+  EditorView.updateListener.of((u) => {
+    if (
+      u.docChanged &&
+      u.transactions.some(
+        (t) =>
+          t.docChanged && t.annotation(Transaction.userEvent) !== undefined,
+      )
+    )
+      markUsed(u.view);
+  }),
+];

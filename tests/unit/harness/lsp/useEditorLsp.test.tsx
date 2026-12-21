@@ -33,6 +33,7 @@ import { EditorState } from '@codemirror/state';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { native } from 'ugly-app/native';
 import { PAGE_CLIENT } from '../../../../client/harness/lsp/editorLspSession';
+import { resetLspTask } from '../../../../client/harness/lsp/lspTaskClient';
 import {
   useEditorLsp,
   type EditorLsp,
@@ -458,6 +459,68 @@ describe('editors sharing a server', () => {
       ).not.toBeNull();
     }, 3000);
     expectInert(document.querySelector('.cm-lsp-completion-documentation'));
+    p.done();
+  });
+
+  it('a slow first install keeps the chip on installing, then becomes ready', async () => {
+    serve();
+    const served = task.call.getMockImplementation()!;
+    task.call.mockImplementation((id: string, method: string, p: unknown) =>
+      method === 'open'
+        ? Promise.resolve({
+            key: `typescript:/slow#${PAGE_CLIENT}`,
+            state: 'installing',
+          })
+        : served(id, method, p),
+    );
+    const p = await pair('/slow');
+    expect(p.states()).toEqual(['installing', 'installing']);
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120_000);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(p.states()).toEqual(['installing', 'installing']);
+    // The clock of `initialize` starts with the server, not with the download.
+    expect(messages('initialize')).toHaveLength(0);
+    stop(p.key, 'starting');
+    await settle();
+    expect(messages('initialize')).toHaveLength(1);
+    expect(p.states()).toEqual(['ready', 'ready']);
+    p.done();
+  });
+
+  it('the task exiting stops both editors; Retry or the next use brings them back', async () => {
+    serve();
+    const p = await pair('/exit');
+    for (const back of ['retry', 'key']) {
+      act(() => {
+        emit('exit', { code: null, signal: null, intentional: true });
+      });
+      expect(p.states()).toEqual(['stopped', 'stopped']);
+      if (back === 'retry')
+        act(() => {
+          p.seen.a!.retry();
+        });
+      else expect(press(p.view('a'), 'F12')).toBe(true);
+      await settle();
+      expect(p.states()).toEqual(['ready', 'ready']);
+    }
+    p.done();
+  });
+
+  it('replacing an older build of the task does not stop the editor that opens', async () => {
+    serve();
+    resetLspTask();
+    task.ensure.mockImplementation(() => {
+      emit('exit', { code: null, signal: null, intentional: true });
+      return Promise.resolve({ handle: {}, reused: false });
+    });
+    const p = await pair('/replace');
+    expect(p.states()).toEqual(['ready', 'ready']);
     p.done();
   });
 });

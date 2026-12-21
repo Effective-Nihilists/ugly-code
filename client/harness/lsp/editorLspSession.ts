@@ -26,10 +26,15 @@ import {
 } from '../../../shared/harness/lspSchemas';
 import { fileUri, languageIdForPath } from './catalog';
 import { renameCommand, type RenameDeps } from './crossFileRename';
-import { HarnessWorkspace, type WorkspaceDeps } from './harnessWorkspace';
+import {
+  followUse,
+  HarnessWorkspace,
+  type WorkspaceDeps,
+} from './harnessWorkspace';
 import {
   lspClose,
   lspOpen,
+  onLspDown,
   onLspStatus,
   resetLspTask,
   taskTransport,
@@ -50,12 +55,15 @@ export interface ServerStatus {
 
 interface Entry {
   readonly key: string;
+  readonly root: string;
   status: ServerStatus;
   client: LSPClient | null;
   /** Stopped or failed: its extensions must go; the next connect replaces it. */
   dead: boolean;
   /** A status event arrived: the open reply no longer sets the state. */
   sawEvent: boolean;
+  /** The task answered the open: the server exists, or is being installed. */
+  opened: boolean;
 }
 
 /** A first request after a fresh start can take a while (project load). */
@@ -117,6 +125,15 @@ function listenOnce(): void {
     if (!entry || entry.dead) return;
     entry.sawEvent = true;
     setStatus(entry, ev.state, ev.detail);
+    startWhenUp(entry);
+  });
+  // The task went and took the servers with it, and none of them said so.
+  onLspDown((d) => {
+    for (const entry of [...entries.values()]) {
+      if (entry.dead || (d.key !== undefined && d.key !== entry.key)) continue;
+      if (d.replacing && !entry.opened) continue;
+      setStatus(entry, 'stopped');
+    }
   });
   // A reload or a closed tab frees its servers now, not after the idle limit. A page
   // that comes back from the back/forward cache finds them stopped and restarts them.
@@ -141,13 +158,23 @@ function clientExtensions(): (Extension | LSPClientExtension)[] {
     ]),
     signatureHelp(),
     serverDiagnostics(),
+    followUse,
     lintGutter(),
   ];
 }
 
-function startClient(entry: Entry, root: string): void {
+/**
+ * Starts the client once the server is there. Not while it installs: `initialize` would
+ * wait in the task's queue with its timeout running, and a slow download would fail it.
+ */
+function startWhenUp(entry: Entry): void {
+  if (entry.opened && !entry.dead && entry.client === null)
+    if (entry.status.state !== 'installing') startClient(entry);
+}
+
+function startClient(entry: Entry): void {
   const client = new LSPClient({
-    rootUri: fileUri(root),
+    rootUri: fileUri(entry.root),
     workspace: (c) => new HarnessWorkspace(c, routed),
     extensions: clientExtensions(),
     timeout: REQUEST_TIMEOUT_MS,
@@ -183,10 +210,12 @@ function connect(serverId: LspServerId, root: string, fresh: boolean): void {
   if (known && !known.dead) return;
   const entry: Entry = {
     key,
+    root,
     status: { state: 'starting' },
     client: null,
     dead: false,
     sawEvent: false,
+    opened: false,
   };
   entries.set(key, entry);
   notify(entry);
@@ -198,9 +227,10 @@ function connect(serverId: LspServerId, root: string, fresh: boolean): void {
   }).then(
     (reply) => {
       if (entry.dead) return;
+      entry.opened = true;
       if (isDead(reply.state) || !entry.sawEvent)
         setStatus(entry, reply.state, reply.detail);
-      if (!isDead(reply.state)) startClient(entry, root);
+      startWhenUp(entry);
     },
     (e: unknown) => {
       // No harness-lsp task (an older Studio, a test page): the editor still edits.

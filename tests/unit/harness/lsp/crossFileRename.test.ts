@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Rename across files: the open file changes in its buffer, every other file is
 // edited bottom-up and written, after a confirm when more than one file changes.
-import { LSPClient } from '@codemirror/lsp-client';
+import { LSPClient, LSPPlugin } from '@codemirror/lsp-client';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { describe, expect, it, vi } from 'vitest';
@@ -115,7 +115,6 @@ describe('crossFileRename', () => {
           textDocument: { uri: C, version: null },
           edits: [edit(0, 9, 12, 'bar'), edit(1, 0, 3, 'bar')],
         },
-        { kind: 'create', uri: 'file:///s/new.ts' },
       ],
     });
     const { d, written } = deps({
@@ -194,4 +193,83 @@ describe('crossFileRename', () => {
       expect(view.state.doc.toString()).toBe('const foo = 1;\n');
     }
   });
+
+  // Another editor of the same client holds b.ts (the hidden Code tab).
+  const openOther = async (view: EditorView, doc: string) => {
+    const client = LSPPlugin.get(view)!.client;
+    const other = new EditorView({
+      state: EditorState.create({
+        doc,
+        extensions: client.plugin(B, 'typescript'),
+      }),
+      parent: document.body,
+    });
+    await flush();
+    return other;
+  };
+  const twoFiles = {
+    changes: { [A]: [edit(0, 6, 9, 'bar')], [B]: [edit(0, 0, 3, 'bar')] },
+  };
+
+  it('a target open elsewhere with other text than the disk stops the rename', async () => {
+    const { view } = await setup('const foo = 1;\n', twoFiles);
+    const other = await openOther(view, '// typed\nfoo;\n');
+    const { d, written } = deps({ '/s/b.ts': 'foo;\n' });
+    await expect(crossFileRename(view, 'bar', d)).rejects.toThrow(
+      'b.ts has unsaved changes or changed on disk. Nothing was renamed.',
+    );
+    expect(d.confirm).not.toHaveBeenCalled();
+    expect(written).toEqual({});
+    expect(view.state.doc.toString()).toBe('const foo = 1;\n');
+    other.destroy();
+  });
+
+  it('a target open elsewhere with the text on disk is renamed', async () => {
+    const { view } = await setup('const foo = 1;\n', twoFiles);
+    const other = await openOther(view, 'foo;\n');
+    const { d, written } = deps({ '/s/b.ts': 'foo;\n' });
+    await crossFileRename(view, 'bar', d);
+    expect(written).toEqual({ '/s/b.ts': 'bar;\n' });
+    other.destroy();
+  });
+
+  it('a target that changed during the confirm stops the rename before any edit', async () => {
+    const { view } = await setup('const foo = 1;\n', {
+      changes: {
+        ...twoFiles.changes,
+        [C]: [edit(0, 0, 3, 'bar')],
+      },
+    });
+    const files = { '/s/b.ts': 'foo;\n', '/s/c d.ts': 'foo;\n' };
+    const { d, written } = deps(files);
+    d.confirm = () => {
+      files['/s/c d.ts'] = '// the agent was here\nfoo;\n';
+      return Promise.resolve(true);
+    };
+    await expect(crossFileRename(view, 'bar', d)).rejects.toThrow(
+      'c d.ts changed on disk. Nothing was renamed.',
+    );
+    expect(written).toEqual({});
+    expect(view.state.doc.toString()).toBe('const foo = 1;\n');
+  });
+
+  it.each(['create', 'rename', 'delete'])(
+    'a %s file operation refuses the whole rename',
+    async (kind) => {
+      const { view } = await setup('const foo = 1;\n', {
+        documentChanges: [
+          {
+            textDocument: { uri: A, version: 1 },
+            edits: [edit(0, 6, 9, 'bar')],
+          },
+          { kind, uri: B, oldUri: B, newUri: C },
+        ],
+      });
+      const { d } = deps({});
+      await expect(crossFileRename(view, 'bar', d)).rejects.toThrow(
+        'This rename also creates, moves or deletes files, which this editor cannot do. Nothing was renamed.',
+      );
+      expect(view.state.doc.toString()).toBe('const foo = 1;\n');
+    },
+  );
 });

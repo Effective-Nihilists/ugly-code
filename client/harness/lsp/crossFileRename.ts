@@ -6,6 +6,7 @@ import { LSPPlugin } from '@codemirror/lsp-client';
 import { EditorView, showDialog, type Command } from '@codemirror/view';
 import { z } from 'zod';
 import { uriToPath } from './catalog';
+import { docOf, HarnessWorkspace } from './harnessWorkspace';
 import type { RenameRead } from './renameRead';
 
 export interface RenameDeps {
@@ -26,6 +27,9 @@ export type LspTextEdit = z.infer<typeof TextEditSchema>;
 const TextDocumentEditSchema = z.object({
   textDocument: z.object({ uri: z.string() }),
   edits: z.array(TextEditSchema),
+});
+const FileOperationSchema = z.object({
+  kind: z.enum(['create', 'rename', 'delete']),
 });
 const WorkspaceEditSchema = z
   .object({
@@ -66,7 +70,8 @@ export function applyTextEdits(text: string, edits: LspTextEdit[]): string {
   return out;
 }
 
-/** The edits of a WorkspaceEdit by file path: `changes`, and TextDocumentEdits only. */
+/** The edits of a WorkspaceEdit by file path. Throws when it holds more than text edits:
+ *  applying a part of a rename would leave the project broken. */
 function editsByPath(
   raw: unknown,
 ): Map<string, { uri: string; edits: LspTextEdit[] }> {
@@ -91,10 +96,19 @@ function editsByPath(
   const edit = parsed.data;
   if (edit === null) return out;
   if (edit.documentChanges !== undefined) {
-    // Create, rename and delete operations are not applied.
     for (const item of edit.documentChanges) {
+      if (FileOperationSchema.safeParse(item).success)
+        throw new Error(
+          'This rename also creates, moves or deletes files, which this editor cannot do. Nothing was renamed.',
+        );
       const r = TextDocumentEditSchema.safeParse(item);
-      if (r.success) add(r.data.textDocument.uri, r.data.edits);
+      if (!r.success) {
+        console.error('Rename: malformed document edit', r.error.message);
+        throw new Error(
+          'The language server sent an edit this editor cannot read. Nothing was renamed.',
+        );
+      }
+      add(r.data.textDocument.uri, r.data.edits);
     }
   } else {
     for (const [uri, edits] of Object.entries(edit.changes ?? {}))
@@ -108,8 +122,8 @@ const nameOf = (path: string): string =>
 
 /**
  * Renames the symbol at the cursor to `newName`. Resolves with how many files changed
- * and which were written, or null when the user cancelled. Nothing changes when a file
- * that needs an edit cannot be read.
+ * and which were written, or null when the user cancelled. Every file is checked before
+ * the first change: one that cannot be edited, or is not what the server saw, stops it.
  */
 export async function crossFileRename(
   view: EditorView,
@@ -120,6 +134,7 @@ export async function crossFileRename(
   const word = view.state.wordAt(view.state.selection.main.head);
   if (!plugin || !word) return null;
   const { client, uri } = plugin;
+  if (client.workspace instanceof HarnessWorkspace) client.workspace.use(view);
   client.sync();
   return client.withMapping(async (mapping) => {
     const raw = await client.request('textDocument/rename', {
@@ -132,14 +147,29 @@ export async function crossFileRename(
     const own = byPath.get(ownPath);
     byPath.delete(ownPath);
     const others: { path: string; text: string; edits: LspTextEdit[] }[] = [];
-    for (const [path, { edits }] of byPath) {
+    for (const [path, { uri: target, edits }] of byPath) {
       const r = await deps.readFile(path);
       if (r.kind === 'refused')
         throw new Error(`${nameOf(path)} ${r.why}. Nothing was renamed.`);
+      // Open in another editor (the Code tab under a popup): the edits are positions in
+      // that editor's text, and they go into the text on disk.
+      const open = client.workspace.getFile(target);
+      if (open && !open.doc.eq(docOf(r.text)))
+        throw new Error(
+          `${nameOf(path)} has unsaved changes or changed on disk. Nothing was renamed.`,
+        );
       others.push({ path, text: r.text, edits });
     }
     const files = (own ? 1 : 0) + others.length;
     if (files > 1 && !(await deps.confirm(files))) return null;
+    // The question may have been open for a while, and an agent writes files too.
+    for (const o of others) {
+      const now = await deps.readFile(o.path);
+      if (now.kind === 'refused' || now.text !== o.text)
+        throw new Error(
+          `${nameOf(o.path)} changed on disk. Nothing was renamed.`,
+        );
+    }
     if (own) {
       view.dispatch({
         changes: own.edits.map((e) => ({
