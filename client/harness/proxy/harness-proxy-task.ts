@@ -50,6 +50,7 @@ import { takeEnvSecret } from './envSecret';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { saveChoice, startChoice, type ChoiceFs } from './choiceStore';
+import { ClaudePermissionSchema } from '../../../shared/harness/claudePermissions';
 import { SessionChoiceSchema } from '../../../shared/harness/sessionChoice';
 import { ERROR_EXIT_MS, SessionProxy, type ProxyDeps } from './SessionProxy';
 import type { HarnessProxy } from './harnessProxy';
@@ -440,6 +441,14 @@ defineTask({
       if (!codex) throw new Error('Only available for Codex');
       await started;
       await codex.proxy.steerQueued(index, token);
+      return { ok: true };
+    },
+    setClaudePermission: async (p: unknown) => {
+      const mode = parse(ClaudePermissionSchema, p, 'setClaudePermission');
+      if (!(proxy instanceof SessionProxy))
+        throw new Error('Only available for Claude');
+      await started;
+      await proxy.changePermission(mode);
       return { ok: true };
     },
     setCodexFullAccess: async (p: unknown) => {

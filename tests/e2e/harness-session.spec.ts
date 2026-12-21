@@ -312,6 +312,15 @@ async function installScriptedNative(page: Page): Promise<void> {
                   effortLevels: [],
                 },
               ]);
+            if (payload.method === 'setClaudePermission') {
+              emit({
+                type: 'meta',
+                model: '',
+                slashCommands: [],
+                claudePermission: payload.payload,
+              });
+              return Promise.resolve({ ok: true });
+            }
             if (payload.method === 'setChoice') {
               // Like the proxy: keep the pick (it survives a reload) and say so.
               const c = (
@@ -1928,4 +1937,28 @@ test('the empty files rail keeps the chat still and Claude suggestions only fill
   await input.press('Tab');
   await expect(input).toHaveValue('Check the tests');
   await expect(input).toBeFocused();
+});
+
+test('Claude permission menu confirms full access and allows switching back', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await expect(page.locator('[data-id="composer-input"]')).toBeVisible();
+  await emitFromPage(page, [
+    { type: 'state', state: 'idle' },
+    { type: 'meta', model: '', slashCommands: [], claudePermission: 'default' },
+  ]);
+  const chip = page.locator('[data-id="composer-permissions"]');
+  await chip.click();
+  await page.locator('[data-id="claude-mode-bypassPermissions"]').click();
+  await page.locator('[data-id="claude-access-cancel"]').click();
+  await expect(chip).toHaveText('Ask first');
+  await chip.click();
+  await page.locator('[data-id="claude-mode-bypassPermissions"]').click();
+  await page.locator('[data-id="claude-access-yes"]').click();
+  await expect(chip).toHaveText('Full access');
+  await chip.click();
+  await page.locator('[data-id="claude-mode-default"]').click();
+  await expect(chip).toHaveText('Ask first');
 });

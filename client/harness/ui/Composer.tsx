@@ -11,6 +11,11 @@ import type { ProxyHandle } from '../proxy/proxyClient';
 import { joinAppend, subscribePrefill } from './sessionController';
 import { useRouter } from '../../router';
 import { choiceSuffix } from '../../../shared/harness/sessionChoice';
+import {
+  ClaudePermissionSchema,
+  type ClaudePermission,
+} from '../../../shared/harness/claudePermissions';
+import { MenuItem, openAnchoredMenu } from './AnchoredMenu';
 import { ConfirmPopup } from './ConfirmPopup';
 import { ModelPicker } from './ModelPicker';
 import { MONO, v } from './theme';
@@ -77,6 +82,113 @@ function nextPrompt(snap: ProxySnapshot): string {
       return 'What would you recommend and why?';
   }
   return 'What should we do next?';
+}
+
+const permissionLabels: Record<ClaudePermission, string> = {
+  default: 'Ask first',
+  acceptEdits: 'Accept edits',
+  plan: 'Plan only',
+  auto: 'Auto',
+  dontAsk: 'Deny unapproved',
+  bypassPermissions: 'Full access',
+};
+
+function ClaudePermissions({
+  mode,
+  handle,
+  onError,
+  busy,
+}: {
+  mode: string;
+  handle: ProxyHandle;
+  onError: (message: string | null) => void;
+  busy: boolean;
+}): React.ReactElement {
+  const router = useRouter();
+  const anchor = React.useRef<HTMLSpanElement>(null);
+  const current = ClaudePermissionSchema.safeParse(mode);
+  const label = current.success
+    ? permissionLabels[current.data]
+    : 'Permissions';
+  const apply = (next: ClaudePermission): void => {
+    void handle.setClaudePermission?.(next).catch((e: unknown) => {
+      onError(e instanceof Error ? e.message : String(e));
+    });
+  };
+  const open = (): void => {
+    onError(null);
+    if (busy) {
+      onError('Finish or stop the turn first.');
+      return;
+    }
+    openAnchoredMenu(
+      router,
+      anchor.current,
+      (close) => (
+        <>
+          {ClaudePermissionSchema.options.map((next) => (
+            <MenuItem
+              key={next}
+              data-id={`claude-mode-${next}`}
+              label={
+                next === 'bypassPermissions'
+                  ? 'Allow dangerously'
+                  : permissionLabels[next]
+              }
+              aria-pressed={mode === next}
+              trailing={mode === next ? '✓' : null}
+              {...(next === 'bypassPermissions'
+                ? { tone: 'danger' as const }
+                : {})}
+              onPress={() => {
+                close();
+                if (mode === next) return;
+                if (next !== 'bypassPermissions') {
+                  apply(next);
+                  return;
+                }
+                const pop = router.openPopup(
+                  <ConfirmPopup
+                    title="Allow dangerously?"
+                    body="Claude can run commands and change files without approval. This affects everyone using this live session until you switch back or stop the session."
+                    confirmLabel="Allow dangerously"
+                    idPrefix="claude-access"
+                    onCancel={() => {
+                      pop.hide();
+                    }}
+                    onConfirm={() => {
+                      pop.hide();
+                      apply(next);
+                    }}
+                  />,
+                  { mode: 'transient' },
+                );
+              }}
+            />
+          ))}
+        </>
+      ),
+      { 'data-id': 'claude-permissions-menu', 'align': 'start', 'width': 230 },
+    );
+  };
+  return (
+    <span ref={anchor} style={{ display: 'flex' }}>
+      <Pressable
+        data-id="composer-permissions"
+        aria-label={`Claude permissions, ${label}`}
+        onPress={open}
+        style={{
+          padding: '5px 10px',
+          borderRadius: 16,
+          background: v('raised'),
+          color: mode === 'bypassPermissions' ? v('del') : v('muted'),
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {label}
+      </Pressable>
+    </span>
+  );
 }
 
 export function Composer({
@@ -231,10 +343,11 @@ export function Composer({
     <div
       data-id="composer"
       style={{
-        padding: `16px ${inset}px max(28px, var(--h-pad-bottom, 0px))`,
+        padding: `16px ${inset}px var(--h-composer-gap, 28px)`,
         maxWidth: 760,
         width: '100%',
-        margin: '0 auto',
+        margin: '0 auto var(--h-pad-bottom, 0px)',
+        flexShrink: 0,
         boxSizing: 'border-box',
         position: 'relative',
       }}
@@ -469,6 +582,17 @@ export function Composer({
               </span>
             );
           })()}
+          {canPickModel &&
+            snap.harness === 'claude' &&
+            handle.setClaudePermission &&
+            snap.claudePermission !== undefined && (
+              <ClaudePermissions
+                mode={snap.claudePermission}
+                busy={running || snap.queued.length > 0}
+                handle={handle}
+                onError={setError}
+              />
+            )}
           {canPickModel &&
             snap.harness === 'codex' &&
             snap.codexFullAccess !== undefined &&

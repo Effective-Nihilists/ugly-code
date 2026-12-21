@@ -1,5 +1,6 @@
 // Page-side client for the harness-proxy task: ensures the per-session task,
 // waits until it is running, and exposes a ProxyHandle over task.call/listen.
+import type { ClaudePermission } from '../../../shared/harness/claudePermissions';
 import { native, taskEntryUrl } from 'ugly-app/native';
 import { buildId } from '../../../shared/Build';
 import {
@@ -81,6 +82,7 @@ export interface ProxyHandle {
   /** Stops the turn; returns queued messages that were not sent. */
   interrupt(): Promise<string[]>;
   setModel(model: string): Promise<void>;
+  setClaudePermission?(mode: ClaudePermission): Promise<void>;
   setCodexFullAccess?(enabled: boolean): Promise<void>;
   /** Move the session to this model, effort and ultracode, and keep it. */
   setChoice(c: SessionChoice): Promise<ChoiceResult>;
@@ -165,7 +167,9 @@ export async function findLiveCodexTaskIn(
   let fresh = tasks
     .filter((t) => {
       const p = ProxyTaskParamsSeenSchema.safeParse(t.params);
-      return p.success && !p.data.resume;
+      // Some Studio hosts omit task params. Probe their status too, since
+      // the task id alone cannot identify a newly created Codex thread.
+      return !p.success || !p.data.resume;
     })
     .map((t) => t.id);
   for (let attempt = 0; ; attempt++) {
@@ -219,10 +223,9 @@ export async function openProxy(o: {
   const harness = o.harness ?? 'claude';
   const canonical = proxyTaskId(harness, o.sessionId);
   // A Codex thread may already run under the task of the page id it was started with.
-  let id =
-    harness === 'codex'
-      ? ((await findLiveCodexTask(o.sessionId)) ?? canonical)
-      : canonical;
+  const live =
+    harness === 'codex' ? await findLiveCodexTask(o.sessionId) : null;
+  let id = live ?? canonical;
   // A page loads the proxy from its own origin; the index task has no location, so a
   // relative entry would be one Studio cannot load.
   const entry = taskEntryUrl(
@@ -249,7 +252,9 @@ export async function openProxy(o: {
     });
     await waitForTaskRunning(id, () => native.task.enum());
   };
-  await ensure();
+  // ensure replaces a task if its bundle changed across a deploy. A live
+  // Codex task still owns the writer lock, possibly with a turn in flight.
+  if (!live) await ensure();
   // A proxy whose Claude process ended stays in `error` until it exits by itself;
   // never reuse it: stop it and start a fresh one that resumes the session.
   let raw: unknown = null;
@@ -325,6 +330,9 @@ export async function openProxy(o: {
     },
     async setModel(model) {
       await native.task.call(taskId, 'setModel', { model });
+    },
+    async setClaudePermission(mode) {
+      await native.task.call(taskId, 'setClaudePermission', mode);
     },
     async setCodexFullAccess(enabled) {
       await native.task.call(taskId, 'setCodexFullAccess', { enabled });
@@ -497,6 +505,8 @@ export function applyProxyEvent(
         ...(e.cliVersion !== undefined ? { cliVersion: e.cliVersion } : {}),
         ...(e.sessionId !== undefined ? { sessionId: e.sessionId } : {}),
       };
+      if (e.claudePermission !== undefined)
+        next.claudePermission = e.claudePermission;
       if (e.codexFullAccess !== undefined)
         next.codexFullAccess = e.codexFullAccess;
       if (e.modelPending === null) delete next.modelPending;

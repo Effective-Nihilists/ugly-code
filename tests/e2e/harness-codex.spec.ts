@@ -658,3 +658,102 @@ test('the queue shows multiline messages and sends a selected message now', asyn
   await page.locator('[data-id="accept-suggestion"]').click();
   await expect(input).toHaveValue(/run the relevant tests/);
 });
+
+test('a phone opens desktop links through the owning computer and keeps chat above the bottom inset', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>;
+    w['__AUTH_TOKEN__'] =
+      'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
+  });
+  await scriptedSocket(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const computerId = 'linked-mac';
+  await page.route('**/api/remoteComputers', async (route) => {
+    await route.fulfill({
+      json: {
+        result: {
+          computers: [
+            { computerId, name: 'Mac', lastSeen: Date.now(), status: 'online' },
+          ],
+        },
+      },
+    });
+  });
+  await page.route('**/api/remoteCall', async (route) => {
+    const { input } = route.request().postDataJSON() as {
+      input: { method: string; callId: string; viewerId: string };
+    };
+    const result =
+      input.method === 'list'
+        ? {
+            computer: { id: computerId, name: 'Mac' },
+            sessions: [{ ...CODEX_ROW, repo: 'payments', pending: 0 }],
+          }
+        : input.method === 'attach'
+          ? {
+              snap: { ...SNAPSHOT, state: 'idle', pending: [] },
+              seq: 0,
+              run: 'run-1',
+              trimmed: false,
+            }
+          : { ok: true };
+    await page.evaluate(
+      (frame) => {
+        window.dispatchEvent(
+          new CustomEvent('push-notification-received', { detail: frame }),
+        );
+      },
+      {
+        r: 'ugly-code/1',
+        kind: 'reply',
+        computerId,
+        viewerId: input.viewerId,
+        callId: input.callId,
+        ok: true,
+        result,
+      },
+    );
+    await route.fulfill({ json: { result: { delivered: 1 } } });
+  });
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  await expect(page).toHaveURL(new RegExp('/linked-mac/' + SID));
+  const composer = page.locator('[data-id="composer"]');
+  await expect(composer).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty(
+      '--safe-area-inset-bottom',
+      '42px',
+    );
+  });
+  await expect
+    .poll(() => composer.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(802);
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new CustomEvent('safe-area-insets', {
+        detail: { top: 40, bottom: 42, left: 0, right: 0 },
+      }),
+    );
+    window.dispatchEvent(
+      new CustomEvent('keyboard-height', { detail: { height: 300 } }),
+    );
+  });
+  await expect
+    .poll(() =>
+      composer.evaluate((el) => Math.round(el.getBoundingClientRect().bottom)),
+    )
+    .toBe(544);
+  await page.evaluate(() => {
+    window.dispatchEvent(
+      new CustomEvent('keyboard-height', { detail: { height: 0 } }),
+    );
+  });
+  await expect
+    .poll(() =>
+      composer.evaluate((el) => Math.round(el.getBoundingClientRect().bottom)),
+    )
+    .toBe(802);
+  await expect(page.locator('[data-id="session-load-error"]')).toHaveCount(0);
+});

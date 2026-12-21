@@ -9,6 +9,7 @@ import type {
   SDKUserMessage,
   SessionMessage,
 } from '@anthropic-ai/claude-agent-sdk';
+import type { ClaudePermission } from '../../../shared/harness/claudePermissions';
 import { z } from 'zod';
 import {
   ASSET_BUDGET_TOOL,
@@ -58,6 +59,7 @@ import {
 } from '../../../shared/harness/sessionChoice';
 
 export interface QueryLike extends AsyncIterable<SDKMessage> {
+  setPermissionMode?: Query['setPermissionMode'];
   interrupt(): Promise<unknown>;
   setModel(model?: string): Promise<void>;
   getContextUsage: Query['getContextUsage'];
@@ -340,6 +342,8 @@ export class SessionProxy implements HarnessProxy {
       settingSources: ['user', 'project', 'local'],
       includePartialMessages: true,
       promptSuggestions: true,
+      // Permit an explicit switch later. Leave the initial mode to Claude.
+      allowDangerouslySkipPermissions: true,
       canUseTool: (toolName, input, o) => this.canUseTool(toolName, input, o),
       // Claude Code keeps none of these across processes: every start re-applies the pick.
       ...startOptions(this.choice),
@@ -368,6 +372,9 @@ export class SessionProxy implements HarnessProxy {
       sessionId: this.p.sessionId,
       cwd: this.p.cwd,
       harness: 'claude',
+      ...(this.query?.setPermissionMode
+        ? { claudePermission: this.mode ?? 'configured' }
+        : {}),
       state: this.state,
       items: structuredClone([...this.adapter.items.values()]),
       pending: structuredClone(
@@ -389,6 +396,40 @@ export class SessionProxy implements HarnessProxy {
         : {}),
       ...(this.cliVersion !== undefined ? { cliVersion: this.cliVersion } : {}),
     };
+  }
+
+  private reportMode(mode: string): void {
+    if (this.mode === mode) return;
+    this.mode = mode;
+    this.d.emit({
+      type: 'meta',
+      model: this.model,
+      slashCommands: this.slashCommands,
+      claudePermission: mode,
+    });
+  }
+
+  private changingMode = false;
+  async changePermission(mode: ClaudePermission): Promise<void> {
+    if (!this.query?.setPermissionMode)
+      throw new Error('Claude permissions are unavailable in this session.');
+    if (
+      this.state !== 'idle' ||
+      this.busy() ||
+      this.queued.length ||
+      this.changingMode
+    )
+      throw new Error('Wait for Claude to finish before changing permissions.');
+    this.changingMode = true;
+    try {
+      const response = await this.query.setPermissionMode(mode);
+      const actual = response?.mode ?? mode;
+      this.reportMode(actual);
+      if (actual !== mode)
+        throw new Error('Claude kept a different permission mode.');
+    } finally {
+      this.changingMode = false;
+    }
   }
 
   /** The permission mode Claude Code last reported ('plan', 'default', ...); unset before init. */
@@ -419,6 +460,8 @@ export class SessionProxy implements HarnessProxy {
    */
   async send(text: string): Promise<{ queued: boolean }> {
     this.touch();
+    if (this.changingMode)
+      throw new Error('Wait for the permission change and send again.');
     if (!this.query) throw new Error('SessionProxy not started');
     if (this.state === 'error')
       throw new Error(
@@ -861,7 +904,7 @@ export class SessionProxy implements HarnessProxy {
           }
           // An approved plan leaves plan mode now; the CLI's next status names the new mode.
           if (toolName === 'ExitPlanMode' && this.mode === 'plan')
-            this.mode = 'default';
+            this.reportMode('default');
           const answers =
             toolName === 'AskUserQuestion' && dec.answers
               ? { answers: dec.answers }
@@ -1127,7 +1170,7 @@ export class SessionProxy implements HarnessProxy {
         if (this.startsOwnTurn(msg)) this.beginOwnTurn();
         const m = ModeMessageSchema.safeParse(msg);
         if (m.success && m.data.permissionMode !== undefined)
-          this.mode = m.data.permissionMode;
+          this.reportMode(m.data.permissionMode);
         this.reduce(msg);
         if (msg.type === 'result') {
           const ending = this.finishTurn(q, this.adapter.turn);

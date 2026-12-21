@@ -52,7 +52,7 @@ type ComputerView = RemoteComputer & {
   error?: string;
 };
 
-async function loadAll(): Promise<ComputerView[]> {
+async function loadAll(target?: string): Promise<ComputerView[]> {
   const r = ComputersSchema.safeParse(
     await browserRelayIo().post('remoteComputers', {}),
   );
@@ -62,7 +62,11 @@ async function loadAll(): Promise<ComputerView[]> {
       // The server already knows it is down: do not wait on a call that cannot land.
       if (c.status === 'offline') return { ...c, sessions: null };
       try {
-        const list = await listRemoteSessions(pageRelay(), c.computerId);
+        const list = await listRemoteSessions(
+          pageRelay(),
+          c.computerId,
+          target ? { include: target } : {},
+        );
         return { ...c, name: list.computer.name, sessions: list.sessions };
       } catch (e) {
         return {
@@ -509,17 +513,39 @@ function ComputerCard({
   );
 }
 
-export default function RemoteHomePage(): React.ReactElement {
+export default function RemoteHomePage({
+  target,
+}: { target?: string } = {}): React.ReactElement {
+  const router = useRouter();
+  const followed = React.useRef(false);
   const [computers, setComputers] = React.useState<ComputerView[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+
+  const owners = React.useMemo(
+    () =>
+      target
+        ? computers?.filter((c) =>
+            c.sessions?.some((s) => s.sessionId === target),
+          )
+        : undefined,
+    [computers, target],
+  );
+  React.useEffect(() => {
+    if (!target || owners?.length !== 1 || followed.current) return;
+    followed.current = true;
+    router.replace(':computerId/:sessionId', {
+      computerId: owners[0].computerId,
+      sessionId: target,
+    });
+  }, [target, owners, router]);
 
   // Bumped as a star is set and saved: a list asked for before then is out of date.
   const edits = React.useRef(0);
   const refresh = React.useCallback(() => {
     setBusy(true);
     const at = edits.current;
-    loadAll()
+    loadAll(target)
       .then((c) => {
         if (at !== edits.current) return;
         setComputers(c);
@@ -531,7 +557,7 @@ export default function RemoteHomePage(): React.ReactElement {
       .finally(() => {
         setBusy(false);
       });
-  }, []);
+  }, [target]);
 
   /** The computer keeps the favorites; show the star at once, put it back on failure. */
   const setFavorite = (
@@ -621,6 +647,13 @@ export default function RemoteHomePage(): React.ReactElement {
               padding: '8px 16px calc(24px + var(--h-pad-bottom, 0px))',
             }}
           >
+            {owners && owners.length !== 1 && (
+              <Note id="remote-target-note">
+                {owners.length
+                  ? 'This session is on multiple computers. Choose one below.'
+                  : 'Session unavailable. Check that its computer is online with Phone access enabled.'}
+              </Note>
+            )}
             {error !== null && (
               <Note id="remote-home-error" tone="del">
                 {error}

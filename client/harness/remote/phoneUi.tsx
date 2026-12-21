@@ -1,5 +1,6 @@
 // Shared pieces of the phone pages: a full-height touch-first shell, and the status pill (amber only for "Needs you").
 import React from 'react';
+import { useSafeAreaInsets } from 'ugly-app/client';
 import { MONO, SANS, themeVars, useHarnessMode, v } from '../ui/theme';
 import type { RemoteSessionRow } from '../../../shared/harness/remote';
 
@@ -9,6 +10,7 @@ import type { RemoteSessionRow } from '../../../shared/harness/remote';
 //   --h-pad-top     set by a page whose header floats over its list
 //   --h-pad-bottom  the bottom safe area
 const SHELL_CSS = `
+[data-phone-shell] { --h-composer-gap: 10px; }
 [data-phone-shell] .cm-content { padding-bottom: calc(4px + var(--h-pad-bottom, 0px)); }
 `;
 
@@ -32,8 +34,11 @@ export function PhoneShell({
   children: React.ReactNode;
 }): React.ReactElement {
   const mode = useHarnessMode();
+  const { bottom } = useSafeAreaInsets();
   const pads: PhoneVars = {
-    '--h-pad-bottom': inset ? '0px' : 'var(--safe-area-inset-bottom)',
+    '--h-pad-bottom': inset
+      ? '0px'
+      : `max(${bottom}px, var(--safe-area-inset-bottom, 0px))`,
   };
   return (
     <div

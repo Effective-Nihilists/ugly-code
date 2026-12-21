@@ -199,6 +199,25 @@ function harness(
 const sig = () => new AbortController().signal;
 
 describe('SessionProxy', () => {
+  it('only changes permissions on request and reports the mode Claude actually accepted', async () => {
+    const h = harness();
+    h.query.setPermissionMode = vi.fn(async () => ({
+      mode: 'acceptEdits' as const,
+    }));
+    await h.proxy.start();
+    expect(h.options().permissionMode).toBeUndefined();
+    expect(h.options().allowDangerouslySkipPermissions).toBe(true);
+    expect(h.query.setPermissionMode).not.toHaveBeenCalled();
+    await h.proxy.changePermission('acceptEdits');
+    expect(h.proxy.attach().claudePermission).toBe('acceptEdits');
+    await expect(h.proxy.changePermission('bypassPermissions')).rejects.toThrow(
+      /different permission/,
+    );
+    expect(h.proxy.attach().claudePermission).toBe('acceptEdits');
+    await h.proxy.send('hello');
+    await expect(h.proxy.changePermission('plan')).rejects.toThrow(/finish/);
+  });
+
   it('resume loads history into the snapshot before the first send', async () => {
     const history = [
       {

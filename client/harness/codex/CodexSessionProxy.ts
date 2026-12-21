@@ -365,20 +365,40 @@ export class CodexSessionProxy implements HarnessProxy {
     const developerInstructions = this.p.resume
       ? await this.d.developerInstructions?.()
       : undefined;
+    const resume = () =>
+      app.call(
+        'thread/resume',
+        {
+          threadId: this.p.sessionId,
+          cwd: this.p.cwd,
+          excludeTurns: true,
+          ...(developerInstructions !== undefined
+            ? { developerInstructions }
+            : {}),
+        },
+        ThreadSessionResultSchema,
+        { timeoutMs: 120_000 },
+      );
+    // A previous app-server can take a moment to release its writer on exit.
+    // Only retry an explicit lock refusal, never an ambiguous start failure.
+    const resumeWhenFree = async () => {
+      for (const delay of [300, 800, 1600, 0]) {
+        try {
+          return await resume();
+        } catch (e) {
+          if (!/already has an active writer/i.test(errText(e))) throw e;
+          if (delay)
+            await new Promise<void>((resolve) => {
+              setTimeout(resolve, delay);
+            });
+        }
+      }
+      throw new Error(
+        'Another Codex process is writing to this session. Close it there and try again.',
+      );
+    };
     const r = this.p.resume
-      ? await app.call(
-          'thread/resume',
-          {
-            threadId: this.p.sessionId,
-            cwd: this.p.cwd,
-            excludeTurns: true,
-            ...(developerInstructions !== undefined
-              ? { developerInstructions }
-              : {}),
-          },
-          ThreadSessionResultSchema,
-          { timeoutMs: 120_000 },
-        )
+      ? await resumeWhenFree()
       : await app.call(
           'thread/start',
           { cwd: this.p.cwd },

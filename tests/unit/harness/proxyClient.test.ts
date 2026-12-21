@@ -360,9 +360,9 @@ describe('liveProxyStatuses', () => {
 
 describe('Codex tasks', () => {
   it('a new Codex session starts harness:codex:<pageId> with the codex cliPath only', async () => {
-    task.enum.mockResolvedValue([
-      { id: 'harness:codex:page1', status: 'running' },
-    ]);
+    task.enum
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([{ id: 'harness:codex:page1', status: 'running' }]);
     task.ensure.mockResolvedValue({ handle: {}, reused: false });
     task.call.mockResolvedValue({ state: 'starting', pending: 0 });
     const h = await openProxy({
@@ -419,11 +419,30 @@ describe('Codex tasks', () => {
       cliPath: '/opt/codex',
     });
     expect(h.id).toBe('harness:codex:page2');
-    expect(task.ensure).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'harness:codex:page2' }),
-    );
+    expect(task.ensure).not.toHaveBeenCalled();
     // A resumed task is named by its thread: never asked.
     expect(task.call).not.toHaveBeenCalledWith('harness:codex:thr9', 'status');
+  });
+
+  it('reuses a live Codex task across deploys even if Studio omits params', async () => {
+    task.enum.mockResolvedValue([
+      { id: 'harness:codex:page', status: 'running', entry: 'old-build' },
+    ]);
+    task.call.mockResolvedValue({
+      state: 'running',
+      pending: 0,
+      sessionId: 'thr1',
+    });
+    const h = await openProxy({
+      sessionId: 'thr1',
+      cwd: '/r',
+      resume: true,
+      harness: 'codex',
+      cliPath: '/opt/codex',
+    });
+    expect(h.id).toBe('harness:codex:page');
+    expect(task.ensure).not.toHaveBeenCalled();
+    expect(task.stop).not.toHaveBeenCalled();
   });
 
   it('findLiveCodexTask prefers the task named by the thread id', async () => {

@@ -288,6 +288,19 @@ const metas = (h: H) =>
   );
 
 describe('CodexSessionProxy start', () => {
+  it('waits for a previous writer to exit when resuming after reload', async () => {
+    const h = harness({ resume: true, turns: [] });
+    let attempts = 0;
+    h.app.results.set('thread/resume', () => {
+      if (++attempts === 1)
+        throw new Error('thread ' + THREAD + ' already has an active writer');
+      return { thread: { id: THREAD, turns: [] } };
+    });
+    await h.proxy.start();
+    expect(attempts).toBe(2);
+    expect(h.app.callsOf('thread/start')).toHaveLength(0);
+  });
+
   it('starts a new thread and reports its id instead of the page id', async () => {
     const h = harness();
     await h.proxy.start();

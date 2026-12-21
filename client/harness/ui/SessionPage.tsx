@@ -904,6 +904,9 @@ function Loaded({
             }}
           >
             {view.error}
+            <Button data-id="session-retry" variant="ghost" onClick={onReopen}>
+              Try again
+            </Button>
           </div>
         )}
         {snap === null && view.error === undefined && (
