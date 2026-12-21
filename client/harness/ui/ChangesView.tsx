@@ -157,7 +157,8 @@ const span = (p: Pick): { from: number; to: number } => ({
   to: Math.max(p.anchor, p.to),
 });
 
-function FileBody({
+/** One file's diff lines; also the compare page's "Diff A against B" (no aiCtx there). */
+export function FileBody({
   file,
   aiCtx,
 }: {
