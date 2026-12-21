@@ -310,7 +310,7 @@ export function SessionHeader({
       </div>
       <div
         style={{
-          flex: frame?.desktop === true ? '0 0 auto' : '1 1 160px',
+          flex: frame?.desktop === true ? '1 0 0' : '1 1 160px',
           display: 'flex',
           justifyContent: 'flex-end',
           alignItems: 'center',

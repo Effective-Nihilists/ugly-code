@@ -1,3 +1,4 @@
+import { scriptedSocket } from './helpers/scriptedSocket';
 import { expect, test, type Page } from '@playwright/test';
 import { expectClean } from 'ugly-app/playwright';
 
@@ -85,6 +86,7 @@ const LIVE: Record<
 };
 
 async function installScriptedNative(page: Page): Promise<void> {
+  await scriptedSocket(page);
   await page.addInitScript(
     ([rows, live, since]) => {
       const w = window as unknown as Record<string, unknown>;
@@ -251,12 +253,25 @@ async function installScriptedNative(page: Page): Promise<void> {
               if (row !== undefined) row.title = p.title;
               return Promise.resolve({ ok: true, title: p.title });
             }
+            if (payload.method === 'setFavorite') {
+              const p = payload.payload as {
+                sessionId: string;
+                favorite: boolean;
+              };
+              const ids = p.favorite ? ['old-5', p.sessionId] : ['old-5'];
+              localStorage.setItem('stars', JSON.stringify(ids));
+              return Promise.resolve({ ids });
+            }
             if (payload.method === 'listFavorites') {
               // A slow index task: favorites arrive after the list.
               const delay = Number(sessionStorage.getItem('favDelay') ?? '0');
               return new Promise((r) =>
                 setTimeout(() => {
-                  r({ ids: ['old-5'] });
+                  r({
+                    ids: JSON.parse(
+                      localStorage.getItem('stars') ?? '["old-5"]',
+                    ),
+                  });
                 }, delay),
               );
             }
@@ -634,4 +649,19 @@ test("New session opens the picker on this session's folder and agent; Cmd or Ct
   await popup.locator('[data-id="new-session-start"]').click();
   await expect(page).toHaveURL(/\/s\/[0-9a-f-]{36}\?/);
   expect(new URL(page.url()).searchParams.get('cwd')).toBe('/w/overhaul');
+});
+
+test('sidebar stars persist without opening the other session', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await open(page, 'cur-1', '/w/overhaul');
+  const star = page.locator('[data-id="panel-star-done-4"]');
+  await star.click();
+  await expect(star).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).toHaveURL(/cur-1/);
+  await page.reload();
+  await expect(star).toHaveAttribute('aria-pressed', 'true');
+  await star.click();
+  await expect(star).toHaveAttribute('aria-pressed', 'false');
 });

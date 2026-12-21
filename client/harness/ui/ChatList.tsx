@@ -251,7 +251,7 @@ function OpenStepRow({
 
 /**
  * A run of tool calls: finished ones fold into one small line ("Ran 3 commands,
- * read 2 files") that opens to every step in full; running, failed and stopped ones
+ * read 2 files") that opens to every step in full; running and stopped ones
  * stay in view below it, one line each.
  */
 function ToolGroupRow({
@@ -269,8 +269,13 @@ function ToolGroupRow({
   onToggle: (id: string) => void;
 }): React.ReactElement {
   const open = openIds.has(id);
+  const failed = tools.filter((t) => t.status === 'error' && !t.stopped);
   const done = tools.filter((t) => t.status === 'done');
-  const live = tools.filter((t) => t.status !== 'done');
+  const live = tools.filter(
+    (t) => t.status !== 'done' && (t.status !== 'error' || t.stopped),
+  );
+  const failedId = id + '-failed';
+  const failuresOpen = openIds.has(failedId);
   return (
     <div data-id={id} style={{ display: 'flex', flexDirection: 'column' }}>
       {done.length > 0 && (
@@ -310,6 +315,39 @@ function ToolGroupRow({
             <ToolRow key={t.id} item={t} cwd={cwd} />
           ))}
         </div>
+      )}
+      {failed.length > 0 && (
+        <>
+          <Pressable
+            data-id={failedId}
+            aria-expanded={failuresOpen}
+            aria-label={`${failuresOpen ? 'Hide' : 'Show'} ${failed.length} failed steps`}
+            onPress={() => {
+              onToggle(failedId);
+            }}
+            style={{
+              alignSelf: 'flex-start',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '2px 0',
+              fontSize: 12.5,
+              color: v('del'),
+            }}
+          >
+            <Chevron open={failuresOpen} />
+            {failed.length} failed {failed.length === 1 ? 'step' : 'steps'}
+          </Pressable>
+          {failuresOpen && (
+            <div
+              style={{ paddingLeft: 12, borderLeft: `2px solid ${v('del')}` }}
+            >
+              {failed.map((t) => (
+                <ToolRow key={t.id} item={t} cwd={cwd} />
+              ))}
+            </div>
+          )}
+        </>
       )}
       {live.map((t) => (
         <OpenStepRow

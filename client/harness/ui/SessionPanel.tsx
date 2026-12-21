@@ -1,6 +1,7 @@
 // The session page's left panel (desktop widths only): every session, favorites
 // first then most recent, each with one mark (Needs you, Working, New). Clicking a
 // row switches to that session in place, keeping the current tab.
+import { FavoriteStar, FAVORITE_ROW_CSS } from './FavoriteStar';
 import React from 'react';
 import { Input, Pressable, ScrollView } from 'ugly-app/client';
 import type { SessionRow } from '../../../shared/harness/types';
@@ -32,9 +33,11 @@ const PANEL_CSS = `
 .h-psearch input{width:100%;height:32px;box-sizing:border-box;padding:0 12px;border-radius:16px;border:1px solid var(--h-line);background:var(--h-bg);color:var(--h-text);font:inherit;font-size:13px;outline:none;transition:border-color .15s,box-shadow .15s}
 .h-psearch input::placeholder{color:var(--h-muted)}
 .h-psearch input:focus{border-color:var(--h-accent);box-shadow:0 0 0 3px var(--h-accentSoft)}
-.h-prow>button{all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:10px;padding:8px 10px 8px 12px;border-radius:10px;cursor:pointer}
-.h-prow>button:hover{background:var(--h-raised)}
-.h-prow>button[aria-current="page"]{background:var(--h-accentSoft)}
+${FAVORITE_ROW_CSS}
+.h-prow{display:flex;align-items:center;border-radius:10px;padding-right:5px}
+.h-prow>button{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:8px 5px 8px 12px;border-radius:10px;cursor:pointer}
+.h-prow:hover{background:var(--h-raised)}
+.h-prow:has(>button[aria-current="page"]){background:var(--h-accentSoft)}
 .h-prow>button:focus-visible{outline:2px solid var(--h-accent);outline-offset:-2px}
 `;
 
@@ -59,11 +62,15 @@ function PanelRow({
   row,
   current,
   unseen,
+  favorite,
+  onToggleFavorite,
   onOpen,
 }: {
   row: SessionRow;
   current: boolean;
   unseen: boolean;
+  favorite: boolean;
+  onToggleFavorite: () => void;
   /** `newTab`: Cmd or Ctrl was held. */
   onOpen: (newTab: boolean) => void;
 }): React.ReactElement {
@@ -71,7 +78,7 @@ function PanelRow({
   const mod = React.useRef(false);
   return (
     <div
-      className="h-prow"
+      className="h-prow h-row"
       onClickCapture={(e) => {
         mod.current = e.metaKey || e.ctrlKey;
       }}
@@ -130,6 +137,15 @@ function PanelRow({
           <SessionMarkIcon mark={mark} sessionId={row.sessionId} />
         </span>
       </Pressable>
+      <div className="h-fav" data-on={favorite ? '1' : '0'}>
+        <FavoriteStar
+          idPrefix="panel-star"
+          sessionId={row.sessionId}
+          on={favorite}
+          onToggle={onToggleFavorite}
+          size={30}
+        />
+      </div>
     </div>
   );
 }
@@ -137,12 +153,14 @@ function PanelRow({
 export function SessionPanel({
   currentId,
   favorites,
+  onToggleFavorite,
   onOpen,
   onNew,
   onCollapse,
 }: {
   currentId: string;
   favorites: ReadonlySet<string>;
+  onToggleFavorite: (id: string) => void;
   onOpen: (row: SessionRow, newTab: boolean) => void;
   /** New session; `newTab`: Cmd or Ctrl was held. */
   onNew: (newTab: boolean) => void;
@@ -331,6 +349,10 @@ export function SessionPanel({
               <PanelRow
                 key={r.sessionId}
                 row={r}
+                favorite={favorites.has(r.sessionId)}
+                onToggleFavorite={() => {
+                  onToggleFavorite(r.sessionId);
+                }}
                 current={r.sessionId === currentId}
                 unseen={unseen.has(r.sessionId)}
                 onOpen={(newTab) => {

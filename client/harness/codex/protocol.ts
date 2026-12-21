@@ -254,6 +254,13 @@ export type InitializeResult = z.infer<typeof InitializeResultSchema>;
 /** thread/start, thread/resume and thread/fork answer the same shape. */
 export const ThreadSessionResultSchema = z.object({
   thread: ThreadSchema,
+  approvalPolicy: z
+    .union([
+      z.string(),
+      z.object({ granular: z.record(z.string(), z.boolean()) }),
+    ])
+    .optional(),
+  sandbox: z.object({ type: z.string() }).loose().optional(),
   model: z.string().optional(),
   modelProvider: z.string().optional(),
   cwd: z.string().optional(),

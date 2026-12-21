@@ -12,15 +12,17 @@ export function FavoriteStar({
   on,
   onToggle,
   size = 32,
+  idPrefix = 'favorite',
 }: {
   sessionId: string;
   on: boolean;
   onToggle: () => void;
   size?: number;
+  idPrefix?: string;
 }): React.ReactElement {
   return (
     <Pressable
-      data-id={`favorite-${sessionId}`}
+      data-id={`${idPrefix}-${sessionId}`}
       aria-label={on ? 'Remove from favorites' : 'Add to favorites'}
       aria-pressed={on}
       onPress={onToggle}

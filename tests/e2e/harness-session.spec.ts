@@ -1,3 +1,4 @@
+import { scriptedSocket } from './helpers/scriptedSocket';
 import { expect, test, type Page } from '@playwright/test';
 import { expectClean, setDevice } from 'ugly-app/playwright';
 
@@ -105,6 +106,7 @@ const CODE = [
 ].join('\n');
 
 async function installScriptedNative(page: Page): Promise<void> {
+  await scriptedSocket(page);
   await page.addInitScript(
     ([snapshot, taskId, sid, outsideRow, diffText, codeText]) => {
       const w = window as unknown as Record<string, unknown>;
@@ -253,6 +255,9 @@ async function installScriptedNative(page: Page): Promise<void> {
               const choice = sessionStorage.getItem('choice');
               const snap = {
                 ...(snapshot as object),
+                ...(sessionStorage.getItem('emptySession')
+                  ? { items: [], usage: {}, pending: [], state: 'idle' }
+                  : {}),
                 ...(answered() ? { pending: [], state: 'running' } : {}),
                 ...(choice !== null ? JSON.parse(choice) : {}),
               };
@@ -1406,7 +1411,7 @@ const MARKDOWN = [
   '| dedupe.ts | 4 |',
 ].join('\n');
 
-test('tool steps fold into one small line; open shows every step in full; running and failed stay in view', async ({
+test('tool steps fold into one small line; open shows every step in full; failures fold separately and running steps stay visible', async ({
   page,
 }) => {
   const long = `cd ~/Documents/GitHub/ugly-app/src && grep -rn "listHosts\\|presence:query" --include=*.ts server/adapter/workers/ | head -40 && echo ${'x'.repeat(160)}`;
@@ -1454,9 +1459,16 @@ test('tool steps fold into one small line; open shows every step in full; runnin
     await expect(group.locator('[data-id="tools-g1-summary"]')).toHaveText(
       'Ran 2 commands, read 1 file',
     );
-    // Folded: the finished steps are hidden; the failed and running ones are not.
+    // Completed and failed groups toggle independently.
     await expect(page.locator('[data-id="tool-g1"]')).toHaveCount(0);
-    await expect(page.locator('[data-id="tool-g4"]')).toContainText('failed');
+    const failures = group.locator('[data-id="tools-g1-failed"]');
+    await expect(failures).toHaveText('1 failed step');
+    await expect(page.locator('[data-id="tool-g4"]')).toHaveCount(0);
+    await failures.click();
+    await expect(page.locator('[data-id="tool-g4"]')).toContainText(
+      'pnpm run lint',
+    );
+    await failures.click();
     await expect(page.locator('[data-id="tool-g5"]')).toBeVisible();
     // The turn runs: its open commands run, each on one line however long.
     const row = page.locator('[data-id="tool-g6"]');
@@ -1473,7 +1485,7 @@ test('tool steps fold into one small line; open shows every step in full; runnin
     await emitFromPage(page, [{ type: 'state', state: 'idle' }]);
     await expect(row).toContainText('stopped');
     await expect(page.locator('[data-id="tool-g5"]')).toContainText('stopped');
-    await expect(page.locator('[data-id="tool-g4"]')).toContainText('failed');
+    await expect(failures).toHaveAttribute('aria-expanded', 'false');
     await page.locator('[data-id="tools-g1-toggle"]').click();
     const step = page.locator('[data-id="tool-g1"]');
     // The whole command, wrapped, never cut off.
@@ -1866,4 +1878,26 @@ test('chat text, tool rows and panels can be selected', async ({ page }) => {
   await page.mouse.up();
   const picked = await page.evaluate(() => window.getSelection()?.toString());
   expect(picked).toContain('added a check');
+});
+
+test('first send retains the composer and tab positions', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.addInitScript(() => {
+    sessionStorage.setItem('emptySession', '1');
+  });
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&new=1&tab=chat`);
+  const input = page.locator('[data-id="composer-input"]');
+  await expect(input).toBeVisible();
+  const oldInput = await input.elementHandle();
+  const tabs = page.locator('[data-id="tab-chat"]');
+  const before = await tabs.boundingBox();
+  await emitFromPage(page, [
+    { type: 'items', items: [SNAPSHOT.items[0]] },
+    { type: 'usage', usage: SNAPSHOT.usage },
+  ]);
+  await expect(page).not.toHaveURL(/new=1/);
+  await expect(page).toHaveURL(/tab=chat/);
+  await expect(page.locator('[data-id="usage-badge"]')).toContainText('78%');
+  expect(await oldInput?.evaluate((el) => el.isConnected)).toBe(true);
+  expect((await tabs.boundingBox())?.x).toBe(before?.x);
 });

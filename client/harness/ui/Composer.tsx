@@ -11,6 +11,7 @@ import type { ProxyHandle } from '../proxy/proxyClient';
 import { joinAppend, subscribePrefill } from './sessionController';
 import { useRouter } from '../../router';
 import { choiceSuffix } from '../../../shared/harness/sessionChoice';
+import { ConfirmPopup } from './ConfirmPopup';
 import { ModelPicker } from './ModelPicker';
 import { MONO, v } from './theme';
 
@@ -362,6 +363,63 @@ export function Composer({
               </span>
             );
           })()}
+          {canPickModel &&
+            snap.harness === 'codex' &&
+            snap.codexFullAccess !== undefined &&
+            handle.setCodexFullAccess && (
+              <Pressable
+                data-id="composer-permissions"
+                aria-label={
+                  snap.codexFullAccess
+                    ? 'Restore configured permissions'
+                    : 'Allow dangerously'
+                }
+                aria-pressed={snap.codexFullAccess}
+                style={{
+                  padding: '5px 10px',
+                  borderRadius: 16,
+                  background: v('raised'),
+                  color: snap.codexFullAccess ? v('del') : v('muted'),
+                  whiteSpace: 'nowrap',
+                }}
+                onPress={() => {
+                  setError(null);
+                  if (running || snap.queued.length > 0) {
+                    setError('Finish or stop the turn first.');
+                    return;
+                  }
+                  const apply = (enabled: boolean): void => {
+                    void handle
+                      .setCodexFullAccess?.(enabled)
+                      .catch((e: unknown) => {
+                        setError(e instanceof Error ? e.message : String(e));
+                      });
+                  };
+                  if (snap.codexFullAccess) {
+                    apply(false);
+                    return;
+                  }
+                  const pop = router.openPopup(
+                    <ConfirmPopup
+                      title="Allow dangerously?"
+                      body="Codex can run commands without approval, modify files outside this project and access the network. This applies to everyone using this live session until you switch back or stop the session."
+                      confirmLabel="Allow dangerously"
+                      idPrefix="codex-access"
+                      onCancel={() => {
+                        pop.hide();
+                      }}
+                      onConfirm={() => {
+                        pop.hide();
+                        apply(true);
+                      }}
+                    />,
+                    { mode: 'transient' },
+                  );
+                }}
+              >
+                {snap.codexFullAccess ? 'Full access' : 'Permissions'}
+              </Pressable>
+            )}
           {error !== null && (
             <span
               data-id="composer-error"

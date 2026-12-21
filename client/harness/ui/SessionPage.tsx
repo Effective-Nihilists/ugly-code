@@ -249,6 +249,7 @@ function Frame({
           <SessionPanel
             currentId={sessionId ?? ''}
             favorites={favorites.ids}
+            onToggleFavorite={favorites.toggle}
             onCollapse={togglePanel}
             onNew={startNew}
             onOpen={(r, newTab) => {
@@ -486,13 +487,15 @@ function Loaded({
   // Once the first message exists the session is on disk: drop ?new=1, so a reopen resumes it.
   const hasUser = snap?.items.some((i) => i.kind === 'user') === true;
   React.useEffect(() => {
-    if (isNew && hasUser)
-      routerRef.current.replace('s/:sessionId', {
-        sessionId,
-        cwd,
-        ...harnessQuery(harness),
-      });
-  }, [isNew, hasUser, routerRef, sessionId, cwd, harness]);
+    // Router.replace remounts the entire session for a query change. Only the
+    // reload URL needs updating. Ignore a previous page still fading out.
+    if (!isNew || !hasUser) return;
+    const url = new URL(window.location.href);
+    if (url.pathname !== '/s/' + sessionId || !url.searchParams.has('new'))
+      return;
+    url.searchParams.delete('new');
+    window.history.replaceState(window.history.state, '', url);
+  }, [isNew, hasUser, sessionId]);
 
   // A new Codex session opens under the page's id; Codex names the thread itself and the
   // proxy reports it as the snapshot's sessionId. Move the URL to the real id (the one the
@@ -511,13 +514,14 @@ function Loaded({
       sessionId: realId,
       cwd,
       tab: tabRef.current,
-      ...(isNew ? { new: '1' } : {}),
+      ...(isNew && !hasUser ? { new: '1' } : {}),
       ...(agent !== undefined ? { agent } : {}),
       h: 'codex',
     });
   }, [
     harness,
     realId,
+    hasUser,
     sessionId,
     cwd,
     isNew,

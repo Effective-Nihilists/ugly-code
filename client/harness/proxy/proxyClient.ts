@@ -80,6 +80,7 @@ export interface ProxyHandle {
   interrupt(): Promise<string[]>;
   setModel(model: string): Promise<void>;
   /** Move the session to this model, effort and ultracode, and keep it. */
+  setCodexFullAccess?(enabled: boolean): Promise<void>;
   setChoice(c: SessionChoice): Promise<ChoiceResult>;
   /** The models Claude Code offers, with the effort levels each takes. */
   models(): Promise<ModelOption[]>;
@@ -315,6 +316,9 @@ export async function openProxy(o: {
     async setModel(model) {
       await native.task.call(taskId, 'setModel', { model });
     },
+    async setCodexFullAccess(enabled) {
+      await native.task.call(taskId, 'setCodexFullAccess', { enabled });
+    },
     async setChoice(c) {
       return parseReply(
         ChoiceResultSchema,
@@ -477,6 +481,8 @@ export function applyProxyEvent(
         ...(e.cliVersion !== undefined ? { cliVersion: e.cliVersion } : {}),
         ...(e.sessionId !== undefined ? { sessionId: e.sessionId } : {}),
       };
+      if (e.codexFullAccess !== undefined)
+        next.codexFullAccess = e.codexFullAccess;
       if (e.modelPending === null) delete next.modelPending;
       else if (e.modelPending !== undefined) next.modelPending = e.modelPending;
       return next;

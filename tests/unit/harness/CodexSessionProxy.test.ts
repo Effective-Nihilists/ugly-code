@@ -530,6 +530,36 @@ describe('CodexSessionProxy start', () => {
 });
 
 describe('CodexSessionProxy turns', () => {
+  it('keeps full access local to a live Codex session and restores its original policy', async () => {
+    const h = harness();
+    const sandbox = { type: 'readOnly', networkAccess: false };
+    h.app.results.set('thread/start', () => ({
+      thread: { id: THREAD, turns: [] },
+      sandbox,
+      approvalPolicy: 'on-request',
+    }));
+    await h.proxy.start();
+    expect(h.proxy.attach().codexFullAccess).toBe(false);
+    h.proxy.setFullAccess(true);
+    expect(metas(h).at(-1)?.codexFullAccess).toBe(true);
+    await h.proxy.send('hello');
+    expect(h.app.callsOf('turn/start')[0]).toMatchObject({
+      approvalPolicy: 'never',
+      sandboxPolicy: { type: 'dangerFullAccess' },
+    });
+    expect(() => h.proxy.setFullAccess(false)).toThrow(/stop/);
+    runTurn(h, 'turn-1');
+    complete(h, 'turn-1');
+    await flush();
+    h.proxy.setFullAccess(false);
+    await expect(h.proxy.send('/review')).rejects.toThrow(/restore/);
+    await h.proxy.send('again');
+    expect(h.app.callsOf('turn/start')[1]).toMatchObject({
+      approvalPolicy: 'on-request',
+      sandboxPolicy: sandbox,
+    });
+  });
+
   it('snapshots, starts the turn, and ends it with a turnEnd row', async () => {
     const h = harness();
     await h.proxy.start();

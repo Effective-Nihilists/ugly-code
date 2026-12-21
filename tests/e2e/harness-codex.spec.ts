@@ -1,3 +1,4 @@
+import { scriptedSocket } from './helpers/scriptedSocket';
 import { expect, test, type Page } from '@playwright/test';
 import { expectClean, setDevice } from 'ugly-app/playwright';
 
@@ -74,6 +75,7 @@ const SNAPSHOT = {
   streamingText: '',
   usage: { contextPct: 12 },
   slashCommands: [],
+  codexFullAccess: false,
   model: 'gpt-5.5-codex',
   turn: 1,
   queued: [],
@@ -108,6 +110,7 @@ const MODELS = [
 ];
 
 async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
+  await scriptedSocket(page);
   await page.addInitScript(
     ([snapshot, taskId, rows, models, cwd]) => {
       const w = window as unknown as Record<string, unknown>;
@@ -120,6 +123,7 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
         for (const cb of subs.get(`task.event:${taskId}`) ?? [])
           cb({ event: 'proxy', data: e });
       };
+      w['__emit'] = emit;
       // Answered approvals, kept across a reload like the real task's state.
       const answered = (): string[] =>
         JSON.parse(sessionStorage.getItem('answered') ?? '[]') as string[];
@@ -228,6 +232,15 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
             if (m === 'ping') return Promise.resolve({ ok: true });
             if (m === 'models') return Promise.resolve(models);
             if (m === 'recoveries') return Promise.resolve([]);
+            if (m === 'setCodexFullAccess') {
+              emit({
+                type: 'meta',
+                model: '',
+                slashCommands: [],
+                codexFullAccess: payload.payload?.['enabled'],
+              });
+              return Promise.resolve({ ok: true });
+            }
             if (m === 'setChoice') {
               const c = payload.payload ?? {};
               const model =
@@ -571,4 +584,27 @@ test('a new Codex session moves to its thread id with one URL replace, not a loo
     () => (window as unknown as { __replaces: number }).__replaces,
   );
   expect(n).toBeLessThan(15);
+});
+
+test('Codex full access requires confirmation and can be switched off', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  const chip = page.locator('[data-id="composer-permissions"]');
+  await expect(chip).toBeVisible();
+  await page.evaluate(() =>
+    (window as unknown as { __emit: (e: unknown) => void }).__emit({
+      type: 'state',
+      state: 'idle',
+    }),
+  );
+  await chip.click();
+  await page.locator('[data-id="codex-access-cancel"]').click();
+  await expect(chip).toHaveAttribute('aria-pressed', 'false');
+  await chip.click();
+  await page.locator('[data-id="codex-access-yes"]').click();
+  await expect(chip).toHaveText('Full access');
+  await chip.click();
+  await expect(chip).toHaveAttribute('aria-pressed', 'false');
 });

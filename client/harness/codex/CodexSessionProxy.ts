@@ -15,7 +15,7 @@
 // (ours, /compact, /review, or one Codex starts by itself). The Codex turn id
 // of each n is kept for fork(n) (thread/fork lastTurnId) and interrupt.
 //
-// Ruling 3: no approval policy or sandbox is ever passed; config.toml decides.
+// Inherit Codex permissions until explicitly overridden for this live session.
 import type {
   ApprovalDecision,
   ChatItem,
@@ -309,6 +309,9 @@ export class CodexSessionProxy implements HarnessProxy {
   private state: ProxyState = 'starting';
   private usage: UsageInfo = {};
   private model = '';
+  private fullAccess = false;
+  private defaults?: { approvalPolicy: unknown; sandboxPolicy: unknown };
+  private restorePending = false;
   private choice: SessionChoice = {};
   private choiceChain: Promise<unknown> = Promise.resolve();
   private modelList: Promise<ModelOption[]> | undefined;
@@ -378,6 +381,11 @@ export class CodexSessionProxy implements HarnessProxy {
           { cwd: this.p.cwd },
           ThreadSessionResultSchema,
         );
+    if (r.approvalPolicy !== undefined && r.sandbox !== undefined)
+      this.defaults = {
+        approvalPolicy: r.approvalPolicy,
+        sandboxPolicy: r.sandbox,
+      };
     const threadId = r.thread.id;
     this.threadId = threadId;
     if (r.thread.cliVersion) this.cliVersion = r.thread.cliVersion;
@@ -399,6 +407,7 @@ export class CodexSessionProxy implements HarnessProxy {
       slashCommands: [...CODEX_SLASH_COMMANDS],
       model: this.model,
       choice: { ...this.choice },
+      ...(this.defaults ? { codexFullAccess: this.fullAccess } : {}),
       sessionId: threadId,
       ...(this.cliVersion !== undefined ? { cliVersion: this.cliVersion } : {}),
     });
@@ -491,6 +500,7 @@ export class CodexSessionProxy implements HarnessProxy {
       ...(this.errorText !== undefined ? { error: this.errorText } : {}),
       ...(this.warning !== undefined ? { warning: this.warning } : {}),
       choice: { ...this.choice },
+      ...(this.defaults ? { codexFullAccess: this.fullAccess } : {}),
       ...(this.cliVersion !== undefined ? { cliVersion: this.cliVersion } : {}),
       ...(this.turnsUnknown ? { noFork: CODEX_TURNS_UNKNOWN } : {}),
     };
@@ -601,6 +611,22 @@ export class CodexSessionProxy implements HarnessProxy {
       if (it?.kind === 'subagent') return it;
     }
     return undefined;
+  }
+
+  setFullAccess(enabled: boolean): void {
+    if (!this.defaults)
+      throw new Error('Codex did not report its configured permissions.');
+    if (this.state !== 'idle' || this.busy() || this.queued.length)
+      throw new Error(
+        'Finish or stop the current turn before changing permissions.',
+      );
+    this.fullAccess = enabled;
+    this.d.emit({
+      type: 'meta',
+      model: this.model,
+      slashCommands: [...CODEX_SLASH_COMMANDS],
+      codexFullAccess: enabled,
+    });
   }
 
   async setModel(model: string): Promise<void> {
@@ -859,6 +885,16 @@ export class CodexSessionProxy implements HarnessProxy {
     text: string,
   ): Promise<string | undefined> {
     const cmd = text.trim();
+    // Codex retains turn overrides. Slash commands cannot carry a policy, so
+    // never let one inherit full access after the user switched back.
+    if (
+      !this.fullAccess &&
+      this.restorePending &&
+      (cmd === '/review' || cmd === '/compact')
+    )
+      throw new Error(
+        'Send a regular message to restore configured permissions before using this command.',
+      );
     if (cmd === '/compact') {
       await app.call('thread/compact/start', { threadId }, EmptyResultSchema);
       return undefined; // the id arrives with turn/started
@@ -871,10 +907,19 @@ export class CodexSessionProxy implements HarnessProxy {
       );
       return r.turn.id;
     }
+    if (this.fullAccess) this.restorePending = true;
     const r = await app.call(
       'turn/start',
       {
         threadId,
+        ...(this.fullAccess
+          ? {
+              approvalPolicy: 'never',
+              sandboxPolicy: { type: 'dangerFullAccess' },
+            }
+          : this.restorePending
+            ? this.defaults
+            : {}),
         input: [{ type: 'text', text, text_elements: [] }],
         // The pick goes on every turn, so a change applies with no restart (ruling 6).
         ...(this.choice.model !== undefined
@@ -886,6 +931,7 @@ export class CodexSessionProxy implements HarnessProxy {
       },
       TurnStartResultSchema,
     );
+    if (!this.fullAccess) this.restorePending = false;
     return r.turn.id;
   }
 

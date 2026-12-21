@@ -428,6 +428,17 @@ defineTask({
       await proxy.setModel(model);
       return { ok: true };
     },
+    setCodexFullAccess: async (p: unknown) => {
+      const { enabled } = parse(
+        z.object({ enabled: z.boolean() }),
+        p,
+        'setCodexFullAccess',
+      );
+      if (!codex) throw new Error('Only available for Codex');
+      await started;
+      codex.proxy.setFullAccess(enabled);
+      return { ok: true };
+    },
     setChoice: async (p: unknown) => {
       const c = parse(SessionChoiceSchema, p, 'setChoice');
       await started;

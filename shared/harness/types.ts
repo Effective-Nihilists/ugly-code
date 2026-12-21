@@ -177,6 +177,7 @@ export interface ProxySnapshot {
   nestedAgents?: SubagentItem[];
   /** The session's model, effort and ultracode as picked (unset: Claude Code's defaults). */
   choice?: SessionChoice;
+  codexFullAccess?: boolean;
   /** Why the picked model is not the one running (see modelPendingNote); unset when it is. */
   modelPending?: string;
   /** The Claude Code version the session runs, as its init message says. */
@@ -198,6 +199,7 @@ export type ProxyEvent =
       slashCommands: string[];
       model: string;
       choice?: SessionChoice;
+      codexFullAccess?: boolean;
       /** Set: the pick is not applied, and why. null: it is. Unset: unchanged. */
       modelPending?: string | null;
       cliVersion?: string;
