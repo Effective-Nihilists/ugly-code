@@ -232,6 +232,45 @@ describe('SessionProxy', () => {
     expect(h.options().pathToClaudeCodeExecutable).toBe('/bin/claude');
   });
 
+  it('resume does not count a sub-agent left running in the old process', async () => {
+    const base = { session_id: 's', parent_tool_use_id: null };
+    const history = [
+      {
+        ...base,
+        type: 'user',
+        uuid: 'h1',
+        message: { role: 'user', content: 'go' },
+      },
+      {
+        ...base,
+        type: 'assistant',
+        uuid: 'h2',
+        message: {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool_use',
+              id: 'toolu_bg',
+              name: 'Agent',
+              input: {
+                description: 'Dig',
+                prompt: 'dig',
+                run_in_background: true,
+              },
+            },
+          ],
+        },
+      },
+    ] as unknown as SessionMessage[];
+    const h = harness({ resume: true, history });
+    await h.proxy.start();
+    const card = h.proxy.attach().items.find((i) => i.kind === 'subagent');
+    expect(card).toMatchObject({ status: 'stopped' });
+    // When it ended is unknown: no made-up run time.
+    expect(card).not.toHaveProperty('endedAt');
+    expect(h.proxy.status().agents).toBe(0);
+  });
+
   it('never starts the SDK with a bare CLI name', async () => {
     for (const bad of ['claude', 'bin/claude', 'C:\\npm\\claude.cmd']) {
       const h = harness({ claudePath: bad });

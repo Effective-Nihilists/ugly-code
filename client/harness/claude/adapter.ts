@@ -427,7 +427,7 @@ function updateCards(
 }
 
 /** The stream ended: every card still running (main and nested) is stopped. */
-export function stopRunningCards(s: AdapterState, at: number): Out {
+export function stopRunningCards(s: AdapterState, at?: number): Out {
   return updateCards(
     s,
     (c) => c.status === 'running',

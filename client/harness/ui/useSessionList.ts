@@ -1,5 +1,5 @@
-// Every local session with the live status of our own proxies, polled. Shared
-// by Home and the session page's side panel.
+// Every local session with the live status of our own proxies, polled. Shared by
+// Home, the session page's header and its side panel: one poll feeds them all.
 import React from 'react';
 import type { SessionRow } from '../../../shared/harness/types';
 import { listSessionRowsFromTask } from '../index/indexClient';
@@ -17,43 +17,77 @@ export interface SessionList {
   refresh: () => Promise<void>;
 }
 
-// The last list fetched, so a page mounted by a session switch shows it at once
-// instead of a loading state (it is refreshed right after).
-let last: { rows: SessionRow[]; live: LiveStatus[] } | null = null;
+interface State {
+  rows: SessionRow[] | null;
+  live: LiveStatus[];
+  error: string | null;
+}
+
+// The last list fetched outlives the page, so one mounted by a session switch
+// shows it at once instead of a loading state (it is refreshed right after).
+let state: State = { rows: null, live: [], error: null };
+const listeners = new Set<() => void>();
+let timer: ReturnType<typeof setInterval> | null = null;
+let started = 0;
+let applied = 0;
+let inFlight = 0;
+
+function apply(seq: number, next: State): void {
+  if (seq < applied) return; // a newer list already arrived
+  applied = seq;
+  state = next;
+  for (const l of listeners) l();
+}
+
+async function refresh(): Promise<void> {
+  const seq = ++started;
+  inFlight++;
+  try {
+    const live = await liveProxyStatuses();
+    const rows = await listSessionRowsFromTask(live.map((x) => x.sessionId));
+    apply(seq, { rows, live, error: null });
+  } catch (e) {
+    apply(seq, {
+      ...state,
+      error: e instanceof Error ? e.message : String(e),
+    });
+  } finally {
+    inFlight--;
+  }
+}
+
+function subscribe(cb: () => void): () => void {
+  listeners.add(cb);
+  if (inFlight === 0) void refresh();
+  timer ??= setInterval(() => {
+    void refresh();
+  }, POLL_MS);
+  return () => {
+    listeners.delete(cb);
+    if (listeners.size > 0 || timer === null) return;
+    clearInterval(timer);
+    timer = null;
+  };
+}
+
+const read = (): State => state;
 
 export function useSessionList(): SessionList {
-  const [rawRows, setRawRows] = React.useState<SessionRow[] | null>(
-    () => last?.rows ?? null,
-  );
-  const [live, setLive] = React.useState<LiveStatus[]>(() => last?.live ?? []);
-  const [error, setError] = React.useState<string | null>(null);
-
-  const refresh = React.useCallback(async (): Promise<void> => {
-    try {
-      const l = await liveProxyStatuses();
-      const rows = await listSessionRowsFromTask(l.map((x) => x.sessionId));
-      last = { rows, live: l };
-      setLive(l);
-      setRawRows(rows);
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  }, []);
-
-  React.useEffect(() => {
-    void refresh();
-    const t = setInterval(() => {
-      void refresh();
-    }, POLL_MS);
-    return () => {
-      clearInterval(t);
-    };
-  }, [refresh]);
-
+  const s = React.useSyncExternalStore(subscribe, read, read);
   const model = React.useMemo(
-    () => buildHomeModel(rawRows ?? [], live),
-    [rawRows, live],
+    () => buildHomeModel(s.rows ?? [], s.live),
+    [s.rows, s.live],
   );
-  return { rawRows, live, model, error, refresh };
+  return { rawRows: s.rows, live: s.live, model, error: s.error, refresh };
+}
+
+/** The session's name as every list shows it; undefined until it is listed. */
+export function useListedTitle(sessionId: string): string | undefined {
+  const s = React.useSyncExternalStore(subscribe, read, read);
+  return s.rows?.find((r) => r.sessionId === sessionId)?.title;
+}
+
+/** Read the list again now (after a rename), wherever it is shown. */
+export function refreshSessionList(): Promise<void> {
+  return refresh();
 }

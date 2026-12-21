@@ -32,7 +32,9 @@ import { ChangesView } from '../ui/ChangesView';
 import { ChatList } from '../ui/ChatList';
 import { CodeView } from '../ui/CodeView';
 import { Composer } from '../ui/Composer';
+import { FavoriteStar } from '../ui/FavoriteStar';
 import { GlassTabs } from '../ui/GlassTabs';
+import { openRename } from '../ui/RenamePopup';
 import {
   appendComposer,
   createSessionController,
@@ -58,10 +60,12 @@ import { pageRelay } from './remoteClient';
 import {
   listRemoteSessions,
   openRemoteProxy,
+  renameRemoteSession,
+  setRemoteFavorite,
   startRemoteSession,
 } from './remoteProxy';
 import { remoteChangesSource, remoteFileSource } from './remoteSources';
-import { Note, PhoneShell, StatusPill } from './phoneUi';
+import { Note, PhoneShell, StatusPill, type PhoneVars } from './phoneUi';
 
 const ParamsSchema = z.object({
   computerId: ComputerIdSchema,
@@ -69,6 +73,8 @@ const ParamsSchema = z.object({
 });
 /** Back after this long hidden: the lease may have lapsed and events were not sent. */
 const REATTACH_AFTER_HIDDEN_MS = 20_000;
+/** How often an open session asks its computer for its name and star. */
+const ROW_REFRESH_MS = 15_000;
 
 type Info =
   | { kind: 'loading' }
@@ -91,12 +97,17 @@ function Header({
   sub,
   status,
   children,
+  star,
+  floating = false,
 }: {
   title: string;
   sub: string;
   status?: RemoteSessionRow['status'];
   /** The forks pill. */
   children?: React.ReactNode;
+  star?: React.ReactNode;
+  /** Inside the glass bar, which draws the line under itself. */
+  floating?: boolean;
 }): React.ReactElement {
   const router = useRouter();
   return (
@@ -105,8 +116,8 @@ function Header({
         display: 'flex',
         alignItems: 'center',
         gap: 8,
-        padding: '8px 12px',
-        borderBottom: `1px solid ${v('line')}`,
+        padding: 'calc(8px + var(--safe-area-inset-top)) 12px 8px',
+        ...(floating ? {} : { borderBottom: `1px solid ${v('line')}` }),
       }}
     >
       <Button
@@ -149,11 +160,35 @@ function Header({
       {/* The pill shows its mark and count here; the words need a wider header. */}
       <style>{`[data-id="remote-session"] .h-wide { display: none; }`}</style>
       {children}
+      {star}
       {status !== undefined && (
         <StatusPill status={status} id="remote-session-status" />
       )}
     </div>
   );
+}
+
+/** A bar over the page and its height, so what scrolls under it can start below it. */
+function useBarHeight(): {
+  ref: React.RefObject<HTMLDivElement | null>;
+  height: number;
+} {
+  const ref = React.useRef<HTMLDivElement>(null);
+  const [height, setHeight] = React.useState(0);
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (el === null) return undefined;
+    const read = (): void => {
+      setHeight(el.offsetHeight);
+    };
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+    };
+  }, []);
+  return { ref, height };
 }
 
 /** Re-attach (a fresh controller) on a sequence gap or after the page was hidden a while. */
@@ -256,11 +291,14 @@ function usePhoneRepos(
 function PhoneSessionMenu({
   handle,
   running,
+  onRename,
   onClose,
   onRestored,
 }: {
   handle: ProxyHandle;
   running: boolean;
+  /** Absent when that computer cannot rename from a phone yet. */
+  onRename?: () => void;
   onClose: () => void;
   onRestored: (paths: string[]) => void;
 }): React.ReactElement {
@@ -282,6 +320,16 @@ function PhoneSessionMenu({
           gap: 8,
         }}
       >
+        {onRename !== undefined && (
+          <Button
+            data-id="phone-rename"
+            variant="secondary"
+            style={{ minHeight: 44, borderRadius: 22 }}
+            onClick={onRename}
+          >
+            Rename session
+          </Button>
+        )}
         <RecoveryList
           handle={handle}
           running={running}
@@ -312,6 +360,8 @@ function LiveTabs({
   snap,
   handle,
   onFork,
+  header,
+  onRename,
 }: {
   computerId: string;
   sessionId: string;
@@ -319,8 +369,13 @@ function LiveTabs({
   handle: ProxyHandle | null;
   /** Absent when this session, or its computer, cannot fork. */
   onFork?: (turn: number, defaultText?: string) => void;
+  /** Drawn above the tabs, in the same glass bar. */
+  header: React.ReactNode;
+  onRename?: () => void;
 }): React.ReactElement {
   const router = useRouter();
+  const bar = useBarHeight();
+  const pads: PhoneVars = { '--h-pad-top': `${bar.height}px` };
   const [tab, setTab] = React.useState<PhoneTab>('chat');
   const [codeOpened, setCodeOpened] = React.useState(false);
   const [changesTick, setChangesTick] = React.useState(0);
@@ -485,6 +540,14 @@ function LiveTabs({
       <PhoneSessionMenu
         handle={handle}
         running={running}
+        {...(onRename !== undefined
+          ? {
+              onRename: () => {
+                popup.hide();
+                onRename();
+              },
+            }
+          : {})}
         onClose={() => {
           popup.hide();
         }}
@@ -499,41 +562,72 @@ function LiveTabs({
   };
 
   return (
-    <>
+    <div
+      style={{
+        ...pads,
+        position: 'relative',
+        flex: 1,
+        minHeight: 0,
+        display: 'flex',
+        flexDirection: 'column',
+      }}
+    >
+      {/* Glass over the page: the chat scrolls under it, up to the top edge. */}
       <div
+        ref={bar.ref}
+        data-id="phone-header-bar"
         style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6,
-          padding: '8px 8px 4px 12px',
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          zIndex: 10,
+          background: `color-mix(in srgb, ${v('bg')} 72%, transparent)`,
+          backdropFilter: 'blur(18px) saturate(1.8)',
+          WebkitBackdropFilter: 'blur(18px) saturate(1.8)',
+          borderBottom: `1px solid ${v('line')}`,
         }}
       >
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <GlassTabs
-            data-id="phone-tabs"
-            ariaLabel="Session views"
-            idPrefix="phone-tab-"
-            height={44}
-            tabs={[
-              { key: 'chat', label: 'Chat' },
-              { key: 'changes', label: 'Changes' },
-              { key: 'code', label: 'Code' },
-            ]}
-            selected={tab}
-            onSelect={select}
-          />
-        </div>
-        <Button
-          data-id="phone-session-menu"
-          aria-label="Session menu"
-          variant="ghost"
-          disabled={handle === null}
-          style={{ minHeight: 44, minWidth: 44, fontSize: 20 }}
-          onClick={openMenu}
+        {header}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '0 8px 8px 12px',
+          }}
         >
-          ⋯
-        </Button>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <GlassTabs
+              data-id="phone-tabs"
+              ariaLabel="Session views"
+              idPrefix="phone-tab-"
+              height={44}
+              tabs={[
+                { key: 'chat', label: 'Chat' },
+                { key: 'changes', label: 'Changes' },
+                { key: 'code', label: 'Code' },
+              ]}
+              selected={tab}
+              onSelect={select}
+            />
+          </div>
+          <Button
+            data-id="phone-session-menu"
+            aria-label="Session menu"
+            variant="ghost"
+            disabled={handle === null}
+            style={{ minHeight: 44, minWidth: 44, fontSize: 20 }}
+            onClick={openMenu}
+          >
+            ⋯
+          </Button>
+        </div>
       </div>
+      {/* Changes and Code have controls of their own on top: they start below the bar. */}
+      {tab !== 'chat' && (
+        <div style={{ flex: 'none', height: 'var(--h-pad-top, 0px)' }} />
+      )}
       {tab === 'chat' && (
         <>
           <div
@@ -674,7 +768,7 @@ function LiveTabs({
           />
         </div>
       )}
-    </>
+    </div>
   );
 }
 
@@ -743,6 +837,34 @@ function Session({
       st.alive = false;
     };
   }, [computerId, sessionId, load, routerRef]);
+
+  /** Show a name or star at once on this page. */
+  const patchRow = React.useCallback((p: Partial<RemoteSessionRow>): void => {
+    setInfo((i) =>
+      i.kind === 'ready' ? { ...i, row: { ...i.row, ...p } } : i,
+    );
+  }, []);
+  // The computer keeps names and favorites: pick up a change made elsewhere. Only
+  // those two, so a list that lags never closes a session that is open here.
+  const ready = info.kind === 'ready';
+  const edits = React.useRef(0);
+  React.useEffect(() => {
+    if (!ready) return undefined;
+    const t = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      const at = edits.current;
+      listRemoteSessions(pageRelay(), computerId)
+        .then((r) => {
+          const row = r.sessions.find((s) => s.sessionId === sessionId);
+          if (row !== undefined && at === edits.current)
+            patchRow({ title: row.title, favorite: row.favorite });
+        })
+        .catch(() => undefined); // offline: the page says so itself
+    }, ROW_REFRESH_MS);
+    return () => {
+      clearInterval(t);
+    };
+  }, [ready, computerId, sessionId, patchRow]);
 
   const live = info.kind === 'ready' && info.row.status !== 'not_running';
   const view = useLiveSession(computerId, sessionId, live);
@@ -921,10 +1043,46 @@ function Session({
     agent === 'Codex'
       ? `${row.repo} · Codex · ${computerName}`
       : `${row.repo} · ${computerName}`;
+  const favorite = row.favorite;
+  const setFavorite = (on: boolean): void => {
+    edits.current++;
+    patchRow({ favorite: on });
+    setRemoteFavorite(pageRelay(), computerId, row.sessionId, on)
+      .catch((e: unknown) => {
+        console.warn('remote: saving a favorite failed', e);
+        patchRow({ favorite: !on });
+      })
+      .finally(() => {
+        edits.current++;
+      });
+  };
+  const star =
+    favorite !== undefined ? (
+      <FavoriteStar
+        sessionId={row.sessionId}
+        on={favorite}
+        size={44}
+        onToggle={() => {
+          setFavorite(!favorite);
+        }}
+      />
+    ) : undefined;
+  const rename = (): void => {
+    openRename(routerRef.current, row.title, async (name) => {
+      const title = await renameRemoteSession(
+        pageRelay(),
+        computerId,
+        row.sessionId,
+        name,
+      );
+      edits.current++;
+      patchRow({ title });
+    });
+  };
   if (!live) {
     return (
       <>
-        <Header title={row.title} sub={sub} status="not_running">
+        <Header title={row.title} sub={sub} star={star} status="not_running">
           {forksPill}
         </Header>
         <div
@@ -981,9 +1139,15 @@ function Session({
     );
   }
 
-  return (
+  const header = (
     <>
-      <Header title={row.title} sub={sub} status={statusOf(snap, row)}>
+      <Header
+        title={row.title}
+        sub={sub}
+        star={star}
+        status={statusOf(snap, row)}
+        floating={snap !== null}
+      >
         {forksPill}
       </Header>
       {view.error !== undefined && (
@@ -993,6 +1157,11 @@ function Session({
           </Note>
         </div>
       )}
+    </>
+  );
+  return (
+    <>
+      {snap === null && header}
       {snap === null && view.error === undefined && (
         <div style={{ padding: 16 }}>
           <Note id="remote-session-loading">
@@ -1008,6 +1177,8 @@ function Session({
           handle={handle}
           // A computer too old for forks never answers the list: no Fork there.
           {...(forksView.loaded ? { onFork: openFork } : {})}
+          header={header}
+          {...(favorite !== undefined ? { onRename: rename } : {})}
         />
       )}
     </>

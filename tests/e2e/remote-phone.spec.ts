@@ -27,7 +27,8 @@ import {
 } from '@playwright/test';
 import {
   authenticateAs,
-  expectClean,
+  expectClean as expectCleanStrict,
+  inspectWindow,
   testAccount,
   type TestAccount,
 } from 'ugly-app/playwright';
@@ -102,6 +103,10 @@ const CODEX_SID = 'e2e-remote-codex-thread-1';
 const CODEX_QUESTION = 'Which API key should I use?';
 /** A Codex session in a folder of repos: it edited mine/a.ts; others left edits too. */
 const FOLDER_SID = 'e2e-remote-codex-folder-1';
+/** A long chat whose last reply keeps growing. */
+const LONG_SID = 'e2e-remote-long-1';
+/** iPhone insets: the status bar and the home indicator. */
+const INSETS = { top: 47, bottom: 34 };
 const CODEX_SECRET = 'sk-e2e-not-shown';
 /** A new Codex session started from the phone: the computer answers with its page id
  *  (Codex had not named the thread yet); the snapshot names the thread. */
@@ -204,6 +209,11 @@ interface Desktop {
   folderScopes: { kind: string; paths?: string[] }[];
   /** Every task id the phone's relay calls reached (method calls of any task). */
   taskCalls: string[];
+  /** Starred on the desktop, and the names given there. */
+  favorites: Set<string>;
+  names: Map<string, string>;
+  /** Grow the long chat's last reply. */
+  growLong: () => void;
   stop: () => void;
 }
 
@@ -296,6 +306,85 @@ function folderSnap(base: ProxySnapshot, folder: string): ProxySnapshot {
       { kind: 'turnEnd', id: 'fe1', turn: 1, paths: [a] },
     ],
   };
+}
+
+function longSnap(base: ProxySnapshot, folder: string): ProxySnapshot {
+  return {
+    ...base,
+    sessionId: LONG_SID,
+    cwd: folder,
+    state: 'running',
+    pending: [],
+    queued: [],
+    streamingText: '',
+    turn: 40,
+    items: Array.from({ length: 40 }, (_, i) => [
+      {
+        kind: 'user' as const,
+        id: `lu${i}`,
+        turn: i + 1,
+        text: `Question ${i + 1}`,
+      },
+      {
+        kind: 'assistant' as const,
+        id: `la${i}`,
+        turn: i + 1,
+        text: `Answer ${i + 1}. The tests pass and the build is clean, so this is ready for review.`,
+      },
+    ]).flat(),
+  };
+}
+
+/**
+ * expectClean, except that the chat may lie under the glass header (it scrolls there
+ * on purpose). Any other overlap still fails. With `bleeds`, surfaces may reach the
+ * screen's edges; the test checks its controls against the insets itself.
+ */
+async function expectClean(page: Page, bleeds = false): Promise<void> {
+  await expectCleanStrict(page, {
+    allowOverlaps: true,
+    allowSafeAreaViolations: bleeds,
+  });
+  const report = await inspectWindow(page, () => Promise.resolve(), {
+    settleMs: 0,
+  });
+  const bad = await page.evaluate(
+    (pairs) =>
+      pairs.filter(([a, b]) => {
+        const inside = (sel: string, box: string): boolean =>
+          document.querySelector(sel)?.closest(box) != null;
+        const bar = '[data-id="phone-header-bar"]';
+        const chat = '[data-id="chat-list"]';
+        return !(
+          (inside(a, bar) && inside(b, chat)) ||
+          (inside(b, bar) && inside(a, chat))
+        );
+      }),
+    report.overlaps.map((o) => [o.a.selector, o.b.selector] as const),
+  );
+  expect(bad, 'overlapping controls').toEqual([]);
+}
+
+/** A finger dragging down the page in small steps, as a slow scroll up is. */
+async function dragDown(page: Page, from: number, by: number): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  const at = (y: number): { x: number; y: number }[] => [{ x: 190, y }];
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: at(from),
+  });
+  for (let d = 4; d <= by; d += 4) {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: at(from + d),
+    });
+    await page.waitForTimeout(16);
+  }
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchEnd',
+    touchPoints: [],
+  });
+  await cdp.detach();
 }
 
 /** `git diff HEAD` in a repo of the folder, limited to `paths` when given. */
@@ -641,6 +730,10 @@ async function startDesktop(
   const inFolder = (p: string): boolean => p.startsWith(`${folder}/`);
   const codexAnswers: unknown[] = [];
   const codexListeners = new Set<(e: ProxyEvent) => void>();
+  const longListeners = new Set<(e: ProxyEvent) => void>();
+  let longTicks = 0;
+  const favorites = new Set<string>();
+  const names = new Map<string, string>();
   let codexAnswered = false;
   let newStarted = false;
   const newHarness: unknown[] = [];
@@ -701,6 +794,18 @@ async function startDesktop(
     realpath: (p) => realpath(p),
     computer: () => COMPUTER,
     now: () => Date.now(),
+    shelf: {
+      favorites: () => Promise.resolve([...favorites]),
+      setFavorite: (id, on) => {
+        if (on) favorites.add(id);
+        else favorites.delete(id);
+        return Promise.resolve();
+      },
+      rename: (id, title) => {
+        names.set(id, title);
+        return Promise.resolve(title);
+      },
+    },
     // No machine checks in the spec: the heartbeat sends "unknown" for each.
     health: () => Promise.resolve(unknownHealth('UTC')),
     workspace: {
@@ -816,6 +921,7 @@ async function startDesktop(
           ...forkDesk.live(),
           CODEX_SID,
           FOLDER_SID,
+          LONG_SID,
           ...(newStarted ? [NEW_SID] : []),
           ...(codexNewStarted ? [CODEX_PAGE, CODEX_NEW] : []),
         ]),
@@ -864,6 +970,11 @@ async function startDesktop(
             default:
               throw new Error(`unknown codex method ${method}`);
           }
+        }
+        if (sid === LONG_SID) {
+          if (method === 'attach') return longSnap(proxy.attach(), folder);
+          if (method === 'status') return { state: 'running', pending: 0 };
+          return { ok: true };
         }
         if (sid === FOLDER_SID) {
           switch (method) {
@@ -958,7 +1069,12 @@ async function startDesktop(
       },
       listen(sid, cb) {
         if (forkDesk.has(sid)) return forkDesk.listen(sid, cb);
-        const set = sid === CODEX_SID ? codexListeners : listeners;
+        const set =
+          sid === CODEX_SID
+            ? codexListeners
+            : sid === LONG_SID
+              ? longListeners
+              : listeners;
         set.add(cb);
         return () => set.delete(cb);
       },
@@ -975,8 +1091,16 @@ async function startDesktop(
           : s.state === 'running'
             ? 'working'
             : 'idle';
-      return [
+      const rows: RemoteSessionRow[] = [
         ...(await forkDesk.rows()),
+        {
+          sessionId: LONG_SID,
+          title: 'A long chat',
+          repo: 'repos',
+          lastActive: Date.now() - 240_000,
+          status: 'working',
+          pending: 0,
+        },
         {
           sessionId: SID,
           title: 'Fix the failing unit tests',
@@ -1029,6 +1153,11 @@ async function startDesktop(
             ]
           : []),
       ];
+      return rows.map((r) => ({
+        ...r,
+        title: names.get(r.sessionId) ?? r.title,
+        favorite: favorites.has(r.sessionId),
+      }));
     },
   });
   const tick = setInterval(() => {
@@ -1047,6 +1176,26 @@ async function startDesktop(
     newHarness,
     folderScopes,
     taskCalls,
+    favorites,
+    names,
+    growLong: () => {
+      longTicks++;
+      for (const l of longListeners)
+        l({
+          type: 'items',
+          items: [
+            {
+              kind: 'assistant',
+              id: 'la39',
+              turn: 40,
+              text: Array.from(
+                { length: longTicks },
+                (_, i) => `Line ${i + 1} of the reply.`,
+              ).join('\n\n'),
+            },
+          ],
+        });
+    },
     canUse: () => canUse,
     host,
     link,
@@ -1090,7 +1239,7 @@ async function beat(page: Page, away?: string): Promise<void> {
 async function shootPopup(page: Page, path: string): Promise<void> {
   await page.waitForTimeout(400);
   await page.screenshot({ path });
-  await expectClean(page, { allowOverlaps: true });
+  await expectCleanStrict(page, { allowOverlaps: true });
 }
 
 async function phonePage(
@@ -1488,6 +1637,136 @@ test.describe('phone access', () => {
     await ctx.close();
   });
 
+  test('a finger scrolls the chat up while a reply grows, and the chat runs under the glass header', async ({
+    browser,
+  }, info) => {
+    const { ctx, page } = await phonePage(browser, owner);
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: INSETS });
+    await page.goto(`/${COMPUTER.id}/${LONG_SID}`);
+    const list = page.locator('[data-id="chat-list"]');
+    await expect(list).toContainText('Answer 40');
+    const gap = (): Promise<number> =>
+      list.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+    await expect.poll(gap).toBeLessThan(3);
+
+    // The list reaches the top edge; the header and tabs float over it.
+    const box = await list.boundingBox();
+    expect(box?.y).toBe(0);
+    await page.screenshot({ path: info.outputPath('phone-glass-bottom.png') });
+
+    const growing = setInterval(() => {
+      desktop.growLong();
+    }, 120);
+    try {
+      await dragDown(page, 400, 60);
+      expect(await gap()).toBeGreaterThan(30);
+      await dragDown(page, 300, 300);
+      await expect(page.locator('[data-id="chat-jump-latest"]')).toBeVisible();
+      await page.waitForTimeout(400); // the drag's last momentum
+      const before = await list.evaluate((el) => el.scrollTop);
+      await page.waitForTimeout(800);
+      expect(await list.evaluate((el) => el.scrollTop)).toBe(before);
+      await page.screenshot({ path: info.outputPath('phone-glass-mid.png') });
+      // Back at the latest message it follows again.
+      await page.locator('[data-id="chat-jump-latest"]').click();
+      await page.waitForTimeout(800);
+      expect(await gap()).toBeLessThan(3);
+    } finally {
+      clearInterval(growing);
+    }
+
+    // At the very top the first message is clear of the header.
+    await list.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    const bar = await page
+      .locator('[data-id="phone-header-bar"]')
+      .boundingBox();
+    const back = await page.locator('[data-id="remote-back"]').boundingBox();
+    expect(back?.y ?? 0).toBeGreaterThanOrEqual(INSETS.top);
+    const send = await page.locator('[data-id="composer-send"]').boundingBox();
+    expect((send?.y ?? 0) + (send?.height ?? 0)).toBeLessThanOrEqual(
+      844 - INSETS.bottom,
+    );
+    const first = await page.locator('[data-id="user-lu0"]').boundingBox();
+    expect(first?.y ?? 0).toBeGreaterThan((bar?.y ?? 0) + (bar?.height ?? 0));
+    await page.screenshot({ path: info.outputPath('phone-glass-top.png') });
+    await page.locator('[data-id="chat-jump-latest"]').click();
+    await expect(page.locator('[data-id="chat-jump-latest"]')).toHaveCount(0);
+    await expectClean(page, true);
+
+    for (const t of ['changes', 'code']) {
+      await page.locator(`[data-id="phone-tab-${t}"]`).click();
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: info.outputPath(`phone-inset-${t}.png`) });
+      await expectClean(page, true);
+    }
+    await ctx.close();
+  });
+
+  test("stars and names are the computer's own, and its list runs under the home indicator", async ({
+    browser,
+  }, info) => {
+    const { ctx, page } = await phonePage(browser, owner);
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: INSETS });
+    desktop.favorites.add(FOLDER_SID); // starred at the desk
+    await page.goto('/remote');
+    const starOf = (id: string) => page.locator(`[data-id="favorite-${id}"]`);
+    await expect(starOf(FOLDER_SID)).toHaveAttribute('aria-pressed', 'true');
+    await expect(starOf(LONG_SID)).toHaveAttribute('aria-pressed', 'false');
+
+    // The list reaches the bottom edge, and its last content clears the inset.
+    const scroll = page.locator('[data-id="remote-home-scroll"]');
+    const box = await scroll.boundingBox();
+    expect(Math.round((box?.y ?? 0) + (box?.height ?? 0))).toBe(844);
+    await page.screenshot({ path: info.outputPath('phone-home-inset.png') });
+    await page.setViewportSize({ width: 390, height: 500 }); // long enough to scroll
+    await scroll.evaluate((el) => {
+      const s = [el, ...el.querySelectorAll('*')].find(
+        (x) => x.scrollHeight > x.clientHeight + 4 && x.clientHeight > 300,
+      );
+      if (s) s.scrollTop = s.scrollHeight;
+    });
+    const last = await page
+      .locator('[data-id="notify-enable"], [data-id="notify-on"]')
+      .first()
+      .boundingBox();
+    expect((last?.y ?? 0) + (last?.height ?? 0)).toBeLessThanOrEqual(
+      500 - INSETS.bottom,
+    );
+    await page.screenshot({ path: info.outputPath('phone-home-end.png') });
+    await page.setViewportSize(PHONE.viewport);
+    await expectClean(page, true);
+
+    // A star set here is saved on the computer.
+    await starOf(LONG_SID).click();
+    await expect(starOf(LONG_SID)).toHaveAttribute('aria-pressed', 'true');
+    await expect.poll(() => desktop.favorites.has(LONG_SID)).toBe(true);
+
+    // Rename from the session's menu; Home shows the new name too.
+    await page.locator(`[data-id="remote-session-${LONG_SID}"]`).click();
+    await expect(starOf(LONG_SID)).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('[data-id="phone-session-menu"]').click();
+    await page.locator('[data-id="phone-rename"]').click();
+    const field = page.locator('[data-id="rename-popup"] input');
+    await expect(field).toHaveValue('A long chat');
+    await field.fill('Login fix');
+    await page.screenshot({ path: info.outputPath('phone-rename.png') });
+    await page.locator('[data-id="rename-save"]').click();
+    await expect(page.locator('[data-id="rename-popup"]')).toHaveCount(0);
+    await expect(page.locator('[data-id="remote-session-title"]')).toHaveText(
+      'Login fix',
+    );
+    expect(desktop.names.get(LONG_SID)).toBe('Login fix');
+    await page.locator('[data-id="remote-back"]').click();
+    await expect(
+      page.locator(`[data-id="remote-session-${LONG_SID}"]`),
+    ).toContainText('Login fix');
+    await ctx.close();
+  });
+
   test("Changes of a Codex session in a folder of repos shows only that session's edits first", async ({
     browser,
   }, info) => {
@@ -1762,8 +2041,19 @@ test.describe('phone access', () => {
     );
     // The tab keeps both of its faces mounted while it fades.
     await expect(page.locator('[role="tab"]')).toHaveCount(2);
+    // On a phone with insets, Back and Keep stay clear of both.
+    const cdp = await ctx.newCDPSession(page);
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: INSETS });
+    await page.waitForTimeout(200);
     await page.screenshot({ path: info.outputPath('phone-compare.png') });
+    const back = await page.locator('[data-id="compare-back"]').boundingBox();
+    expect(back?.y ?? 0).toBeGreaterThanOrEqual(INSETS.top);
+    const keep = await page.locator('[data-id="compare-keep-b"]').boundingBox();
+    expect((keep?.y ?? 844) + (keep?.height ?? 0)).toBeLessThanOrEqual(
+      844 - INSETS.bottom,
+    );
     await expectClean(page);
+    await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: {} });
 
     // A changed file opens in the phone's file view, read from the fork's worktree.
     await expect(

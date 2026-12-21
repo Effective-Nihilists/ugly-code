@@ -62,8 +62,22 @@ async function writeFavorites(
   await fs.rename(tmp, path);
 }
 
+// One writer at a time: this computer's pages and its phones share the file.
+let writes: Promise<unknown> = Promise.resolve();
+
 /** Adds or removes one session; returns the new list (newest favorite first). */
-export async function setFavorite(
+export function setFavorite(
+  fs: FavoritesFs,
+  home: string,
+  sessionId: string,
+  favorite: boolean,
+): Promise<string[]> {
+  const run = writes.then(() => applyFavorite(fs, home, sessionId, favorite));
+  writes = run.catch(() => undefined);
+  return run;
+}
+
+async function applyFavorite(
   fs: FavoritesFs,
   home: string,
   sessionId: string,

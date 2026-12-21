@@ -3,6 +3,7 @@ import {
   createRemoteHost,
   HEARTBEAT_MS,
   LEASE_MS,
+  type HostShelf,
   type HostTasks,
   type HostWorkspace,
 } from '../../../client/harness/remote/remoteHost';
@@ -76,6 +77,7 @@ function setup(
     harnessOf?: (sessionId: string) => 'claude' | 'codex' | undefined;
     forkIds?: () => Promise<Set<string>>;
     seenTimes?: () => Promise<Record<string, number>>;
+    shelf?: HostShelf;
   } = {},
 ) {
   let clock = 1_000_000;
@@ -192,6 +194,7 @@ function setup(
     health: opts.health ?? (async () => HEALTH),
     ...(opts.forkIds ? { forkIds: opts.forkIds } : {}),
     ...(opts.seenTimes ? { seenTimes: opts.seenTimes } : {}),
+    ...(opts.shelf ? { shelf: opts.shelf } : {}),
     now: () => clock,
     log: () => undefined,
   });
@@ -1787,7 +1790,65 @@ describe('host workspace ai (computer link)', () => {
   });
 });
 
+describe('favorites and names from a phone', () => {
+  const lastReply = (h: ReturnType<typeof setup>) =>
+    h.posts.filter((p) => p.name === 'remoteReply').at(-1)?.input;
+  it('are written on this computer', async () => {
+    const shelf = {
+      favorites: vi.fn(async () => []),
+      setFavorite: vi.fn(async () => undefined),
+      rename: vi.fn(async (_id: string, t: string) => t),
+    };
+    const h = setup({ live: [], shelf });
+    await h.call({
+      method: 'setFavorite',
+      payload: { sessionId: 's9', favorite: true },
+    });
+    expect(shelf.setFavorite).toHaveBeenCalledWith('s9', true);
+    expect(lastReply(h)).toMatchObject({ ok: true });
+    await h.call({
+      method: 'renameSession',
+      payload: { sessionId: 's9', title: 'Login fix' },
+    });
+    expect(lastReply(h)).toMatchObject({
+      ok: true,
+      result: { ok: true, title: 'Login fix' },
+    });
+    await h.call({
+      method: 'setFavorite',
+      payload: { sessionId: '../x', favorite: true },
+    });
+    expect(lastReply(h)).toMatchObject({ ok: false });
+    expect(shelf.setFavorite).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('remoteRows', () => {
+  it('marks favorites, and an old one is listed past the cap', async () => {
+    vi.doMock('ugly-app/native', () => ({
+      native: {},
+      taskEntryUrl: () => '',
+    }));
+    const { remoteRows } =
+      await import('../../../client/harness/remote/computerLink');
+    const rows = ['old', 'mid', 'new'].map((sessionId, i) => ({
+      sessionId,
+      harness: 'claude' as const,
+      title: sessionId,
+      cwd: '/w',
+      lastActive: i,
+      diskBytes: 1,
+      status: 'not_running' as const,
+    }));
+    const out = remoteRows(rows, [], 2, 0, {
+      favorites: new Set(['old']),
+    });
+    expect(out.map((r) => [r.sessionId, r.favorite])).toEqual([
+      ['new', false],
+      ['old', true],
+    ]);
+  });
+
   it('newest first, status from live proxies, repo name only', async () => {
     vi.doMock('ugly-app/native', () => ({
       native: {},

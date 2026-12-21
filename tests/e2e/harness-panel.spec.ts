@@ -83,7 +83,11 @@ async function installScriptedNative(page: Page): Promise<void> {
         string,
         { state: string; pending: number }
       >;
-      const allRows = rows as { sessionId: string; cwd: string }[];
+      const allRows = rows as {
+        sessionId: string;
+        cwd: string;
+        title?: string;
+      }[];
       const started = (): {
         id: string;
         status: string;
@@ -227,6 +231,15 @@ async function installScriptedNative(page: Page): Promise<void> {
                 errors: [],
               });
             if (payload.method === 'list') return Promise.resolve(rows);
+            if (payload.method === 'renameSession') {
+              const p = payload.payload as {
+                sessionId: string;
+                title: string;
+              };
+              const row = allRows.find((r) => r.sessionId === p.sessionId);
+              if (row !== undefined) row.title = p.title;
+              return Promise.resolve({ ok: true, title: p.title });
+            }
             if (payload.method === 'listFavorites') {
               // A slow index task: favorites arrive after the list.
               const delay = Number(sessionStorage.getItem('favDelay') ?? '0');
@@ -502,4 +515,24 @@ test('Home column headers sit over their cells', async ({ page }) => {
     if (align === 'left') expect(Math.abs(h.x - c.x)).toBeLessThan(1);
     else expect(Math.abs(h.x + h.width - (c.x + c.width))).toBeLessThan(1);
   }
+});
+
+test('renaming from the session menu renames the header and the list', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await installScriptedNative(page);
+  await open(page, 'cur-1', '/w/overhaul');
+  await expect(page.locator('[data-id="assistant-a-cur-1"]')).toBeVisible();
+  await page.locator('[data-id="session-menu-open"]').click();
+  await page.locator('[data-id="menu-rename"]').click();
+  await page.locator('[data-id="rename-title"] input').fill('Fix the brakes');
+  await page.locator('[data-id="rename-save"]').click();
+  await expect(page.locator('[data-id="rename-popup"]')).toHaveCount(0);
+  await expect(page.locator('[data-id="session-title"]')).toContainText(
+    'Fix the brakes',
+  );
+  await expect(page.locator('[data-id="panel-row-cur-1"]')).toContainText(
+    'Fix the brakes',
+  );
 });

@@ -22,6 +22,7 @@ export function SessionMenu({
   onOpenTerminal,
   onStopped,
   onRestored,
+  onRename,
   fork,
 }: {
   handle: ProxyHandle;
@@ -34,6 +35,8 @@ export function SessionMenu({
   onStopped: () => void;
   /** Files were put back from a recovery point. */
   onRestored: (paths: string[]) => void;
+  /** Open the rename popup. */
+  onRename: () => void;
   /** "Fork from the last turn"; absent when this harness cannot fork. */
   fork?: {
     disabled: boolean;
@@ -82,6 +85,14 @@ export function SessionMenu({
       data-id="session-menu-body"
       style={{ display: 'flex', flexDirection: 'column' }}
     >
+      <MenuItem
+        data-id="menu-rename"
+        label="Rename session"
+        onPress={() => {
+          onClose();
+          onRename();
+        }}
+      />
       {/* Model, effort and ultracode live on the composer's model chip. */}
       <MenuItem
         data-id="menu-interrupt"

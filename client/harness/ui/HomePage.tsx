@@ -6,7 +6,11 @@ import type { SessionRow } from '../../../shared/harness/types';
 import { harnessQuery } from '../../../shared/harness/harnessRoute';
 import { useRouter } from '../../router';
 import { PhoneAccessRow } from '../remote/PhoneAccessRow';
-import { deleteSessionViaTask, listForks } from '../index/indexClient';
+import {
+  deleteSessionViaTask,
+  listForks,
+  renameSessionViaTask,
+} from '../index/indexClient';
 import { sessionIdFromNew } from '../proxy/proxyClient';
 import {
   forkDoneRows,
@@ -31,6 +35,7 @@ import { newSessionIds } from './sessionMarks';
 import { useSeen } from './useSeen';
 import { useSessionList } from './useSessionList';
 import { useHeldOrder, useHold } from './heldOrder';
+import { openRename } from './RenamePopup';
 import { useFavorites } from './useFavorites';
 import { useMediaTools } from './useMediaTools';
 import { openSessionInNewTab } from './sessionUrl';
@@ -200,11 +205,13 @@ function ConfirmDelete({
 function RowMenu({
   row,
   canDelete,
+  onRename,
   onDelete,
   onClose,
 }: {
   row: SessionRow;
   canDelete: boolean;
+  onRename: () => void;
   onDelete: () => void;
   onClose: () => void;
 }): React.ReactElement {
@@ -225,6 +232,13 @@ function RowMenu({
           gap: 8,
         }}
       >
+        <Button
+          data-id="session-menu-rename"
+          variant="secondary"
+          onClick={onRename}
+        >
+          Rename
+        </Button>
         <Button
           data-id="session-menu-delete"
           variant="error"
@@ -388,6 +402,13 @@ export default function HarnessHome(): React.ReactElement {
         canDelete={canDelete}
         onClose={() => {
           menu.hide();
+        }}
+        onRename={() => {
+          menu.hide();
+          openRename(router, r.title, async (name) => {
+            await renameSessionViaTask(r.sessionId, name);
+            await refresh();
+          });
         }}
         onDelete={() => {
           menu.hide();

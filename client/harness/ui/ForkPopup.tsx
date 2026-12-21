@@ -4,12 +4,13 @@ import React from 'react';
 import { Button, Input, Modal } from 'ugly-app/client';
 import { SANS, themeVars, useHarnessMode, v } from './theme';
 
-const FIELD_CSS = `
+export const FIELD_CSS = `
 .fork-field input {
   width: 100%; box-sizing: border-box; height: 38px; padding: 0 12px;
   border-radius: 10px; border: 1px solid var(--h-line); background: var(--h-surface);
   color: var(--h-text); font: inherit; font-size: 14px; outline: none;
 }
+@media (hover: none) { .fork-field input { font-size: 16px; } }
 .fork-field input::placeholder { color: var(--h-muted); }
 .fork-field input:focus { border-color: var(--h-accent); box-shadow: 0 0 0 3px var(--h-accentSoft); }
 `;

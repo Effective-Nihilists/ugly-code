@@ -1067,6 +1067,7 @@ function RepoChanges({
             }}
           />
         )}
+        bottom={<div style={{ height: 'var(--h-pad-bottom, 0px)' }} />}
       />
     );
   }
@@ -1204,7 +1205,10 @@ function RepoChanges({
         {isList ? (
           body
         ) : (
-          <ScrollView data-id="changes-scroll">{body}</ScrollView>
+          <ScrollView data-id="changes-scroll">
+            {body}
+            <div style={{ height: 'var(--h-pad-bottom, 0px)' }} />
+          </ScrollView>
         )}
       </div>
     </div>

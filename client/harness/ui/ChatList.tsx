@@ -567,6 +567,8 @@ export function ChatList({
         listRef={listRef}
         data={rows}
         keyExtractor={(r) => r.id}
+        // The phone's header floats over the list: start below it, scroll under it.
+        top={<div style={{ height: 'var(--h-pad-top, 0px)' }} />}
         bottom={bottom}
         renderItem={({ item: row }) =>
           row.kind === 'agent' ? (

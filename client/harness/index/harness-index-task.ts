@@ -17,6 +17,7 @@ import {
   getSessionInfo,
   getSessionMessages,
   listSessions,
+  renameSession,
 } from '@anthropic-ai/claude-agent-sdk';
 import {
   lstat,
@@ -36,6 +37,7 @@ import {
   IndexDeletePayloadSchema,
   IndexLivePayloadSchema,
   MarkSeenPayloadSchema,
+  RenameSessionPayloadSchema,
   SetFavoritePayloadSchema,
   SubagentHistoryPayloadSchema,
 } from '../../../shared/harness/schemas';
@@ -122,6 +124,12 @@ import {
   type FavoritesFs,
 } from './favorites';
 import { markSeen, readSeen } from './seen';
+import {
+  applyTitles,
+  readTitles,
+  renameSessionTo,
+  setTitle,
+} from './sessionTitles';
 import { annotateForks, listSessionRows, totalsOf } from './sessionIndex';
 
 const g = globalThis as typeof globalThis & { UglyNative?: unknown };
@@ -176,14 +184,34 @@ const codexDeps: CodexDeps = {
 
 /** Claude and Codex rows, forks marked; a failed Codex scan never hides the Claude list. */
 async function allRows(live: string[]): Promise<SessionRow[]> {
-  const [claude, codex] = await Promise.all([
+  const [claude, codex, titles] = await Promise.all([
     listSessionRows(deps, live),
     codexSessionRows(codexDeps, live).catch((e: unknown) => {
       console.warn('harness-index: scanning Codex sessions failed', e);
       return [];
     }),
+    // An unreadable names file must never hide the session list.
+    readTitles(favFs, deps.home).catch((e: unknown) => {
+      console.error('harness-index: reading session names failed', e);
+      return {};
+    }),
   ]);
-  return annotateForks([...claude, ...codex], forkRows);
+  return annotateForks([...claude, ...applyTitles(codex, titles)], forkRows);
+}
+
+/** The page's and the phone's rename: one path, so both show the same name. */
+function renameHere(sessionId: string, title: string): Promise<string> {
+  return renameSessionTo(
+    {
+      rows: () => allRows([]),
+      // Ids are UUIDs: with no dir the SDK searches every project (forks move).
+      renameClaude: (id, name) => renameSession(id, name),
+      fs: favFs,
+      home: deps.home,
+    },
+    sessionId,
+    title,
+  );
 }
 
 const favFs: FavoritesFs = {
@@ -211,7 +239,11 @@ const forkDeps: ForkServiceDeps = {
         )
       : codexForkSummary(codexDeps, sessionId, afterTurn),
   titleOf: async ({ harness, sessionId }) => {
-    if (harness !== 'claude') return codexTitle(codexDeps, sessionId);
+    if (harness !== 'claude')
+      return (
+        (await readTitles(favFs, deps.home))[sessionId] ??
+        (await codexTitle(codexDeps, sessionId))
+      );
     const info = await getSessionInfo(sessionId);
     return info ? rowTitle(info) : '';
   },
@@ -274,6 +306,14 @@ const link = startComputerLink({
     markSeen: async (sessionId, at) => {
       await markSeen(favFs, deps.home, sessionId, at, Date.now());
     },
+  },
+  // This computer's favorites and names are the only copy; phones read and write them here.
+  shelf: {
+    favorites: () => readFavorites(favFs, deps.home),
+    setFavorite: async (id, on) => {
+      await setFavorite(favFs, deps.home, id, on);
+    },
+    rename: renameHere,
   },
 });
 const writeFs = nodeWriteFs();
@@ -377,6 +417,11 @@ defineTask({
         } catch (e) {
           console.warn('harness-index: dropping a deleted favorite failed', e);
         }
+        await setTitle(favFs, deps.home, sessionId, null).catch(
+          (e: unknown) => {
+            console.warn('harness-index: dropping a deleted name failed', e);
+          },
+        );
       }
       return res;
     },
@@ -406,6 +451,18 @@ defineTask({
         return { meta, items: h.items, omitted: h.omitted, bytes: h.bytes };
       } catch (e) {
         return { error: e instanceof Error ? e.message : String(e) };
+      }
+    },
+    renameSession: async (p: unknown) => {
+      const r = RenameSessionPayloadSchema.safeParse(p);
+      if (!r.success) return { ok: false, error: 'Invalid rename request' };
+      try {
+        return {
+          ok: true,
+          title: await renameHere(r.data.sessionId, r.data.title),
+        };
+      } catch (e) {
+        return writeErr(e);
       }
     },
     listFavorites: async () => ({ ids: await readFavorites(favFs, deps.home) }),

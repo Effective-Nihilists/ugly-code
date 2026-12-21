@@ -13,10 +13,11 @@ import { useRouter } from '../../router';
 import { initPush, requestPushPermission } from '../../push';
 import { formatActive, forkOfText } from '../ui/homeModel';
 import { ConfirmPopup } from '../ui/ConfirmPopup';
+import { FavoriteStar } from '../ui/FavoriteStar';
 import { NewSessionPopup } from '../ui/NewSessionPopup';
 import { v } from '../ui/theme';
 import { browserRelayIo, pageRelay } from './remoteClient';
-import { listRemoteSessions } from './remoteProxy';
+import { listRemoteSessions, setRemoteFavorite } from './remoteProxy';
 import { remoteFolderSource, startNewRemoteSession } from './remoteSources';
 import { Note, PhoneShell, StatusPill } from './phoneUi';
 import { computerStatusText } from './computerStatusText';
@@ -194,12 +195,14 @@ function ForkDoneRow({
 function SessionRowView({
   c,
   s,
+  onFavorite,
 }: {
   c: RemoteComputer;
   s: RemoteSessionRow;
+  onFavorite: (on: boolean) => void;
 }): React.ReactElement {
   const router = useRouter();
-  return (
+  const open = (
     <Pressable
       data-id={`remote-session-${s.sessionId}`}
       aria-label={`${s.title}, ${s.repo}${s.harness === 'codex' ? ', Codex' : ''}`}
@@ -213,9 +216,10 @@ function SessionRowView({
         display: 'flex',
         alignItems: 'center',
         gap: 12,
+        flex: 1,
+        minWidth: 0,
         minHeight: 60,
-        padding: '10px 16px',
-        borderTop: `1px solid ${v('line')}`,
+        padding: s.favorite === undefined ? '10px 16px' : '10px 0 10px 16px',
       }}
     >
       <div style={{ flex: 1, minWidth: 0 }}>
@@ -263,14 +267,39 @@ function SessionRowView({
       <StatusPill status={s.status} id={`remote-status-${s.sessionId}`} />
     </Pressable>
   );
+  return (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        borderTop: `1px solid ${v('line')}`,
+      }}
+    >
+      {open}
+      {s.favorite !== undefined && (
+        <div style={{ padding: '0 6px 0 2px', flexShrink: 0 }}>
+          <FavoriteStar
+            sessionId={s.sessionId}
+            on={s.favorite}
+            size={44}
+            onToggle={() => {
+              onFavorite(s.favorite !== true);
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
 }
 
 function ComputerCard({
   c,
   onForgotten,
+  onFavorite,
 }: {
   c: ComputerView;
   onForgotten: () => void;
+  onFavorite: (sessionId: string, on: boolean) => void;
 }): React.ReactElement {
   const router = useRouter();
   const [error, setError] = React.useState<string | null>(null);
@@ -334,12 +363,19 @@ function ComputerCard({
     idle: 2,
     not_running: 3,
   };
+  const asks = (s: RemoteSessionRow): number =>
+    s.status === 'needs_you' ? 0 : 1;
+  const other = (s: RemoteSessionRow): number => (s.favorite === true ? 0 : 1);
+  // What needs you, then favorites, then what is running, then the rest.
   const sessions =
     c.sessions === null
       ? null
       : [...c.sessions].sort(
           (a, b) =>
-            order[a.status] - order[b.status] || b.lastActive - a.lastActive,
+            asks(a) - asks(b) ||
+            other(a) - other(b) ||
+            order[a.status] - order[b.status] ||
+            b.lastActive - a.lastActive,
         );
   // Online is the server's word and a session list that came back; a list that
   // failed on a computer the server calls online reads as offline.
@@ -433,7 +469,14 @@ function ComputerCard({
         ) : null,
       )}
       {sessions?.map((s) => (
-        <SessionRowView key={s.sessionId} c={c} s={s} />
+        <SessionRowView
+          key={s.sessionId}
+          c={c}
+          s={s}
+          onFavorite={(on) => {
+            onFavorite(s.sessionId, on);
+          }}
+        />
       ))}
       {sessions !== null && (
         <div
@@ -471,10 +514,14 @@ export default function RemoteHomePage(): React.ReactElement {
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
 
+  // Bumped as a star is set and saved: a list asked for before then is out of date.
+  const edits = React.useRef(0);
   const refresh = React.useCallback(() => {
     setBusy(true);
+    const at = edits.current;
     loadAll()
       .then((c) => {
+        if (at !== edits.current) return;
         setComputers(c);
         setError(null);
       })
@@ -485,6 +532,44 @@ export default function RemoteHomePage(): React.ReactElement {
         setBusy(false);
       });
   }, []);
+
+  /** The computer keeps the favorites; show the star at once, put it back on failure. */
+  const setFavorite = (
+    computerId: string,
+    sessionId: string,
+    on: boolean,
+  ): void => {
+    const show = (favorite: boolean): void => {
+      setComputers(
+        (all) =>
+          all?.map((c) =>
+            c.computerId !== computerId || c.sessions === null
+              ? c
+              : {
+                  ...c,
+                  sessions: c.sessions.map((s) =>
+                    s.sessionId === sessionId ? { ...s, favorite } : s,
+                  ),
+                },
+          ) ?? null,
+      );
+    };
+    edits.current++;
+    show(on);
+    setRemoteFavorite(pageRelay(), computerId, sessionId, on)
+      .then(
+        () => {
+          setError(null);
+        },
+        (e: unknown) => {
+          show(!on);
+          setError(e instanceof Error ? e.message : String(e));
+        },
+      )
+      .finally(() => {
+        edits.current++;
+      });
+  };
 
   React.useEffect(() => {
     refresh();
@@ -503,7 +588,7 @@ export default function RemoteHomePage(): React.ReactElement {
           display: 'flex',
           alignItems: 'center',
           gap: 12,
-          padding: '14px 16px 6px',
+          padding: 'calc(14px + var(--safe-area-inset-top)) 16px 6px',
         }}
       >
         <div style={{ fontSize: 24, fontWeight: 700, flex: 1 }}>
@@ -533,7 +618,7 @@ export default function RemoteHomePage(): React.ReactElement {
               display: 'flex',
               flexDirection: 'column',
               gap: 16,
-              padding: '8px 16px 24px',
+              padding: '8px 16px calc(24px + var(--h-pad-bottom, 0px))',
             }}
           >
             {error !== null && (
@@ -554,7 +639,14 @@ export default function RemoteHomePage(): React.ReactElement {
               </Note>
             )}
             {computers?.map((c) => (
-              <ComputerCard key={c.computerId} c={c} onForgotten={refresh} />
+              <ComputerCard
+                key={c.computerId}
+                c={c}
+                onForgotten={refresh}
+                onFavorite={(sessionId, on) => {
+                  setFavorite(c.computerId, sessionId, on);
+                }}
+              />
             ))}
             <NotifyButton />
           </div>

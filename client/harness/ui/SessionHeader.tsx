@@ -57,6 +57,7 @@ export function SessionHeader({
   onOpenTerminal,
   onStopped,
   onRestored,
+  onRename,
   runningAgents = [],
   onOpenAgent,
   forks,
@@ -77,6 +78,7 @@ export function SessionHeader({
   onOpenTerminal: () => Promise<TerminalResult>;
   onStopped: () => void;
   onRestored: (paths: string[]) => void;
+  onRename: () => void;
   /** Sub-agents of this session that are running now. */
   runningAgents?: SubagentItem[];
   onOpenAgent?: (toolUseId: string) => void;
@@ -169,6 +171,7 @@ export function SessionHeader({
           onOpenTerminal={onOpenTerminal}
           onStopped={onStopped}
           onRestored={onRestored}
+          onRename={onRename}
           {...(onForkLast !== undefined
             ? {
                 fork: {

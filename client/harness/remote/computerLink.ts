@@ -100,6 +100,7 @@ import {
 } from './machineChecks';
 import {
   createRemoteHost,
+  type HostShelf,
   type HostTasks,
   type HostWorkspace,
   type RemoteHost,
@@ -302,7 +303,12 @@ export function remoteRows(
   live: LiveStatus[],
   max = MAX_ROWS,
   now = Date.now(),
-  o: { seen?: SeenState | null; include?: string } = {},
+  o: {
+    seen?: SeenState | null;
+    include?: string;
+    /** Starred ids; absent (unknown) leaves `favorite` off the rows. */
+    favorites?: ReadonlySet<string>;
+  } = {},
 ): RemoteSessionRow[] {
   const byId = new Map(live.map((s) => [s.sessionId, s]));
   const indexed = new Set(rows.map((r) => r.sessionId));
@@ -338,9 +344,18 @@ export function remoteRows(
         : r;
     })
     .sort((a, b) => b.lastActive - a.lastActive);
-  const older = sorted.slice(max);
+  // An old favorite is still listed: it takes a place before the cap cuts.
+  const starred = (r: { sessionId: string }): boolean =>
+    o.favorites?.has(r.sessionId) === true;
+  const kept = new Set(
+    [...sorted.filter(starred), ...sorted.filter((r) => !starred(r))].slice(
+      0,
+      max,
+    ),
+  );
+  const older = sorted.filter((r) => !kept.has(r));
   return [
-    ...sorted.slice(0, max),
+    ...sorted.filter((r) => kept.has(r)),
     ...older.filter((r) => done.has(r.sessionId)).slice(0, MAX_DONE_EXTRA),
     ...older.filter((r) => r.sessionId === o.include && !done.has(r.sessionId)),
   ].map((r) => {
@@ -354,6 +369,7 @@ export function remoteRows(
       status: r.status,
       pending: s?.pending ?? 0,
       harness: r.harness,
+      ...(o.favorites !== undefined ? { favorite: starred(r) } : {}),
       ...(r.fork !== undefined
         ? {
             fork: {
@@ -888,6 +904,8 @@ export function startComputerLink(o: {
   seenTimes?: () => Promise<Readonly<Record<string, number>>>;
   /** The task's fork service, for forks from a phone. */
   forks?: ForkBackend;
+  /** This computer's favorites and session names, for phones. */
+  shelf?: HostShelf;
 }): ComputerLinkHandle {
   const home = homedir();
   const boot = o.boot ?? nativeBoot();
@@ -1006,22 +1024,30 @@ export function startComputerLink(o: {
           workspace,
           async listRows(include) {
             const live = await tasks.liveStatuses();
-            const [rows, seen] = await Promise.all([
+            const [rows, seen, favorites] = await Promise.all([
               tasks.listRows(live.map((s) => s.sessionId)),
               (forks?.seen() ?? Promise.resolve(null)).catch((e: unknown) => {
                 console.warn('remote: reading seen times failed', e);
                 return null;
               }),
+              o.shelf?.favorites().catch((e: unknown) => {
+                console.warn('remote: reading favorites failed', e);
+                return undefined;
+              }),
             ]);
             return remoteRows(rows, live, MAX_ROWS, Date.now(), {
               seen,
               ...(include !== undefined ? { include } : {}),
+              ...(favorites !== undefined
+                ? { favorites: new Set(favorites) }
+                : {}),
             });
           },
           ...(forks !== undefined ? { forks } : {}),
           health: () => healthCache.get(),
           ...(o.forkIds !== undefined ? { forkIds: o.forkIds } : {}),
           ...(o.seenTimes !== undefined ? { seenTimes: o.seenTimes } : {}),
+          ...(o.shelf !== undefined ? { shelf: o.shelf } : {}),
           now: () => Date.now(),
         });
       }

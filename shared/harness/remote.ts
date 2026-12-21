@@ -30,6 +30,8 @@ export const COMPUTER_METHODS = [
   'listDir',
   'findRepos',
   'newSession',
+  'setFavorite',
+  'renameSession',
 ] as const;
 /** Calls on one session: its proxy, or its folder (Changes and Code, resolved on the
  *  desktop from the session's own cwd). The phone can do nothing else. */
@@ -311,6 +313,8 @@ export const RemoteSessionRowSchema = z.object({
       done: z.boolean().optional(),
     })
     .optional(),
+  /** Starred on that computer; absent from one whose favorites a phone cannot reach yet. */
+  favorite: z.boolean().optional(),
 });
 export type RemoteSessionRow = z.infer<typeof RemoteSessionRowSchema>;
 

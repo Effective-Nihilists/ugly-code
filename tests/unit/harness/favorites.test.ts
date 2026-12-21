@@ -53,6 +53,13 @@ describe('favorites store', () => {
     expect(await readdir(join(home, '.ugly-code'))).toEqual(['favorites.json']);
   });
 
+  it('stars set at the same time (the page and a phone) are all kept', async () => {
+    await Promise.all(
+      ['a', 'b', 'c'].map((x) => setFavorite(fs, home, x, true)),
+    );
+    expect((await readFavorites(fs, home)).sort()).toEqual(['a', 'b', 'c']);
+  });
+
   it('moves a corrupt file to .bak and starts empty', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     await mkdir(join(home, '.ugly-code'), { recursive: true });

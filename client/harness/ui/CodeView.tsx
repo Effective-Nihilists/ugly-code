@@ -778,7 +778,15 @@ export function CodeView({
           All files
         </Pressable>
       </div>
-      <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+      <div
+        data-id="code-files-scroll"
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflow: 'auto',
+          paddingBottom: 'var(--h-pad-bottom, 0px)',
+        }}
+      >
         {scope === 'changed' ? (
           changed.length === 0 ? (
             <div
@@ -1120,7 +1128,7 @@ export function CodeView({
             flex: 1,
             minHeight: 0,
             overflow: 'auto',
-            padding: '16px 20px',
+            padding: '16px 20px calc(16px + var(--h-pad-bottom, 0px))',
           }}
         >
           <Markdown

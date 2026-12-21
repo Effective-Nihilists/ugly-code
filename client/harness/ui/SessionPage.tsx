@@ -15,10 +15,16 @@ import { Button } from 'ugly-app/client';
 import { z } from 'zod';
 import { LocalFilesContext } from './localFiles';
 import { useRouter } from '../../router';
-import { createFork, listSessionRowsFromTask } from '../index/indexClient';
+import {
+  createFork,
+  listSessionRowsFromTask,
+  renameSessionViaTask,
+} from '../index/indexClient';
 import { forkableHarness } from '../forks/forkers';
 import { liveProxyStatuses } from '../proxy/proxyClient';
 import { AssetsRail } from './AssetsRail';
+import { openRename } from './RenamePopup';
+import { refreshSessionList, useListedTitle } from './useSessionList';
 import { ChatList } from './ChatList';
 import { ChangesView } from './ChangesView';
 import { CodeView } from './CodeView';
@@ -589,13 +595,16 @@ function Loaded({
     return s.size;
   }, [snap?.items]);
 
-  const title = React.useMemo(
+  // The name every list shows; the first message stands in until the session is listed.
+  const listed = useListedTitle(sessionId);
+  const firstWords = React.useMemo(
     () =>
       titleFromUserTexts(
         (snap?.items ?? []).flatMap((i) => (i.kind === 'user' ? [i.text] : [])),
       ),
     [snap?.items],
   );
+  const title = listed ?? firstWords;
 
   const forkable = forkableHarness(harness);
   const forksView = useForks(sessionId, forkable);
@@ -783,6 +792,12 @@ function Loaded({
         }}
         onRestored={(paths) => {
           prefillRestored(sessionId, paths);
+        }}
+        onRename={() => {
+          openRename(router, title, async (name) => {
+            await renameSessionViaTask(sessionId, name);
+            await refreshSessionList();
+          });
         }}
         runningAgents={agents}
         onOpenAgent={openAgent}

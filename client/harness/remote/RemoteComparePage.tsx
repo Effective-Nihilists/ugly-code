@@ -84,7 +84,7 @@ export default function RemoteComparePage(
 ): React.ReactElement {
   const parsed = ParamsSchema.safeParse(props);
   return (
-    <PhoneShell id="remote-compare">
+    <PhoneShell id="remote-compare" inset>
       {parsed.success ? (
         <PhoneCompare
           key={`${parsed.data.computerId}/${parsed.data.a}/${parsed.data.b}`}

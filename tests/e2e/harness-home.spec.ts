@@ -109,6 +109,16 @@ async function installScriptedNative(
             if (payload.method === 'list') return Promise.resolve(rows);
             if (payload.method === 'deleteSession')
               return Promise.resolve({ ok });
+            if (payload.method === 'renameSession') {
+              const p = (
+                payload as unknown as {
+                  payload: { sessionId: string; title: string };
+                }
+              ).payload;
+              for (const r of rows)
+                if (r.sessionId === p.sessionId) r.title = p.title;
+              return Promise.resolve({ ok: true, title: p.title });
+            }
             // Phone access: this computer and its link to code.ugly.bot.
             if (payload.method === 'computer')
               return Promise.resolve({
@@ -361,6 +371,32 @@ test('a long session list scrolls under a fixed header', async ({ page }) => {
   await expect(page.locator('[data-id="filter-largest"]')).toHaveAttribute(
     'aria-selected',
     'true',
+  );
+});
+
+test('a session is renamed from its row, and a star set elsewhere shows up', async ({
+  page,
+}, info) => {
+  await installScriptedNative(page, true);
+  await page.goto('/');
+  await page.locator('[data-id="menu-big-2"]').click();
+  await page.locator('[data-id="session-menu-rename"]').click();
+  const popup = page.locator('[data-id="rename-popup"]');
+  await popup.locator('input').fill('Login fix');
+  await page.screenshot({ path: info.outputPath('rename.png') });
+  await popup.locator('input').press('Enter');
+  await expect(popup).toHaveCount(0);
+  await expect(page.locator('[data-id="session-row-big-2"]')).toContainText(
+    'Login fix',
+  );
+  // The phone wrote to the same list.
+  await page.evaluate(() => {
+    localStorage.setItem('favs', JSON.stringify(['big-2']));
+  });
+  await expect(page.locator('[data-id="favorite-big-2"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+    { timeout: 10_000 },
   );
 });
 

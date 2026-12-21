@@ -235,6 +235,8 @@ describe('phone methods for new session, Changes, Code and undo', () => {
       'listDir',
       'findRepos',
       'newSession',
+      'setFavorite',
+      'renameSession',
     ]);
     expect(SESSION_METHODS).toEqual([
       'attach',

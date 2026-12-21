@@ -26,6 +26,7 @@ import {
   ChangesTurnsReplySchema,
   FavoritesReplySchema,
   IndexTotalsSchema,
+  RenameSessionReplySchema,
   SeenStateSchema,
   SessionReposReplySchema,
   SessionRowSchema,
@@ -185,6 +186,20 @@ export async function setFavoriteViaTask(
     }),
     'setFavorite',
   ).ids;
+}
+
+/** Give a session a name of the user's own; returns it as saved. */
+export async function renameSessionViaTask(
+  sessionId: string,
+  title: string,
+): Promise<string> {
+  const r = parseReply(
+    RenameSessionReplySchema,
+    await callFresh('renameSession', { sessionId, title }),
+    'renameSession',
+  );
+  if (!r.ok) throw new Error(r.error);
+  return r.title;
 }
 
 /** When each session was last looked at, and when seen-tracking began. */

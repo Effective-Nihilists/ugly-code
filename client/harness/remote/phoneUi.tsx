@@ -1,37 +1,67 @@
-// Shared pieces of the phone pages: a full-height touch-first shell with the
-// safe-area insets, and the status pill (amber only for "Needs you").
+// Shared pieces of the phone pages: a full-height touch-first shell, and the status pill (amber only for "Needs you").
 import React from 'react';
 import { MONO, SANS, themeVars, useHarnessMode, v } from '../ui/theme';
 import type { RemoteSessionRow } from '../../../shared/harness/remote';
 
+// Lists run under the home indicator and the session header; these say how much
+// padding keeps their first and last rows clear of both. The shared views read them
+// with a 0px fallback, so the desktop is unchanged.
+//   --h-pad-top     set by a page whose header floats over its list
+//   --h-pad-bottom  the bottom safe area
+const SHELL_CSS = `
+[data-phone-shell] .cm-content { padding-bottom: calc(4px + var(--h-pad-bottom, 0px)); }
+`;
+
+export type PhoneVars = React.CSSProperties & {
+  '--h-pad-top'?: string;
+  '--h-pad-bottom'?: string;
+};
+
+/**
+ * Pads the sides only: the page's header clears the status bar (`8px +
+ * --safe-area-inset-top`) and its list the bottom, so both can scroll to the edges.
+ * `inset`: a page that does not scroll to the edges; the shell clears top and bottom.
+ */
 export function PhoneShell({
   id,
+  inset = false,
   children,
 }: {
   id: string;
+  inset?: boolean;
   children: React.ReactNode;
 }): React.ReactElement {
   const mode = useHarnessMode();
+  const pads: PhoneVars = {
+    '--h-pad-bottom': inset ? '0px' : 'var(--safe-area-inset-bottom)',
+  };
   return (
     <div
       data-id={id}
       data-harness-root=""
+      data-phone-shell=""
       style={{
         ...themeVars(mode),
+        ...pads,
         height: '100%',
         background: v('bg'),
         color: v('text'),
         fontFamily: SANS,
         boxSizing: 'border-box',
-        paddingTop: 'var(--safe-area-inset-top)',
         paddingLeft: 'var(--safe-area-inset-left)',
         paddingRight: 'var(--safe-area-inset-right)',
-        paddingBottom: 'var(--safe-area-inset-bottom)',
+        ...(inset
+          ? {
+              paddingTop: 'var(--safe-area-inset-top)',
+              paddingBottom: 'var(--safe-area-inset-bottom)',
+            }
+          : {}),
         display: 'flex',
         flexDirection: 'column',
         WebkitTextSizeAdjust: '100%',
       }}
     >
+      <style>{SHELL_CSS}</style>
       {children}
     </div>
   );

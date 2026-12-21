@@ -184,7 +184,7 @@ export function Composer({
     <div
       data-id="composer"
       style={{
-        padding: `16px ${inset}px 28px`,
+        padding: `16px ${inset}px max(28px, var(--h-pad-bottom, 0px))`,
         maxWidth: 760,
         width: '100%',
         margin: '0 auto',

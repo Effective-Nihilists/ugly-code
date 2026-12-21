@@ -9,6 +9,7 @@ import {
 } from '../../../shared/harness/remote';
 import {
   RecoveryPointSchema,
+  RenameSessionReplySchema,
   UndoPreviewSchema,
   UndoResultSchema,
 } from '../../../shared/harness/schemas';
@@ -191,6 +192,38 @@ export function listRemoteSessions(
     },
     RemoteListResultSchema,
   );
+}
+
+/** Star or unstar a session on its computer (the one list every device shows). */
+export async function setRemoteFavorite(
+  relay: PageRelay,
+  computerId: string,
+  sessionId: string,
+  favorite: boolean,
+): Promise<void> {
+  await relay.call(
+    computerId,
+    'setFavorite',
+    { payload: { sessionId, favorite } },
+    OkSchema,
+  );
+}
+
+/** Name a session on its computer; resolves to the name as saved. */
+export async function renameRemoteSession(
+  relay: PageRelay,
+  computerId: string,
+  sessionId: string,
+  title: string,
+): Promise<string> {
+  const r = await relay.call(
+    computerId,
+    'renameSession',
+    { payload: { sessionId, title } },
+    RenameSessionReplySchema,
+  );
+  if (!r.ok) throw new Error(r.error);
+  return r.title;
 }
 
 /** Resume a session that has no proxy on its computer. */

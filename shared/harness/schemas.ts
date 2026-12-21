@@ -372,6 +372,22 @@ export const SetFavoritePayloadSchema = z.object({
 });
 export const FavoritesReplySchema = z.object({ ids: z.array(z.string()) });
 
+// ---- Session names (harness-index task; Codex's live in ~/.ugly-code/titles.json) ----
+/** As long as a listed title gets (title.ts cuts there too). */
+export const TITLE_MAX = 80;
+export const TitlesFileSchema = z.object({
+  v: z.literal(1),
+  titles: z.record(FavoriteIdSchema, z.string().min(1)),
+});
+export const RenameSessionPayloadSchema = z.object({
+  sessionId: FavoriteIdSchema,
+  title: z.string().trim().min(1).max(500),
+});
+export const RenameSessionReplySchema = z.union([
+  z.object({ ok: z.literal(true), title: z.string() }),
+  z.object({ ok: z.literal(false), error: z.string() }),
+]);
+
 // ---- Seen (harness-index task, ~/.ugly-code/seen.json) ----
 /** `since`: when seen-tracking started; anything that finished before it counts as seen. */
 export const SeenStateSchema = z.object({

@@ -40,6 +40,8 @@ import {
 } from '../../../shared/harness/remote';
 import {
   ProxySnapshotSchema,
+  RenameSessionPayloadSchema,
+  SetFavoritePayloadSchema,
   StatusSchema,
 } from '../../../shared/harness/schemas';
 import { aiCommentsMessage } from '../../../shared/harness/aiCommentsMessage';
@@ -144,8 +146,19 @@ export interface HostWorkspace {
   };
 }
 
-/** Computer methods beyond list and start: the New session folder picker. */
+/** What this computer keeps about its sessions beside their transcripts. */
+export interface HostShelf {
+  /** Favorite session ids. */
+  favorites(): Promise<string[]>;
+  setFavorite(sessionId: string, favorite: boolean): Promise<void>;
+  /** Resolves to the name as saved. */
+  rename(sessionId: string, title: string): Promise<string>;
+}
+
+/** Computer methods beyond list and start: the New session folder picker, favorites and names. */
 const PICKER_METHODS = new Set<string>([
+  'setFavorite',
+  'renameSession',
   'pickerStart',
   'listDir',
   'findRepos',
@@ -275,6 +288,8 @@ export function createRemoteHost(o: {
   forks?: ForkBackend;
   /** When each session was last marked seen (compare counts as a view of a fork). */
   seenTimes?: () => Promise<Readonly<Record<string, number>>>;
+  /** Favorites and session names, kept on this computer; absent: a phone cannot change them. */
+  shelf?: HostShelf;
   /** Real paths for the containment checks (UglyNative's by default). */
   realpath?: Realpath;
   /** This run's id (sequence numbers restart with each run). */
@@ -782,6 +797,22 @@ export function createRemoteHost(o: {
         // The picker's own rules decide which folders exist and can be opened.
         const listing = await ws.folders.listDir(p.data.cwd);
         return ws.newSession(listing.path, p.data.harness ?? 'claude');
+      }
+      case 'setFavorite': {
+        const p = SetFavoritePayloadSchema.safeParse(f.payload);
+        if (!p.success) throw new Error('Bad setFavorite request');
+        if (o.shelf === undefined) throw new Error('Not available here.');
+        await o.shelf.setFavorite(p.data.sessionId, p.data.favorite);
+        return { ok: true };
+      }
+      case 'renameSession': {
+        const p = RenameSessionPayloadSchema.safeParse(f.payload);
+        if (!p.success) throw new Error('Bad renameSession request');
+        if (o.shelf === undefined) throw new Error('Not available here.');
+        return {
+          ok: true,
+          title: await o.shelf.rename(p.data.sessionId, p.data.title),
+        };
       }
       default:
         throw new Error(`Unknown computer method: ${f.method}`);

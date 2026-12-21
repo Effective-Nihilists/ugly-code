@@ -285,7 +285,8 @@ export class SessionProxy implements HarnessProxy {
         const next = initialAdapterState(h.turn);
         for (const it of items) next.items.set(it.id, it);
         next.cwd = this.p.cwd;
-        this.adapter = next;
+        // Agents die with their process: one the transcript never saw finish is not running.
+        this.adapter = stopRunningCards(next).state;
         historyTurn = h.turn;
       } catch (e) {
         console.warn('SessionProxy: loading history failed', e);
