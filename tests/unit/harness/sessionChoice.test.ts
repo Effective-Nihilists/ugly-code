@@ -120,6 +120,9 @@ describe('session choice', () => {
       'xhigh',
       'Ultracode',
     ]);
+    expect(
+      choiceSuffix({ effort: 'minimal', ultracode: true }, 'codex'),
+    ).toEqual(['minimal']);
   });
 });
 

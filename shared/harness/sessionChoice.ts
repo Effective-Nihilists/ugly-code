@@ -3,6 +3,7 @@
 // which pick a session without its own uses (the last one picked anywhere, else
 // Claude Code's own defaults).
 import { z } from 'zod';
+import type { HarnessKind } from './types';
 
 /** Every harness's reasoning efforts, low to high (Codex adds none and minimal). */
 export const EFFORT_LEVELS = [
@@ -108,11 +109,15 @@ export function flagSettings(next: SessionChoice): {
 }
 
 /** Short words for the composer chip after the model: "high", "Ultracode". */
-export function choiceSuffix(c: SessionChoice | undefined): string[] {
+export function choiceSuffix(
+  c: SessionChoice | undefined,
+  harness: HarnessKind = 'claude',
+): string[] {
   if (!c) return [];
   return [
     ...(c.effort !== undefined ? [c.effort] : []),
-    ...(c.ultracode === true ? ['Ultracode'] : []),
+    // Ultracode is Claude-only (spec ruling 6); a stray flag never shows on Codex.
+    ...(c.ultracode === true && harness === 'claude' ? ['Ultracode'] : []),
   ];
 }
 

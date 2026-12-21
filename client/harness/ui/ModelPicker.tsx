@@ -1,6 +1,7 @@
 // The composer chip's popup: the session's model, reasoning effort and
-// ultracode. Models and the effort levels each takes come from Claude Code
-// itself (supportedModels), so nothing here names a model. A pick applies to
+// ultracode. Models and the effort levels each takes come from the CLI itself
+// (Claude Code's supportedModels, Codex's model/list), so nothing here names a
+// model. Ultracode is Claude-only and hidden for Codex (spec ruling 6). A pick applies to
 // the live session at once and is kept for it (and as the default for new
 // sessions) by the proxy.
 import React from 'react';
@@ -13,6 +14,8 @@ import {
   type ModelOption,
   type SessionChoice,
 } from '../../../shared/harness/sessionChoice';
+import { harnessLabel } from '../../../shared/harness/harnessRoute';
+import type { HarnessKind } from '../../../shared/harness/types';
 import { claudeCliInfoCached } from '../../studio/agent/claudeCliDetect';
 import { SANS, themeVars, useHarnessMode, v } from './theme';
 
@@ -27,6 +30,29 @@ export function withModel(
   const next =
     option.value === DEFAULT ? rest : { ...rest, model: option.value };
   return fitChoice(next, option);
+}
+
+export interface PickerFrame {
+  title: string;
+  /** Ultracode is offered (Claude only). */
+  ultracode: boolean;
+  footer: string;
+}
+
+/** The picker's harness-dependent frame: title, ultracode row and footer. */
+export function pickerFrame(
+  harness: HarnessKind,
+  version: string | undefined,
+): PickerFrame {
+  const codex = harness === 'codex';
+  const cli = codex ? 'Codex' : 'Claude Code';
+  return {
+    title: `${harnessLabel(harness)} model`,
+    ultracode: !codex,
+    footer: `Kept for this session and used for new ${harnessLabel(harness)} sessions.${
+      version !== undefined ? ` ${cli} ${version}.` : ''
+    }`,
+  };
 }
 
 function Chip({
@@ -61,6 +87,7 @@ function Chip({
 
 export function ModelPicker({
   handle,
+  harness = 'claude',
   choice,
   model,
   modelPending,
@@ -68,12 +95,14 @@ export function ModelPicker({
   onClose,
 }: {
   handle: ProxyHandle;
+  /** The session's agent; absent: Claude. */
+  harness?: HarnessKind;
   choice: SessionChoice;
   /** The model the CLI reports it runs ('' before it says). */
   model: string;
   /** Why the picked model is not the running one (unset when it is). */
   modelPending?: string;
-  /** The Claude Code version the session runs. */
+  /** The CLI version the session runs. */
   cliVersion?: string;
   onClose: () => void;
 }): React.ReactElement {
@@ -127,11 +156,19 @@ export function ModelPicker({
     : null;
   const option = options?.find((o) => o.value === selected);
   const levels: EffortLevel[] = option?.effortLevels ?? [];
-  // The version this session runs, else the one new sessions would start.
-  const version = cliVersion ?? claudeCliInfoCached()?.version;
+  // The version this session runs, else (Claude) the one new sessions would start.
+  const version =
+    cliVersion ??
+    (harness === 'claude' ? claudeCliInfoCached()?.version : undefined);
+  const frame = pickerFrame(harness, version);
 
   return (
-    <Modal title="Model" onClose={onClose} width={380} data-id="model-picker">
+    <Modal
+      title={frame.title}
+      onClose={onClose}
+      width={380}
+      data-id="model-picker"
+    >
       <div
         style={{
           ...themeVars(mode),
@@ -216,7 +253,7 @@ export function ModelPicker({
             </div>
           </div>
         )}
-        {options !== null && (
+        {options !== null && frame.ultracode && (
           <Pressable
             data-id="ultracode-toggle"
             aria-label="Ultracode"
@@ -279,10 +316,7 @@ export function ModelPicker({
             {note}
           </div>
         )}
-        <div style={{ fontSize: 12, color: v('muted') }}>
-          Kept for this session and used for new ones.
-          {version !== undefined ? ` Claude Code ${version}.` : ''}
-        </div>
+        <div style={{ fontSize: 12, color: v('muted') }}>{frame.footer}</div>
       </div>
     </Modal>
   );

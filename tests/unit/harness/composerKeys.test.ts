@@ -27,5 +27,11 @@ describe('composer keys', () => {
     expect(composerPlaceholder({ mac: true, touch: true })).not.toMatch(
       /to send/,
     );
+    expect(composerPlaceholder({ mac: true, touch: true })).toMatch(
+      /^Message Claude\./,
+    );
+    expect(
+      composerPlaceholder({ mac: true, touch: false, harness: 'codex' }),
+    ).toBe('Message Codex. Type / for commands. ⌘Enter to send.');
   });
 });

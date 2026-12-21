@@ -5,7 +5,8 @@
 // On a phone, return adds a line and the send button sends.
 import React from 'react';
 import { Button, Pressable } from 'ugly-app/client';
-import type { ProxySnapshot } from '../../../shared/harness/types';
+import type { HarnessKind, ProxySnapshot } from '../../../shared/harness/types';
+import { harnessLabel } from '../../../shared/harness/harnessRoute';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import { joinAppend, subscribePrefill } from './sessionController';
 import { useRouter } from '../../router';
@@ -29,20 +30,24 @@ export function isSendKey(e: {
 export function composerPlaceholder(o: {
   mac: boolean;
   touch: boolean;
+  harness?: HarnessKind;
 }): string {
-  const base = 'Message Claude. Type / for commands and skills.';
+  const base =
+    o.harness === 'codex'
+      ? 'Message Codex. Type / for commands.'
+      : 'Message Claude. Type / for commands and skills.';
   if (o.touch) return base;
   return `${base} ${o.mac ? '⌘' : 'Ctrl+'}Enter to send.`;
 }
 
-function placeholderHere(): string {
+function placeholderHere(harness: HarnessKind): string {
   if (typeof navigator === 'undefined')
-    return composerPlaceholder({ mac: true, touch: false });
+    return composerPlaceholder({ mac: true, touch: false, harness });
   const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
   const touch =
     typeof window !== 'undefined' &&
     window.matchMedia('(pointer: coarse)').matches;
-  return composerPlaceholder({ mac, touch });
+  return composerPlaceholder({ mac, touch, harness });
 }
 
 /** Suggestions while the text is a single leading `/word` with no space yet. */
@@ -77,7 +82,10 @@ export function Composer({
   const [error, setError] = React.useState<string | null>(null);
   const ref = React.useRef<HTMLTextAreaElement>(null);
   const running = snap.state === 'running' || snap.state === 'needs_you';
-  const placeholder = React.useMemo(placeholderHere, []);
+  const placeholder = React.useMemo(
+    () => placeholderHere(snap.harness),
+    [snap.harness],
+  );
 
   // Grow with the text: measure at auto height, cap, scroll past the cap.
   React.useLayoutEffect(() => {
@@ -271,7 +279,7 @@ export function Composer({
         <textarea
           ref={ref}
           data-id="composer-input"
-          aria-label="Message Claude"
+          aria-label={`Message ${harnessLabel(snap.harness)}`}
           rows={2}
           value={text}
           placeholder={placeholder}
@@ -310,7 +318,7 @@ export function Composer({
             // flagged here and explained in the picker.
             const label = [
               snap.model !== '' ? snap.model : 'Default model',
-              ...choiceSuffix(snap.choice),
+              ...choiceSuffix(snap.choice, snap.harness),
               ...(snap.modelPending !== undefined ? ['pick not applied'] : []),
             ].join(' · ');
             const chip = {
@@ -323,11 +331,12 @@ export function Composer({
             return canPickModel ? (
               <Pressable
                 data-id="composer-model"
-                aria-label={`Model: ${label}. Change model, effort or ultracode`}
+                aria-label={`Model: ${label}. Change model${snap.harness === 'codex' ? ' or effort' : ', effort or ultracode'}`}
                 onPress={() => {
                   const pop = router.openPopup(
                     <ModelPicker
                       handle={handle}
+                      harness={snap.harness}
                       choice={snap.choice ?? {}}
                       model={snap.model}
                       {...(snap.modelPending !== undefined
