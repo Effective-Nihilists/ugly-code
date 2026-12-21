@@ -97,6 +97,13 @@ const MODEL_PAGES = 5;
 export const CODEX_HISTORY_TURNS = 50;
 /** Turns per thread/turns/list page of bare ids (the server may send fewer). */
 const TURN_ID_PAGE = 200;
+/**
+ * The thread's turns could not be counted at resume, so our turn numbers would
+ * restart at 1 and land on refs earlier turns already own: no snapshots are taken
+ * (nothing can be undone) and nothing forks in this process.
+ */
+export const CODEX_TURNS_UNKNOWN =
+  'Earlier turns of this session could not be counted, so turns cannot be undone or forked until it is reopened.';
 /** Page requests per listing; a runaway cursor stops here. */
 const MAX_TURN_PAGES = 10_000;
 
@@ -295,6 +302,8 @@ export class CodexSessionProxy implements HarnessProxy {
   private errorText: string | undefined;
   private errorAt: number | undefined;
   private warning: string | undefined;
+  /** Set when the history's turn ids could not be listed (CODEX_TURNS_UNKNOWN). */
+  private turnsUnknown = false;
   private state: ProxyState = 'starting';
   private usage: UsageInfo = {};
   private model = '';
@@ -389,11 +398,20 @@ export class CodexSessionProxy implements HarnessProxy {
     let recent: Turn[] = [];
     try {
       ids = await listTurnIds(app, threadId);
-      recent = await recentTurns(app, threadId, CODEX_HISTORY_TURNS);
     } catch (e) {
-      console.warn('CodexSessionProxy: loading history failed', e);
-      this.warning = `Earlier messages could not be loaded (${e instanceof Error ? e.message : String(e)}). New messages still work.`;
+      // Numbering from 1 would collide with earlier turns' snapshot refs and fork
+      // the wrong turn: mark the turns unknown instead (no undo, no fork).
+      console.warn('CodexSessionProxy: listing turn ids failed', e);
+      this.turnsUnknown = true;
+      this.warning = `Earlier messages could not be loaded (${errText(e)}). New messages still work. ${CODEX_TURNS_UNKNOWN}`;
     }
+    if (!this.turnsUnknown)
+      try {
+        recent = await recentTurns(app, threadId, CODEX_HISTORY_TURNS);
+      } catch (e) {
+        console.warn('CodexSessionProxy: loading history failed', e);
+        this.warning = `Earlier messages could not be loaded (${errText(e)}). New messages still work.`;
+      }
     // A turn that began between the two listings is appended to the ids.
     for (const t of recent) if (!ids.includes(t.id)) ids.push(t.id);
     const firstTurn =
@@ -462,6 +480,7 @@ export class CodexSessionProxy implements HarnessProxy {
       ...(this.warning !== undefined ? { warning: this.warning } : {}),
       choice: { ...this.choice },
       ...(this.cliVersion !== undefined ? { cliVersion: this.cliVersion } : {}),
+      ...(this.turnsUnknown ? { noFork: CODEX_TURNS_UNKNOWN } : {}),
     };
   }
 
@@ -665,6 +684,7 @@ export class CodexSessionProxy implements HarnessProxy {
     this.touch();
     if (!this.app || this.threadId === undefined)
       throw new Error('CodexSessionProxy not started');
+    if (this.turnsUnknown) throw new Error(CODEX_TURNS_UNKNOWN);
     const lastTurnId = this.codexTurnId(turn);
     if (lastTurnId === undefined)
       throw new Error(`Turn ${String(turn)} is not part of this session`);
@@ -691,10 +711,13 @@ export class CodexSessionProxy implements HarnessProxy {
   async undoTurn(turn: number): Promise<UndoResult> {
     this.touch();
     this.assertIdle('undo');
+    if (this.turnsUnknown) throw new Error(CODEX_TURNS_UNKNOWN);
     return this.d.restore(this.sessionId(), turn);
   }
 
   undoPreview(turn: number): Promise<UndoPreview> {
+    if (this.turnsUnknown)
+      return Promise.reject(new Error(CODEX_TURNS_UNKNOWN));
     return this.d.undoPreview(this.sessionId(), turn);
   }
 
@@ -776,10 +799,13 @@ export class CodexSessionProxy implements HarnessProxy {
     this.publishState();
     const n = this.turn + 1;
     try {
-      const ok = await this.d.snapshot(threadId, n).catch((e: unknown) => {
-        console.warn('CodexSessionProxy: snapshot failed', e);
-        return false;
-      });
+      // Unknown turn numbers: n may name an earlier turn's ref, so no snapshot.
+      const ok = this.turnsUnknown
+        ? false
+        : await this.d.snapshot(threadId, n).catch((e: unknown) => {
+            console.warn('CodexSessionProxy: snapshot failed', e);
+            return false;
+          });
       if (!ok) this.noSnapshot.add(n);
       this.turn = n;
       this.awaitingStart = n;
@@ -877,6 +903,11 @@ export class CodexSessionProxy implements HarnessProxy {
     const after = this.ending ?? Promise.resolve();
     this.ending = null;
     const threadId = this.sessionId();
+    if (this.turnsUnknown) {
+      this.noSnapshot.add(n);
+      this.publishState();
+      return;
+    }
     this.ownTurnSnapshots.set(
       n,
       after

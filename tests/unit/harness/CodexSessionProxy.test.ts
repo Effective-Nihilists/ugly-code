@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import {
   CODEX_HISTORY_TURNS,
   CODEX_SLASH_COMMANDS,
+  CODEX_TURNS_UNKNOWN,
   CodexSessionProxy,
   ERROR_EXIT_MS,
   IDLE_STOP_MS,
@@ -451,6 +452,44 @@ describe('CodexSessionProxy start', () => {
     expect(snap.warning).toMatch(/rollout unreadable/);
     await h.proxy.send('hi');
     expect(h.app.callsOf('turn/start')).toHaveLength(1);
+  });
+
+  it('with uncounted turns it takes no snapshots and refuses undo and fork', async () => {
+    const h = harness({ resume: true, turns: [] });
+    h.app.turnsListFails = true;
+    await h.proxy.start();
+    const snap = h.proxy.attach();
+    expect(snap.noFork).toBe(CODEX_TURNS_UNKNOWN);
+    expect(snap.warning).toContain(CODEX_TURNS_UNKNOWN);
+    // Our turn 1 may be the thread's 40th: no turn-1 snapshot or end ref is written.
+    await h.proxy.send('hi');
+    runTurn(h, 'turn-1');
+    complete(h, 'turn-1');
+    await flush();
+    // A turn Codex starts by itself is not snapshotted either.
+    runTurn(h, 'turn-own');
+    complete(h, 'turn-own');
+    await flush();
+    expect(h.log).toEqual([]);
+    const ends = items(h).filter((i) => i.kind === 'turnEnd');
+    expect(
+      ends.map((e) => [e.turn, e.kind === 'turnEnd' && e.undoable]),
+    ).toEqual([
+      [1, false],
+      [2, false],
+    ]);
+    await expect(h.proxy.undoTurn(1)).rejects.toThrow(CODEX_TURNS_UNKNOWN);
+    await expect(h.proxy.undoPreview(1)).rejects.toThrow(CODEX_TURNS_UNKNOWN);
+    await expect(h.proxy.fork(1)).rejects.toThrow(CODEX_TURNS_UNKNOWN);
+    expect(h.app.callsOf('thread/fork')).toEqual([]);
+  });
+
+  it('a counted history leaves fork and snapshots on', async () => {
+    const h = harness({ resume: true, turns: [] });
+    await h.proxy.start();
+    expect(h.proxy.attach().noFork).toBeUndefined();
+    await h.proxy.send('hi');
+    expect(h.log).toEqual([`snap:${THREAD}:1`]);
   });
 });
 

@@ -179,6 +179,8 @@ export interface ProxySnapshot {
   modelPending?: string;
   /** The Claude Code version the session runs, as its init message says. */
   cliVersion?: string;
+  /** Why this session cannot be forked (its turn numbers are unknown); unset when it can. */
+  noFork?: string;
 }
 
 export type ProxyEvent =

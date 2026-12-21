@@ -199,6 +199,7 @@ export const ProxySnapshotSchema = z.object({
   choice: SessionChoiceSchema.optional(),
   modelPending: z.string().optional(),
   cliVersion: z.string().optional(),
+  noFork: z.string().optional(),
 });
 
 export const ProxyEventSchema = z.discriminatedUnion('type', [
