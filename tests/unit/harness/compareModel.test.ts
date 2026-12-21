@@ -11,7 +11,7 @@ import {
   previewable,
   restFiles,
   sideMark,
-  skippedText,
+  keptText,
   statsLine,
 } from '../../../client/harness/ui/compareModel';
 import type { LiveStatus } from '../../../client/harness/ui/homeModel';
@@ -144,11 +144,35 @@ describe('previewable', () => {
 describe('keep copy', () => {
   it('names the side, the file count and what happens to the other', () => {
     expect(keepTitle('A')).toBe('Keep A?');
-    expect(keepBody('A', 3, false)).toBe(
-      "The main folder gets A's version of 3 files. B's worktree is removed. You can restore from Undo history.",
+    const fork = side({ ignored: ['.env', 'out/'], ignoredCount: 4 });
+    const plain = side();
+    const src = side({ status: 'source' });
+    const of = (
+      label: 'A' | 'B',
+      count: number,
+      keep: ForkSide,
+      other: ForkSide,
+    ) => keepBody({ label, count, keep, other, saves: true });
+    expect(of('A', 3, plain, plain)).toBe(
+      "The main folder gets A's version of 3 files. B's folder is removed; its files are saved in B's session menu.",
     );
-    expect(keepBody('B', 1, true)).toBe(
-      "The main folder gets B's version of 1 file. A's changes are replaced. You can restore from Undo history.",
+    expect(of('B', 1, plain, src)).toBe(
+      "The main folder gets B's version of 1 file. What it had before is saved in B's session menu.",
+    );
+    expect(of('A', 0, src, fork)).toBe(
+      "The main folder stays as it is. B's folder is removed; its files are saved in B's session menu. Files git ignores are not copied and are deleted with the fork's folder: .env, out/ and 2 more.",
+    );
+    // An older computer removes the folder without saving it: never say it does.
+    expect(
+      keepBody({
+        label: 'A',
+        count: 2,
+        keep: plain,
+        other: plain,
+        saves: false,
+      }),
+    ).toBe(
+      "The main folder gets A's version of 2 files. B's folder is removed. You can restore from Undo history.",
     );
   });
   it('counts every path either side changed once', () => {
@@ -159,11 +183,13 @@ describe('keep copy', () => {
       ),
     ).toBe(3);
   });
-  it('lists skipped paths', () => {
-    expect(skippedText(['vendor/lib'])).toBe(
+  it('lists skipped paths and folders that were not removed', () => {
+    expect(keptText({ paths: ['vendor/lib'], total: 1, folders: [] })).toBe(
       'Kept. 1 file was left alone: vendor/lib',
     );
-    expect(skippedText(['a', 'b'])).toBe('Kept. 2 files were left alone: a, b');
+    expect(keptText({ paths: ['a', 'b'], total: 3, folders: ['/f/1'] })).toBe(
+      'Kept. 3 files were left alone: a, b and 1 more. This folder was not removed, because some files there are saved nowhere else: /f/1',
+    );
   });
 });
 

@@ -20,7 +20,7 @@ export function forkPromptNote(rec: ForkRecord): string {
 }
 
 /** Realpath of a path; a file that does not exist yet resolves through its nearest existing parent. */
-function real(p: string): string {
+export function real(p: string): string {
   const abs = resolve(p);
   try {
     return realpathSync(abs);
@@ -31,7 +31,7 @@ function real(p: string): string {
   }
 }
 
-function inside(root: string, p: string): boolean {
+export function inside(root: string, p: string): boolean {
   const rel = relative(root, p);
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 }

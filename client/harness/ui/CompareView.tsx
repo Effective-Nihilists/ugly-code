@@ -40,8 +40,9 @@ import {
   settled,
   SETTLED_TEXT,
   sideMark,
-  skippedText,
+  keptText,
   statsLine,
+  type KeepLeft,
   type SideLabel,
   type SideMark,
 } from './compareModel';
@@ -835,27 +836,19 @@ function DiffPopup({
 
 type KeepStep =
   | { kind: 'confirm'; error: string | null; busy: boolean }
-  | ({ kind: 'skipped' } & Skipped);
-
-/** The paths Keep left alone; `total` counts those a phone reply had to leave out too. */
-interface Skipped {
-  paths: string[];
-  total: number;
-}
+  | { kind: 'left'; left: KeepLeft };
 
 function KeepPopup({
   label,
-  count,
-  otherIsSource,
+  body,
   onKeep,
   onOpen,
   onClose,
 }: {
   label: SideLabel;
-  count: number;
-  otherIsSource: boolean;
-  /** Runs Keep; resolves to the paths Keep left alone (or throws its error). */
-  onKeep: () => Promise<Skipped>;
+  body: string;
+  /** Runs Keep; resolves to what Keep left alone (or throws its error). */
+  onKeep: () => Promise<KeepLeft>;
   onOpen: () => void;
   onClose: () => void;
 }): React.ReactElement {
@@ -869,15 +862,15 @@ function KeepPopup({
     if (step.kind !== 'confirm' || step.busy) return;
     setStep({ kind: 'confirm', error: null, busy: true });
     onKeep()
-      .then((skipped) => {
-        if (skipped.total === 0) onOpen();
-        else setStep({ kind: 'skipped', ...skipped });
+      .then((left) => {
+        if (left.total === 0 && left.folders.length === 0) onOpen();
+        else setStep({ kind: 'left', left });
       })
       .catch((e: unknown) => {
         setStep({ kind: 'confirm', error: errText(e), busy: false });
       });
   };
-  const done = step.kind === 'skipped';
+  const done = step.kind === 'left';
   const inFlight = step.kind === 'confirm' && step.busy;
   // While Keep runs the popup stays: closing it would invite a second Keep.
   const close = (): void => {
@@ -904,9 +897,7 @@ function KeepPopup({
           data-id="compare-keep-body"
           style={{ lineHeight: 1.45, overflowWrap: 'anywhere' }}
         >
-          {done
-            ? skippedText(step.paths, step.total)
-            : keepBody(label, count, otherIsSource)}
+          {step.kind === 'left' ? keptText(step.left) : body}
         </div>
         {step.kind === 'confirm' && step.error !== null && (
           <div
@@ -1340,8 +1331,17 @@ function ActionsFor({
     const pop = router.openPopup(
       <KeepPopup
         label={l}
-        count={cmp.changedPaths ?? keepCount(cmp.a, cmp.b)}
-        otherIsSource={otherSide.status === 'source'}
+        body={keepBody({
+          label: l,
+          // An older computer sends no count of its own.
+          count:
+            cmp.keep?.[l === 'A' ? 'a' : 'b'] ??
+            cmp.changedPaths ??
+            keepCount(cmp.a, cmp.b),
+          keep,
+          other: otherSide,
+          saves: cmp.keep !== undefined,
+        })}
         onKeep={async () => {
           if (keeping.current) throw new Error('Keep is already running');
           keeping.current = true;
@@ -1370,6 +1370,7 @@ function ActionsFor({
             return {
               paths: r.skipped.map((s) => s.path),
               total: r.skippedCount ?? r.skipped.length,
+              folders: r.leftFolders ?? [],
             };
           } finally {
             keeping.current = false;

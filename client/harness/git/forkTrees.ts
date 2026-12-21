@@ -4,7 +4,23 @@
  * index, HEAD, branches or `git status`. Design:
  * docs/superpowers/specs/2026-12-20-harness-ui-forks-design.md
  */
-import { copyFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import {
+  closeSync,
+  constants,
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
+import { copyFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type {
   ForkDiff,
@@ -12,15 +28,21 @@ import type {
   ForkKeepResult,
   ForkSide,
 } from '../../../shared/harness/forks';
+import type { SkipReason } from '../../../shared/harness/types';
 import { git } from '../../studio/agent/finish/gitExec';
 import { capDiff } from './changesQueries';
 import {
+  GITLINK,
   applyFromSource,
   commitTree,
+  largeUntracked,
+  parentBlocker,
   recordRecovery,
   refExists,
   topLevel,
+  treeEntries,
   turnEndRef,
+  unsavedPaths,
   workingTreeSha,
 } from './turnSnapshots';
 
@@ -196,7 +218,8 @@ export async function diffTrees(
   return { text: c.diff, truncated: c.truncated === true };
 }
 
-async function changedPaths(
+/** Repo-relative paths that differ between two trees. */
+export async function changedPaths(
   repo: string,
   from: string,
   to: string,
@@ -214,9 +237,189 @@ async function changedPaths(
 }
 
 /**
- * Make mainDir hold keepTree's version of every path either side changed
+ * Files on disk in a worktree that its snapshot `tree` leaves out though git does
+ * not ignore them, or that were added by force: large untracked files, and files
+ * in the index only.
+ */
+async function looseFiles(dir: string, tree: string): Promise<string[]> {
+  const [large, held, index] = await Promise.all([
+    largeUntracked(dir),
+    treeEntries(dir, tree),
+    run(dir, ['ls-files', '-z']),
+  ]);
+  const out = new Set(large);
+  for (const rel of index.split('\0')) {
+    if (rel === '' || held.has(rel)) continue;
+    try {
+      if (!lstatSync(join(dir, rel)).isDirectory()) out.add(rel);
+    } catch {
+      // Deleted on disk.
+    }
+  }
+  return [...out].sort();
+}
+
+/** Every file of a worktree that `tree` does not hold: loose files and nested repos. */
+export async function unsavedIn(dir: string, tree: string): Promise<string[]> {
+  const out = await looseFiles(dir, tree);
+  for (const [rel, entry] of await treeEntries(dir, tree)) {
+    if (!entry.startsWith(GITLINK)) continue;
+    try {
+      // A submodule nobody checked out is an empty folder.
+      if (readdirSync(join(dir, rel)).length > 0) out.push(rel);
+    } catch {
+      // Not on disk.
+    }
+  }
+  return out;
+}
+
+/** Entries compared inside a folder both sides have, before giving up on it. */
+const WALK_MAX = 2000;
+export const IGNORED_SHOWN = 5;
+
+/**
+ * Files git ignores in the worktree that main does not have (or has different):
+ * Keep does not copy them, so they go with the folder. Whole ignored folders are
+ * one entry.
+ */
+export async function ignoredOnlyIn(
+  dir: string,
+  main: string,
+): Promise<{ paths: string[]; total: number }> {
+  const out = await run(dir, [
+    'status',
+    '--porcelain',
+    '-z',
+    '--untracked-files=normal',
+    '--ignored',
+  ]);
+  let budget = WALK_MAX;
+  const missing = (rel: string): boolean => {
+    if (budget-- <= 0) return false;
+    let own;
+    try {
+      own = lstatSync(join(dir, rel));
+    } catch {
+      return false;
+    }
+    try {
+      const there = lstatSync(join(main, rel));
+      if (own.isDirectory())
+        return (
+          !there.isDirectory() ||
+          readdirSync(join(dir, rel)).some((n) => missing(join(rel, n)))
+        );
+      if (!own.isFile()) return false;
+      return !there.isFile() || !sameContent(join(dir, rel), join(main, rel));
+    } catch {
+      return true;
+    }
+  };
+  const all: string[] = [];
+  for (const rec of out.split('\0')) {
+    if (!rec.startsWith('!! ')) continue;
+    budget = WALK_MAX;
+    if (missing(rec.slice(3))) all.push(rec.slice(3));
+  }
+  return { paths: all.slice(0, IGNORED_SHOWN), total: all.length };
+}
+
+/** Byte for byte, read in pieces: these files can be large. */
+function sameContent(a: string, b: string): boolean {
+  if (statSync(a).size !== statSync(b).size) return false;
+  const fa = openSync(a, 'r');
+  try {
+    const fb = openSync(b, 'r');
+    try {
+      const ba = Buffer.alloc(1024 * 1024);
+      const bb = Buffer.alloc(1024 * 1024);
+      for (;;) {
+        const n = readSync(fa, ba);
+        if (readSync(fb, bb) !== n) return false;
+        if (n === 0) return true;
+        if (ba.compare(bb, 0, n, 0, n) !== 0) return false;
+      }
+    } finally {
+      closeSync(fb);
+    }
+  } finally {
+    closeSync(fa);
+  }
+}
+
+export interface KeepPlan {
+  /** Changed on either side since the base: taken from the kept side's snapshot. */
+  paths: string[];
+  /** The kept side's files no snapshot holds: copied from its folder. */
+  loose: string[];
+}
+
+/** What Keep writes or deletes; Compare counts it with the same function. */
+export async function keepPlan(o: {
+  repo: string;
+  base: string;
+  keepTree: string;
+  otherTree: string;
+  /** The kept side's worktree, when it has one. */
+  keepDir?: string;
+}): Promise<KeepPlan> {
+  const [a, b, loose] = await Promise.all([
+    changedPaths(o.repo, o.base, o.keepTree),
+    changedPaths(o.repo, o.base, o.otherTree),
+    o.keepDir !== undefined ? looseFiles(o.keepDir, o.keepTree) : [],
+  ]);
+  const own = new Set(loose);
+  return {
+    paths: [...new Set([...a, ...b])].filter((p) => !own.has(p)).sort(),
+    loose,
+  };
+}
+
+/** Copy one loose file into main through a temp file; the reason when it cannot go there. */
+async function copyLoose(
+  from: string,
+  top: string,
+  rel: string,
+  unsaved: Set<string>,
+): Promise<SkipReason | null> {
+  const src = join(from, rel);
+  const dest = join(top, rel);
+  const st = lstatSync(src);
+  if (!st.isFile()) return 'symlink-in-path';
+  const blocker = parentBlocker(top, rel, new Set<string>());
+  if (blocker !== null) return blocker;
+  let there;
+  try {
+    there = lstatSync(dest);
+  } catch {
+    there = null;
+  }
+  if (there?.isDirectory() === true) return 'directory-in-the-way';
+  if (there?.isFile() === true && sameContent(src, dest)) return null;
+  // The main folder's own file is in no snapshot either: never write over it.
+  if (unsaved.has(rel)) return 'file-in-the-way';
+  mkdirSync(dirname(dest), { recursive: true });
+  const part = join(
+    dirname(dest),
+    `.ugly-code-${randomBytes(6).toString('hex')}.tmp`,
+  );
+  try {
+    await copyFile(src, part, constants.COPYFILE_FICLONE);
+    if (lstatSync(part).size !== st.size)
+      throw new Error(`${rel} changed while it was copied`);
+    renameSync(part, dest);
+  } finally {
+    rmSync(part, { force: true });
+  }
+  return null;
+}
+
+/**
+ * Make mainDir hold the kept side's version of every path either side changed
  * since base. mainDir is first saved as a recovery point of `sessionId`, so
- * "Restore what Undo replaced" in that session puts it back.
+ * "Restore what Undo replaced" in that session puts it back. A file of mainDir
+ * that the recovery point cannot hold is never replaced; it is reported skipped.
  */
 export async function keepSide(o: {
   repo: string;
@@ -225,28 +428,28 @@ export async function keepSide(o: {
   otherTree: string;
   mainDir: string;
   sessionId: string;
+  keepDir?: string;
 }): Promise<ForkKeepResult> {
   let recoveryRef: string | null = null;
   try {
     const top = await topLevel(o.mainDir);
-    const [a, b] = await Promise.all([
-      changedPaths(o.repo, o.base, o.keepTree),
-      changedPaths(o.repo, o.base, o.otherTree),
-    ]);
-    const paths = [...new Set([...a, ...b])].sort();
+    const { paths, loose } = await keepPlan(o);
+    const all = [...paths, ...loose].sort();
     recoveryRef = await recordRecovery(top, o.sessionId, {
       kind: 'restore',
-      paths,
+      paths: all,
       at: Date.now(),
     });
-    const r = await applyFromSource(top, o.keepTree, paths);
-    return {
-      ok: true,
-      recoveryRef,
-      written: r.restored,
-      deleted: r.deleted,
-      skipped: r.skipped,
-    };
+    const unsaved = await unsavedPaths(top, recoveryRef, loose);
+    const r = await applyFromSource(top, o.keepTree, paths, recoveryRef);
+    const written = [...r.restored];
+    const skipped = [...r.skipped];
+    for (const rel of loose) {
+      const why = await copyLoose(o.keepDir ?? top, top, rel, unsaved);
+      if (why === null) written.push(rel);
+      else skipped.push({ path: rel, reason: why });
+    }
+    return { ok: true, recoveryRef, written, deleted: r.deleted, skipped };
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
     return {

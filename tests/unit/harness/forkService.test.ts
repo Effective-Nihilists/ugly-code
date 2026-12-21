@@ -1,11 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import {
+  closeSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
+  readSync,
+  readdirSync,
   realpathSync,
   rmSync,
+  truncateSync,
   writeFileSync,
 } from 'node:fs';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -25,10 +30,17 @@ import type {
   ConversationForker,
   ForkRecord,
 } from '../../../shared/harness/forks';
+import { ForkCompareSchema } from '../../../shared/harness/forks';
+import {
+  MAX_UNTRACKED_BYTES,
+  listRecoveries,
+  restoreRecovery,
+} from '../../../client/harness/git/turnSnapshots';
 import {
   compareForks,
   createFork,
   deleteClaudeSession,
+  forgetFork,
   keepFork,
   listForks,
   type ForkServiceDeps,
@@ -118,6 +130,31 @@ function makeDeps(
 
 const SRC = '11111111-1111-1111-1111-111111111111';
 
+const sideOf = (r: ForkRecord) => ({ sessionId: r.forkId, cwd: r.cwd });
+
+/** A sparse file over the snapshot limit that starts with `mark`. */
+function big(path: string, mark: string): void {
+  writeFileSync(path, mark);
+  truncateSync(path, MAX_UNTRACKED_BYTES + 10);
+}
+function headOf(path: string): string {
+  const fd = openSync(path, 'r');
+  try {
+    const b = Buffer.alloc(1);
+    readSync(fd, b);
+    return b.toString();
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** One fork `a` of SRC, and a way to make more. */
+async function forkMaker() {
+  const t = await twoForks();
+  await forgetFork(t.d, t.b);
+  return t;
+}
+
 /** A repo with two sibling forks of SRC at turn 1. */
 async function twoForks() {
   const repo = mkRepo();
@@ -125,11 +162,11 @@ async function twoForks() {
   let n = 0;
   const forker = fakeForker(async () => ({ sessionId: `f${String(++n)}` }));
   const d = makeDeps(home, { forkerFor: () => forker, now: () => 777 });
-  const mk = async () => {
+  const mk = async (from?: ForkRecord) => {
     const r = await createFork(d, {
       harness: 'claude',
-      sessionId: SRC,
-      cwd: repo,
+      sessionId: from?.forkId ?? SRC,
+      cwd: from?.cwd ?? repo,
       turn: 1,
       title: 'side',
     });
@@ -138,7 +175,7 @@ async function twoForks() {
   };
   const a = await mk();
   const b = await mk();
-  return { repo, home, d, a, b };
+  return { repo, home, d, a, b, fork: mk };
 }
 
 describe('fork service', () => {
@@ -276,6 +313,238 @@ describe('fork service', () => {
       recs.find((x) => x.forkId === id);
     expect(by(a.forkId)).toMatchObject({ status: 'kept', endedAt: 777 });
     expect(by(b.forkId)).toMatchObject({ status: 'discarded', endedAt: 777 });
+  });
+
+  it('keep of a fork of a fork brings the work of the fork it came from', async () => {
+    const { repo, home, d, a, fork } = await forkMaker();
+    writeFileSync(join(a.worktree, 'x.txt'), 'from A\n');
+    const b = await fork(a);
+    writeFileSync(join(b.worktree, 'y.txt'), 'from B\n');
+    const pair = { a: sideOf(b), b: sideOf(a) };
+    const cmp = await compareForks(d, pair);
+    if ('error' in cmp) throw new Error(cmp.error);
+    // Shown since B's own fork point; Keep counts since A's.
+    expect(cmp.a.files.map((f) => f.path)).toEqual(['y.txt']);
+    expect(cmp.keep).toEqual({ a: 2, b: 2 });
+    const r = await keepFork(d, { keep: pair.a, other: pair.b, live: [] });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.written).toEqual(['x.txt', 'y.txt']);
+    expect(readFileSync(join(repo, 'x.txt'), 'utf8')).toBe('from A\n');
+    expect(readFileSync(join(repo, 'y.txt'), 'utf8')).toBe('from B\n');
+    expect(existsSync(a.worktree)).toBe(false);
+    expect(existsSync(b.worktree)).toBe(false);
+    expect((await readForks(fs, home)).map((x) => x.status)).toEqual([
+      'discarded',
+      'kept',
+    ]);
+  });
+
+  it('keep between two forks of a fork brings its work, also after it was deleted', async () => {
+    const { repo, d, a, fork } = await forkMaker();
+    writeFileSync(join(a.worktree, 'x.txt'), 'from A\n');
+    const b = await fork(a);
+    const c = await fork(a);
+    const e = await fork(b);
+    writeFileSync(join(e.worktree, 'y.txt'), 'from E\n');
+    // The records that said where x.txt came from go.
+    await forgetFork(d, a);
+    await forgetFork(d, b);
+    const r = await keepFork(d, {
+      keep: sideOf(e),
+      other: sideOf(c),
+      live: [],
+    });
+    if (!r.ok) throw new Error(r.error);
+    expect(readFileSync(join(repo, 'x.txt'), 'utf8')).toBe('from A\n');
+    expect(readFileSync(join(repo, 'y.txt'), 'utf8')).toBe('from E\n');
+  });
+
+  it('keep copies an untracked file too large for a snapshot', async () => {
+    const { repo, d, a, b } = await twoForks();
+    mkdirSync(join(a.worktree, 'media'));
+    big(join(a.worktree, 'media', 'clip.mov'), 'A');
+    const cmp = await compareForks(d, { a: sideOf(a), b: sideOf(b) });
+    expect('error' in cmp ? cmp.error : cmp.keep).toEqual({ a: 1, b: 0 });
+    const r = await keepFork(d, {
+      keep: sideOf(a),
+      other: sideOf(b),
+      live: [],
+    });
+    expect(r).toMatchObject({ ok: true, written: ['media/clip.mov'] });
+    expect(r).not.toHaveProperty('leftFolders');
+    expect(headOf(join(repo, 'media', 'clip.mov'))).toBe('A');
+    expect(readdirSync(join(repo, 'media'))).toEqual(['clip.mov']);
+    expect(existsSync(a.worktree)).toBe(false);
+  });
+
+  it('keep never replaces a large untracked file of the main folder', async () => {
+    const { repo, d, a, b } = await twoForks();
+    big(join(repo, 'clip.mov'), 'M');
+    big(join(repo, 'data.bin'), 'M');
+    big(join(a.worktree, 'clip.mov'), 'A');
+    writeFileSync(join(a.worktree, 'data.bin'), 'small\n');
+    const r = await keepFork(d, {
+      keep: sideOf(a),
+      other: sideOf(b),
+      live: [],
+    });
+    if (!r.ok) throw new Error(r.error);
+    expect(r.skipped.map((s) => s.path).sort()).toEqual([
+      'clip.mov',
+      'data.bin',
+    ]);
+    expect(headOf(join(repo, 'clip.mov'))).toBe('M');
+    expect(headOf(join(repo, 'data.bin'))).toBe('M');
+    // A's versions are nowhere else: its folder stays, and Keep says so.
+    expect(r.leftFolders).toEqual([a.worktree]);
+    expect(headOf(join(a.worktree, 'clip.mov'))).toBe('A');
+    expect(existsSync(b.worktree)).toBe(false);
+  });
+
+  it('keep never writes over a file git ignores in the main folder', async () => {
+    const { repo, d, a, b } = await twoForks();
+    writeFileSync(join(repo, '.git', 'info', 'exclude'), 'secret.txt\n');
+    writeFileSync(join(repo, 'secret.txt'), 'mine\n');
+    writeFileSync(join(a.worktree, 'secret.txt'), 'theirs\n');
+    sh(a.worktree, 'add', '-f', 'secret.txt');
+    const left = await keepFork(d, {
+      keep: sideOf(a),
+      other: sideOf(b),
+      live: [],
+    });
+    if (!left.ok) throw new Error(left.error);
+    expect(left.skipped).toEqual([
+      { path: 'secret.txt', reason: 'file-in-the-way' },
+    ]);
+    expect(readFileSync(join(repo, 'secret.txt'), 'utf8')).toBe('mine\n');
+    expect(left.leftFolders).toEqual([a.worktree]);
+  });
+
+  it('keep leaves a discarded fork that holds a nested repo or a large file', async () => {
+    const { d, a, b, fork } = await twoForks();
+    const inner = join(b.worktree, 'inner');
+    mkdirSync(inner);
+    sh(inner, 'init', '-q');
+    writeFileSync(join(inner, 'n.txt'), 'n\n');
+    sh(inner, 'add', '.');
+    sh(
+      inner,
+      '-c',
+      'user.name=T',
+      '-c',
+      'user.email=t@example.com',
+      'commit',
+      '-qm',
+      'x',
+    );
+    const r = await keepFork(d, {
+      keep: sideOf(a),
+      other: sideOf(b),
+      live: [],
+    });
+    expect(r).toMatchObject({ ok: true, leftFolders: [b.worktree] });
+    expect(readFileSync(join(inner, 'n.txt'), 'utf8')).toBe('n\n');
+
+    const c = await fork();
+    const e = await fork();
+    big(join(e.worktree, 'clip.mov'), 'E');
+    const r2 = await keepFork(d, {
+      keep: sideOf(c),
+      other: sideOf(e),
+      live: [],
+    });
+    expect(r2).toMatchObject({ ok: true, leftFolders: [e.worktree] });
+    expect(headOf(join(e.worktree, 'clip.mov'))).toBe('E');
+  });
+
+  it("the discarded fork's files come back into the main folder from its own menu", async () => {
+    const { repo, home, d, a, b } = await twoForks();
+    writeFileSync(join(a.worktree, 'a.txt'), 'from A\n');
+    writeFileSync(join(b.worktree, 'a.txt'), 'from B\n');
+    writeFileSync(join(b.worktree, 'only-b.txt'), 'B\n');
+    // Work the fork committed is saved too, with its commit.
+    writeFileSync(join(b.worktree, 'done.txt'), 'done\n');
+    sh(b.worktree, 'add', 'done.txt');
+    sh(b.worktree, 'commit', '-qm', 'B commit');
+    const head = sh(b.worktree, 'rev-parse', 'HEAD').trim();
+    const r = await keepFork(d, {
+      keep: sideOf(a),
+      other: sideOf(b),
+      live: [],
+    });
+    if (!r.ok) throw new Error(r.error);
+    expect(existsSync(b.worktree)).toBe(false);
+    expect(existsSync(join(repo, 'only-b.txt'))).toBe(false);
+    const [saved] = await listRecoveries(repo, b.forkId);
+    expect(saved).toMatchObject({
+      fork: true,
+      paths: ['a.txt', 'done.txt', 'only-b.txt'],
+    });
+    if (!saved) throw new Error('nothing saved');
+    sh(repo, 'merge-base', '--is-ancestor', head, saved.ref);
+    await restoreRecovery(repo, b.forkId, saved.ref);
+    expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('from B\n');
+    expect(readFileSync(join(repo, 'only-b.txt'), 'utf8')).toBe('B\n');
+    expect(readFileSync(join(repo, 'done.txt'), 'utf8')).toBe('done\n');
+    expect(await readForks(fs, home)).toHaveLength(2);
+  });
+
+  it('keep does not remove a fork whose files could not be saved', async () => {
+    const { repo, d, a, b } = await twoForks();
+    writeFileSync(join(a.worktree, 'a.txt'), 'from A\n');
+    writeFileSync(join(b.worktree, 'a.txt'), 'from B\n');
+    // A ref by the fork's own name leaves no room for refs under it.
+    sh(repo, 'update-ref', '-d', `refs/ugly-code/${b.forkId}/fork-base`);
+    sh(repo, 'update-ref', `refs/ugly-code/${b.forkId}`, 'HEAD');
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = await keepFork(d, {
+      keep: sideOf(a),
+      other: sideOf(b),
+      live: [],
+    });
+    err.mockRestore();
+    expect(r).toMatchObject({ ok: true, leftFolders: [b.worktree] });
+    expect(readFileSync(join(b.worktree, 'a.txt'), 'utf8')).toBe('from B\n');
+  });
+
+  it('keeping the source writes nothing and saves the fork', async () => {
+    const { repo, d, a } = await twoForks();
+    writeFileSync(join(repo, 'a.txt'), 'my edit\n');
+    writeFileSync(join(a.worktree, 'a.txt'), 'from A\n');
+    const src = { sessionId: SRC, cwd: repo };
+    const cmp = await compareForks(d, { a: src, b: sideOf(a) });
+    expect('error' in cmp ? cmp.error : cmp.keep).toEqual({ a: 0, b: 1 });
+    const r = await keepFork(d, { keep: src, other: sideOf(a), live: [] });
+    expect(r).toMatchObject({ ok: true, written: [], deleted: [] });
+    expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('my edit\n');
+    expect(await listRecoveries(repo, a.forkId)).toHaveLength(1);
+    expect(existsSync(a.worktree)).toBe(false);
+  });
+
+  it('compare lists ignored files only the fork has', async () => {
+    const { repo, d, a, b } = await twoForks();
+    writeFileSync(
+      join(repo, '.git', 'info', 'exclude'),
+      '.env\n.cache\nout/\ndeps/\n*.log\n',
+    );
+    for (const dir of [repo, a.worktree]) {
+      mkdirSync(join(dir, 'deps'));
+      writeFileSync(join(dir, 'deps', 'same.js'), 'same\n');
+      writeFileSync(join(dir, '.cache'), 'same\n');
+      writeFileSync(join(dir, '.env'), `KEY=${dir}\n`);
+    }
+    mkdirSync(join(a.worktree, 'out'));
+    writeFileSync(join(a.worktree, 'out', 'r.txt'), 'r\n');
+    for (let i = 0; i < 5; i++)
+      writeFileSync(join(a.worktree, `n${String(i)}.log`), 'l\n');
+    const cmp = await compareForks(d, { a: sideOf(a), b: sideOf(b) });
+    if ('error' in cmp) throw new Error(cmp.error);
+    expect(cmp.a.ignoredCount).toBe(7);
+    expect(cmp.a.ignored).toHaveLength(5);
+    expect(cmp.a.ignored).toContain('.env');
+    expect(cmp.b.ignored).toBeUndefined();
+    // A phone or page from before these fields still reads the reply.
+    expect(ForkCompareSchema.parse(cmp)).toEqual(cmp);
   });
 
   it('keep refuses a pair whose Keep already ran', async () => {

@@ -21,7 +21,7 @@ import {
 } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, sep } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import { z } from 'zod';
 import type { SkipReason, SkippedPath } from '../../../shared/harness/types';
 import { git, gitEnv } from '../../studio/agent/finish/gitExec';
@@ -37,7 +37,7 @@ const IDENTITY: Record<string, string> = {
 export const SNAPSHOT_TIMEOUT_MS = 20_000;
 /** Untracked files bigger than this are left out of snapshots. */
 export const MAX_UNTRACKED_BYTES = 50 * 1024 * 1024;
-const GITLINK = '160000';
+export const GITLINK = '160000';
 const ARG_CHUNK = 200;
 
 export type DiffScope =
@@ -134,8 +134,11 @@ async function withTempIndex<T>(
   }
 }
 
-/** Untracked, non-ignored files over `max` bytes (repo-root relative). */
-async function largeUntracked(top: string, max: number): Promise<string[]> {
+/** Untracked, non-ignored files over `max` bytes (repo-root relative): no snapshot holds them. */
+export async function largeUntracked(
+  top: string,
+  max: number = MAX_UNTRACKED_BYTES,
+): Promise<string[]> {
   const out = await run(
     top,
     ['ls-files', '-o', '--exclude-standard', '-z'],
@@ -589,7 +592,7 @@ export interface UndoPreview {
 }
 
 /** Blob (mode + sha) per path in a tree-ish. */
-async function treeEntries(
+export async function treeEntries(
   top: string,
   treeish: string,
 ): Promise<Map<string, string>> {
@@ -699,16 +702,22 @@ const RecoveryBody = z.object({
   turn: z.number().optional(),
   paths: z.array(z.string()),
   at: z.number(),
+  /** A fork's own files, saved when Keep removed its folder. */
+  fork: z.boolean().optional(),
 });
 export type RecoveryInfo = z.infer<typeof RecoveryBody> & { ref: string };
 
-/** Save the working tree as a recovery commit under recovery-<ts>; never overwrites. */
+/**
+ * Save the working tree (or `tree`, already taken from it) as a recovery commit
+ * under recovery-<ts>; never overwrites.
+ */
 export async function recordRecovery(
   top: string,
   sessionId: string,
   body: z.infer<typeof RecoveryBody>,
+  savedTree?: string,
 ): Promise<string> {
-  const tree = await workingTreeSha(top);
+  const tree = savedTree ?? (await workingTreeSha(top));
   const subject =
     body.kind === 'undo'
       ? `ugly-code before undo of turn ${body.turn ?? '?'}`
@@ -748,7 +757,7 @@ function pruneParents(top: string, abs: string): void {
  * land elsewhere), or a file standing where a parent folder goes and is not
  * itself being removed.
  */
-function parentBlocker(
+export function parentBlocker(
   top: string,
   rel: string,
   removing: Set<string>,
@@ -872,19 +881,66 @@ function planApply(
   return plan;
 }
 
+/** Same name to a case- or normalization-insensitive disk. */
+const foldName = (p: string): string => p.normalize('NFC').toLowerCase();
+
+/**
+ * Of `paths`, those with a file on disk that `saved` (a snapshot just taken of
+ * this folder) does not hold: ignored files and untracked files too large for a
+ * snapshot. Writing over or removing one would lose it for good.
+ */
+export async function unsavedPaths(
+  top: string,
+  saved: string,
+  paths: string[],
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (paths.length === 0) return out;
+  const [held, large] = await Promise.all([
+    treeEntries(top, saved),
+    largeUntracked(top).then((l) => new Set(l)),
+  ]);
+  let folded: Set<string> | undefined;
+  for (const rel of paths) {
+    if (held.has(rel) && !large.has(rel)) continue;
+    const abs = join(top, rel);
+    try {
+      if (lstatSync(abs).isDirectory()) continue;
+      // On a case-insensitive disk this can be a saved file under its other name.
+      const exact = readdirSync(dirname(abs)).includes(basename(abs));
+      folded ??= new Set([...held.keys()].map(foldName));
+      if (!exact && folded.has(foldName(rel))) continue;
+    } catch {
+      continue; // nothing there
+    }
+    out.add(rel);
+  }
+  return out;
+}
+
 /**
  * Make each path match `source`: written from it when it is there, removed
  * when it is not. Only files and symlinks are ever removed, never through a
  * symlinked folder; a folder with anything in it (a nested repository,
- * ignored files, files added since) is left alone and reported.
+ * ignored files, files added since) is left alone and reported, and so is a
+ * file that `saved` (the recovery point just recorded) does not hold.
  */
 export async function applyFromSource(
   top: string,
   source: string,
   paths: string[],
+  saved: string,
 ): Promise<{ restored: string[]; deleted: string[]; skipped: SkippedPath[] }> {
   const src = await treeEntries(top, source);
   const plan = planApply(top, src, paths);
+  const unsaved = await unsavedPaths(top, saved, [
+    ...plan.restore,
+    ...plan.remove,
+  ]);
+  plan.restore = plan.restore.filter((p) => !unsaved.has(p));
+  plan.remove = plan.remove.filter((p) => !unsaved.has(p));
+  for (const path of unsaved)
+    plan.skipped.push({ path, reason: 'file-in-the-way' });
   const deleted: string[] = [];
   for (const rel of plan.remove) {
     const abs = join(top, rel);
@@ -964,7 +1020,12 @@ export async function restoreTurn(
     at: now,
   });
   try {
-    const r = await applyFromSource(top, turnRef(sessionId, turn), paths);
+    const r = await applyFromSource(
+      top,
+      turnRef(sessionId, turn),
+      paths,
+      recoveryRef,
+    );
     return {
       recoveryRef,
       ...r,
@@ -1031,7 +1092,10 @@ export async function restoreRecovery(
     at: now,
   });
   try {
-    return { recoveryRef, ...(await applyFromSource(top, ref, found.paths)) };
+    return {
+      recoveryRef,
+      ...(await applyFromSource(top, ref, found.paths, recoveryRef)),
+    };
   } catch (e) {
     throw partway(e, recoveryRef);
   }

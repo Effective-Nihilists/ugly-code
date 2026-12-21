@@ -965,9 +965,14 @@ for (const [name, size] of [
         snap: IDLE,
         forks: [record()],
         compare: {
-          a: SIDE_FORK,
+          a: {
+            ...SIDE_FORK,
+            ignored: ['.env.local', 'out/'],
+            ignoredCount: 3,
+          },
           b: SIDE_SRC,
           baseCommit: 'abc123',
+          keep: { a: 7, b: 0 },
         },
         keep: {
           ok: true,
@@ -981,9 +986,9 @@ for (const [name, size] of [
       await page.locator('[data-id="compare-keep-a"]').click();
       const modal = page.locator('[data-id="compare-keep-modal"]');
       await expect(modal).toContainText('Keep A?');
-      // Every path either side changed: 4 + 2.
+      // The computer's own count.
       await expect(page.locator('[data-id="compare-keep-body"]')).toHaveText(
-        "The main folder gets A's version of 6 files. B's changes are replaced. You can restore from Undo history.",
+        "The main folder gets A's version of 7 files. What it had before is saved in A's session menu. Files git ignores are not copied and are deleted with the fork's folder: .env.local, out/ and 1 more.",
       );
       await expect(page.locator('[data-id="compare-keep-cancel"]')).toHaveText(
         'Cancel',
@@ -1020,6 +1025,7 @@ for (const [name, size] of [
           written: [],
           deleted: [],
           skipped: [{ path: 'vendor/lib', reason: 'nested-repo' }],
+          leftFolders: ['/h/.ugly-code/forks/f1'],
         },
       });
       await page.goto(SRC_VS_FORK);
@@ -1029,7 +1035,7 @@ for (const [name, size] of [
       );
       await page.locator('[data-id="compare-keep-yes"]').click();
       await expect(page.locator('[data-id="compare-keep-body"]')).toHaveText(
-        'Kept. 1 file was left alone: vendor/lib',
+        'Kept. 1 file was left alone: vendor/lib. This folder was not removed, because some files there are saved nowhere else: /h/.ugly-code/forks/f1',
       );
       await expectCleanPopup(page);
       await page.locator('[data-id="compare-keep-open"]').click();

@@ -260,4 +260,6 @@ export interface RecoveryPoint {
   turn?: number;
   paths: string[];
   at: number;
+  /** A fork's own files, saved when Keep removed its folder. */
+  fork?: boolean;
 }

@@ -346,6 +346,7 @@ export const RecoveryPointSchema = z.object({
   turn: z.number().optional(),
   paths: z.array(z.string()),
   at: z.number(),
+  fork: z.boolean().optional(),
 });
 
 /** Optional payload of the harness-index task: ids of our own running proxies. */

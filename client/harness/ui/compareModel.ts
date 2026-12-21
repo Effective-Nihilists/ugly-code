@@ -97,23 +97,63 @@ export function keepTitle(l: SideLabel): string {
   return `Keep ${l}?`;
 }
 
-/** The confirm body; when the other side is the source, its changes are replaced, not removed. */
-export function keepBody(
-  l: SideLabel,
-  n: number,
-  otherIsSource: boolean,
-): string {
-  const o = other(l);
-  const then = otherIsSource
-    ? `${o}'s changes are replaced.`
-    : `${o}'s worktree is removed.`;
-  return `The main folder gets ${l}'s version of ${plural(n, 'file')}. ${then} You can restore from Undo history.`;
+/** What each side's folder has that git ignores: gone with the folder after Keep. */
+function ignoredText(keep: ForkSide, otherSide: ForkSide): string {
+  const sides = [keep, otherSide].filter((s) => s.status === 'active');
+  const paths = [...new Set(sides.flatMap((s) => s.ignored ?? []))];
+  if (paths.length === 0) return '';
+  const more = sides.reduce(
+    (n, s) => n + (s.ignoredCount ?? 0) - (s.ignored?.length ?? 0),
+    0,
+  );
+  return ` Files git ignores are not copied and are deleted with the fork's folder: ${paths.join(', ')}${more > 0 ? ` and ${more} more` : ''}.`;
 }
 
-/** The result line when Keep left paths alone; `total` counts paths that are not listed. */
-export function skippedText(paths: string[], total = paths.length): string {
+/**
+ * The confirm body: what the main folder gets, and what becomes of the other side.
+ * `saves` false: an older computer, which removes a fork without saving its files.
+ */
+export function keepBody(o: {
+  label: SideLabel;
+  count: number;
+  keep: ForkSide;
+  other: ForkSide;
+  saves: boolean;
+}): string {
+  const l = o.label;
+  const ol = other(l);
+  const gets = `The main folder gets ${l}'s version of ${plural(o.count, 'file')}.`;
+  if (!o.saves)
+    return `${gets} ${o.other.status === 'source' ? `${ol}'s changes are replaced.` : `${ol}'s folder is removed.`} You can restore from Undo history.`;
+  const main =
+    o.keep.status === 'source' ? 'The main folder stays as it is.' : gets;
+  const then =
+    o.other.status === 'source'
+      ? `What it had before is saved in ${l}'s session menu.`
+      : `${ol}'s folder is removed; its files are saved in ${ol}'s session menu.`;
+  return `${main} ${then}${ignoredText(o.keep, o.other)}`;
+}
+
+/** What Keep did not do: paths it left alone, and fork folders it did not remove. */
+export interface KeepLeft {
+  paths: string[];
+  /** Counts the paths a phone reply had to leave out too. */
+  total: number;
+  folders: string[];
+}
+
+/** The result line when Keep left something: files not written, folders not removed. */
+export function keptText({ paths, total, folders }: KeepLeft): string {
   const more = total - paths.length;
-  return `Kept. ${plural(total, 'file')} ${total === 1 ? 'was' : 'were'} left alone: ${paths.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+  const files =
+    total > 0
+      ? ` ${plural(total, 'file')} ${total === 1 ? 'was' : 'were'} left alone: ${paths.join(', ')}${more > 0 ? ` and ${more} more` : ''}`
+      : '';
+  const left =
+    folders.length > 0
+      ? ` ${folders.length === 1 ? 'This folder was' : 'These folders were'} not removed, because some files there are saved nowhere else: ${folders.join(', ')}`
+      : '';
+  return `Kept.${files}${files !== '' && left !== '' ? '.' : ''}${left}`;
 }
 
 /** Where a fork's cwd sits in the main checkout: the same place relative to the repo. */

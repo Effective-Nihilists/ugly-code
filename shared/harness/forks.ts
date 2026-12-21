@@ -33,6 +33,7 @@ export const ForkRecordSchema = z.object({
   createdAt: z.number(),
   status: ForkStatusSchema,
   endedAt: z.number().optional(),
+  keepBase: z.string().optional(),
 });
 export interface ForkRecord {
   forkId: string;
@@ -50,6 +51,11 @@ export interface ForkRecord {
   createdAt: number;
   status: ForkStatus;
   endedAt?: number;
+  /**
+   * Where Keep counts this side's changes from, set when the fork it was made
+   * from is deleted (else the chain of records says it).
+   */
+  keepBase?: string;
 }
 
 /** What a session row says about being a fork. */
@@ -163,6 +169,10 @@ export interface ForkSide {
   baseNote?: string;
   /** How many files changed, when `files` was cut to fit a phone reply. */
   fileCount?: number;
+  /** Files git ignores that only this side's folder has (the first few); Keep deletes them with it. */
+  ignored?: string[];
+  /** How many of those there are. */
+  ignoredCount?: number;
 }
 export interface ForkCompare {
   a: ForkSide;
@@ -170,6 +180,8 @@ export interface ForkCompare {
   baseCommit: string;
   /** How many paths either side changed, when a side's `files` was cut. */
   changedPaths?: number;
+  /** How many files Keep A and Keep B would write or delete in the main folder. */
+  keep?: { a: number; b: number };
 }
 export interface ForkDiff {
   text: string;
@@ -185,6 +197,8 @@ export type ForkKeepResult =
       skipped: SkippedPath[];
       /** How many were left alone, when `skipped` was cut to fit a phone reply. */
       skippedCount?: number;
+      /** Fork folders not removed: they hold files that are saved nowhere else. */
+      leftFolders?: string[];
     }
   | { ok: false; error: string };
 
@@ -214,12 +228,15 @@ export const ForkSideSchema = z.object({
   removed: z.number(),
   baseNote: z.string().optional(),
   fileCount: z.number().optional(),
+  ignored: z.array(z.string()).optional(),
+  ignoredCount: z.number().optional(),
 });
 export const ForkCompareSchema = z.object({
   a: ForkSideSchema,
   b: ForkSideSchema,
   baseCommit: z.string(),
   changedPaths: z.number().optional(),
+  keep: z.object({ a: z.number(), b: z.number() }).optional(),
 });
 export const ForkDiffSchema = z.object({
   text: z.string(),
@@ -243,6 +260,7 @@ export const ForkKeepResultSchema = z.discriminatedUnion('ok', [
       }),
     ),
     skippedCount: z.number().optional(),
+    leftFolders: z.array(z.string()).optional(),
   }),
   z.object({ ok: z.literal(false), error: z.string() }),
 ]);

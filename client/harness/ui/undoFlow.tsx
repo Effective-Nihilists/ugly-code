@@ -120,10 +120,10 @@ export function RecoveryList({
 
   if (recoveries === null) return null;
   if (recoveries.length === 0) return <>{empty}</>;
-  const label = (r: RecoveryPoint): string =>
-    r.kind === 'undo'
-      ? `Before undo of turn ${r.turn ?? '?'}`
-      : 'Before a restore';
+  const label = (r: RecoveryPoint): string => {
+    if (r.kind === 'undo') return `Before undo of turn ${r.turn ?? '?'}`;
+    return r.fork === true ? "This fork's files" : 'Before a restore';
+  };
   const files = (r: RecoveryPoint): string =>
     `${r.paths.length} ${r.paths.length === 1 ? 'file' : 'files'}`;
   if (compact)
@@ -216,7 +216,7 @@ export function RecoveryList({
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ flex: 1, minWidth: 0, fontSize: 13 }}>
-              {`${r.kind === 'undo' ? `Before undo of turn ${r.turn ?? '?'}` : 'Before a restore'}, ${new Date(r.at).toLocaleTimeString()}, ${r.paths.length} ${r.paths.length === 1 ? 'file' : 'files'}`}
+              {`${label(r)}, ${new Date(r.at).toLocaleTimeString()}, ${files(r)}`}
             </span>
             <Button
               data-id={`menu-restore-${r.at}`}

@@ -21,16 +21,22 @@ import type { HarnessKind } from '../../../shared/harness/types';
 import { git } from '../../studio/agent/finish/gitExec';
 import {
   addForkWorktree,
+  changedPaths,
   diffTrees,
   forkBase,
   forkBaseRef,
+  ignoredOnlyIn,
+  keepPlan,
   keepSide,
   removeForkWorktree,
   repoRootOf,
   sideStats,
   treeOf,
+  unsavedIn,
 } from '../git/forkTrees';
+import { recordRecovery } from '../git/turnSnapshots';
 import { deleteSessionGuarded, type IndexDeps } from '../index/sessionIndex';
+import { inside, real } from './forkGuard';
 import { readForks, updateForks, type ForkStoreFs } from './forkStore';
 
 export interface SideRef {
@@ -198,6 +204,32 @@ export async function createFork(
   }
 }
 
+/** The source was a fork, running in its own worktree (gone or not). */
+function madeIn(source: ForkRecord, rec: ForkRecord): boolean {
+  return (
+    source.forkId === rec.sourceSessionId &&
+    inside(real(source.worktree), real(rec.sourceCwd))
+  );
+}
+
+/**
+ * Where Keep counts a fork's changes from: the fork point in the main folder. A
+ * fork of a fork started from its parent's worktree, so the parent's work is part
+ * of what Keep brings over; walk up while the source was a fork in its worktree.
+ */
+export function keepBaseOf(records: ForkRecord[], rec: ForkRecord): string {
+  const seen = new Set<string>();
+  let top = rec;
+  while (top.keepBase === undefined && !seen.has(top.forkId)) {
+    seen.add(top.forkId);
+    const from = top;
+    const src = records.find((r) => madeIn(r, from));
+    if (src === undefined) break;
+    top = src;
+  }
+  return top.keepBase ?? top.baseCommit;
+}
+
 interface Pair {
   a: ForkRecord | undefined;
   b: ForkRecord | undefined;
@@ -235,9 +267,12 @@ async function sideDir(
   fallback: string,
 ): Promise<{ top: string; cwd: string }> {
   if (rec) {
-    return inWorktree(rec)
-      ? { top: rec.worktree, cwd: rec.cwd }
-      : { top: rec.repoRoot, cwd: rec.sourceCwd };
+    if (!inWorktree(rec)) return { top: rec.repoRoot, cwd: rec.sourceCwd };
+    // Without its .git file, git would read the files of a repo further up.
+    const top = await repoRootOf(rec.worktree);
+    if (top === null || realOr(top) !== realOr(rec.worktree))
+      throw new Error(`${rec.worktree} is no longer a git worktree`);
+    return { top: rec.worktree, cwd: rec.cwd };
   }
   const top = (await repoRootOf(realOr(cwd))) ?? fallback;
   return { top, cwd };
@@ -254,16 +289,47 @@ function turnsBefore(
   return 0;
 }
 
+interface SideTree {
+  rec: ForkRecord | undefined;
+  /** Its folder's top level, and that folder as a tree. */
+  top: string;
+  tree: string;
+}
+
+/** What Keep would do for the kept side: null when it already is the main folder. */
+function keepInput(
+  records: ForkRecord[],
+  pair: Pair,
+  keep: SideTree,
+  otherSide: SideTree,
+): Parameters<typeof keepPlan>[0] | null {
+  const repo = pair.baseRec.repoRoot;
+  if (realOr(keep.top) === realOr(repo)) return null;
+  return {
+    repo,
+    base: keepBaseOf(records, keep.rec ?? pair.baseRec),
+    keepTree: keep.tree,
+    otherTree: otherSide.tree,
+    keepDir: keep.top,
+  };
+}
+
+async function keepFiles(
+  ...args: Parameters<typeof keepInput>
+): Promise<number> {
+  const o = keepInput(...args);
+  if (o === null) return 0;
+  const plan = await keepPlan(o);
+  return plan.paths.length + plan.loose.length;
+}
+
 export async function compareForks(
   d: ForkServiceDeps,
   p: { a: SideRef; b: SideRef },
 ): Promise<ForkCompare | { error: string }> {
   try {
-    const pair = pairOf(
-      await readForks(d.fs, d.home),
-      p.a.sessionId,
-      p.b.sessionId,
-    );
+    const records = await readForks(d.fs, d.home);
+    const pair = pairOf(records, p.a.sessionId, p.b.sessionId);
     if ('error' in pair) return pair;
     const repo = pair.baseRec.repoRoot;
     const base = pair.baseRec.baseCommit;
@@ -271,9 +337,14 @@ export async function compareForks(
     const side = async (
       ref: SideRef,
       rec: ForkRecord | undefined,
-    ): Promise<ForkSide> => {
+    ): Promise<{ side: ForkSide; at: SideTree }> => {
       const dir = await sideDir(rec, ref.cwd, repo);
-      const files = await sideStats(repo, base, await treeOf(dir.top), dir.top);
+      const tree = await treeOf(dir.top);
+      const files = await sideStats(repo, base, tree, dir.top);
+      const ignored =
+        rec !== undefined && inWorktree(rec)
+          ? await ignoredOnlyIn(rec.worktree, repo)
+          : undefined;
       const summary = await d
         .readSummary({
           harness: rec?.harness ?? harness,
@@ -294,19 +365,34 @@ export async function compareForks(
           : `Files are from when you forked, not from turn ${String(pair.baseRec.sourceTurn)}`,
       ].filter((n): n is string => n !== undefined);
       return {
-        sessionId: ref.sessionId,
-        title,
-        cwd: dir.cwd,
-        status: rec?.status ?? 'source',
-        summary: summary.slice(0, SUMMARY_CAP),
-        files,
-        added: files.reduce((n, f) => n + f.added, 0),
-        removed: files.reduce((n, f) => n + f.removed, 0),
-        ...(notes.length > 0 ? { baseNote: notes.join('. ') } : {}),
+        side: {
+          sessionId: ref.sessionId,
+          title,
+          cwd: dir.cwd,
+          status: rec?.status ?? 'source',
+          summary: summary.slice(0, SUMMARY_CAP),
+          files,
+          added: files.reduce((n, f) => n + f.added, 0),
+          removed: files.reduce((n, f) => n + f.removed, 0),
+          ...(notes.length > 0 ? { baseNote: notes.join('. ') } : {}),
+          ...(ignored !== undefined && ignored.total > 0
+            ? { ignored: ignored.paths, ignoredCount: ignored.total }
+            : {}),
+        },
+        at: { rec, top: dir.top, tree },
       };
     };
     const [a, b] = await Promise.all([side(p.a, pair.a), side(p.b, pair.b)]);
-    return { a, b, baseCommit: base };
+    const [keepA, keepB] = await Promise.all([
+      keepFiles(records, pair, a.at, b.at),
+      keepFiles(records, pair, b.at, a.at),
+    ]);
+    return {
+      a: a.side,
+      b: b.side,
+      baseCommit: base,
+      keep: { a: keepA, b: keepB },
+    };
   } catch (e) {
     return { error: errText(e) };
   }
@@ -340,6 +426,59 @@ const keeping = new Set<string>();
 
 export const KEEP_RUNNING = 'Keep is already running';
 
+/**
+ * Save a fork's files under its own id, so "Restore what Undo replaced" in its
+ * session can bring them into the main folder. Null when that failed.
+ */
+async function saveForkFiles(
+  records: ForkRecord[],
+  rec: ForkRecord,
+  tree: string,
+  at: number,
+): Promise<string | null> {
+  try {
+    return await recordRecovery(
+      rec.worktree,
+      rec.forkId,
+      {
+        kind: 'restore',
+        fork: true,
+        paths: await changedPaths(rec.repoRoot, keepBaseOf(records, rec), tree),
+        at,
+      },
+      tree,
+    );
+  } catch (e) {
+    console.error('harness-index: saving a fork before Keep failed', e);
+    return null;
+  }
+}
+
+/**
+ * Remove a fork's worktree if every file in it is saved: its tree is the one just
+ * recorded, and nothing else (but ignored files) is there. False: it was left.
+ */
+async function removeIfSaved(
+  rec: ForkRecord,
+  tree: string,
+  /** Its files that Keep wrote to the main folder, and those it could not. */
+  kept: { written: string[]; skipped: string[] },
+): Promise<boolean> {
+  try {
+    const written = new Set(kept.written);
+    if (
+      (await treeOf(rec.worktree)) !== tree ||
+      kept.skipped.some((p) => existsSync(join(rec.worktree, p))) ||
+      (await unsavedIn(rec.worktree, tree)).some((p) => !written.has(p))
+    )
+      return false;
+    await removeForkWorktree(rec.repoRoot, rec.worktree);
+  } catch (e) {
+    console.error('harness-index: removing a fork worktree failed', e);
+  }
+  return !existsSync(rec.worktree);
+}
+
 export async function keepFork(
   d: ForkServiceDeps,
   p: { keep: SideRef; other: SideRef; live: string[] },
@@ -349,8 +488,10 @@ export async function keepFork(
   if (p.live.includes(keepId) || p.live.includes(otherId))
     return { ok: false, error: 'Wait for both to finish' };
   let locked: string | null = null;
+  let wrote: string | null = null;
   try {
-    const pair = pairOf(await readForks(d.fs, d.home), keepId, otherId);
+    const records = await readForks(d.fs, d.home);
+    const pair = pairOf(records, keepId, otherId);
     if ('error' in pair) return { ok: false, error: pair.error };
     // A second Keep (double submit, a stale page) must not write the main folder again.
     if ([pair.a, pair.b].some((r) => r !== undefined && r.status !== 'active'))
@@ -375,21 +516,30 @@ export async function keepFork(
       treeOf(dk.top),
       treeOf(dother.top),
     ]);
-    const r = await keepSide({
-      repo,
-      base: pair.baseRec.baseCommit,
-      keepTree,
-      otherTree,
-      mainDir: repo,
-      sessionId: keepId,
-    });
-    if (!r.ok) return r;
-    for (const f of forks) {
-      await removeForkWorktree(f.repoRoot, f.worktree).catch((e: unknown) => {
-        console.error('harness-index: removing a fork worktree failed', e);
-      });
-    }
+    // Saved before anything is written: a fork that cannot be saved keeps its folder.
     const at = d.now();
+    const folders: { rec: ForkRecord; tree: string; saved: boolean }[] = [];
+    for (const [rec, tree] of [
+      [pair.a, keepTree],
+      [pair.b, otherTree],
+    ] as const) {
+      if (rec === undefined || !inWorktree(rec)) continue;
+      const ref = await saveForkFiles(records, rec, tree, at);
+      folders.push({ rec, tree, saved: ref !== null });
+    }
+    const input = keepInput(
+      records,
+      pair,
+      { rec: pair.a, top: dk.top, tree: keepTree },
+      { rec: pair.b, top: dother.top, tree: otherTree },
+    );
+    // The kept side already is the main folder: nothing to write.
+    const r: ForkKeepResult =
+      input === null
+        ? { ok: true, recoveryRef: '', written: [], deleted: [], skipped: [] }
+        : await keepSide({ ...input, mainDir: repo, sessionId: keepId });
+    if (!r.ok) return r;
+    wrote = r.recoveryRef;
     await updateForks(d.fs, d.home, (all) =>
       all.map((rec): ForkRecord => {
         if (rec.forkId === keepId)
@@ -399,9 +549,23 @@ export async function keepFork(
         return rec;
       }),
     );
-    return r;
+    const leftFolders: string[] = [];
+    for (const f of folders) {
+      const kept =
+        f.rec.forkId === keepId
+          ? { written: r.written, skipped: r.skipped.map((s) => s.path) }
+          : { written: [], skipped: [] };
+      if (!f.saved || !(await removeIfSaved(f.rec, f.tree, kept)))
+        leftFolders.push(f.rec.worktree);
+    }
+    return leftFolders.length > 0 ? { ...r, leftFolders } : r;
   } catch (e) {
-    return { ok: false, error: `Keep failed: ${errText(e)}` };
+    return {
+      ok: false,
+      error: wrote
+        ? `The files were kept, but saving that failed (${errText(e)}). Both folders are still there. The main folder from before is saved in ${wrote}.`
+        : `Keep failed: ${errText(e)}`,
+    };
   } finally {
     if (locked !== null) keeping.delete(locked);
   }
@@ -428,8 +592,12 @@ export async function forgetFork(
       console.error('harness-index: removing a deleted fork failed', e);
     });
   }
+  // Forks made from it count their work for Keep from where its own chain starts.
+  // (That commit is an ancestor of their pinned base, so git keeps it.)
   await updateForks(d.fs, d.home, (all) =>
-    all.filter((r) => r.forkId !== rec.forkId),
+    all
+      .map((r) => (madeIn(rec, r) ? { ...r, keepBase: keepBaseOf(all, r) } : r))
+      .filter((r) => r.forkId !== rec.forkId),
   );
 }
 
