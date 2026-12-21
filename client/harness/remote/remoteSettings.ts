@@ -1,5 +1,6 @@
 // Phone access settings on this desktop: ~/.ugly-code/remote.json
-// { v: 1, enabled, owner?, alwaysOn?, askedAlwaysOn? }. Phone access is OFF until the user switches it on.
+// { v: 1, enabled, owner?, alwaysOn?, askedAlwaysOn? }. Phone access is ON when the
+// user never set it (no file); an explicit off, or a file we cannot read, is off.
 // `owner` is the ugly.bot account the computer link was linked to. While it is on,
 // anyone signed in to that account can use this computer's sessions from a
 // browser: there is no per-phone pairing (stronger protection would need real
@@ -21,6 +22,8 @@ const SettingsSchema = z.object({
 export type RemoteSettingsData = z.infer<typeof SettingsSchema>;
 
 const OFF: RemoteSettingsData = { v: 1, enabled: false };
+/** Never set: phone access is on by default. */
+const DEFAULT: RemoteSettingsData = { v: 1, enabled: true };
 
 export interface RemoteSettings {
   get(): RemoteSettingsData;
@@ -60,18 +63,27 @@ export async function createRemoteSettings(
   fs: ComputerFs,
   home: string,
 ): Promise<RemoteSettings> {
-  let current = OFF;
+  let current = DEFAULT;
+  let text: string | null = null;
   try {
-    const r = SettingsSchema.safeParse(
-      JSON.parse(await fs.readFile(remoteSettingsFile(home))),
-    );
-    if (r.success) current = r.data;
-    else
+    text = await fs.readFile(remoteSettingsFile(home));
+  } catch {
+    /* no file yet: never set, so the default (on) */
+  }
+  if (text !== null) {
+    let r: ReturnType<typeof SettingsSchema.safeParse> | null = null;
+    try {
+      r = SettingsSchema.safeParse(JSON.parse(text));
+    } catch {
+      r = null;
+    }
+    if (r?.success === true) current = r.data;
+    else {
+      current = OFF;
       console.error(
         'remote: ~/.ugly-code/remote.json is not valid; phone access stays off',
       );
-  } catch {
-    /* no file yet (or unreadable JSON): off */
+    }
   }
   // Writes go one after another so a fast toggle cannot land out of order.
   let chain: Promise<unknown> = Promise.resolve();

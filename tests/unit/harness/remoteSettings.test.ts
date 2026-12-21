@@ -35,14 +35,29 @@ function memFs(
 const FILE = '/home/u/.ugly-code/remote.json';
 
 describe('remote settings', () => {
-  it('phone access is off until switched on, and the switch is saved', async () => {
+  it('phone access is on when never set, and the switch is saved', async () => {
     const fs = memFs();
     const s = await createRemoteSettings(fs, '/home/u');
-    expect(s.get()).toEqual({ v: 1, enabled: false });
+    expect(s.get()).toEqual({ v: 1, enabled: true });
     await s.update((x) => ({ ...x, enabled: true, owner: 'alice' }));
     const again = await createRemoteSettings(fs, '/home/u');
     expect(again.get()).toEqual({ v: 1, enabled: true, owner: 'alice' });
     expect(JSON.parse(fs.files[FILE] ?? '')).toMatchObject({ enabled: true });
+  });
+
+  it('an explicit off stays off', async () => {
+    const fs = memFs({ [FILE]: JSON.stringify({ v: 1, enabled: false }) });
+    const s = await createRemoteSettings(fs, '/home/u');
+    expect(s.get()).toEqual({ v: 1, enabled: false });
+  });
+
+  it('an unreadable settings file keeps phone access off', async () => {
+    const fs = memFs({ [FILE]: JSON.stringify({ v: 2, enabled: 'yes' }) });
+    const s = await createRemoteSettings(fs, '/home/u');
+    expect(s.get().enabled).toBe(false);
+    const bad = memFs({ [FILE]: '{not json' });
+    const s2 = await createRemoteSettings(bad, '/home/u');
+    expect(s2.get().enabled).toBe(false);
   });
 
   it('a file from a build with per-phone pairing still parses, switch unchanged', async () => {

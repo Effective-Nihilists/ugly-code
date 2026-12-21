@@ -1,5 +1,5 @@
-// Desktop side of phone access: the On/Off switch (off until the user turns it
-// on), this computer's name as phones see it, and a plain note of who can use it.
+// Desktop side of phone access: the On/Off switch (on unless the user turned it
+// off), this computer's name as phones see it, and a plain note of who can use it.
 // There is no per-phone pairing: the ugly.bot sign-in plus this switch is the gate.
 import React from 'react';
 import { Button, Input, Modal } from 'ugly-app/client';
