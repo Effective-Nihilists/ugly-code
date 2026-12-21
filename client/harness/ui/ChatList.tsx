@@ -386,6 +386,7 @@ export function ChatList({
           approval={p}
           onAnswer={onAnswer}
           {...(planFork ? { onFork: planFork } : {})}
+          harness={snap.harness}
         />
       ))}
       {snap.warning !== undefined && (

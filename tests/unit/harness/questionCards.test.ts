@@ -8,6 +8,7 @@ import {
   PlanCard,
   PlanInputSchema,
   QuestionCard,
+  questionTitle,
 } from '../../../client/harness/ui/QuestionCards';
 
 const input = AskInputSchema.parse({
@@ -115,5 +116,12 @@ describe('QuestionCard: a Codex secret question', () => {
     expect(html).toContain('data-id="question-0-secret"');
     expect(html).toMatch(/type="password"/);
     expect(html).not.toContain('data-id="question-0-other"');
+  });
+});
+
+describe('question card title', () => {
+  it('names the session agent', () => {
+    expect(questionTitle(1, 'claude')).toBe('Claude has a question');
+    expect(questionTitle(2, 'codex')).toBe('Codex has some questions');
   });
 });

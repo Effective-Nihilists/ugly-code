@@ -11,6 +11,13 @@ describe('undo confirm lines', () => {
     ).toBe('removed (Claude created it in this turn)');
     expect(
       undoLine(
+        { path: 'a', action: 'delete', changedLater: false, byTurn: true },
+        3,
+        'codex',
+      ),
+    ).toBe('removed (Codex created it in this turn)');
+    expect(
+      undoLine(
         { path: 'a', action: 'delete', changedLater: false, byTurn: false },
         3,
       ),

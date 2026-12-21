@@ -400,7 +400,7 @@ export function CodeView({
       const popup = router.openPopup(
         <ConfirmPopup
           title="This file changed on disk"
-          body="Claude or another program changed this file after you opened it. Saving replaces those changes with yours."
+          body="This file changed on disk after you opened it. Saving replaces those changes with yours."
           confirmLabel="Overwrite"
           onCancel={() => {
             popup.hide();
@@ -892,7 +892,7 @@ export function CodeView({
           data-id="code-empty"
           style={{ padding: 24, color: v('muted'), fontSize: 14 }}
         >
-          Pick a file to read it. Select some lines to ask Claude about them.
+          Pick a file to read it. Select some lines to ask about them.
         </div>
       )}
       {selected !== null &&

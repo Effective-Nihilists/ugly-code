@@ -345,11 +345,11 @@ export function AiTray({
             >
               <Button
                 data-id="ai-send"
-                aria-label="Send to Claude"
+                aria-label="Send @ai comments"
                 variant="primary"
                 onClick={onSend}
               >
-                Send to Claude
+                Send...
               </Button>
             </div>
           )}

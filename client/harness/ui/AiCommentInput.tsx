@@ -79,7 +79,7 @@ export function AiCommentInput(p: {
         aria-label="@ai comment"
         rows={rows}
         value={text}
-        placeholder="What should Claude do here?"
+        placeholder="What should happen here?"
         onChange={(e) => {
           setText(e.target.value);
         }}

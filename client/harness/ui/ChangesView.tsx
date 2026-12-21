@@ -751,6 +751,7 @@ function RepoChanges({
   repoRoot,
   ai,
   onPrefill,
+  agent,
 }: {
   source: ChangesSource;
   /** The repo (or the session cwd inside it) the diffs and commits run in. */
@@ -766,6 +767,8 @@ function RepoChanges({
   /** Repo pills shown above the scopes (folder of repos only). */
   picker?: React.ReactNode;
   onAskClaudeToCommit: () => void;
+  /** The session's agent, as named in copy ("Claude", "Codex"). */
+  agent: string;
 }): React.ReactElement {
   const router = useRouter();
   const [turns, setTurns] = React.useState<number[] | null>(null);
@@ -1111,7 +1114,7 @@ function RepoChanges({
             disabled={!canCommit}
             onClick={onAskClaudeToCommit}
           >
-            Ask Claude to commit
+            Ask {agent} to commit
           </Button>
           <Button
             data-id="commit-open"
@@ -1125,7 +1128,7 @@ function RepoChanges({
               data-id="commit-wait"
               style={{ alignSelf: 'center', fontSize: 12.5, color: v('muted') }}
             >
-              Commit is available when Claude finishes.
+              Commit is available when {agent} finishes.
             </span>
           )}
         </div>
@@ -1222,6 +1225,7 @@ export function ChangesView({
   onAskClaudeToCommit,
   ai,
   onPrefill,
+  agent = 'Claude',
 }: {
   sessionId: string;
   /** Where diffs, turns and commits come from; defaults to this computer. */
@@ -1238,6 +1242,8 @@ export function ChangesView({
   running: boolean;
   /** Switch to Chat and prefill the composer with this text. */
   onAskClaudeToCommit: (text: string) => void;
+  /** The session's agent, as named in copy; absent: Claude. */
+  agent?: string;
 }): React.ReactElement {
   const [picked, setPicked] = React.useState<string | null>(null);
   const source = React.useMemo(
@@ -1278,6 +1284,7 @@ export function ChangesView({
         {...(ai !== undefined ? { ai } : {})}
         onPrefill={onPrefill}
         running={running}
+        agent={agent}
         turnsEnabled
         {...(scopeTurn !== undefined ? { scopeTurn } : {})}
         onAskClaudeToCommit={() => {
@@ -1369,6 +1376,7 @@ export function ChangesView({
       {...(ai !== undefined ? { ai } : {})}
       onPrefill={onPrefill}
       running={running}
+      agent={agent}
       turnsEnabled={false}
       picker={picker}
       {...(scopeTurn !== undefined ? { scopeTurn } : {})}

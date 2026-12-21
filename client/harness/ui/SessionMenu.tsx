@@ -3,6 +3,8 @@
 // the list is shared with the phone, in undoFlow).
 import React from 'react';
 import { Button } from 'ugly-app/client';
+import { harnessLabel } from '../../../shared/harness/harnessRoute';
+import type { HarnessKind } from '../../../shared/harness/types';
 import { useRouter } from '../../router';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import { PhoneAccessMenuItem } from '../remote/PhoneAccessRow';
@@ -14,6 +16,7 @@ import { MONO, v } from './theme';
 
 export function SessionMenu({
   handle,
+  harness = 'claude',
   running,
   onClose,
   onOpenTerminal,
@@ -22,6 +25,8 @@ export function SessionMenu({
   fork,
 }: {
   handle: ProxyHandle;
+  /** The session's agent; absent: Claude. */
+  harness?: HarnessKind;
   running: boolean;
   onClose: () => void;
   onOpenTerminal: () => Promise<TerminalResult>;
@@ -33,6 +38,7 @@ export function SessionMenu({
   fork?: { disabled: boolean; onFork: () => void };
 }): React.ReactElement {
   const router = useRouter();
+  const agent = harnessLabel(harness);
   const [note, setNote] = React.useState<string | null>(null);
   const [fallback, setFallback] = React.useState<string | null>(null);
   const [confirming, setConfirming] = React.useState(false);
@@ -83,7 +89,7 @@ export function SessionMenu({
       {confirming ? (
         <InlineConfirm
           id="terminal-confirm"
-          text="Claude is still working. Stop this turn and continue in a terminal?"
+          text={`${agent} is still working. Stop this turn and continue in a terminal?`}
           yesId="terminal-confirm-yes"
           yesLabel="Stop and open"
           noId="terminal-confirm-cancel"
@@ -107,7 +113,7 @@ export function SessionMenu({
       {confirmStop ? (
         <InlineConfirm
           id="stop-confirm"
-          text="Claude is still working. Stop this turn and end the session here?"
+          text={`${agent} is still working. Stop this turn and end the session here?`}
           yesId="stop-confirm-yes"
           yesLabel="Stop session"
           yesVariant="error"
@@ -147,21 +153,24 @@ export function SessionMenu({
       )}
       <MenuDivider />
       <PhoneAccessMenuItem />
-      <MenuItem
-        data-id="menu-what-we-add"
-        label="What ugly-code adds to Claude"
-        onPress={() => {
-          onClose();
-          const pop = router.openPopup(
-            <WhatWeAddPopup
-              onClose={() => {
-                pop.hide();
-              }}
-            />,
-            { mode: 'transient' },
-          );
-        }}
-      />
+      {/* The added prompt and asset tools are Claude-only (spec ruling 10). */}
+      {harness === 'claude' && (
+        <MenuItem
+          data-id="menu-what-we-add"
+          label="What ugly-code adds to Claude"
+          onPress={() => {
+            onClose();
+            const pop = router.openPopup(
+              <WhatWeAddPopup
+                onClose={() => {
+                  pop.hide();
+                }}
+              />,
+              { mode: 'transient' },
+            );
+          }}
+        />
+      )}
       <RecoveryList
         handle={handle}
         running={running}

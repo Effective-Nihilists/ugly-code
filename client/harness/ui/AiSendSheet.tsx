@@ -14,8 +14,10 @@ import {
   inScope,
   phoneTooBig,
   sizeNote,
+  targetLabel,
   type AiScope,
 } from './aiSendModel';
+import type { HarnessKind } from '../../../shared/harness/types';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
 export type AiTarget =
@@ -110,8 +112,13 @@ export function AiSendSheet(p: {
   cwd: string;
   filePath?: string;
   phone?: boolean;
-  /** Other sessions in the repo; [] on the phone. */
-  sessions: { sessionId: string; cwd: string; title: string }[];
+  /** Other sessions in the repo, Claude or Codex; [] on the phone. */
+  sessions: {
+    sessionId: string;
+    cwd: string;
+    title: string;
+    harness?: HarnessKind;
+  }[];
   /** `rebuild(cwd)` makes the same message for another folder; null when the text was edited. */
   onPut(
     target: AiTarget,
@@ -178,7 +185,7 @@ export function AiSendSheet(p: {
   const muted = { fontSize: 12.5, color: v('muted') } as const;
   return (
     <Modal
-      title="Send @ai comments to Claude"
+      title="Send @ai comments"
       onClose={() => {
         p.onClose();
       }}
@@ -308,7 +315,7 @@ export function AiSendSheet(p: {
               <Pill
                 key={s.sessionId}
                 data-id={`ai-target-${s.sessionId}`}
-                label={s.title === '' ? s.sessionId.slice(0, 8) : s.title}
+                label={targetLabel(s)}
                 active={targetId === `s:${s.sessionId}`}
                 onPress={() => {
                   reset();

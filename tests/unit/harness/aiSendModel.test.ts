@@ -14,6 +14,7 @@ import {
   outcomeFor,
   phoneTooBig,
   sizeNote,
+  targetLabel,
 } from '../../../client/harness/ui/aiSendModel';
 
 function c(over: Partial<AiComment> = {}): AiComment {
@@ -165,5 +166,19 @@ describe('captureTarget', () => {
       rawLines: ['// @ai old'],
       body: 'old',
     });
+  });
+});
+
+describe('targetLabel', () => {
+  it('names Codex targets and falls back to the id for an untitled one', () => {
+    expect(targetLabel({ sessionId: 's1', title: 'Fix login' })).toBe(
+      'Fix login',
+    );
+    expect(
+      targetLabel({ sessionId: 'abcdef123456', title: '', harness: 'codex' }),
+    ).toBe('abcdef12 · Codex');
+    expect(
+      targetLabel({ sessionId: 's1', title: 'Port', harness: 'claude' }),
+    ).toBe('Port');
   });
 });

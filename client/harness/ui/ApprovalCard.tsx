@@ -3,6 +3,7 @@ import React from 'react';
 import { Button, Input } from 'ugly-app/client';
 import type {
   ApprovalDecision,
+  HarnessKind,
   PendingApproval,
 } from '../../../shared/harness/types';
 import { MONO, v } from './theme';
@@ -20,8 +21,11 @@ export function ApprovalCard({
   approval,
   onAnswer,
   onFork,
+  harness = 'claude',
 }: {
   approval: PendingApproval;
+  /** The session's agent, named in the card copy; absent: Claude. */
+  harness?: HarnessKind;
   onAnswer: (
     approvalId: string,
     d: ApprovalDecision,
@@ -41,7 +45,12 @@ export function ApprovalCard({
     const q = AskInputSchema.safeParse(approval.input);
     if (q.success)
       return (
-        <QuestionCard approval={approval} input={q.data} onAnswer={onAnswer} />
+        <QuestionCard
+          approval={approval}
+          input={q.data}
+          onAnswer={onAnswer}
+          harness={harness}
+        />
       );
     console.error(
       'harness: AskUserQuestion input did not parse',
@@ -61,14 +70,22 @@ export function ApprovalCard({
       );
     console.error('harness: ExitPlanMode input has no plan', p.error.message);
   }
-  return <GenericApprovalCard approval={approval} onAnswer={onAnswer} />;
+  return (
+    <GenericApprovalCard
+      approval={approval}
+      onAnswer={onAnswer}
+      harness={harness}
+    />
+  );
 }
 
 function GenericApprovalCard({
   approval,
   onAnswer,
+  harness,
 }: {
   approval: PendingApproval;
+  harness: HarnessKind;
   onAnswer: (
     approvalId: string,
     d: ApprovalDecision,
@@ -231,10 +248,13 @@ function GenericApprovalCard({
             disabled={busy}
             style={{ ...pill, color: v('muted'), padding: '0 18px' }}
             onClick={() => {
-              setDenying(true);
+              // Codex takes no reason with a decline (spec ruling 4), so none is asked.
+              if (harness === 'codex')
+                answer({ behavior: 'deny', message: 'Denied by the user.' });
+              else setDenying(true);
             }}
           >
-            Deny…
+            {harness === 'codex' ? 'Deny' : 'Deny…'}
           </Button>
         </div>
       )}

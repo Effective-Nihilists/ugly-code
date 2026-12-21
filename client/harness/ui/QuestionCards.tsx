@@ -8,8 +8,10 @@ import { MdastViewer } from 'ugly-app/markdown/client';
 import { z } from 'zod';
 import type {
   ApprovalDecision,
+  HarnessKind,
   PendingApproval,
 } from '../../../shared/harness/types';
+import { harnessLabel } from '../../../shared/harness/harnessRoute';
 import {
   appendQuote,
   PLAN_DRAFT_KEY,
@@ -170,13 +172,22 @@ function Note({ note }: { note: string | null }): React.ReactElement | null {
   );
 }
 
+/** A question card's title, naming the session's agent. */
+export function questionTitle(count: number, harness: HarnessKind): string {
+  const who = harnessLabel(harness);
+  return count === 1 ? `${who} has a question` : `${who} has some questions`;
+}
+
 export function QuestionCard({
   approval,
   input,
   onAnswer,
+  harness = 'claude',
 }: {
   approval: PendingApproval;
   input: AskInput;
+  /** Absent: Claude. */
+  harness?: HarnessKind;
   onAnswer: (
     approvalId: string,
     d: ApprovalDecision,
@@ -204,11 +215,7 @@ export function QuestionCard({
   return (
     <Shell
       id={`question-card-${approval.id}`}
-      title={
-        input.questions.length === 1
-          ? 'Claude has a question'
-          : 'Claude has some questions'
-      }
+      title={questionTitle(input.questions.length, harness)}
     >
       {input.questions.map((q, i) => {
         const s = states[i];

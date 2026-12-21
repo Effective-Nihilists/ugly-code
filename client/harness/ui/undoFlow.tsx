@@ -4,7 +4,7 @@
 // phone's goes over the relay), so the behaviour is the same on both.
 import React from 'react';
 import { Button } from 'ugly-app/client';
-import type { RecoveryPoint } from '../../../shared/harness/types';
+import type { HarnessKind, RecoveryPoint } from '../../../shared/harness/types';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import type { useRouter } from '../../router';
 import { prefillComposer } from './sessionController';
@@ -14,16 +14,18 @@ import { v } from './theme';
 
 type Router = ReturnType<typeof useRouter>;
 
-/** Ask before undoing `turn`; on success, tell Claude in the composer which files went back. */
+/** Ask before undoing `turn`; on success, tell the agent in the composer which files went back. */
 export function openUndoConfirm(
   router: Router,
   handle: ProxyHandle,
   sessionId: string,
   turn: number,
+  harness: HarnessKind = 'claude',
 ): void {
   const popup = router.openPopup(
     <UndoConfirm
       turn={turn}
+      harness={harness}
       loadPreview={() => handle.undoPreview(turn)}
       onCancel={() => {
         popup.hide();
@@ -47,7 +49,7 @@ export function openUndoConfirm(
   );
 }
 
-/** After a restore: tell Claude in the composer which files came back. */
+/** After a restore: tell the agent in the composer which files came back. */
 export function prefillRestored(sessionId: string, paths: string[]): void {
   prefillComposer(
     sessionId,

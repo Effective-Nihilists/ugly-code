@@ -152,6 +152,7 @@ export function SessionHeader({
       (close) => (
         <SessionMenu
           handle={handle}
+          harness={snap.harness}
           running={snap.state === 'running' || snap.state === 'needs_you'}
           onClose={close}
           onOpenTerminal={onOpenTerminal}

@@ -172,6 +172,26 @@ async function install(page: Page, comments: unknown[]): Promise<void> {
           payload: { id?: string; method?: string; path?: string },
         ) => {
           calls.push({ channel, payload });
+          if (
+            channel === 'cli.status' &&
+            (payload as { cli?: string }).cli === 'codex'
+          )
+            return Promise.resolve({ path: '/opt/codex/bin/codex' });
+          // Another session in the repo, run by Codex (the send sheet's Codex target).
+          if (channel === 'task.call' && payload.id === 'harness:codex:x1') {
+            if (payload.method === 'status')
+              return Promise.resolve({ state: 'idle', pending: 0 });
+            if (payload.method === 'ping') return Promise.resolve({ ok: true });
+            if (payload.method === 'attach')
+              return Promise.resolve({
+                ...snapshot,
+                sessionId: 'x1',
+                harness: 'codex',
+                model: 'gpt-5.5',
+                items: [],
+                turn: 0,
+              });
+          }
           if (channel === 'permissions.query')
             return Promise.resolve({
               granted: {
@@ -247,6 +267,18 @@ async function install(page: Page, comments: unknown[]): Promise<void> {
               case 'listSeen':
               case 'markSeen':
                 return Promise.resolve({ since: 0, seen: {} });
+              case 'list':
+                return Promise.resolve([
+                  {
+                    sessionId: 'x1',
+                    harness: 'codex',
+                    title: 'Port the socket',
+                    cwd: '/w/app',
+                    lastActive: 2,
+                    diskBytes: 1,
+                    status: 'not_running',
+                  },
+                ]);
               default:
                 return Promise.resolve([]);
             }
@@ -363,6 +395,24 @@ test('tray and send sheet fill the composer on a phone', async ({ page }) => {
     message([REF1, REF2]),
   );
   await expectClean(page);
+});
+
+test('a Codex session in the repo is a target and gets the message in its composer', async ({
+  page,
+}) => {
+  await trayAndSheet(page, false);
+  const target = page.locator('[data-id="ai-target-x1"]');
+  await expect(target).toHaveText('Port the socket · Codex');
+  await target.click();
+  await page.locator('[data-id="ai-put"]').click();
+  await expect(page).toHaveURL(/\/s\/x1\?.*h=codex/);
+  await expect(page.locator('[data-id="composer-input"]')).toHaveAttribute(
+    'aria-label',
+    'Message Codex',
+  );
+  await expect(page.locator('[data-id="composer-input"]')).toHaveValue(
+    message([REF1, REF2]),
+  );
 });
 
 test('append keeps a half-written message', async ({ page }) => {

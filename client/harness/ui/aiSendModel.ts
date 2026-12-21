@@ -12,7 +12,8 @@ import {
   type AiStatus,
 } from '../../../shared/harness/aiCommentsMessage';
 import { MAX_CALL_BYTES } from '../../../shared/harness/remote';
-import type { ChatItem } from '../../../shared/harness/types';
+import { harnessLabel } from '../../../shared/harness/harnessRoute';
+import type { ChatItem, HarnessKind } from '../../../shared/harness/types';
 
 export type AiScope = 'repo' | 'session' | 'file';
 
@@ -33,6 +34,16 @@ export function inScope(
   if (scope === 'session') return c.inSessionChange;
   if (scope === 'file' && filePath !== undefined) return c.absPath === filePath;
   return true;
+}
+
+/** A send-sheet target pill: the session's title (else its id's start), and "· Codex" for Codex. */
+export function targetLabel(s: {
+  sessionId: string;
+  title: string;
+  harness?: HarnessKind;
+}): string {
+  const name = s.title === '' ? s.sessionId.slice(0, 8) : s.title;
+  return s.harness === 'codex' ? `${name} · ${harnessLabel(s.harness)}` : name;
 }
 
 export const SIZE_WARN_CHARS = 40_000;

@@ -2,7 +2,12 @@
 // exactly the files undo will touch; nothing else in the repo changes.
 import React from 'react';
 import { Button, Modal, ScrollView } from 'ugly-app/client';
-import type { SkippedPath, UndoPreview } from '../../../shared/harness/types';
+import { harnessLabel } from '../../../shared/harness/harnessRoute';
+import type {
+  HarnessKind,
+  SkippedPath,
+  UndoPreview,
+} from '../../../shared/harness/types';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
 const SKIP_WHY: Record<SkippedPath['reason'], string> = {
@@ -21,12 +26,13 @@ export function skipLine(s: SkippedPath): string {
 export function undoLine(
   f: UndoPreview['files'][number],
   turn: number,
+  harness: HarnessKind = 'claude',
 ): string {
   const what =
     f.action === 'restore'
       ? 'put back to before this turn'
       : f.byTurn
-        ? 'removed (Claude created it in this turn)'
+        ? `removed (${harnessLabel(harness)} created it in this turn)`
         : `removed (added since turn ${turn})`;
   return f.changedLater
     ? `${what}; it changed again after the turn, and that change is replaced too`
@@ -35,11 +41,14 @@ export function undoLine(
 
 export function UndoConfirm({
   turn,
+  harness = 'claude',
   loadPreview,
   onCancel,
   onConfirm,
 }: {
   turn: number;
+  /** The session's agent; absent: Claude. */
+  harness?: HarnessKind;
   loadPreview: () => Promise<UndoPreview>;
   onCancel: () => void;
   onConfirm: () => Promise<string | null>;
@@ -85,7 +94,7 @@ export function UndoConfirm({
         <div style={{ lineHeight: 1.45 }}>
           {nothing
             ? 'This turn did not change any files, so there is nothing to undo.'
-            : 'Only the files this turn changed go back to how they were before it. Every other file stays as it is. The conversation stays, and Claude is told about the revert.'}
+            : `Only the files this turn changed go back to how they were before it. Every other file stays as it is. The conversation stays, and ${harnessLabel(harness)} is told about the revert.`}
         </div>
         {preview === null && error === null && (
           <div style={{ color: v('muted'), fontSize: 13.5 }}>
@@ -124,7 +133,7 @@ export function UndoConfirm({
                     {f.path}
                   </span>
                   <span style={{ fontSize: 12.5, color: v('muted') }}>
-                    {undoLine(f, turn)}
+                    {undoLine(f, turn, harness)}
                   </span>
                 </div>
               ))}

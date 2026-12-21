@@ -503,7 +503,12 @@ function Loaded({
           .filter((r) => r.cwd === cwd && r.sessionId !== sessionId)
           .sort((a, b) => b.lastActive - a.lastActive)
           .slice(0, 6)
-          .map((r) => ({ sessionId: r.sessionId, cwd: r.cwd, title: r.title }));
+          .map((r) => ({
+            sessionId: r.sessionId,
+            cwd: r.cwd,
+            title: r.title,
+            harness: r.harness,
+          }));
         const popup = router.openPopup(
           <AiSendSheet
             scan={scan}
@@ -635,7 +640,7 @@ function Loaded({
 
   const askUndo = (turn: number): void => {
     if (handle === null) return;
-    openUndoConfirm(router, handle, sessionId, turn);
+    openUndoConfirm(router, handle, sessionId, turn, harness);
   };
 
   const terminal = async (): ReturnType<typeof openInTerminal> => {
@@ -960,6 +965,7 @@ function Loaded({
               setTab('chat');
             }}
             {...(scopeTurn !== undefined ? { scopeTurn } : {})}
+            agent={harnessLabel(harness)}
             onAskClaudeToCommit={(text) => {
               setPendingPrefill(text);
               setScopeTurn(undefined);
