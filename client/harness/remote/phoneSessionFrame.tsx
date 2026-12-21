@@ -153,10 +153,9 @@ export function PhoneBar({
             padding: '2px',
           }}
         >
-          <BackButton />
           <Button
             data-id="phone-sessions"
-            aria-label="Switch session"
+            aria-label="Home and sessions"
             variant="ghost"
             style={{ minHeight: 44, minWidth: 44, padding: 0 }}
             onClick={openSessions}

@@ -824,7 +824,7 @@ test('the queue shows multiline messages and sends a selected message now', asyn
 
 test('a phone opens desktop links with top tabs and a title below the composer until typing', async ({
   page,
-}) => {
+}, info) => {
   await page.addInitScript(() => {
     const w = window as unknown as Record<string, unknown>;
     w['__AUTH_TOKEN__'] =
@@ -1006,7 +1006,7 @@ test('a phone opens desktop links with top tabs and a title below the composer u
       .evaluate((el) => el.getBoundingClientRect().top);
   await expect(title).toHaveText(CODEX_ROW.title);
   await expect(tabs).toBeVisible();
-  expect(await top('phone-tabs')).toBe(await top('remote-back'));
+  expect(await top('phone-tabs')).toBe(await top('phone-sessions'));
   expect(await top('phone-tabs')).toBe(await top('phone-session-menu'));
   expect(await top('remote-session-title')).toBeGreaterThanOrEqual(
     await composer.evaluate((el) => el.getBoundingClientRect().bottom),
@@ -1053,7 +1053,7 @@ test('a phone opens desktop links with top tabs and a title below the composer u
     await composer.evaluate((el) => el.getBoundingClientRect().bottom),
   );
   const glass = page.locator('[data-id="phone-glass-bar"]');
-  await expect(glass.locator('[data-id="remote-back"]')).toBeVisible();
+  await expect(glass.locator('[data-id="remote-back"]')).toHaveCount(0);
   await expect(glass.locator('[data-id="phone-session-menu"]')).toBeVisible();
   await expect(page.locator('[data-id="phone-header-bar"]')).toHaveCSS(
     'background-color',
@@ -1076,7 +1076,7 @@ test('a phone opens desktop links with top tabs and a title below the composer u
   expect(sends).toBe(1);
   await expect(input).toHaveValue('Next draft');
   await page.setViewportSize({ width: 320, height: 650 });
-  expect(await top('phone-tabs')).toBe(await top('remote-back'));
+  expect(await top('phone-tabs')).toBe(await top('phone-sessions'));
   expect(await top('phone-tabs')).toBe(await top('phone-session-menu'));
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,
@@ -1091,6 +1091,19 @@ test('a phone opens desktop links with top tabs and a title below the composer u
   await expect(page.locator('[data-id="session-load-error"]')).toHaveCount(0);
   await expect(page.locator('[data-id^="turn-menu-open-"]')).toHaveCount(0);
   await page.locator('[data-id="phone-session-menu"]').click();
+  const menuStyle = (id: string) =>
+    page.locator(`[data-id="${id}"]`).evaluate((el) => {
+      const { height, borderRadius, fontSize, fontWeight, backgroundColor } =
+        getComputedStyle(el);
+      return { height, borderRadius, fontSize, fontWeight, backgroundColor };
+    });
+  expect(await menuStyle('phone-app-settings')).toEqual(
+    await menuStyle('menu-turns'),
+  );
+  await page.screenshot({
+    path: info.outputPath('phone-controls.png'),
+    animations: 'disabled',
+  });
   await page.locator('[data-id="menu-turns"]').click();
   await expect(page.locator('[data-id="undo-turn-1"]')).toBeEnabled();
   await expect(page.locator('[data-id="session-turns"]')).toContainText(
@@ -1103,9 +1116,14 @@ test('a phone opens desktop links with top tabs and a title below the composer u
   await page.locator('[data-id="phone-sessions"]').click();
   const picker = page.locator('[data-id="phone-session-picker"]');
   await expect(picker).toBeVisible();
+  await expect(picker.locator('[data-id="picker-settings"]')).toBeVisible();
   await expect(
     picker.locator(`[data-id="phone-switch-${SID}"]`),
   ).toHaveAttribute('aria-current', 'page');
+  await page.screenshot({
+    path: info.outputPath('phone-picker.png'),
+    animations: 'disabled',
+  });
   const last = picker.locator('[data-id="phone-switch-extra-29"]');
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport();
@@ -1126,7 +1144,8 @@ test('a phone opens desktop links with top tabs and a title below the composer u
   ).toBeVisible();
   await expect(footer).toHaveCount(1);
   await expect(footer).toHaveText(CLAUDE_ROW.title);
-  await page.locator('[data-id="remote-back"]').click();
+  await page.locator('[data-id="phone-sessions"]').click();
+  await page.locator('[data-id="picker-home"]').click();
   const start = page.locator('[data-id="phone-new-session-linked-mac"]');
   await expect(start).toBeVisible();
   expect(

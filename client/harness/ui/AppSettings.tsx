@@ -1,5 +1,5 @@
 import React from 'react';
-import { Input, Modal, Pressable } from 'ugly-app/client';
+import { Button, Input, Modal, Pressable } from 'ugly-app/client';
 import { nativePlatform } from 'ugly-app/native';
 import { isDesktopShell } from '../../lib/homeView';
 import { useRouter } from '../../router';
@@ -347,16 +347,28 @@ export function SettingsButton({
   initial?: AgentTarget | undefined;
 }): React.ReactElement {
   const router = useRouter();
+  const open = () => {
+    onClose?.();
+    openAppSettings(router, initial);
+  };
+  if (label)
+    return (
+      <Button
+        data-id={id}
+        variant="secondary"
+        style={{ minHeight: 44, borderRadius: 22 }}
+        onClick={open}
+      >
+        App settings
+      </Button>
+    );
   return (
-    <div className={'uc-settings-button' + (label ? ' labeled' : '')}>
+    <div className="uc-settings-button">
       <Pressable
         as="button"
         data-id={id}
         aria-label="App settings"
-        onPress={() => {
-          onClose?.();
-          openAppSettings(router, initial);
-        }}
+        onPress={open}
       >
         <svg
           width="18"
@@ -371,7 +383,6 @@ export function SettingsButton({
           <path d="m10 2-.6 2.4-2 .99L5 4.7 2.8 8.4l1.8 1.8v3.6l-1.8 1.8L5 19.3l2.4-.7 2 1L10 22h4l.6-2.4 2-1 2.4.7 2.2-3.7-1.8-1.8v-3.6l1.8-1.8L19 4.7l-2.4.7-2-1L14 2Z" />
           <circle cx="12" cy="12" r="3.5" />
         </svg>
-        {label && 'App settings'}
       </Pressable>
     </div>
   );

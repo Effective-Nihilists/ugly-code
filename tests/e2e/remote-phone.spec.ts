@@ -1820,8 +1820,8 @@ test.describe('phone access', () => {
     const bar = await page
       .locator('[data-id="phone-header-bar"]')
       .boundingBox();
-    const back = await page.locator('[data-id="remote-back"]').boundingBox();
-    expect(back?.y ?? 0).toBeGreaterThanOrEqual(INSETS.top);
+    const menu = await page.locator('[data-id="phone-sessions"]').boundingBox();
+    expect(menu?.y ?? 0).toBeGreaterThanOrEqual(INSETS.top);
     const send = await page.locator('[data-id="composer-send"]').boundingBox();
     expect((send?.y ?? 0) + (send?.height ?? 0)).toBeLessThanOrEqual(
       844 - INSETS.bottom,
@@ -1897,7 +1897,8 @@ test.describe('phone access', () => {
       'Login fix',
     );
     expect(desktop.names.get(LONG_SID)).toBe('Login fix');
-    await page.locator('[data-id="remote-back"]').click();
+    await page.locator('[data-id="phone-sessions"]').click();
+    await page.locator('[data-id="picker-home"]').click();
     await expect(
       page.locator(`[data-id="remote-session-${LONG_SID}"]`),
     ).toContainText('Login fix');

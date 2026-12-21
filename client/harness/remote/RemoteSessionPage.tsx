@@ -320,6 +320,7 @@ function SessionPicker({
   onClose: () => void;
   onOpen: (id: string) => void;
 }): React.ReactElement {
+  const router = useRouter();
   const [rows, setRows] = React.useState(initial);
   const [error, setError] = React.useState(false);
   const mode = useHarnessMode();
@@ -351,7 +352,27 @@ function SessionPicker({
           color: v('text'),
         }}
       >
-        <SettingsButton id="picker-settings" label onClose={onClose} />
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '2fr 3fr',
+            gap: 8,
+            padding: '10px 0',
+          }}
+        >
+          <Button
+            data-id="picker-home"
+            variant="secondary"
+            style={{ minHeight: 44, borderRadius: 22 }}
+            onClick={() => {
+              onClose();
+              router.push('remote', {});
+            }}
+          >
+            Home
+          </Button>
+          <SettingsButton id="picker-settings" label onClose={onClose} />
+        </div>
         {error && (
           <Note id="picker-error" tone="del">
             {rows.length
@@ -385,6 +406,7 @@ function SessionPicker({
                 alignItems: 'center',
                 gap: 8,
                 minHeight: 58,
+                border: 0,
                 textAlign: 'left',
                 padding: '8px 10px',
                 color: v('text'),

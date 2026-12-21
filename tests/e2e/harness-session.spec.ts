@@ -1129,7 +1129,7 @@ test('Code view: pick a changed file, select lines, Explain fills the composer i
 
 test('Code view: a binary file says it cannot be shown, and All files lists the tree', async ({
   page,
-}) => {
+}, info) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await page.getByText('Code', { exact: true }).first().click();
@@ -1144,7 +1144,14 @@ test('Code view: a binary file says it cannot be shown, and All files lists the 
   await expect(
     page.locator(`[data-id="code-tree-dir-${CWD}/server"]`),
   ).toBeVisible();
-  await page.locator(`[data-id="code-tree-file-${CWD}/README.md"]`).click();
+  const readme = page.locator(`[data-id="code-tree-file-${CWD}/README.md"]`);
+  await expect(readme.locator('svg')).toBeVisible();
+  await expect(readme).not.toHaveCSS('font-family', /monospace/);
+  await page.screenshot({
+    path: info.outputPath('icons.png'),
+    animations: 'disabled',
+  });
+  await readme.click();
   await expect(
     page.locator('[data-id="code-editor"] .cm-content'),
   ).toContainText('const seen');

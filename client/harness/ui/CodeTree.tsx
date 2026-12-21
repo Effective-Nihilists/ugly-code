@@ -6,9 +6,30 @@ import { Pressable } from 'ugly-app/client';
 import type { TreeEntry } from '../native/listTree';
 import { AiCountChip } from './AiCountChip';
 import { localFileSource, type FileSource } from './sources';
-import { MONO, v } from './theme';
+import {
+  FileCode,
+  FileImage,
+  FileText,
+  Folder,
+  FolderOpen,
+  type LucideIcon,
+} from 'lucide-react';
+import { SANS, v } from './theme';
 
 type Entry = TreeEntry;
+
+function entryIcon(entry: Entry, expanded: boolean): LucideIcon {
+  if (entry.isDir) return expanded ? FolderOpen : Folder;
+  if (/\.(png|jpe?g|svg|gif|webp|avif|ico|bmp)$/i.test(entry.name))
+    return FileImage;
+  if (
+    /\.([cm]?[jt]sx?|json|css|scss|html?|py|go|rs|c|cpp|h|java|swift|sh|rb|sql)$/i.test(
+      entry.name,
+    )
+  )
+    return FileCode;
+  return FileText;
+}
 
 export function CodeTree({
   root,
@@ -70,60 +91,72 @@ export function CodeTree({
   };
 
   const render = (dir: string, depth: number): React.ReactNode =>
-    (open[dir] ?? []).map((e) => (
-      <React.Fragment key={e.path}>
-        <Pressable
-          data-id={
-            e.isDir ? `code-tree-dir-${e.path}` : `code-tree-file-${e.path}`
-          }
-          aria-label={
-            e.isDir
-              ? `${expanded.has(e.path) ? 'Collapse' : 'Expand'} ${e.name}`
-              : `Open ${e.name}`
-          }
-          onPress={() => {
-            if (e.isDir) void toggle(e.path);
-            else onPick(e.path);
-          }}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6,
-            minHeight: 30,
-            paddingLeft: 10 + depth * 14,
-            paddingRight: 10,
-            fontFamily: MONO,
-            fontSize: 12.5,
-            background: selected === e.path ? v('accentSoft') : 'transparent',
-            color: selected === e.path ? v('accent') : v('text'),
-          }}
-        >
-          <span style={{ width: 10, color: v('muted') }}>
-            {e.isDir ? (expanded.has(e.path) ? '▾' : '▸') : ''}
-          </span>
-          <span
+    (open[dir] ?? []).map((e) => {
+      const Icon = entryIcon(e, expanded.has(e.path));
+      return (
+        <React.Fragment key={e.path}>
+          <Pressable
+            data-id={
+              e.isDir ? `code-tree-dir-${e.path}` : `code-tree-file-${e.path}`
+            }
+            aria-label={
+              e.isDir
+                ? `${expanded.has(e.path) ? 'Collapse' : 'Expand'} ${e.name}`
+                : `Open ${e.name}`
+            }
+            onPress={() => {
+              if (e.isDir) void toggle(e.path);
+              else onPick(e.path);
+            }}
             style={{
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              minHeight: 30,
+              paddingLeft: 10 + depth * 14,
+              paddingRight: 10,
+              fontFamily: SANS,
+              fontSize: 13.5,
+              background: selected === e.path ? v('accentSoft') : 'transparent',
+              color: selected === e.path ? v('accent') : v('text'),
             }}
           >
-            {e.name}
-          </span>
-          {!e.isDir && (aiCounts?.get(e.path) ?? 0) > 0 && (
-            <AiCountChip
-              path={
-                e.path.startsWith(`${base}/`)
-                  ? e.path.slice(base.length + 1)
-                  : e.path
-              }
-              n={aiCounts?.get(e.path) ?? 0}
+            <span style={{ flexShrink: 0, width: 10, color: v('muted') }}>
+              {e.isDir ? (expanded.has(e.path) ? '▾' : '▸') : ''}
+            </span>
+            <Icon
+              aria-hidden="true"
+              size={16}
+              strokeWidth={1.7}
+              style={{
+                flexShrink: 0,
+                color: selected === e.path ? 'inherit' : v('muted'),
+              }}
             />
-          )}
-        </Pressable>
-        {e.isDir && expanded.has(e.path) && render(e.path, depth + 1)}
-      </React.Fragment>
-    ));
+            <span
+              style={{
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {e.name}
+            </span>
+            {!e.isDir && (aiCounts?.get(e.path) ?? 0) > 0 && (
+              <AiCountChip
+                path={
+                  e.path.startsWith(`${base}/`)
+                    ? e.path.slice(base.length + 1)
+                    : e.path
+                }
+                n={aiCounts?.get(e.path) ?? 0}
+              />
+            )}
+          </Pressable>
+          {e.isDir && expanded.has(e.path) && render(e.path, depth + 1)}
+        </React.Fragment>
+      );
+    });
 
   return (
     <div data-id="code-tree">
