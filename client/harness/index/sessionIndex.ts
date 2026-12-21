@@ -72,6 +72,7 @@ export async function annotateForks(
           sourceSessionId: rec.sourceSessionId,
           rootSessionId: rec.rootSessionId,
           status: rec.status,
+          createdAt: rec.createdAt,
           ...(sourceTitle !== undefined ? { sourceTitle } : {}),
         },
       };

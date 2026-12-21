@@ -26,8 +26,6 @@ export interface LiveStatus {
 
 export interface HomeModel {
   inbox: SessionRow[];
-  /** Active forks that finished a turn since you last looked (empty without seen state). */
-  forkDone: SessionRow[];
   rows: SessionRow[];
   totalBytes: number;
   over50MB: number;
@@ -49,7 +47,6 @@ function applyLive(row: SessionRow, live: LiveStatus | undefined): SessionRow {
 export function buildHomeModel(
   rows: SessionRow[],
   live: LiveStatus[],
-  seen: SeenState | null = null,
 ): HomeModel {
   const byId = new Map(live.map((l) => [l.sessionId, l]));
   const merged = rows
@@ -57,15 +54,22 @@ export function buildHomeModel(
     .sort((a, b) => b.lastActive - a.lastActive);
   return {
     inbox: merged.filter((r) => r.status === 'needs_you'),
-    forkDone: forkDoneRows(merged, live, seen),
     rows: merged,
     totalBytes: merged.reduce((n, r) => n + r.diskBytes, 0),
     over50MB: merged.filter((r) => r.diskBytes > 50 * MB).length,
   };
 }
 
+/** A fork ran a turn of its own: a fresh one holds only what it copied. */
+function hasRun(r: SessionRow, live: LiveStatus | undefined): boolean {
+  if (live?.lastTurnEndedAt !== undefined) return true;
+  const made = r.fork?.createdAt;
+  return made !== undefined && r.lastActive > made;
+}
+
 /**
- * Active forks whose live proxy is idle after a turn you have not looked at yet:
+ * Active forks that finished a turn you have not looked at yet, whether or not
+ * the proxy still runs (an idle one stops itself after a while):
  * Home lists them under "Waiting on you" as "Fork finished". `rows` carry live
  * status already (buildHomeModel's rows).
  */
@@ -78,7 +82,8 @@ export function forkDoneRows(
   return rows.filter(
     (r) =>
       r.fork?.status === 'active' &&
-      r.status === 'idle' &&
+      (r.status === 'idle' || r.status === 'not_running') &&
+      hasRun(r, byId.get(r.sessionId)) &&
       isNew(r, byId.get(r.sessionId), seen),
   );
 }

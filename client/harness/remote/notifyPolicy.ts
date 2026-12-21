@@ -12,7 +12,7 @@
 // look), never while looking) and the same per-session cooldown, kept apart
 // from the needs-you cooldown so neither kind can hold back the other. A look
 // at or after the turn end means it was seen: no push. Turn ends from before
-// this policy's first check are left alone, so a restarted index task does not
+// this policy started are left alone, so a restarted index task does not
 // push again for every fork that finished earlier.
 
 export interface LivePresence {
@@ -28,6 +28,10 @@ export type ForkPresence = LivePresence & {
   /** Set when the session is an active fork: its id in the fork records. */
   forkOf?: string;
   lastTurnEndedAt?: number;
+  /** Last moment a view of the session was known to be visible. */
+  lastVisibleAt?: number;
+  /** When the fork was last marked seen (its page or compare). */
+  seenAt?: number;
   state: string;
 };
 
@@ -35,7 +39,12 @@ export const NOTIFY_GRACE_MS = 15_000;
 export const NOTIFY_COOLDOWN_MS = 60_000;
 
 export function createNotifyPolicy(
-  o: { graceMs?: number; cooldownMs?: number } = {},
+  o: {
+    graceMs?: number;
+    cooldownMs?: number;
+    /** Forks that finished before this are left alone (default: the first check). */
+    startedAt?: number;
+  } = {},
 ): {
   decide(now: number, live: LivePresence[]): string[];
   /** Forks whose turn ended with nobody looking: push "A fork finished" for each. */
@@ -52,7 +61,7 @@ export function createNotifyPolicy(
    */
   const forkNotified = new Map<string, number>();
   const forkLastPush = new Map<string, number>();
-  let forkStartedAt: number | undefined;
+  let forkStartedAt = o.startedAt;
 
   return {
     decide(now, live) {
@@ -89,7 +98,12 @@ export function createNotifyPolicy(
         if (s.state !== 'idle' || s.pending > 0) continue;
         if (s.lookingNow === true) continue;
         if (forkNotified.get(s.sessionId) === ended) continue;
-        if (ended < forkStartedAt || (s.lastLookedAt ?? 0) >= ended) {
+        const lookedAt = Math.max(
+          s.lastLookedAt ?? 0,
+          s.lastVisibleAt ?? 0,
+          s.seenAt ?? 0,
+        );
+        if (ended < forkStartedAt || lookedAt >= ended) {
           forkNotified.set(s.sessionId, ended);
           continue;
         }

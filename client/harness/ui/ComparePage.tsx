@@ -61,7 +61,9 @@ import type { LiveStatus } from './homeModel';
 import { HtmlPreview } from './HtmlPreview';
 import { useMediaQuery } from './sessionFrame';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
-import { markSeenIfLooking } from './useSeen';
+import { documentLooking } from './sessionController';
+import { markSessionSeen } from './useSeen';
+import { watchSeen } from './watchSeen';
 
 const REFRESH_MS = 10_000;
 const FOCUS_DEDUPE_MS = 1_000;
@@ -111,6 +113,8 @@ function useCompare(
     null,
   );
   const [tick, setTick] = React.useState(0);
+  /** The sides that are forks, comma-joined so a refresh keeps the same value. */
+  const [forkSides, setForkSides] = React.useState('');
   const refresh = React.useCallback(() => {
     setTick((n) => n + 1);
   }, []);
@@ -125,8 +129,10 @@ function useCompare(
           liveProxyStatuses(),
         ]);
         // A fork shown here counts as looked at: Home's "Fork finished" row goes.
-        for (const id of [a, b])
-          if (records.some((r) => r.forkId === id)) markSeenIfLooking(id);
+        if (isAlive())
+          setForkSides(
+            [a, b].filter((id) => records.some((r) => r.forkId === id)).join(),
+          );
         const ac = acwd ?? cwdFor(a, records);
         const bc = bcwd ?? cwdFor(b, records);
         if (ac === null || bc === null) {
@@ -163,6 +169,23 @@ function useCompare(
       alive = false;
     };
   }, [a, b, acwd, bcwd, tick]);
+
+  React.useEffect(() => {
+    if (forkSides === '') return;
+    return watchSeen({
+      ids: forkSides.split(','),
+      looking: documentLooking,
+      turnEnds: async () =>
+        new Map(
+          (await liveProxyStatuses()).flatMap((s) =>
+            s.lastTurnEndedAt !== undefined
+              ? [[s.sessionId, s.lastTurnEndedAt] as const]
+              : [],
+          ),
+        ),
+      mark: markSessionSeen,
+    });
+  }, [forkSides]);
 
   const busy =
     state.kind === 'ready' &&

@@ -483,6 +483,7 @@ describe('fork service', () => {
       rootSessionId: SRC,
       status: 'active',
       sourceTitle: 'Source title',
+      createdAt: 1,
     });
     expect(by('gone-fork')?.cwd).toBe('/r/pkg');
   });

@@ -268,6 +268,8 @@ export function createRemoteHost(o: {
    * finished" pushes. Absent: no fork pushes.
    */
   forkIds?: () => Promise<Set<string>>;
+  /** When each session was last marked seen (compare counts as a view of a fork). */
+  seenTimes?: () => Promise<Readonly<Record<string, number>>>;
   /** Real paths for the containment checks (UglyNative's by default). */
   realpath?: Realpath;
   /** This run's id (sequence numbers restart with each run). */
@@ -284,7 +286,7 @@ export function createRemoteHost(o: {
   const seqs = new Map<string, number>();
   /** Events of one session leave in order. */
   const chains = new Map<string, Promise<void>>();
-  const policy = createNotifyPolicy();
+  const policy = createNotifyPolicy({ startedAt: o.now() });
   const run = o.run ?? globalThis.crypto.randomUUID();
   let registered = false;
   let lastRegister = 0;
@@ -868,6 +870,9 @@ export function createRemoteHost(o: {
               ...(s.lookingNow !== undefined
                 ? { lookingNow: s.lookingNow }
                 : {}),
+              ...(s.lastVisibleAt !== undefined
+                ? { lastVisibleAt: s.lastVisibleAt }
+                : {}),
             });
         } catch {
           /* a busy proxy answers next tick */
@@ -885,7 +890,24 @@ export function createRemoteHost(o: {
           log(`remote: push for ${sessionId} failed: ${errText(e)}`);
         }
       }
-      for (const sessionId of policy.decideForkDone(now, forkPresence)) {
+      if (forkPresence.length === 0) return;
+      let seen: Readonly<Record<string, number>> = {};
+      try {
+        seen = (await o.seenTimes?.()) ?? {};
+      } catch (e) {
+        // Do not announce what may have been watched: try again next tick.
+        log(`remote: reading seen times failed: ${errText(e)}`);
+        return;
+      }
+      const forksNow = forkPresence.map((f): ForkPresence => {
+        // A new Codex session's page marks its own id, compare the thread id.
+        const at = Math.max(
+          seen[f.sessionId] ?? 0,
+          f.forkOf !== undefined ? (seen[f.forkOf] ?? 0) : 0,
+        );
+        return at > 0 ? { ...f, seenAt: at } : f;
+      });
+      for (const sessionId of policy.decideForkDone(now, forksNow)) {
         try {
           const harness = o.tasks.harnessOf?.(sessionId);
           await o.link.post('remoteNotify', {

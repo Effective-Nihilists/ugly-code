@@ -493,7 +493,9 @@ async function installForkNative(page: Page): Promise<void> {
             return Promise.resolve({
               state: 'idle',
               pending: 0,
-              lastTurnEndedAt: now - 30_000,
+              lastTurnEndedAt: Number(
+                sessionStorage.getItem('ended') ?? now - 30_000,
+              ),
             });
           if (payload.method === 'list') return Promise.resolve(rows);
           if (payload.method === 'listFavorites')
@@ -583,6 +585,25 @@ test('home shows Fork finished and opens compare', async ({ page }, info) => {
       ),
     )
     .toBe(true);
+  // A side that finishes while compare is watched is marked seen again.
+  const ended = await page.evaluate(() => {
+    const at = Date.now();
+    sessionStorage.setItem('ended', String(at));
+    return at;
+  });
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        () =>
+          (
+            JSON.parse(sessionStorage.getItem('seen') ?? '{}') as Record<
+              string,
+              number
+            >
+          )['fork-7'] ?? 0,
+      ),
+    )
+    .toBeGreaterThan(ended);
   await page.goto('/');
   await expect(page.locator('[data-id="session-row-fork-7"]')).toBeVisible();
   await expect(page.locator('[data-id="inbox-fork-fork-7"]')).toHaveCount(0);

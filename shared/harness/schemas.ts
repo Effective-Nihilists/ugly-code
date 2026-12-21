@@ -288,6 +288,8 @@ export const StatusSchema = z.object({
   remoteViewers: z.number().optional(),
   needsYouSince: z.number().optional(),
   lastLookedAt: z.number().optional(),
+  /** Last moment a view was known to be visible; read only for fork pushes. */
+  lastVisibleAt: z.number().optional(),
   /** A Codex proxy's thread id, which a new session's task id (the page's id) is not. */
   sessionId: z.string().optional(),
   /** The account's 5-hour and weekly windows as this proxy last heard them. */

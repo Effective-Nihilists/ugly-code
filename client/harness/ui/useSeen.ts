@@ -75,11 +75,6 @@ function looking(): boolean {
   return document.visibilityState === 'visible' && document.hasFocus();
 }
 
-/** Marks the session seen if the window is visible and focused now. */
-export function markSeenIfLooking(sessionId: string): void {
-  if (looking()) markSessionSeen(sessionId);
-}
-
 /**
  * Marks the session seen while its page is visible and the window focused: on
  * open, on regaining focus, and again whenever `bump` changes (a turn ended).

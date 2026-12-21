@@ -18,6 +18,12 @@ export interface Presence {
   remoteViewers: number;
   needsYouSince?: number;
   lastLookedAt?: number;
+  /**
+   * The last moment a view was known to be visible: its last visible report, or
+   * the moment it said it stopped. Unlike lastLookedAt it never assumes. Read
+   * only for "A fork finished" pushes.
+   */
+  lastVisibleAt?: number;
 }
 
 export class PresenceTracker {
@@ -30,9 +36,19 @@ export class PresenceTracker {
   private needsYouSince: number | undefined;
   /** Last time any view said it was visible and focused. */
   private lastLookedAt: number | undefined;
+  /** Last visible report, or a visible view's report that it stopped being so. */
+  private lastVisibleAt: number | undefined;
 
   /** A view reported itself. */
   report(v: ViewerReport, now: number): void {
+    const prev = this.viewers.get(v.viewerId);
+    // A view that was visible until this report was visible up to now, unless it
+    // had gone quiet (a sleeping computer).
+    if (
+      v.visible ||
+      (prev?.visible === true && now - prev.at < VIEWER_LOOKING_MS)
+    )
+      this.lastVisibleAt = now;
     this.viewers.set(v.viewerId, {
       visible: v.visible,
       at: now,
@@ -66,6 +82,9 @@ export class PresenceTracker {
         ? { needsYouSince: this.needsYouSince }
         : {}),
       ...(lastLookedAt !== undefined ? { lastLookedAt } : {}),
+      ...(this.lastVisibleAt !== undefined
+        ? { lastVisibleAt: this.lastVisibleAt }
+        : {}),
     };
   }
 }

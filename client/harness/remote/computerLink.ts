@@ -795,6 +795,8 @@ export function startComputerLink(o: {
   bundleBuildId?: string;
   /** Ids of the active forks, for "A fork finished" pushes. */
   forkIds?: () => Promise<Set<string>>;
+  /** When each session was last marked seen. */
+  seenTimes?: () => Promise<Readonly<Record<string, number>>>;
 }): ComputerLinkHandle {
   const home = homedir();
   const boot = o.boot ?? nativeBoot();
@@ -918,6 +920,7 @@ export function startComputerLink(o: {
           },
           health: () => healthCache.get(),
           ...(o.forkIds !== undefined ? { forkIds: o.forkIds } : {}),
+          ...(o.seenTimes !== undefined ? { seenTimes: o.seenTimes } : {}),
           now: () => Date.now(),
         });
       }

@@ -75,6 +75,7 @@ function setup(
     health?: () => Promise<ComputerHealth>;
     harnessOf?: (sessionId: string) => 'claude' | 'codex' | undefined;
     forkIds?: () => Promise<Set<string>>;
+    seenTimes?: () => Promise<Record<string, number>>;
   } = {},
 ) {
   let clock = 1_000_000;
@@ -190,6 +191,7 @@ function setup(
     run: 'run-0001',
     health: opts.health ?? (async () => HEALTH),
     ...(opts.forkIds ? { forkIds: opts.forkIds } : {}),
+    ...(opts.seenTimes ? { seenTimes: opts.seenTimes } : {}),
     now: () => clock,
     log: () => undefined,
   });
@@ -498,6 +500,51 @@ describe('remote host (computer link)', () => {
     h.advance(30_000);
     await h.host.tick();
     expect(h.posts.filter((p) => p.name === 'remoteNotify')).toEqual([]);
+  });
+
+  it('a fork watched on compare does not push; one seen before the end does', async () => {
+    for (const [at, pushes] of [
+      [1_004_000, 0],
+      [999_000, 1],
+    ] as const) {
+      const h = setup({
+        live: ['task-7'],
+        forkIds: async () => new Set(['thread-7']),
+        seenTimes: async () => ({ 'thread-7': at }),
+        status: {
+          state: 'idle',
+          pending: 0,
+          lastTurnEndedAt: 1_000_000,
+          sessionId: 'thread-7',
+        },
+      });
+      await h.host.tick();
+      h.advance(15_000);
+      await h.host.tick();
+      expect(h.posts.filter((p) => p.name === 'remoteNotify')).toHaveLength(
+        pushes,
+      );
+    }
+  });
+
+  it('unreadable seen times hold a fork push back until they can be read', async () => {
+    let ok = false;
+    const h = setup({
+      forkIds: async () => new Set(['s1']),
+      seenTimes: async () => {
+        if (!ok) throw new Error('EIO');
+        return {};
+      },
+      status: { state: 'idle', pending: 0, lastTurnEndedAt: 1_000_000 },
+    });
+    await h.host.tick();
+    h.advance(15_000);
+    await h.host.tick();
+    expect(h.posts.filter((p) => p.name === 'remoteNotify')).toEqual([]);
+    ok = true;
+    h.advance(5_000);
+    await h.host.tick();
+    expect(h.posts.filter((p) => p.name === 'remoteNotify')).toHaveLength(1);
   });
 
   it('a finished session that is not a fork does not push', async () => {

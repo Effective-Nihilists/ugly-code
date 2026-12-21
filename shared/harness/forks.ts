@@ -58,12 +58,15 @@ export const SessionForkSchema = z.object({
   rootSessionId: z.string(),
   status: ForkStatusSchema,
   sourceTitle: z.string().optional(),
+  /** When the fork was made: activity after it is the fork's own. */
+  createdAt: z.number().optional(),
 });
 export interface SessionFork {
   sourceSessionId: string;
   rootSessionId: string;
   status: ForkStatus;
   sourceTitle?: string;
+  createdAt?: number;
 }
 
 export interface ConversationForker {

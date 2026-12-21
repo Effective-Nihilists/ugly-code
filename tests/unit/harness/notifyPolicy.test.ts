@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PresenceTracker } from '../../../client/harness/proxy/presence';
 import {
   createNotifyPolicy,
   type ForkPresence,
@@ -150,5 +151,70 @@ describe('fork finished pushes', () => {
     expect(p.decide(25_000, [waiting({ needsYouSince: 10_000 })])).toEqual([
       's1',
     ]);
+  });
+});
+
+describe('fork finished pushes with the real presence tracker', () => {
+  const T0 = 1_000_000;
+  const END = T0 + 100_000;
+  /** Every 5 s for 3 minutes, like the computer link: when it pushed. */
+  const run = (
+    reports: { at: number; visible: boolean }[],
+    seenAt?: number,
+  ): number[] => {
+    const p = createNotifyPolicy();
+    const views = new PresenceTracker();
+    const pushed: number[] = [];
+    const todo = [...reports];
+    for (let now = T0; now <= END + 180_000; now += 1_000) {
+      while (todo[0] !== undefined && todo[0].at <= now)
+        views.report({ viewerId: 'desk', visible: todo.shift()!.visible }, now);
+      if ((now - T0) % 5_000 !== 0) continue;
+      const out = p.decideForkDone(now, [
+        {
+          sessionId: 'f1',
+          forkOf: 'f1',
+          pending: 0,
+          state: now >= END ? 'idle' : 'running',
+          ...(now >= END ? { lastTurnEndedAt: END } : {}),
+          ...(seenAt !== undefined && now >= seenAt ? { seenAt } : {}),
+          ...views.presence(now),
+        },
+      ]);
+      if (out.length > 0) pushed.push(now - END);
+    }
+    return pushed;
+  };
+
+  it('no push when the user saw the end and left 8 s later', () => {
+    expect(
+      run([
+        { at: END - 10_000, visible: true },
+        { at: END + 8_000, visible: false },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('pushes when the user left before the end', () => {
+    expect(
+      run([
+        { at: END - 10_000, visible: true },
+        { at: END - 2_000, visible: false },
+      ]),
+    ).toEqual([15_000]);
+  });
+
+  it('pushes when the view went quiet before the end, even if it reports hidden later', () => {
+    expect(
+      run([
+        { at: END - 10_000, visible: true },
+        { at: END + 60_000, visible: false },
+      ]),
+    ).toEqual([30_000]);
+  });
+
+  it('no push when the fork was marked seen after the end (compare)', () => {
+    expect(run([], END + 5_000)).toEqual([]);
+    expect(run([], END - 5_000)).toEqual([15_000]);
   });
 });

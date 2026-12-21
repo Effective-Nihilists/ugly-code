@@ -262,6 +262,7 @@ const link = startComputerLink({
         .filter((r) => r.status === 'active')
         .map((r) => r.forkId),
     ),
+  seenTimes: async () => (await readSeen(favFs, deps.home, Date.now())).seen,
 });
 const writeFs = nodeWriteFs();
 
