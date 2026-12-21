@@ -1,5 +1,7 @@
 // The Home screen: "Waiting on you" inbox, search + filters, and a table of
 // every local Claude and Codex session with status, last active and disk size.
+import { SettingsButton } from './AppSettings';
+import { readPreference } from './preferences';
 import { TaskTime } from './TaskTime';
 import React from 'react';
 import { Button, Input, Modal, Pressable, ScrollView } from 'ugly-app/client';
@@ -270,7 +272,9 @@ export default function HarnessHome(): React.ReactElement {
   const router = useRouter();
   const mode = useHarnessMode();
   const [query, setQuery] = React.useState('');
-  const [filter, setFilter] = React.useState<HomeFilter>('all');
+  const [filter, setFilter] = React.useState<HomeFilter>(
+    () => readPreference('filter').toLowerCase() as HomeFilter,
+  );
   const [harness, setHarness] = React.useState<HarnessFilter>('all');
   const { rawRows, live, model, error, refresh } = useSessionList();
   // The account's 5-hour and weekly windows, per agent, from live sessions.
@@ -681,6 +685,7 @@ export default function HarnessHome(): React.ReactElement {
               >
                 Sessions
               </h1>
+              <SettingsButton id="home-settings" />
               <Button
                 data-id="home-mark-all-read"
                 variant="ghost"

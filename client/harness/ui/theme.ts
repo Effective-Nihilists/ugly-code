@@ -2,6 +2,7 @@
 // Studio's resolved theme (the `data-theme` attribute Studio writes on <html>,
 // falling back to the OS scheme). No network font: Geist is used when the host
 // has it installed, otherwise the system sans.
+import { usePreference } from './preferences';
 import React from 'react';
 
 export type ColorToken =
@@ -84,6 +85,7 @@ function readMode(): HarnessMode {
 
 /** Current mode, live: tracks Studio's data-theme attribute. */
 export function useHarnessMode(): HarnessMode {
+  const preference = usePreference('theme');
   const [mode, setMode] = React.useState<HarnessMode>(readMode);
   React.useEffect(() => {
     const obs = new MutationObserver(() => {
@@ -97,7 +99,11 @@ export function useHarnessMode(): HarnessMode {
       obs.disconnect();
     };
   }, []);
-  return mode;
+  return preference === 'Auto'
+    ? mode
+    : preference === 'Dark'
+      ? 'dark'
+      : 'light';
 }
 
 /** CSS custom properties for a mode, to spread on a root element's style. */

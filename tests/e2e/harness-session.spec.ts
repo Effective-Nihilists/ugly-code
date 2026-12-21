@@ -2058,3 +2058,36 @@ test('explicit artifact links open outside the repo', async ({ page }) => {
   await expect(page.locator('[data-id="file-preview-popup"]')).toBeVisible();
   await expect(page.locator('[data-id="file-outside-repo"]')).toBeVisible();
 });
+
+test('app settings from the panel and session menu update chat without losing a draft', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  const byId = (id: string) => page.locator(`[data-id="${id}"]`);
+  const field = byId('composer-input');
+  await field.fill('Keep this draft');
+  await byId('panel-settings').click();
+  await byId('preference-text-17').click();
+  await byId('app-settings-close').click();
+  await expect(byId('assistant-a3')).toHaveCSS('font-size', '17px');
+  await byId('session-menu-open').click();
+  await byId('menu-app-settings').click();
+  await byId('settings-section-Chat').click();
+  await byId('preference-enter-Send').click();
+  await page.keyboard.press('Escape');
+  await expect(field).toHaveValue('Keep this draft');
+  await expect(byId('app-settings')).toHaveCount(0);
+  await field.click();
+  await field.press('End');
+  await field.press('Shift+Enter');
+  await expect(field).toHaveValue('Keep this draft\n');
+  await field.press('Enter');
+  await expect
+    .poll(async () =>
+      (await callsOf(page))
+        .filter((c) => c.channel === 'task.call' && c.payload.method === 'send')
+        .map((c) => c.payload.payload),
+    )
+    .toEqual([{ text: 'Keep this draft' }]);
+});

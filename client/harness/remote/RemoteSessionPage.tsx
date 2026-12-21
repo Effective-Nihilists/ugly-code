@@ -3,6 +3,7 @@
 // commit) and a read-only Code view read from that computer. The session runs on
 // the desktop. Opened inside Studio on that same computer, the link goes to the
 // local session page instead.
+import { SettingsButton } from '../ui/AppSettings';
 import React from 'react';
 import { Button, Modal, Pressable, useSafeAreaInsets } from 'ugly-app/client';
 import { nativePlatform } from 'ugly-app/native';
@@ -277,6 +278,7 @@ function PhoneSessionMenu({
           gap: 8,
         }}
       >
+        <SettingsButton id="phone-app-settings" label onClose={onClose} />
         {onRename !== undefined && (
           <Button
             data-id="phone-rename"
@@ -355,6 +357,7 @@ function SessionPicker({
           color: v('text'),
         }}
       >
+        <SettingsButton id="picker-settings" label onClose={onClose} />
         {error && (
           <Note id="picker-error" tone="del">
             {rows.length

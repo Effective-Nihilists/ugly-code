@@ -3,6 +3,7 @@
 // session page, which opens the proxy (Home never calls openProxy itself).
 // Listing and the repo scan run in the harness-index task; the last folder and
 // agent used are kept in ~/.ugly-code/new-session.json (spec ruling 16).
+import { readPreference } from './preferences';
 import React from 'react';
 import { Button, Input, Modal, Pressable, ScrollView } from 'ugly-app/client';
 import type {
@@ -150,10 +151,13 @@ export function NewSessionPopup({
   const mode = useHarnessMode();
   // Another computer's folders: that computer looks for the agent's CLI when it starts.
   const local = folders === localFolderSource;
+  const preferred = readPreference('agent');
   const [harness, setHarness] = React.useState<HarnessKind>(
-    initial?.harness ?? 'claude',
+    initial?.harness ?? (preferred === 'Codex' ? 'codex' : 'claude'),
   );
-  const picked = React.useRef(initial !== undefined);
+  const picked = React.useRef(
+    initial !== undefined || preferred !== 'Last used',
+  );
   const initialCwd = initial?.cwd;
   // Per agent: its CLI path, null when missing, 'remote' for another computer, undefined while looking.
   const [clis, setClis] = React.useState<

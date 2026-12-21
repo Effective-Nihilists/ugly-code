@@ -728,3 +728,81 @@ for (const [name, viewport] of [
     );
     expect(errors).toEqual([]);
   });
+
+test('app settings search across sections and persist on this device', async ({
+  page,
+}, info) => {
+  await installScriptedNative(page, true);
+  await page.goto('/');
+  const byId = (id: string) => page.locator(`[data-id="${id}"]`);
+  await byId('home-settings').click();
+  await expect(byId('preference-theme-Auto')).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.screenshot({
+    path: info.outputPath('appearance.png'),
+    animations: 'disabled',
+  });
+  await byId('preference-theme-Dark').click();
+  const search = byId('settings-search').locator('input');
+  await search.fill('chat');
+  await expect(byId('preference-enter-Send')).toBeVisible();
+  await expect(byId('preference-text-17')).toBeVisible();
+  await search.fill('unmatched query');
+  await expect(
+    page.getByText('No matching settings.', { exact: false }),
+  ).toBeVisible();
+  await byId('settings-section-Sessions').click();
+  await expect(search).toHaveValue('');
+  await byId('preference-agent-Codex').click();
+  await byId('preference-filter-Largest').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({
+    path: info.outputPath('settings-mobile.png'),
+    animations: 'disabled',
+  });
+  await byId('app-settings-close').click();
+  await page.reload();
+  await expect(byId('filter-largest')).toHaveAttribute('aria-selected', 'true');
+  await byId('home-settings').click();
+  await expect(byId('preference-theme-Dark')).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await page.screenshot({
+    path: info.outputPath('appearance-mobile.png'),
+    animations: 'disabled',
+  });
+  await byId('app-settings-close').click();
+  await byId('new-session').click();
+  await expect(byId('new-session-harness-codex')).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+});
+
+test('phone Home opens app settings even before a computer connects', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    (window as unknown as Record<string, unknown>)['__AUTH_TOKEN__'] =
+      'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
+  });
+  await page.goto('/remote');
+  await page.locator('[data-id="remote-home-settings"]').click();
+  const popup = page.locator('[data-id="app-settings"]');
+  await expect(popup).toBeVisible();
+  await expect(popup.getByText('Default agent')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Sessions', exact: true }).click();
+  await expect(popup.getByText('Default agent')).toBeVisible();
+  await expect(popup.getByText('Sessions filter')).toHaveCount(0);
+  expect(await popup.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await page.screenshot({
+    path: info.outputPath('remote-settings.png'),
+    animations: 'disabled',
+  });
+});

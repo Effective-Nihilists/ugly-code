@@ -1,4 +1,5 @@
 // Header: back, title, Chat / Code, usage badge and the "..." menu.
+import { openAppSettings } from './AppSettings';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Pressable } from 'ugly-app/client';
@@ -183,6 +184,14 @@ export function SessionHeader({
               }}
             />
           )}
+          <MenuItem
+            data-id="menu-app-settings"
+            label="App settings"
+            onPress={() => {
+              close();
+              openAppSettings(router);
+            }}
+          />
           <MenuItem
             data-id="menu-agent-settings"
             label="Agent settings"

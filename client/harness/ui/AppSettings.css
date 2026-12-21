@@ -1,0 +1,243 @@
+.uc-settings-modal > div {
+  padding: 0 !important;
+}
+.uc-settings {
+  height: min(640px, 86dvh);
+  display: flex;
+  background: var(--h-surface);
+  color: var(--h-text);
+  font-size: 14px;
+  position: relative;
+}
+.uc-settings nav {
+  background: var(--h-bg);
+  width: 210px;
+  box-sizing: border-box;
+  padding: 14px 10px;
+  border-right: 1px solid var(--h-line);
+}
+.uc-search {
+  position: relative;
+  margin-bottom: 12px;
+}
+.uc-search svg {
+  position: absolute;
+  top: 11px;
+  left: 10px;
+  color: var(--h-muted);
+  pointer-events: none;
+}
+.uc-search label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.uc-search input {
+  border-radius: 9px;
+  width: 100%;
+  box-sizing: border-box;
+  height: 38px;
+  background: var(--h-surface);
+  color: var(--h-text);
+  font: inherit;
+  font-size: 13px;
+  padding: 0 8px 0 32px;
+  border: 1px solid var(--h-line);
+}
+.uc-search input:focus {
+  outline: 2px solid var(--h-accent);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+.uc-settings button,
+.uc-settings-button button {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.uc-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.uc-sections button {
+  text-align: left;
+  font-size: 13.5px;
+  padding: 0 12px;
+  border-radius: 8px;
+  min-height: 40px;
+}
+.uc-settings button:hover,
+.uc-settings-button button:hover {
+  background: var(--h-raised);
+}
+.uc-sections button[aria-current='page'] {
+  background: var(--h-surface);
+  font-weight: 600;
+  box-shadow: 0 1px 3px #0001;
+}
+.uc-settings section {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.uc-settings header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 12px 2px 24px;
+}
+.uc-settings h2 {
+  font-size: 18px;
+  font-weight: 650;
+  margin: 0;
+}
+.uc-settings header button,
+.uc-settings-button button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--h-muted);
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  gap: 8px;
+}
+.uc-settings-button.labeled button {
+  width: 100%;
+  height: 44px;
+  color: var(--h-text);
+  background: var(--h-raised);
+  font-weight: 500;
+}
+.uc-settings-body {
+  flex: 1;
+  overflow: auto;
+  padding: 0 24px 16px;
+}
+.uc-settings h3 {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--h-muted);
+  margin: 20px 0 0;
+}
+.uc-setting {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 17px 0;
+  border-bottom: 1px solid var(--h-line);
+}
+.uc-setting:last-child {
+  border-bottom: 0;
+}
+.uc-setting > div:first-child {
+  flex: 1 1 190px;
+}
+.uc-setting strong {
+  font-weight: 560;
+}
+.uc-settings p,
+.uc-settings footer {
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 3px 0 0;
+  color: var(--h-muted);
+}
+.uc-options {
+  background: var(--h-raised);
+  border-radius: 20px;
+  max-width: 100%;
+}
+.uc-preview {
+  margin-top: 18px;
+  line-height: 1.6;
+  border: 1px solid var(--h-line);
+  padding: 18px;
+  border-radius: 12px;
+}
+.uc-preview pre {
+  margin: 12px 0 0;
+  overflow: auto;
+  background: var(--h-bg);
+  padding: 12px;
+  border-radius: 8px;
+}
+.uc-preview span {
+  color: var(--h-accent);
+}
+.uc-preview b {
+  font-weight: 400;
+  color: var(--h-ok);
+}
+.uc-settings footer {
+  padding: 12px 24px;
+  border-top: 1px solid var(--h-line);
+  font-size: 12px;
+}
+@media (max-width: 720px) {
+  .uc-settings {
+    height: min(800px, 90dvh);
+    flex-direction: column;
+  }
+  .uc-settings nav {
+    width: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--h-line);
+    padding: 12px 12px 6px;
+  }
+  .uc-search {
+    margin: 0 46px 8px 0;
+  }
+  .uc-search input {
+    font-size: 16px;
+  }
+  .uc-sections {
+    flex-direction: row;
+  }
+  .uc-sections button {
+    flex: 1;
+    text-align: center;
+    padding: 0 5px;
+    min-height: 44px;
+  }
+  .uc-settings section {
+    min-height: 0;
+  }
+  .uc-settings header {
+    padding: 16px 16px 0;
+  }
+  .uc-settings header button {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+  }
+  .uc-settings-body {
+    padding: 0 16px 16px;
+  }
+  .uc-setting {
+    gap: 10px;
+    padding: 14px 0;
+  }
+  .uc-setting > div:first-child {
+    flex-basis: 100%;
+  }
+  .uc-settings footer {
+    padding: 10px 16px;
+  }
+  .uc-preview {
+    margin-top: 8px;
+    padding: 12px;
+  }
+  .uc-preview pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}

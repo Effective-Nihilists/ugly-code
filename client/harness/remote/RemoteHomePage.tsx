@@ -1,6 +1,7 @@
 // Phone Home: the user's computers and the sessions on each. Sessions always run
 // on the desktop; tapping one opens it at /<computer>/<session>, and New session
 // starts one in a folder picked from that computer. Touch-first.
+import { SettingsButton } from '../ui/AppSettings';
 import { OpeningSession, SessionInfo } from './phoneSessionFrame';
 import { TaskTime } from '../ui/TaskTime';
 import React from 'react';
@@ -642,6 +643,7 @@ export default function RemoteHomePage({
         <div style={{ fontSize: 24, fontWeight: 700, flex: 1 }}>
           Your computers
         </div>
+        <SettingsButton id="remote-home-settings" />
         <Button
           data-id="remote-refresh"
           variant="ghost"

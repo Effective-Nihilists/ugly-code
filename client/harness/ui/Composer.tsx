@@ -1,8 +1,9 @@
-// Message box: Enter adds a line, Cmd+Enter (Ctrl+Enter off the Mac) sends, Esc
+// Message box: Enter adds a line by default, Cmd+Enter (Ctrl+Enter off the Mac) sends, Esc
 // interrupts while running, slash autocomplete from the session's commands
 // (Enter or Tab picks the highlighted one while the menu is open), prefill from
 // the undo flow. The box grows with its text up to MAX_INPUT_PX, then scrolls.
-// On a phone, return adds a line and the send button sends.
+// The Enter preference also applies on a phone with a keyboard.
+import { usePreference } from './preferences';
 import {
   CodexPermissionSchema,
   type CodexPermission,
@@ -40,6 +41,7 @@ export function isSendKey(e: {
 export function composerPlaceholder(o: {
   mac: boolean;
   touch: boolean;
+  sendOnEnter?: boolean;
   harness?: HarnessKind;
 }): string {
   const base =
@@ -47,17 +49,19 @@ export function composerPlaceholder(o: {
       ? 'Message Codex. Type / for commands.'
       : 'Message Claude. Type / for commands and skills.';
   if (o.touch) return base;
+  if (o.sendOnEnter)
+    return base + ' Enter to send. Shift+Enter for a new line.';
   return `${base} ${o.mac ? '⌘' : 'Ctrl+'}Enter to send.`;
 }
 
-function placeholderHere(harness: HarnessKind): string {
+function placeholderHere(harness: HarnessKind, sendOnEnter: boolean): string {
   if (typeof navigator === 'undefined')
     return composerPlaceholder({ mac: true, touch: false, harness });
   const mac = /Mac|iPhone|iPad/.test(navigator.userAgent);
   const touch =
     typeof window !== 'undefined' &&
     window.matchMedia('(pointer: coarse)').matches;
-  return composerPlaceholder({ mac, touch, harness });
+  return composerPlaceholder({ mac, touch, harness, sendOnEnter });
 }
 
 /** Suggestions while the text is a single leading `/word` with no space yet. */
@@ -375,9 +379,11 @@ export function Composer({
   }, [receipt]);
   const ref = React.useRef<HTMLTextAreaElement>(null);
   const running = snap.state === 'running' || snap.state === 'needs_you';
+  const sendOnEnter = usePreference('enter') === 'Send';
+  const showSuggestions = usePreference('suggestions') === 'On';
   const placeholder = React.useMemo(
-    () => placeholderHere(snap.harness),
-    [snap.harness],
+    () => placeholderHere(snap.harness, sendOnEnter),
+    [snap.harness, sendOnEnter],
   );
 
   // Grow with the text: measure at auto height, cap, scroll past the cap.
@@ -401,7 +407,9 @@ export function Composer({
 
   const [dismissed, setDismissed] = React.useState<number | null>(null);
   const suggestion =
-    text === '' && dismissed !== snap.turn ? nextPrompt(snap) : '';
+    showSuggestions && text === '' && dismissed !== snap.turn
+      ? nextPrompt(snap)
+      : '';
   const acceptSuggestion = (): void => {
     setText(suggestion);
     setDismissed(snap.turn);
@@ -495,7 +503,10 @@ export function Composer({
       stop();
       return;
     }
-    // Plain Enter falls through to the textarea: a new line.
+    if (sendOnEnter && e.key === 'Enter' && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      send();
+    }
   };
 
   return (

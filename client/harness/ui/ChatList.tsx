@@ -1,5 +1,6 @@
 // The conversation: user bubbles, assistant markdown, compact tool rows, turn-end rows,
 // streaming text and any pending approvals pinned at the bottom.
+import { usePreference } from './preferences';
 import React from 'react';
 import { FlatList, Pressable, type FlatListHandle } from 'ugly-app/client';
 import type {
@@ -423,7 +424,7 @@ function ItemRow({
               borderRadius: '20px 20px 6px 20px',
               background: v('accentSoft'),
               color: v('text'),
-              fontSize: 15,
+              fontSize: 'var(--chat-size,15px)',
               lineHeight: 1.55,
               whiteSpace: 'pre-wrap',
               overflowWrap: 'anywhere',
@@ -512,6 +513,8 @@ export function ChatList({
   onOpenSubagent?: (toolUseId: string) => void;
 }): React.ReactElement {
   const boxRef = React.useRef<HTMLDivElement>(null);
+  const messageSize = usePreference('text');
+  const codeSize = usePreference('code');
   const listRef = React.useRef<FlatListHandle>(null);
   const { away, pin } = useStickToBottom(boxRef);
   const epoch = snap.items.reduce(
@@ -704,7 +707,15 @@ export function ChatList({
   return (
     <div
       ref={boxRef}
-      style={{ position: 'relative', height: '100%', width: '100%' }}
+      style={
+        {
+          'position': 'relative',
+          'height': '100%',
+          'width': '100%',
+          '--chat-size': messageSize + 'px',
+          '--chat-code-size': codeSize + 'px',
+        } as React.CSSProperties
+      }
     >
       <FlatList
         data-id="chat-list"

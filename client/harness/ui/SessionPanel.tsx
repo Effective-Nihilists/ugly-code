@@ -1,6 +1,7 @@
 // The session page's left panel (desktop widths only): every session, favorites
 // first then newest, each with one mark (Needs you, Working, New). Clicking a
 // row switches to that session in place, keeping the current tab.
+import { SettingsButton } from './AppSettings';
 import { TaskTime } from './TaskTime';
 import { FavoriteStar, FAVORITE_ROW_CSS } from './FavoriteStar';
 import React from 'react';
@@ -336,6 +337,7 @@ export function SessionPanel({
         >
           Sessions
         </Pressable>
+        <SettingsButton id="panel-settings" />
         <Pressable
           data-id="panel-collapse"
           aria-label="Hide session list"

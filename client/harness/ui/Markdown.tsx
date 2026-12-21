@@ -85,7 +85,7 @@ function MdImage({
 
 // Highlight.js token colours per mode, scoped to the markdown root.
 const CSS = `
-.h-md{font-size:15px;line-height:1.65;overflow-wrap:anywhere;min-width:0}
+.h-md{font-size:var(--chat-size,15px);line-height:1.65;overflow-wrap:anywhere;min-width:0}
 .h-md.h-md-compact{font-size:13px;line-height:1.5}
 .h-md.h-md-compact h1{font-size:1.25em}.h-md.h-md-compact h2{font-size:1.15em}
 .h-md.h-md-compact pre{padding:8px 10px;font-size:11.5px}
@@ -97,7 +97,7 @@ const CSS = `
 .h-md li{margin:.2em 0}.h-md li>p{margin:0 0 .3em}
 .h-md li::marker{color:var(--h-muted)}
 .h-md code.h-md-inline{font-family:${MONO};font-size:.88em;background:var(--h-raised);border-radius:6px;padding:.1em .38em}
-.h-md pre{margin:0 0 .85em;padding:12px 14px;border-radius:12px;background:var(--h-raised);border:1px solid var(--h-line);overflow-x:auto;font-family:${MONO};font-size:12.5px;line-height:1.55;white-space:pre}
+.h-md pre{margin:0 0 .85em;padding:12px 14px;border-radius:12px;background:var(--h-raised);border:1px solid var(--h-line);overflow-x:auto;font-family:${MONO};font-size:var(--chat-code-size,12.5px);line-height:1.55;white-space:pre}
 .h-md pre code{font-family:inherit}
 .h-md a.h-md-link{color:var(--h-accent);text-decoration:underline;text-decoration-color:var(--h-line);text-underline-offset:3px}
 .h-md blockquote{margin:0 0 .75em;padding:0 0 0 12px;border-left:3px solid var(--h-line);color:var(--h-muted)}
