@@ -37,8 +37,15 @@ const PANEL_CSS = `
 .h-psearch input::placeholder{color:var(--h-muted)}
 .h-psearch input:focus{border-color:var(--h-accent);box-shadow:0 0 0 3px var(--h-accentSoft)}
 ${FAVORITE_ROW_CSS}
-.h-prow{display:flex;align-items:center;border-radius:10px;padding-left:4px}
-.h-prow>button{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:8px 12px 8px 4px;border-radius:10px;cursor:pointer}
+.h-prow{display:flex;align-items:center;border-radius:10px;padding:0 4px}
+.h-prow>button{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:8px 4px 8px 8px;border-radius:10px;cursor:pointer}
+.h-panel-group{font-size:12px;font-weight:600;color:var(--h-muted);margin:10px 12px 4px}
+.h-panel-body{container-type:size;flex:1;min-height:0;display:flex;flex-direction:column}
+.h-panel-content{display:flex;flex-direction:column;min-height:100cqh}
+.h-panel-body:has([data-id="usage-badge"]){--usage-space:56px}
+.h-panel-body .h-prow :focus{scroll-margin-bottom:var(--usage-space,0px)}
+[data-id="panel-usage"]{position:sticky;bottom:0;margin-top:auto;pointer-events:none}
+[data-id="panel-usage"] [data-id="usage-badge"]{pointer-events:auto}
 .h-prow:hover{background:var(--h-raised)}
 .h-prow:has(>button[aria-current="page"]){background:var(--h-accentSoft)}
 .h-prow>button:focus-visible{outline:2px solid var(--h-accent);outline-offset:-2px}
@@ -89,15 +96,6 @@ function PanelRow({
         mod.current = e.metaKey || e.ctrlKey;
       }}
     >
-      <div className="h-fav" data-on={favorite ? '1' : '0'}>
-        <FavoriteStar
-          idPrefix="panel-star"
-          sessionId={row.sessionId}
-          on={favorite}
-          onToggle={onToggleFavorite}
-          size={30}
-        />
-      </div>
       <Pressable
         as="button"
         data-id={`panel-row-${row.sessionId}`}
@@ -153,6 +151,15 @@ function PanelRow({
           <SessionMarkIcon mark={mark} sessionId={row.sessionId} />
         </span>
       </Pressable>
+      <div className="h-fav">
+        <FavoriteStar
+          idPrefix="panel-star"
+          sessionId={row.sessionId}
+          on={favorite}
+          onToggle={onToggleFavorite}
+          size={30}
+        />
+      </div>
     </div>
   );
 }
@@ -402,62 +409,66 @@ export function SessionPanel({
           onChange={setQuery}
         />
       </div>
-      <div
-        style={{
-          flex: 1,
-          minHeight: 0,
-          display: 'flex',
-          flexDirection: 'column',
-        }}
-      >
+      <div className="h-panel-body">
         <ScrollView data-id="panel-scroll" pageDataStore={scrollStore}>
-          {/* A list of buttons; the arrow keys move focus between them. */}
-          <div
-            ref={listRef}
-            data-id="panel-list"
-            onKeyDown={onKeyDown}
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 2,
-              padding: '0 8px 12px',
-            }}
-          >
-            {error !== null && rawRows === null && (
-              <div style={{ padding: 12, color: v('del'), fontSize: 13 }}>
-                Could not load sessions.
-              </div>
-            )}
-            {rawRows === null && error === null && (
-              <div style={{ padding: 12, color: v('muted'), fontSize: 13 }}>
-                Loading...
-              </div>
-            )}
-            {rawRows !== null && rows.length === 0 && (
-              <div style={{ padding: 12, color: v('muted'), fontSize: 13 }}>
-                No sessions found.
-              </div>
-            )}
-            {rows.map((r) => (
-              <PanelRow
-                key={r.sessionId}
-                drag={dragProps(r.sessionId)}
-                row={r}
-                favorite={favorites.has(r.sessionId)}
-                onToggleFavorite={() => {
-                  onToggleFavorite(r.sessionId);
-                }}
-                current={r.sessionId === currentId}
-                unseen={unseen.has(r.sessionId)}
-                onOpen={(newTab) => {
-                  onOpen(r, newTab);
-                }}
-              />
-            ))}
+          <div className="h-panel-content">
+            {/* A list of buttons; the arrow keys move focus between them. */}
+            <div
+              ref={listRef}
+              data-id="panel-list"
+              onKeyDown={onKeyDown}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 2,
+                padding: '0 8px 4px',
+              }}
+            >
+              {error !== null && rawRows === null && (
+                <div style={{ padding: 12, color: v('del'), fontSize: 13 }}>
+                  Could not load sessions.
+                </div>
+              )}
+              {rawRows === null && error === null && (
+                <div style={{ padding: 12, color: v('muted'), fontSize: 13 }}>
+                  Loading...
+                </div>
+              )}
+              {rawRows !== null && rows.length === 0 && (
+                <div style={{ padding: 12, color: v('muted'), fontSize: 13 }}>
+                  No sessions found.
+                </div>
+              )}
+              {rows.map((r, i) => (
+                <React.Fragment key={r.sessionId}>
+                  {i === 0 && favorites.has(r.sessionId) && (
+                    <h3 className="h-panel-group">Favorites</h3>
+                  )}
+                  {i > 0 &&
+                    favorites.has(rows[i - 1].sessionId) &&
+                    !favorites.has(r.sessionId) && (
+                      <h3 className="h-panel-group">Other sessions</h3>
+                    )}
+                  <PanelRow
+                    drag={dragProps(r.sessionId)}
+                    row={r}
+                    favorite={favorites.has(r.sessionId)}
+                    onToggleFavorite={() => {
+                      onToggleFavorite(r.sessionId);
+                    }}
+                    current={r.sessionId === currentId}
+                    unseen={unseen.has(r.sessionId)}
+                    onOpen={(newTab) => {
+                      onOpen(r, newTab);
+                    }}
+                  />
+                </React.Fragment>
+              ))}
+            </div>
+            <div ref={usageRef} data-id="panel-usage" />
           </div>
         </ScrollView>
       </div>
-      <div ref={usageRef} data-id="panel-usage" style={{ flexShrink: 0 }} />
     </nav>
   );
 }

@@ -237,7 +237,7 @@ async function installScriptedNative(page: Page): Promise<void> {
                 ],
                 pending: [],
                 streamingText: '',
-                usage: {},
+                usage: { weekPct: 78, contextPct: 42 },
                 slashCommands: [],
                 model: 'opus',
                 turn: 1,
@@ -384,10 +384,27 @@ test('the panel lists sessions with one mark each on desktop, and hides on a pho
     'Claude · 1m 05s · overhaul',
   );
   const star = page.locator('[data-id="panel-star-old-5"]');
+  await expect(panel.getByRole('heading', { name: 'Favorites' })).toBeVisible();
+  await expect(
+    panel.getByRole('heading', { name: 'Other sessions' }),
+  ).toBeVisible();
   expect(
-    await star.evaluate((el) => el.getBoundingClientRect().right),
-  ).toBeLessThanOrEqual(
-    await pinned.evaluate((el) => el.getBoundingClientRect().left),
+    await star.evaluate((el) => el.getBoundingClientRect().left),
+  ).toBeGreaterThanOrEqual(
+    await pinned.evaluate((el) => el.getBoundingClientRect().right),
+  );
+  await expect(star.locator('..')).toHaveCSS('opacity', '0');
+  await pinned.hover();
+  await expect(star.locator('..')).toHaveCSS('opacity', '1');
+  const badge = panel.locator('[data-id="usage-badge"]');
+  await expect(badge).toHaveCSS('white-space', 'nowrap');
+  await expect(badge).toHaveCSS('backdrop-filter', /blur/);
+  expect(
+    await panel
+      .locator('[data-id="panel-scroll"]')
+      .evaluate((el) => el.getBoundingClientRect().bottom),
+  ).toBeGreaterThan(
+    await badge.evaluate((el) => el.getBoundingClientRect().bottom),
   );
   // The repo and what it came from, not the worktree's id.
   await expect(page.locator('[data-id="panel-row-bg-6"]')).toContainText(
@@ -452,6 +469,31 @@ test('the panel lists sessions with one mark each on desktop, and hides on a pho
   expect(errors).toEqual([]);
 });
 
+test('the usage badge stays over scrolling sessions and leaves the last row accessible', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await installScriptedNative(page);
+  await open(page, 'cur-1', '/w/overhaul');
+  const badge = page.locator('[data-id="panel-usage"] [data-id="usage-badge"]');
+  await expect(badge).toBeVisible();
+  const last = page.locator('[data-id="panel-row-bg-6"]');
+  await expect(last).toBeAttached();
+  const top = await badge.evaluate((el) => el.getBoundingClientRect().top);
+  expect(
+    await last.evaluate((el) => el.getBoundingClientRect().bottom),
+  ).toBeGreaterThan(top);
+  await last.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await expect
+    .poll(() => last.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(top);
+  expect(await badge.evaluate((el) => el.getBoundingClientRect().top)).toEqual(
+    top,
+  );
+  await last.click();
+  await switchedTo(page, 'bg-6');
+});
+
 test('switching sessions from the panel keeps the tab, and the keyboard moves through the list', async ({
   page,
 }) => {
@@ -462,8 +504,7 @@ test('switching sessions from the panel keeps the tab, and the keyboard moves th
 
   await page.locator('[data-id="tab-code"]').click();
   await expect(page.locator('[data-id="code-tab"]')).toBeVisible();
-  await expect(page.locator('[data-id="session-panel"]')).toHaveCount(0);
-  await page.locator('[data-id="panel-toggle"]').click();
+  await expect(page.locator('[data-id="session-panel"]')).toBeVisible();
   const frame = await page.locator('[data-id="session-frame"]').elementHandle();
   await page.locator('[data-id="panel-row-work-3"]').click();
   await switchedTo(page, 'work-3');

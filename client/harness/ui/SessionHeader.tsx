@@ -247,24 +247,31 @@ export function SessionHeader({
         aria-label="Usage details"
         onPress={openUsage}
         style={{
-          ...(frame?.desktop
-            ? {
-                minHeight: 36,
-                margin: '10px 12px',
-                padding: '8px 10px',
-                textAlign: 'left' as const,
-                whiteSpace: 'normal' as const,
-                lineHeight: 1.45,
-              }
-            : { height: 36, padding: '0 14px', whiteSpace: 'nowrap' as const }),
+          height: 36,
+          whiteSpace: 'nowrap',
           borderRadius: 8,
           border: `1px solid ${v('line')}`,
-          background: v('surface'),
           color: v('muted'),
-          fontSize: 12.5,
           display: 'flex',
           alignItems: 'center',
-          gap: 8,
+          ...(frame?.desktop
+            ? {
+                boxSizing: 'border-box',
+                margin: '10px 8px',
+                padding: '0 8px',
+                gap: 6,
+                fontSize: 11.5,
+                background:
+                  'color-mix(in srgb, var(--h-surface) 74%, transparent)',
+                backdropFilter: 'blur(16px)',
+                WebkitBackdropFilter: 'blur(16px)',
+              }
+            : {
+                padding: '0 14px',
+                gap: 8,
+                fontSize: 12.5,
+                background: v('surface'),
+              }),
         }}
       >
         {week !== undefined && (
@@ -296,7 +303,17 @@ export function SessionHeader({
           </svg>
         )}
         {/* No week ring (Codex before its first rate-limit report): keep the words, or the pill is empty. */}
-        <span className={week !== undefined ? 'h-usage-text' : undefined}>
+        <span
+          className={
+            !frame?.desktop && week !== undefined ? 'h-usage-text' : undefined
+          }
+          style={
+            frame?.desktop
+              ? { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }
+              : undefined
+          }
+          title={usage}
+        >
           {usage}
         </span>
       </Pressable>

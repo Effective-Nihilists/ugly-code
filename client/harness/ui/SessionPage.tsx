@@ -198,35 +198,15 @@ function Frame({
   const router = useRouter();
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const [open, setOpen] = React.useState(readPanelOpen);
-  const [codeOpen, setCodeOpen] = React.useState(false);
-  const [codePanel, setCodePanel] = React.useState(() => {
-    try {
-      return sessionStorage.getItem('ugly-code:code-panel') === 'open';
-    } catch {
-      return false;
-    }
-  });
   const favorites = useFavorites();
   const tabRef = React.useRef<SessionTab>('chat');
   const togglePanel = React.useCallback(() => {
-    if (codeOpen) {
-      setCodePanel(!codePanel);
-      try {
-        sessionStorage.setItem(
-          'ugly-code:code-panel',
-          codePanel ? 'closed' : 'open',
-        );
-      } catch {
-        /* Use this session's setting only. */
-      }
-      return;
-    }
     setOpen((o) => {
       writePanelOpen(!o);
       return !o;
     });
-  }, [codeOpen, codePanel]);
-  const panelOpen = desktop && (codeOpen ? codePanel : open);
+  }, []);
+  const panelOpen = desktop && open;
   const startNew = (newTab: boolean): void => {
     if (newTab && at !== undefined) {
       openNewSessionInNewTab(sessionIdFromNew(), at.cwd, at.harness);
@@ -260,7 +240,6 @@ function Frame({
       togglePanel,
       favorites,
       tabRef,
-      setCodeOpen,
       usageSlot,
     }),
     [desktop, panelOpen, togglePanel, favorites, usageSlot],
@@ -396,13 +375,10 @@ function Loaded({
   const routerRef = useRouterRef();
   const view = useProxySession(sessionId, cwd, resume, harness);
   const h = harnessQuery(harness);
-  const { favorites, tabRef, setCodeOpen } = useFrame();
+  const { favorites, tabRef } = useFrame();
   const [tab, setTab] = React.useState<SessionTab>(
     initialTab === 'changes' ? 'code' : initialTab,
   );
-  React.useLayoutEffect(() => {
-    setCodeOpen(tab !== 'chat');
-  }, [tab, setCodeOpen]);
   tabRef.current = tab;
   const [codeOpened, setCodeOpened] = React.useState(false);
   const [scopeTurn, setScopeTurn] = React.useState<number | undefined>(
