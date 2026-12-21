@@ -62,7 +62,7 @@ export async function openInTerminal(
 ): Promise<TerminalResult> {
   const terminal = native.terminal as typeof native.terminal | undefined;
   const task = native.task as typeof native.task | undefined;
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- facades are absent on non-desktop hosts
+  // Facades are absent on non-desktop hosts.
   if (terminal?.open === undefined || task?.stop === undefined) {
     return {
       ok: false,
