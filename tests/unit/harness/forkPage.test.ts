@@ -22,6 +22,7 @@ import {
   unseenDoneForks,
 } from '../../../client/harness/ui/useForks';
 import type { ForkRecord } from '../../../shared/harness/forks';
+import { parseUrl } from 'ugly-app/shared';
 import { pages } from '../../../shared/pages';
 
 function rec(over: Partial<ForkRecord>): ForkRecord {
@@ -208,5 +209,24 @@ describe('forks on the session page', () => {
     expect(keys.indexOf('compare/:a/:b')).toBeLessThan(
       keys.indexOf(':computerId/:sessionId'),
     );
+  });
+
+  it('the phone compare route needs sign-in, sits before the session route, and neither takes the other’s paths', () => {
+    const keys = Object.keys(pages);
+    expect(pages[':computerId/compare/:a/:b'].auth).not.toBe(false);
+    expect(keys.indexOf(':computerId/compare/:a/:b')).toBeLessThan(
+      keys.indexOf(':computerId/:sessionId'),
+    );
+    expect(keys.at(-1)).toBe(':computerId/:sessionId');
+    const at = (path: string): unknown => parseUrl(pages, path, '');
+    expect(at('/mbp-abcd1234/compare/s1/f1')).toEqual({
+      routeName: ':computerId/compare/:a/:b',
+      params: { computerId: 'mbp-abcd1234', a: 's1', b: 'f1' },
+    });
+    expect(at('/compare/s1/f1')).toMatchObject({ routeName: 'compare/:a/:b' });
+    expect(at('/mbp-abcd1234/s1')).toMatchObject({
+      routeName: ':computerId/:sessionId',
+    });
+    expect(at('/s/s1')).toMatchObject({ routeName: 's/:sessionId' });
   });
 });

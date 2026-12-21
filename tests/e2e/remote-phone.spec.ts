@@ -15,8 +15,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { readdir, readFile, realpath } from 'node:fs/promises';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import {
   expect,
   test,
@@ -54,6 +55,19 @@ import {
 import { insertedRecord } from '../../client/harness/index/aiInserted';
 import { unknownHealth } from '../../client/harness/remote/machineChecks';
 import { discoverSessionRepos } from '../../client/harness/git/sessionRepos';
+import { createNodeUglyNative } from 'ugly-app/native';
+import {
+  compareForks,
+  createFork,
+  diffForks,
+  keepFork,
+  listForks,
+  type ForkServiceDeps,
+} from '../../client/harness/forks/forkService';
+import { remoteRows } from '../../client/harness/remote/computerLink';
+import type { ForkBackend } from '../../client/harness/remote/hostForks';
+import { markSeen, readSeen } from '../../client/harness/index/seen';
+import type { SeenFs } from '../../client/harness/index/seen';
 
 const ASK_TEXT = 'why does sum start at zero';
 import { findAiComments } from '../../shared/harness/aiComments';
@@ -61,6 +75,7 @@ import type { AiComment, AiScan } from '../../shared/harness/aiCommentSchemas';
 import { aiCommentsMessage } from '../../shared/harness/aiCommentsMessage';
 import type { RemoteSessionRow } from '../../shared/harness/remote';
 import type {
+  ChatItem,
   ProxyEvent,
   ProxySnapshot,
   UndoResult,
@@ -95,6 +110,9 @@ const CODEX_NEW = 'e2e-codex-thread-new';
 /** When the scripted undo saved its recovery point. */
 const RECOVERY_AT = 1_766_000_000_000;
 const COMPUTER = { id: 'e2e-desk-k3m7q2zp', name: 'E2E Desk' };
+/** A session with two finished turns, for forks. */
+const FORK_SRC = 'e2e-remote-fork-src';
+const FORK_TITLE = 'Add a greeting';
 const PHONE = {
   viewport: { width: 390, height: 844 },
   isMobile: true,
@@ -367,12 +385,251 @@ function codexSnap(
   };
 }
 
+/**
+ * The forks half of the desktop: the real fork service on a temp repo and home, with a
+ * scripted conversation copy and scripted sessions. A fork's agent "answers" its first
+ * message by writing greet.ts in its own worktree and ending the turn.
+ */
+interface ForkDesk {
+  repo: string;
+  backend: ForkBackend;
+  has(sid: string): boolean;
+  live(): string[];
+  cwdOf(sid: string): Promise<string | null>;
+  call(sid: string, method: string, base: ProxySnapshot, p: unknown): unknown;
+  listen(sid: string, cb: (e: ProxyEvent) => void): () => void;
+  start(sid: string): void;
+  rows(): Promise<RemoteSessionRow[]>;
+  /** Messages each session was sent. */
+  sent: { sid: string; text: string }[];
+  /** The fork ends another turn, now. */
+  finish(sid: string): void;
+  clean(): void;
+}
+
+function makeForkDesk(): ForkDesk {
+  (globalThis as { UglyNative?: unknown }).UglyNative = createNodeUglyNative();
+  const repo = realpathSync(mkdtempSync(join(tmpdir(), 'ugly-code-forks-')));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'ugly-code-fhome-')));
+  const git = (...a: string[]): void => {
+    execFileSync('git', ['-C', repo, ...a], { stdio: 'ignore' });
+  };
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.email', 'e2e@example.com');
+  git('config', 'user.name', 'E2E');
+  writeFileSync(join(repo, 'greet.ts'), "export const greet = 'hello';\n");
+  git('add', '.');
+  git('commit', '-q', '-m', 'Initial');
+  const fs: SeenFs = {
+    readFile: (p) => readFile(p, 'utf8'),
+    writeFile: (p, d) => writeFile(p, d, 'utf8'),
+    rename: (a, b) => rename(a, b),
+    mkdir: async (p) => {
+      await mkdir(p, { recursive: true });
+    },
+  };
+  let n = 0;
+  const started = new Set<string>([FORK_SRC]);
+  const ended = new Map<string, number>();
+  const items = new Map<string, ChatItem[]>();
+  const sent: { sid: string; text: string }[] = [];
+  const listeners = new Map<string, Set<(e: ProxyEvent) => void>>();
+  const twoTurns: ChatItem[] = [
+    { kind: 'user', id: 'u1', turn: 1, text: 'Add a greeting.' },
+    { kind: 'assistant', id: 'a1', turn: 1, text: 'Added greet.ts.' },
+    { kind: 'turnEnd', id: 't1', turn: 1, paths: [], undoable: true },
+    { kind: 'user', id: 'u2', turn: 2, text: 'Is it exported?' },
+    { kind: 'assistant', id: 'a2', turn: 2, text: 'Yes, as greet.' },
+    { kind: 'turnEnd', id: 't2', turn: 2, paths: [], undoable: true },
+  ] as ChatItem[];
+  items.set(FORK_SRC, twoTurns);
+  const d: ForkServiceDeps = {
+    home,
+    fs,
+    forkerFor: () => ({
+      harness: 'claude',
+      fork: ({ turn }) => {
+        const sessionId = `e2e-fork-${String(++n)}`;
+        items.set(
+          sessionId,
+          twoTurns.filter((i) => i.turn <= turn),
+        );
+        return Promise.resolve({ sessionId });
+      },
+    }),
+    readSummary: ({ sessionId }) => {
+      const last = (items.get(sessionId) ?? [])
+        .filter((i) => i.kind === 'assistant')
+        .at(-1);
+      return Promise.resolve(last?.kind === 'assistant' ? last.text : '');
+    },
+    titleOf: () => Promise.resolve(FORK_TITLE),
+    deleteConversation: () => Promise.resolve(),
+    stopProxy: (_h, sid) => {
+      started.delete(sid);
+      return Promise.resolve();
+    },
+    now: () => Date.now(),
+    newId: () => globalThis.crypto.randomUUID(),
+  };
+  const emit = (sid: string, e: ProxyEvent): void => {
+    for (const l of listeners.get(sid) ?? []) l(e);
+  };
+  const live = (): string[] => [...started];
+  return {
+    repo,
+    sent,
+    live,
+    has: (sid) => items.has(sid),
+    backend: {
+      records: () => listForks(d),
+      create: (p) => createFork(d, p),
+      compare: (p) => compareForks(d, p),
+      diff: (p) => diffForks(d, p),
+      keep: (p) => keepFork(d, p),
+      seen: () => readSeen(fs, home, 0),
+      markSeen: async (sid, at) => {
+        await markSeen(fs, home, sid, at, 0);
+      },
+    },
+    async cwdOf(sid) {
+      if (sid === FORK_SRC) return repo;
+      const r = (await listForks(d)).find((x) => x.forkId === sid);
+      if (r === undefined) return null;
+      return r.status === 'active' ? r.cwd : r.sourceCwd;
+    },
+    call(sid, method, base, p) {
+      const mine = items.get(sid) ?? [];
+      const turn = Math.max(0, ...mine.map((i) => i.turn));
+      switch (method) {
+        case 'attach':
+          return {
+            ...base,
+            sessionId: sid,
+            cwd: repo,
+            state: 'idle',
+            pending: [],
+            queued: [],
+            streamingText: '',
+            turn,
+            items: mine,
+          };
+        case 'status': {
+          const at = ended.get(sid);
+          return {
+            state: 'idle',
+            pending: 0,
+            ...(at !== undefined ? { lastTurnEndedAt: at } : {}),
+          };
+        }
+        case 'send': {
+          const text = String((p as { text?: unknown }).text);
+          sent.push({ sid, text });
+          const t = turn + 1;
+          const added = [
+            { kind: 'user', id: `u${t}`, turn: t, text },
+            {
+              kind: 'assistant',
+              id: `a${t}`,
+              turn: t,
+              text: 'It says good evening now.',
+            },
+            {
+              kind: 'turnEnd',
+              id: `t${t}`,
+              turn: t,
+              paths: [],
+              undoable: true,
+            },
+          ] as ChatItem[];
+          items.set(sid, [...mine, ...added]);
+          void this.cwdOf(sid).then((cwd) => {
+            if (cwd !== null)
+              writeFileSync(
+                join(cwd, 'greet.ts'),
+                "export const greet = 'good evening';\n",
+              );
+            ended.set(sid, Date.now());
+            emit(sid, { type: 'items', items: added });
+            emit(sid, { type: 'state', state: 'idle' });
+          });
+          return { ok: true, queued: false };
+        }
+        case 'ping':
+          return { ok: true };
+        default:
+          throw new Error(`unknown fork session method ${method}`);
+      }
+    },
+    listen(sid, cb) {
+      const set = listeners.get(sid) ?? new Set();
+      listeners.set(sid, set);
+      set.add(cb);
+      return () => set.delete(cb);
+    },
+    start(sid) {
+      started.add(sid);
+    },
+    finish(sid) {
+      ended.set(sid, Date.now());
+    },
+    async rows() {
+      const records = await listForks(d);
+      const row = { harness: 'claude' as const, diskBytes: 1 };
+      return remoteRows(
+        [
+          {
+            ...row,
+            sessionId: FORK_SRC,
+            title: FORK_TITLE,
+            cwd: repo,
+            lastActive: Date.now() - 300_000,
+            status: 'idle',
+          },
+          ...records.map((r) => ({
+            ...row,
+            sessionId: r.forkId,
+            title: r.title,
+            cwd: r.status === 'active' ? r.cwd : r.sourceCwd,
+            lastActive: ended.get(r.forkId) ?? 1,
+            status: 'idle' as const,
+            fork: {
+              sourceSessionId: r.sourceSessionId,
+              rootSessionId: r.rootSessionId,
+              sourceTitle: FORK_TITLE,
+              status: r.status,
+              createdAt: r.createdAt,
+              repoRoot: r.repoRoot,
+            },
+          })),
+        ],
+        live().map((sessionId) => ({
+          sessionId,
+          state: 'idle' as const,
+          pending: 0,
+          ...(ended.has(sessionId)
+            ? { lastTurnEndedAt: ended.get(sessionId) }
+            : {}),
+        })),
+        undefined,
+        undefined,
+        { seen: await readSeen(fs, home, 0) },
+      );
+    },
+    clean() {
+      rmSync(repo, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
+    },
+  };
+}
+
 async function startDesktop(
   origin: string,
   acct: TestAccount,
   repo: string,
   aiRepo: string,
   folder: string,
+  forkDesk: ForkDesk,
 ): Promise<Desktop> {
   const newCalls: string[] = [];
   const folderScopes: { kind: string; paths?: string[] }[] = [];
@@ -443,15 +700,17 @@ async function startDesktop(
     health: () => Promise.resolve(unknownHealth('UTC')),
     workspace: {
       sessionCwd: (sid) =>
-        Promise.resolve(
-          sid === NEW_SID
-            ? repo
-            : sid === SID
-              ? aiRepo
-              : sid === FOLDER_SID
-                ? folder
-                : null,
-        ),
+        forkDesk.has(sid)
+          ? forkDesk.cwdOf(sid)
+          : Promise.resolve(
+              sid === NEW_SID
+                ? repo
+                : sid === SID
+                  ? aiRepo
+                  : sid === FOLDER_SID
+                    ? folder
+                    : null,
+            ),
       sessionRunning: () => Promise.resolve(false),
       folders: {
         pickerStart: () => Promise.resolve({ home: repo, start: repo }),
@@ -544,10 +803,12 @@ async function startDesktop(
         remove: (r) => aiRemove(nodeWriteFs(), r),
       },
     },
+    forks: forkDesk.backend,
     tasks: {
       liveSessions: () =>
         Promise.resolve([
           SID,
+          ...forkDesk.live(),
           CODEX_SID,
           FOLDER_SID,
           ...(newStarted ? [NEW_SID] : []),
@@ -556,6 +817,8 @@ async function startDesktop(
       async call(sid, method, payload) {
         taskCalls.push(sid);
         const p = rec(payload);
+        if (forkDesk.has(sid))
+          return forkDesk.call(sid, method, proxy.attach(), p);
         if (sid === CODEX_PAGE || sid === CODEX_NEW) {
           // The new Codex session: one task, known by its page id and its thread id.
           switch (method) {
@@ -689,13 +952,17 @@ async function startDesktop(
         }
       },
       listen(sid, cb) {
+        if (forkDesk.has(sid)) return forkDesk.listen(sid, cb);
         const set = sid === CODEX_SID ? codexListeners : listeners;
         set.add(cb);
         return () => set.delete(cb);
       },
-      start: () => Promise.resolve(),
+      start: (sid) => {
+        forkDesk.start(sid);
+        return Promise.resolve();
+      },
     },
-    listRows: () => {
+    listRows: async () => {
       const s = proxy.attach();
       const status: RemoteSessionRow['status'] =
         s.state === 'needs_you'
@@ -703,7 +970,8 @@ async function startDesktop(
           : s.state === 'running'
             ? 'working'
             : 'idle';
-      return Promise.resolve([
+      return [
+        ...(await forkDesk.rows()),
         {
           sessionId: SID,
           title: 'Fix the failing unit tests',
@@ -755,7 +1023,7 @@ async function startDesktop(
               },
             ]
           : []),
-      ]);
+      ];
     },
   });
   const tick = setInterval(() => {
@@ -813,6 +1081,13 @@ async function beat(page: Page, away?: string): Promise<void> {
   expect(res.status()).toBe(200);
 }
 
+/** A popup is open: it sits over the page by design (and the menu before it fades out). */
+async function shootPopup(page: Page, path: string): Promise<void> {
+  await page.waitForTimeout(400);
+  await page.screenshot({ path });
+  await expectClean(page, { allowOverlaps: true });
+}
+
 async function phonePage(
   browser: Browser,
   acct: TestAccount,
@@ -840,6 +1115,7 @@ test.describe('phone access', () => {
   let repo: string;
   let aiRepo = '';
   let folder = '';
+  let forkDesk: ForkDesk;
 
   test.beforeAll(async ({ baseURL, browser }) => {
     owner = await testAccount('ugly-code-remote-owner');
@@ -847,7 +1123,15 @@ test.describe('phone access', () => {
     repo = makeRepo();
     aiRepo = makeAiRepo();
     folder = makeFolderOfRepos();
-    desktop = await startDesktop(baseURL ?? '', owner, repo, aiRepo, folder);
+    forkDesk = makeForkDesk();
+    desktop = await startDesktop(
+      baseURL ?? '',
+      owner,
+      repo,
+      aiRepo,
+      folder,
+      forkDesk,
+    );
     // An aborted earlier run may have left the computer marked as going away.
     const { ctx, page } = await phonePage(browser, owner);
     await beat(page);
@@ -858,6 +1142,7 @@ test.describe('phone access', () => {
     desktop.stop(); // idempotent
     if (aiRepo !== '') rmSync(aiRepo, { recursive: true, force: true });
     if (folder !== '') rmSync(folder, { recursive: true, force: true });
+    forkDesk.clean();
   });
 
   test('with phone access on, a phone signed in as the owner answers approvals (also a large Write)', async ({
@@ -1338,6 +1623,155 @@ test.describe('phone access', () => {
       rmSync(png, { force: true });
       await ctx.close();
     }
+  });
+
+  test('phone forks a turn', async ({ browser }, info) => {
+    // One account makes every call in this spec, and the relay takes 120 a minute from
+    // it (remoteCall's rateLimit). The tests above used most of that: start afresh.
+    test.setTimeout(150_000);
+    await new Promise((r) => setTimeout(r, 60_000));
+    const { ctx, page } = await phonePage(browser, owner);
+    await page.goto(`/${COMPUTER.id}/${FORK_SRC}`);
+    await expect(page.locator('[data-id="turn-end-1"]')).toBeVisible();
+    // Fork lives in the row's menu, never on the row.
+    await expect(page.locator('[data-id="fork-turn-1"]')).toHaveCount(0);
+    await expect(page.locator('[data-id="forks-pill"]')).toHaveCount(0);
+    await page.locator('[data-id="turn-menu-open-1"]').click();
+    await expect(page.locator('[data-id="fork-turn-1"]')).toHaveText(
+      'Fork from this turn',
+    );
+    await page.screenshot({ path: info.outputPath('phone-turn-menu.png') });
+    await page.locator('[data-id="fork-turn-1"]').click();
+    const popup = page.locator('[data-id="fork-popup"]');
+    await expect(popup).toContainText('Fork from turn 1');
+    await popup.locator('[data-id="fork-text"]').fill('Say good evening.');
+    await shootPopup(page, info.outputPath('phone-fork-popup.png'));
+    await popup.locator('[data-id="fork-go"]').click();
+
+    // It opens on the phone, with the text as its first message.
+    await expect(page).toHaveURL(new RegExp(`/${COMPUTER.id}/e2e-fork-1$`));
+    // Both pages are mounted while one fades into the other.
+    await expect(page.locator('[data-id="remote-session-title"]')).toHaveCount(
+      1,
+    );
+    await expect(page.locator('[data-id="remote-session-title"]')).toHaveText(
+      `${FORK_TITLE} (fork)`,
+    );
+    await expect(page.getByText('It says good evening now.')).toBeVisible();
+    const own = [{ sid: 'e2e-fork-1', text: 'Say good evening.' }];
+    expect(forkDesk.sent).toEqual(own);
+    await page.reload();
+    await expect(page.getByText('It says good evening now.')).toBeVisible();
+    // Exactly once: a reload and a new attach never send it again.
+    expect(forkDesk.sent).toEqual(own);
+    await expect(page.locator('[data-id="forks-pill"]')).toHaveText('Original');
+    await page.screenshot({ path: info.outputPath('phone-fork.png') });
+    await expectClean(page);
+    // The fork wrote in its own worktree: the main folder is untouched.
+    expect(readFileSync(join(forkDesk.repo, 'greet.ts'), 'utf8')).toContain(
+      'hello',
+    );
+    await ctx.close();
+  });
+
+  test('phone home shows Fork finished', async ({ browser }, info) => {
+    forkDesk.finish('e2e-fork-1'); // with nobody looking
+    const { ctx, page } = await phonePage(browser, owner);
+    await page.goto('/remote');
+    const done = page.locator('[data-id="remote-fork-done-e2e-fork-1"]');
+    await expect(done).toContainText('Fork finished');
+    await expect(
+      page.locator('[data-id="remote-fork-of-e2e-fork-1"]'),
+    ).toHaveText(`Fork of ${FORK_TITLE}`);
+    // Its repo's name, not its worktree's id.
+    await expect(
+      page.locator('[data-id="remote-session-e2e-fork-1"]'),
+    ).toContainText(basename(forkDesk.repo));
+    await page.screenshot({ path: info.outputPath('phone-home-fork.png') });
+    await expectClean(page);
+    await done.click();
+    await expect(page).toHaveURL(
+      new RegExp(`/${COMPUTER.id}/compare/${FORK_SRC}/e2e-fork-1$`),
+    );
+    await expect(page.locator('[data-id="compare-col-a"]')).toBeVisible();
+    // Looked at: it leaves the list.
+    await expect
+      .poll(async () => (await forkDesk.rows()).some((r) => r.fork?.done))
+      .toBeFalsy();
+    await page.goto('/remote');
+    await expect(
+      page.locator('[data-id="remote-session-e2e-fork-1"]'),
+    ).toBeVisible();
+    await expect(done).toHaveCount(0);
+    await ctx.close();
+  });
+
+  test('phone compares and keeps', async ({ browser }, info) => {
+    const { ctx, page } = await phonePage(browser, owner);
+    // Where the "A fork finished" push lands: the pill offers Compare.
+    await page.goto(`/${COMPUTER.id}/e2e-fork-1`);
+    await page.locator('[data-id="forks-pill"]').click();
+    await shootPopup(page, info.outputPath('phone-forks-list.png'));
+    await page.locator('[data-id="fork-compare-root"]').click();
+    await expect(page).toHaveURL(
+      new RegExp(`/${COMPUTER.id}/compare/${FORK_SRC}/e2e-fork-1$`),
+    );
+    await expect(page.locator('[data-id="remote-session"]')).toHaveCount(0);
+    await expect(page.locator('[data-id="compare-title-a"]')).toHaveText(
+      FORK_TITLE,
+    );
+    await expect(page.locator('[data-id="compare-stats-a"]')).toHaveText(
+      'No changes since the fork point',
+    );
+    await expectClean(page);
+    await page.locator('[role="tab"]', { hasText: 'B' }).click();
+    await expect(page.locator('[data-id="compare-summary-b"]')).toHaveText(
+      'It says good evening now.',
+    );
+    await expect(page.locator('[data-id="compare-stats-b"]')).toHaveText(
+      '1 file, +1 -1 since the fork point',
+    );
+    // The tab keeps both of its faces mounted while it fades.
+    await expect(page.locator('[role="tab"]')).toHaveCount(2);
+    await page.screenshot({ path: info.outputPath('phone-compare.png') });
+    await expectClean(page);
+
+    // A changed file opens in the phone's file view, read from the fork's worktree.
+    await page.locator('[data-id="compare-file-b-greet.ts"]').click();
+    const view = page.locator('[data-id="phone-file-view"]');
+    await expect(view).toContainText('good evening');
+    await shootPopup(page, info.outputPath('phone-file.png'));
+    await page.locator('[data-id="phone-file-close"]').click();
+    await expect(view).toHaveCount(0);
+
+    await page.locator('[data-id="compare-diff-open"]').click();
+    const diff = page.locator('[data-id="compare-diff"]');
+    await expect(
+      diff.locator('[data-id="compare-diff-file-greet.ts"]'),
+    ).toContainText('good evening');
+    await shootPopup(page, info.outputPath('phone-diff.png'));
+    await page.keyboard.press('Escape');
+    await expect(diff).toHaveCount(0);
+
+    await page.locator('[data-id="compare-keep-b"]').click();
+    await expect(page.locator('[data-id="compare-keep-body"]')).toContainText(
+      "The main folder gets B's version of 1 file.",
+    );
+    await shootPopup(page, info.outputPath('phone-keep.png'));
+    await page.locator('[data-id="compare-keep-yes"]').click();
+    await expect(page).toHaveURL(new RegExp(`/${COMPUTER.id}/e2e-fork-1$`));
+    expect(readFileSync(join(forkDesk.repo, 'greet.ts'), 'utf8')).toContain(
+      'good evening',
+    );
+    expect((await forkDesk.backend.records())[0]?.status).toBe('kept');
+    // Its proxy was stopped by Keep: the page offers to resume it.
+    await expect(
+      page.locator('[data-id="remote-session-resume"]'),
+    ).toBeVisible();
+    await expect(page.locator('[data-id="remote-compare"]')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('phone-kept.png') });
+    await expectClean(page);
+    await ctx.close();
   });
 
   test('a heartbeat that says the Mac is going to sleep makes the card read Asleep', async ({

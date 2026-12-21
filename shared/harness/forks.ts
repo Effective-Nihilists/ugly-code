@@ -60,6 +60,8 @@ export const SessionForkSchema = z.object({
   sourceTitle: z.string().optional(),
   /** When the fork was made: activity after it is the fork's own. */
   createdAt: z.number().optional(),
+  /** The repo it works on: its own folder is a worktree named by an id. */
+  repoRoot: z.string().optional(),
 });
 export interface SessionFork {
   sourceSessionId: string;
@@ -67,6 +69,7 @@ export interface SessionFork {
   status: ForkStatus;
   sourceTitle?: string;
   createdAt?: number;
+  repoRoot?: string;
 }
 
 export interface ConversationForker {
@@ -156,11 +159,15 @@ export interface ForkSide {
   added: number;
   removed: number;
   baseNote?: string;
+  /** How many files changed, when `files` was cut to fit a phone reply. */
+  fileCount?: number;
 }
 export interface ForkCompare {
   a: ForkSide;
   b: ForkSide;
   baseCommit: string;
+  /** How many paths either side changed, when a side's `files` was cut. */
+  changedPaths?: number;
 }
 export interface ForkDiff {
   text: string;
@@ -174,8 +181,17 @@ export type ForkKeepResult =
       deleted: string[];
       /** Paths Keep left alone (nested repo, folder in the way, ...). */
       skipped: SkippedPath[];
+      /** How many were left alone, when `skipped` was cut to fit a phone reply. */
+      skippedCount?: number;
     }
   | { ok: false; error: string };
+
+export type ForkCreateResult =
+  { ok: true; record: ForkRecord } | { ok: false; error: string };
+export const ForkCreateResultSchema = z.union([
+  z.object({ ok: z.literal(true), record: ForkRecordSchema }),
+  z.object({ ok: z.literal(false), error: z.string() }),
+]);
 
 export const ForkFileSchema = z.object({
   path: z.string(),
@@ -194,11 +210,13 @@ export const ForkSideSchema = z.object({
   added: z.number(),
   removed: z.number(),
   baseNote: z.string().optional(),
+  fileCount: z.number().optional(),
 });
 export const ForkCompareSchema = z.object({
   a: ForkSideSchema,
   b: ForkSideSchema,
   baseCommit: z.string(),
+  changedPaths: z.number().optional(),
 });
 export const ForkDiffSchema = z.object({
   text: z.string(),
@@ -221,6 +239,7 @@ export const ForkKeepResultSchema = z.discriminatedUnion('ok', [
         ]),
       }),
     ),
+    skippedCount: z.number().optional(),
   }),
   z.object({ ok: z.literal(false), error: z.string() }),
 ]);

@@ -86,13 +86,15 @@ interface PillData {
   unseenDone: Set<string>;
 }
 
-const small = {
+const compact = {
   height: 32,
   borderRadius: 16,
   padding: '0 12px',
   fontSize: 13,
   flexShrink: 0,
 } as const;
+/** The same button on a phone. */
+const finger = { ...compact, height: 44, borderRadius: 22 } as const;
 
 function Row({
   id,
@@ -102,6 +104,7 @@ function Row({
   onOpen,
   onCompare,
   compareLabel,
+  touch,
 }: {
   id: string;
   title: string;
@@ -110,7 +113,9 @@ function Row({
   onOpen: () => void;
   onCompare: () => void;
   compareLabel: string;
+  touch: boolean;
 }): React.ReactElement {
+  const small = touch ? finger : compact;
   return (
     <div
       data-id={`fork-row-${id}`}
@@ -184,8 +189,10 @@ function ForksList({
   onOpen,
   onCompare,
   onClose,
+  touch,
 }: {
   source: ValueStore<PillData>;
+  touch: boolean;
   onOpen: (t: FamilyTarget) => void;
   onCompare: (t: FamilyTarget) => void;
   onClose: () => void;
@@ -220,6 +227,7 @@ function ForksList({
         {root !== null && (
           <Row
             id="root"
+            touch={touch}
             title="Original"
             detail={`${MARK_TEXT[liveMark(byId.get(root.sessionId), false)]} · where this fork started`}
             mark={liveMark(byId.get(root.sessionId), false)}
@@ -238,6 +246,7 @@ function ForksList({
             <Row
               key={f.forkId}
               id={f.forkId}
+              touch={touch}
               title={f.title}
               detail={`${MARK_TEXT[m]} · from turn ${f.sourceTurn}`}
               mark={m}
@@ -263,6 +272,7 @@ export function ForksPill({
   unseenDone,
   onOpen,
   onCompare,
+  touch = false,
 }: {
   forks: ForkRecord[];
   /** The family's root, when the open session is a fork. */
@@ -271,6 +281,8 @@ export function ForksPill({
   unseenDone: Set<string>;
   onOpen: (t: FamilyTarget) => void;
   onCompare: (t: FamilyTarget) => void;
+  /** Phone: finger-sized buttons. */
+  touch?: boolean;
 }): React.ReactElement | null {
   const router = useRouter();
   const [store] = React.useState(() =>
@@ -292,6 +304,7 @@ export function ForksPill({
         const pop = router.openPopup(
           <ForksList
             source={store}
+            touch={touch}
             onOpen={onOpen}
             onCompare={onCompare}
             onClose={() => {
@@ -302,9 +315,9 @@ export function ForksPill({
         );
       }}
       style={{
-        height: 36,
+        height: touch ? 44 : 36,
         padding: '0 14px',
-        borderRadius: 18,
+        borderRadius: touch ? 22 : 18,
         border: `1px solid ${v('line')}`,
         background: v('surface'),
         color: v('text'),

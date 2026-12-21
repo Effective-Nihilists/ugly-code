@@ -10,11 +10,13 @@ import {
   AiInsertRequestSchema,
   AiRemoveRequestSchema,
 } from './aiCommentSchemas';
+import { ForkRecordSchema } from './forks';
 import {
   ApprovalDecisionSchema,
   DiffScopeSchema,
   ProxyEventSchema,
   ProxySnapshotSchema,
+  ProxyStateSchema,
 } from './schemas';
 import type { ChatItem, PendingApproval, ProxySnapshot } from './types';
 
@@ -53,6 +55,12 @@ export const SESSION_METHODS = [
   'aiComments.edit',
   'aiComments.remove',
   'aiComments.message',
+  'forkList',
+  'forkCreate',
+  'forkCompare',
+  'forkDiff',
+  'forkKeep',
+  'forkSeen',
 ] as const;
 export type ComputerMethod = (typeof COMPUTER_METHODS)[number];
 export type SessionMethod = (typeof SESSION_METHODS)[number];
@@ -126,6 +134,10 @@ export const AnswerPayloadSchema = z.object({
   decision: ApprovalDecisionSchema,
 });
 export const PingPayloadSchema = z.object({ visible: z.boolean() });
+/** `include`: list this session even when it is not among the newest (a link to it). */
+export const ListPayloadSchema = z
+  .object({ include: SessionIdSchema.optional() })
+  .optional();
 export const StartPayloadSchema = z.object({ sessionId: SessionIdSchema });
 
 /** Diff and file text sent to a phone is cut to this many characters (marked truncated). */
@@ -208,6 +220,39 @@ export const AiMessagePayloadSchema = z.object({
 });
 export const AiMessageResultSchema = z.object({ text: z.string() });
 
+/**
+ * Forks from a phone. The call's own session is the fork's source, side A (compare
+ * and diff) or the side to keep; `other` is the second session. Folders and busy
+ * sessions are worked out by this computer, so none of these carry a `cwd` or a
+ * `live` list (phone-sent ones are dropped by the parse).
+ */
+export const FORK_TITLE_MAX = 200;
+export const ForkPhoneCreateSchema = z.object({
+  turn: z.number().int().nonnegative(),
+  title: z.string().trim().min(1).max(FORK_TITLE_MAX),
+});
+export const ForkPhonePairSchema = z.object({ other: SessionIdSchema });
+/** The session's fork family, the live ones' states and when each was last looked at.
+ *  Every time is on the computer's clock; `now` is its reading of it. */
+export const ForkFamilyResultSchema = z.object({
+  records: z.array(ForkRecordSchema),
+  live: z.array(
+    z.object({
+      sessionId: z.string(),
+      state: ProxyStateSchema,
+      pending: z.number(),
+      agents: z.number().optional(),
+      lastTurnEndedAt: z.number().optional(),
+    }),
+  ),
+  seen: z.object({
+    since: z.number(),
+    seen: z.record(z.string(), z.number()),
+  }),
+  now: z.number(),
+});
+export type ForkFamilyResult = z.infer<typeof ForkFamilyResultSchema>;
+
 /** Replies of the phone's Code, commit and new-session calls (the other replies reuse
  *  the desktop's own schemas). */
 export const TreeEntrySchema = z.object({
@@ -255,6 +300,15 @@ export const RemoteSessionRowSchema = z.object({
   pending: z.number().int().nonnegative(),
   /** The agent running it; absent from a computer before Codex sessions (Claude). */
   harness: z.enum(['claude', 'codex']).optional(),
+  /** Set on a fork; `done`: it finished a turn nobody has looked at yet. */
+  fork: z
+    .object({
+      sourceSessionId: SessionIdSchema,
+      sourceTitle: z.string().optional(),
+      status: z.enum(['active', 'kept', 'discarded']),
+      done: z.boolean().optional(),
+    })
+    .optional(),
 });
 export type RemoteSessionRow = z.infer<typeof RemoteSessionRowSchema>;
 

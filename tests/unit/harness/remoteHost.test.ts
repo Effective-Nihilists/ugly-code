@@ -67,7 +67,7 @@ function setup(
   opts: {
     live?: string[];
     status?: unknown;
-    rows?: () => Promise<unknown[]>;
+    rows?: (include?: string) => Promise<unknown[]>;
     attach?: () => ProxySnapshot;
     workspace?: Partial<HostWorkspace>;
     /** Real paths for containment checks (identity when absent). */
@@ -175,9 +175,9 @@ function setup(
     tasks,
     workspace,
     realpath: async (p: string) => links[p] ?? p,
-    listRows: async () =>
+    listRows: async (include) =>
       (opts.rows
-        ? await opts.rows()
+        ? await opts.rows(include)
         : [
             {
               sessionId: 's1',
@@ -1944,7 +1944,175 @@ describe('remoteRows', () => {
   });
 });
 
+describe('remoteRows: forks', () => {
+  const load = async () => {
+    vi.doMock('ugly-app/native', () => ({
+      native: {},
+      taskEntryUrl: () => '',
+    }));
+    return import('../../../client/harness/remote/computerLink');
+  };
+  const row = (
+    sessionId: string,
+    lastActive: number,
+    fork?: { createdAt: number },
+  ) => ({
+    sessionId,
+    harness: 'claude' as const,
+    title: sessionId,
+    cwd: '/w/app',
+    lastActive,
+    diskBytes: 1,
+    status: 'not_running' as const,
+    ...(fork !== undefined
+      ? {
+          fork: {
+            sourceSessionId: 'src',
+            rootSessionId: 'src',
+            status: 'active' as const,
+            sourceTitle: 'The source',
+            createdAt: fork.createdAt,
+          },
+        }
+      : {}),
+  });
+
+  it('a fork names its source, is as recent as its making, and is done once unseen', async () => {
+    const { remoteRows } = await load();
+    const rows = [
+      row('new', 10, { createdAt: 50 }),
+      row('done', 70, { createdAt: 50 }),
+      row('seen', 71, { createdAt: 50 }),
+      row('src', 60),
+    ];
+    const out = remoteRows(rows, [], undefined, 100, {
+      seen: { since: 0, seen: { seen: 80 } },
+    });
+    expect(out.map((r) => [r.sessionId, r.lastActive, r.fork?.done])).toEqual([
+      ['seen', 71, undefined],
+      ['done', 70, true],
+      ['src', 60, undefined],
+      ['new', 50, undefined],
+    ]);
+    expect(out[1]?.fork).toEqual({
+      sourceSessionId: 'src',
+      sourceTitle: 'The source',
+      status: 'active',
+      done: true,
+    });
+    // A fork's folder is a worktree named by an id: the row names its repo.
+    const wt = {
+      ...row('wt', 1, { createdAt: 1 }),
+      cwd: '/h/.ugly-code/forks/7715ca53/wt/7715ca53',
+    };
+    expect(
+      remoteRows([{ ...wt, fork: { ...wt.fork!, repoRoot: '/w/app' } }], [])[0]
+        ?.repo,
+    ).toBe('app');
+    // Seen times unknown: nothing is called finished.
+    expect(remoteRows(rows, []).filter((r) => r.fork?.done === true)).toEqual(
+      [],
+    );
+  });
+
+  it('finished forks and a session asked for by id are listed past the newest', async () => {
+    const { remoteRows } = await load();
+    const rows = [
+      row('a', 90),
+      row('b', 80),
+      row('done', 20, { createdAt: 10 }),
+      row('old', 5),
+      row('older', 4),
+    ];
+    const seen = { since: 0, seen: {} };
+    const ids = (o: { include?: string }): string[] =>
+      remoteRows(rows, [], 2, 100, { seen, ...o }).map((r) => r.sessionId);
+    expect(ids({})).toEqual(['a', 'b', 'done']);
+    expect(ids({ include: 'older' })).toEqual(['a', 'b', 'done', 'older']);
+    expect(ids({ include: 'a' })).toEqual(['a', 'b', 'done']);
+  });
+});
+
 describe('host tasks: Claude and Codex proxies (computer link)', () => {
+  it('a fork from the start has no transcript: it is listed from its record and starts as a new session', async () => {
+    vi.doMock('ugly-app/native', () => ({
+      native: {},
+      taskEntryUrl: () => '',
+    }));
+    const { createHostTasks } =
+      await import('../../../client/harness/remote/computerLink');
+    const base = {
+      harness: 'claude' as const,
+      sourceSessionId: 'src',
+      rootSessionId: 'src',
+      repoRoot: '/r',
+      sourceCwd: '/r',
+      baseCommit: 'c',
+      baseIsTurnEnd: true,
+      title: 'Try again',
+      createdAt: 5,
+      status: 'active' as const,
+    };
+    const records = [
+      {
+        ...base,
+        forkId: 'zero',
+        sourceTurn: 0,
+        cwd: '/w/zero',
+        worktree: '/w/zero',
+      },
+      // Its transcript is gone: a record alone does not bring it back.
+      {
+        ...base,
+        forkId: 'gone',
+        sourceTurn: 2,
+        cwd: '/w/gone',
+        worktree: '/w/gone',
+      },
+    ];
+    let indexed: unknown[] = [];
+    const open = vi.fn(async () => ({}));
+    const t = createHostTasks({
+      origin: undefined,
+      listSessionRows: async () => indexed as never,
+      forkRecords: async () => records,
+      task: {
+        enum: async () => [],
+        call: async () => ({}),
+        listen: () => () => undefined,
+      },
+      findClaude: async () => ({ path: '/bin/claude' }),
+      open,
+    });
+    expect((await t.listRows([])).map((r) => [r.sessionId, r.cwd])).toEqual([
+      ['zero', '/w/zero'],
+    ]);
+    await t.start('zero');
+    expect(open).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sessionId: 'zero',
+        cwd: '/w/zero',
+        resume: false,
+      }),
+    );
+    // After its first message it has a transcript and is resumed.
+    indexed = [
+      {
+        sessionId: 'zero',
+        harness: 'claude',
+        title: 'z',
+        cwd: '/w/zero',
+        lastActive: 9,
+        diskBytes: 1,
+        status: 'not_running',
+      },
+    ];
+    await t.start('zero');
+    expect(open).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sessionId: 'zero', resume: true }),
+    );
+  });
+
   type Task = { id: string; status: string; params?: unknown };
   async function hostTasks(o: {
     tasks: Task[];
@@ -2268,6 +2436,27 @@ describe('host tasks: Claude and Codex proxies (computer link)', () => {
       origin: 'https://code.ugly.bot',
     });
     expect(findCodex).not.toHaveBeenCalled();
+  });
+});
+
+describe('remote host: forks and list', () => {
+  it('list passes the session a phone asks for; without a fork service, forks are refused', async () => {
+    const asked: unknown[] = [];
+    const h = setup({
+      rows: async (include?: string) => {
+        asked.push(include);
+        return [];
+      },
+    });
+    await h.call({ method: 'list' });
+    await h.call({ method: 'list', payload: { include: 's9' } });
+    await h.call({ method: 'list', payload: { include: '../x' } });
+    expect(asked).toEqual([undefined, 's9']);
+    await h.call({ method: 'forkList', sessionId: 's1' });
+    expect(h.replies().map((r) => r.ok)).toEqual([true, true, false, false]);
+    expect(h.replies().at(-1)?.error).toBe(
+      'Forks are not available on this computer.',
+    );
   });
 });
 

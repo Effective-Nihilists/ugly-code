@@ -44,12 +44,14 @@ import {
   ForkCompareSchema,
   ForkComparePayloadSchema,
   ForkCreatePayloadSchema,
+  ForkCreateResultSchema,
   ForkDiffPayloadSchema,
   ForkDiffSchema,
   ForkKeepPayloadSchema,
   ForkKeepResultSchema,
   ForkRecordSchema,
   type ForkCompare,
+  type ForkCreateResult,
   type ForkDiff,
   type ForkKeepResult,
   type ForkRecord,
@@ -454,10 +456,6 @@ export async function scanAiCommentsViaTask(r: AiScanRequest) {
 // ---- Forks (an older running task lacks these: callFresh restarts it) ----
 
 const ErrorReplySchema = z.object({ error: z.string() });
-const ForkCreateReplySchema = z.union([
-  z.object({ ok: z.literal(true), record: ForkRecordSchema }),
-  z.object({ ok: z.literal(false), error: z.string() }),
-]);
 
 /** Check a payload before it leaves the page; a bad one is a bug here. */
 function checkPayload<S extends z.ZodType>(
@@ -476,10 +474,10 @@ function checkPayload<S extends z.ZodType>(
 /** Make a fork of a session at a finished turn (worktree + conversation copy). */
 export async function createFork(
   p: z.input<typeof ForkCreatePayloadSchema>,
-): Promise<{ ok: true; record: ForkRecord } | { ok: false; error: string }> {
+): Promise<ForkCreateResult> {
   const payload = checkPayload(ForkCreatePayloadSchema, p, 'forkCreate');
   return parseReply(
-    ForkCreateReplySchema,
+    ForkCreateResultSchema,
     await callFresh('forkCreate', payload),
     'forkCreate',
   );

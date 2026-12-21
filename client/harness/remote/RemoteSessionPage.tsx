@@ -21,6 +21,7 @@ import { collectAssetsFrom } from '../assets/sessionAssets';
 import type { SessionReposInfo } from '../index/indexClient';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import { useRouter } from '../../router';
+import { forkableHarness } from '../forks/forkers';
 import {
   listSessionRowsFromTask,
   thisComputerIfRunning,
@@ -35,16 +36,24 @@ import { GlassTabs } from '../ui/GlassTabs';
 import {
   appendComposer,
   createSessionController,
+  documentLooking,
   prefillComposer,
+  stashSend,
+  takeSend,
   type SessionView,
 } from '../ui/sessionController';
+import { ForkPopup } from '../ui/ForkPopup';
+import { ForksPill, type FamilyTarget } from '../ui/ForksPill';
 import type { ChangesSource } from '../ui/sources';
 import { openUndoConfirm, prefillRestored, RecoveryList } from '../ui/undoFlow';
 import { themeVars, useHarnessMode, v } from '../ui/theme';
 import { useAiComments } from '../ui/useAiComments';
+import { sourceSide, useForksFrom } from '../ui/useForks';
 import { useRouterRef } from '../ui/useRouterRef';
+import { watchSeen } from '../ui/watchSeen';
 import { PhoneFileView } from './PhoneFileView';
 import { inferSessionCwd, phoneAiApi } from './phoneAiApi';
+import { phoneForksApi } from './phoneForksApi';
 import { pageRelay } from './remoteClient';
 import {
   listRemoteSessions,
@@ -81,10 +90,13 @@ function Header({
   title,
   sub,
   status,
+  children,
 }: {
   title: string;
   sub: string;
   status?: RemoteSessionRow['status'];
+  /** The forks pill. */
+  children?: React.ReactNode;
 }): React.ReactElement {
   const router = useRouter();
   return (
@@ -134,6 +146,9 @@ function Header({
           {sub}
         </div>
       </div>
+      {/* The pill shows its mark and count here; the words need a wider header. */}
+      <style>{`[data-id="remote-session"] .h-wide { display: none; }`}</style>
+      {children}
       {status !== undefined && (
         <StatusPill status={status} id="remote-session-status" />
       )}
@@ -296,11 +311,14 @@ function LiveTabs({
   sessionId,
   snap,
   handle,
+  onFork,
 }: {
   computerId: string;
   sessionId: string;
   snap: ProxySnapshot;
   handle: ProxyHandle | null;
+  /** Absent when this session, or its computer, cannot fork. */
+  onFork?: (turn: number, defaultText?: string) => void;
 }): React.ReactElement {
   const router = useRouter();
   const [tab, setTab] = React.useState<PhoneTab>('chat');
@@ -423,6 +441,19 @@ function LiveTabs({
     prefillComposer(sessionId, pendingPrefill);
   }, [pendingPrefill, tab, sessionId]);
 
+  // A fork's "What should the fork try?" (ruling 8), sent once its proxy attaches. Taken
+  // before sending, so a reload or a second attach never sends it again; a failed send
+  // lands in the composer instead.
+  React.useEffect(() => {
+    if (handle === null) return;
+    const t = takeSend(sessionId);
+    if (t === null || t.trim() === '') return;
+    handle.send(t).catch((e: unknown) => {
+      console.warn('remote: sending the fork prompt failed', e);
+      setPendingPrefill(t);
+    });
+  }, [handle, sessionId]);
+
   const select = (k: PhoneTab): void => {
     if (k === 'code') setCodeOpened(true);
     if (k === 'changes') setChangesTick((n) => n + 1);
@@ -525,6 +556,7 @@ function LiveTabs({
                   setTab('changes');
                 }}
                 onUndo={askUndo}
+                {...(onFork !== undefined ? { onFork } : {})}
               />
             </div>
           </div>
@@ -635,13 +667,14 @@ function Session({
   computerId: string;
   sessionId: string;
 }): React.ReactElement {
+  const router = useRouter();
   const routerRef = useRouterRef();
   const [info, setInfo] = React.useState<Info>({ kind: 'loading' });
   const [starting, setStarting] = React.useState(false);
   const [startError, setStartError] = React.useState<string | null>(null);
 
   const load = React.useCallback(() => {
-    listRemoteSessions(pageRelay(), computerId)
+    listRemoteSessions(pageRelay(), computerId, { include: sessionId })
       .then((r) => {
         const row = r.sessions.find((s) => s.sessionId === sessionId);
         setInfo(
@@ -712,6 +745,107 @@ function Session({
     });
   }, [realId, sessionId, computerId, routerRef]);
 
+  // Forks work whether or not the session is running: a finished fork's proxy stops
+  // itself, and the push for it lands here.
+  const forksApi = React.useMemo(
+    () => phoneForksApi(pageRelay(), computerId),
+    [computerId],
+  );
+  const harness =
+    snap?.harness ??
+    (info.kind === 'ready' ? (info.row.harness ?? 'claude') : 'claude');
+  const forksView = useForksFrom(
+    forksApi,
+    sessionId,
+    info.kind === 'ready' && forkableHarness(harness),
+  );
+  const { refresh: refreshForks } = forksView;
+
+  // A fork looked at here is not announced again (Home's row, the push).
+  const isFork = forksView.all.some((r) => r.forkId === sessionId);
+  const turnEnds = (snap?.items ?? []).filter(
+    (i) => i.kind === 'turnEnd',
+  ).length;
+  React.useEffect(() => {
+    if (!isFork) return undefined;
+    return watchSeen({
+      ids: [sessionId],
+      looking: documentLooking,
+      // A turn end shows up in the snapshot, which starts this again.
+      turnEnds: () => Promise.resolve(new Map()),
+      mark: (id, at) => {
+        forksApi.markSeen(id, at);
+      },
+    });
+  }, [isFork, turnEnds, forksApi, sessionId]);
+
+  const openSession = (id: string): void => {
+    router.push(':computerId/:sessionId', { computerId, sessionId: id });
+  };
+  const openForkTarget = (t: FamilyTarget): void => {
+    if (t !== 'root') openSession(t.forkId);
+    else if (forksView.root !== null) openSession(forksView.root.sessionId);
+  };
+  const compareForkTarget = (t: FamilyTarget): void => {
+    if (t === 'root' && forksView.root === null) return;
+    // The original against this fork, or a fork against the session it came from.
+    const [a, b] =
+      t === 'root'
+        ? [forksView.root?.sessionId ?? '', sessionId]
+        : [
+            sourceSide(t, forksView.all, { sessionId, cwd: '' }).sessionId,
+            t.forkId,
+          ];
+    router.push(':computerId/compare/:a/:b', { computerId, a, b });
+  };
+  const forksPill = (
+    <ForksPill
+      forks={forksView.forks}
+      root={forksView.root}
+      live={forksView.live}
+      unseenDone={forksView.unseenDone}
+      onOpen={openForkTarget}
+      onCompare={compareForkTarget}
+      touch
+    />
+  );
+  const rowTitle = info.kind === 'ready' ? info.row.title : '';
+  const openFork = (turn: number, defaultText = ''): void => {
+    const pop = router.openPopup(
+      <ForkPopup
+        turn={turn}
+        defaultText={defaultText}
+        defaultTitle={`${rowTitle} (fork)`}
+        onClose={() => {
+          pop.hide();
+        }}
+        onFork={async (text, title) => {
+          const r = await forksApi.create({
+            harness,
+            sessionId,
+            cwd: '',
+            turn,
+            title,
+          });
+          if (!r.ok) throw new Error(r.error);
+          const { forkId } = r.record;
+          if (text !== '') stashSend(forkId, text);
+          // Its page needs a running session. When the start fails, the page says it is
+          // not running and offers Resume, and the message waits for that.
+          await startRemoteSession(pageRelay(), computerId, forkId).catch(
+            (e: unknown) => {
+              console.warn('remote: starting the fork failed', e);
+            },
+          );
+          pop.hide();
+          refreshForks();
+          openSession(forkId);
+        }}
+      />,
+      { mode: 'transient' },
+    );
+  };
+
   if (info.kind === 'loading') {
     return (
       <>
@@ -775,7 +909,9 @@ function Session({
   if (!live) {
     return (
       <>
-        <Header title={row.title} sub={sub} status="not_running" />
+        <Header title={row.title} sub={sub} status="not_running">
+          {forksPill}
+        </Header>
         <div
           style={{
             padding: 16,
@@ -832,7 +968,9 @@ function Session({
 
   return (
     <>
-      <Header title={row.title} sub={sub} status={statusOf(snap, row)} />
+      <Header title={row.title} sub={sub} status={statusOf(snap, row)}>
+        {forksPill}
+      </Header>
       {view.error !== undefined && (
         <div style={{ padding: '12px 16px' }}>
           <Note id="remote-session-error" tone="del">
@@ -853,6 +991,8 @@ function Session({
           sessionId={sessionId}
           snap={snap}
           handle={handle}
+          // A computer too old for forks never answers the list: no Fork there.
+          {...(forksView.loaded ? { onFork: openFork } : {})}
         />
       )}
     </>

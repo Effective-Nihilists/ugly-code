@@ -335,6 +335,11 @@ export async function diffForks(
   }
 }
 
+/** Repos with a Keep running: a computer and a phone (or a phone's retry) can ask at once. */
+const keeping = new Set<string>();
+
+export const KEEP_RUNNING = 'Keep is already running';
+
 export async function keepFork(
   d: ForkServiceDeps,
   p: { keep: SideRef; other: SideRef; live: string[] },
@@ -343,6 +348,7 @@ export async function keepFork(
   const otherId = p.other.sessionId;
   if (p.live.includes(keepId) || p.live.includes(otherId))
     return { ok: false, error: 'Wait for both to finish' };
+  let locked: string | null = null;
   try {
     const pair = pairOf(await readForks(d.fs, d.home), keepId, otherId);
     if ('error' in pair) return { ok: false, error: pair.error };
@@ -350,6 +356,9 @@ export async function keepFork(
     if ([pair.a, pair.b].some((r) => r !== undefined && r.status !== 'active'))
       return { ok: false, error: KEEP_SETTLED };
     const repo = pair.baseRec.repoRoot;
+    if (keeping.has(repo)) return { ok: false, error: KEEP_RUNNING };
+    keeping.add(repo);
+    locked = repo;
     const forks = [pair.a, pair.b].filter(
       (r): r is ForkRecord => r !== undefined,
     );
@@ -393,6 +402,8 @@ export async function keepFork(
     return r;
   } catch (e) {
     return { ok: false, error: `Keep failed: ${errText(e)}` };
+  } finally {
+    if (locked !== null) keeping.delete(locked);
   }
 }
 

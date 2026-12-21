@@ -130,6 +130,73 @@ function NotifyButton(): React.ReactElement | null {
   );
 }
 
+/** "Fork of <title>", as on the desktop's Home. */
+function forkOfText(f: NonNullable<RemoteSessionRow['fork']>): string {
+  const of = f.sourceTitle !== undefined ? ` of ${f.sourceTitle}` : '';
+  return f.status === 'discarded' ? `Discarded fork${of}` : `Fork${of}`;
+}
+
+/** A fork that finished a turn nobody has looked at: it opens compare. */
+function ForkDoneRow({
+  c,
+  s,
+  sourceId,
+}: {
+  c: RemoteComputer;
+  s: RemoteSessionRow;
+  sourceId: string;
+}): React.ReactElement {
+  const router = useRouter();
+  return (
+    <Pressable
+      data-id={`remote-fork-done-${s.sessionId}`}
+      aria-label={`Fork finished: ${s.title}. Compare it`}
+      onPress={() => {
+        router.push(':computerId/compare/:a/:b', {
+          computerId: c.computerId,
+          a: sourceId,
+          b: s.sessionId,
+        });
+      }}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 12,
+        minHeight: 52,
+        padding: '8px 16px',
+        borderTop: `1px solid ${v('line')}`,
+      }}
+    >
+      <span
+        style={{
+          flex: 1,
+          minWidth: 0,
+          fontSize: 16,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {s.title}
+      </span>
+      <span
+        style={{
+          flex: 'none',
+          fontSize: 12.5,
+          fontWeight: 600,
+          padding: '3px 10px',
+          borderRadius: 999,
+          background: v('accentSoft'),
+          color: v('accent'),
+          whiteSpace: 'nowrap',
+        }}
+      >
+        Fork finished
+      </span>
+    </Pressable>
+  );
+}
+
 function SessionRowView({
   c,
   s,
@@ -169,6 +236,21 @@ function SessionRowView({
         >
           {s.title}
         </div>
+        {s.fork !== undefined && (
+          <div
+            data-id={`remote-fork-of-${s.sessionId}`}
+            style={{
+              fontSize: 13.5,
+              color: v('muted'),
+              marginTop: 2,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {forkOfText(s.fork)}
+          </div>
+        )}
         <div
           style={{
             fontSize: 13.5,
@@ -345,6 +427,16 @@ function ComputerCard({
             No sessions on this computer yet.
           </Note>
         </div>
+      )}
+      {sessions?.map((s) =>
+        s.fork?.done === true ? (
+          <ForkDoneRow
+            key={`done-${s.sessionId}`}
+            c={c}
+            s={s}
+            sourceId={s.fork.sourceSessionId}
+          />
+        ) : null,
       )}
       {sessions?.map((s) => (
         <SessionRowView key={s.sessionId} c={c} s={s} />

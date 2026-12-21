@@ -44,6 +44,13 @@ export const pages = definePages({
     acwd?: string;
     bcwd?: string;
   }>({ auth: false }),
+  // The same, for two sessions on one of the user's computers, from the phone. Four
+  // segments with a fixed second one: no other route can match it.
+  ':computerId/compare/:a/:b': definePage<{
+    computerId: string;
+    a: string;
+    b: string;
+  }>(),
   // A session on one of the user's computers, from any browser. MUST stay last:
   // routes match in order, and this pattern matches every two-segment path.
   ':computerId/:sessionId': definePage<{

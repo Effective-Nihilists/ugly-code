@@ -4,8 +4,7 @@
 // any fork (a session with none only checks on focus).
 import React from 'react';
 import type { ForkRecord } from '../../../shared/harness/forks';
-import { listForks } from '../index/indexClient';
-import { liveProxyStatuses } from '../proxy/proxyClient';
+import { desktopForksApi, type ForksApi, type SideRef } from './forksApi';
 import type { LiveStatus } from './homeModel';
 import type { SeenState } from './sessionMarks';
 import { useSeen } from './useSeen';
@@ -15,10 +14,7 @@ const REFRESH_MS = 10_000;
 const FOCUS_DEDUPE_MS = 1_000;
 
 /** One side of a comparison, or a session to open. */
-export interface FamilySide {
-  sessionId: string;
-  cwd: string;
-}
+export type FamilySide = SideRef;
 
 /** Where a fork's conversation lives: its worktree while active; after Keep the main folder. */
 export function memberCwd(r: ForkRecord): string {
@@ -89,12 +85,28 @@ export interface ForksView extends Family {
   live: LiveStatus[];
   unseenDone: Set<string>;
   refresh: () => void;
+  /** The list has been read once (a phone's computer may be too old to answer it). */
+  loaded: boolean;
 }
 
+/** The family on this computer. */
 export function useForks(sessionId: string, enabled: boolean): ForksView {
+  const seen = useSeen();
+  return useForksFrom(desktopForksApi, sessionId, enabled, seen);
+}
+
+/** The family through any ForksApi; `localSeen` when the caller has its own seen store. */
+export function useForksFrom(
+  api: ForksApi,
+  sessionId: string,
+  enabled: boolean,
+  localSeen: SeenState | null = null,
+): ForksView {
   const [all, setAll] = React.useState<ForkRecord[]>([]);
   const [live, setLive] = React.useState<LiveStatus[]>([]);
-  const seen = useSeen();
+  const [listedSeen, setListedSeen] = React.useState<SeenState | null>(null);
+  const [loaded, setLoaded] = React.useState(false);
+  const seen = localSeen ?? listedSeen;
   const [tick, setTick] = React.useState(0);
   const refresh = React.useCallback(() => {
     setTick((n) => n + 1);
@@ -103,11 +115,14 @@ export function useForks(sessionId: string, enabled: boolean): ForksView {
   React.useEffect(() => {
     if (!enabled) return;
     let alive = true;
-    void Promise.all([listForks(), liveProxyStatuses()])
-      .then(([records, l]) => {
+    void api
+      .list(sessionId)
+      .then((s) => {
         if (!alive) return;
-        setAll(records);
-        setLive(l);
+        setAll(s.records);
+        setLive(s.live);
+        setListedSeen(s.seen ?? null);
+        setLoaded(true);
       })
       .catch((e: unknown) => {
         console.warn('harness: listing forks failed', e);
@@ -115,7 +130,7 @@ export function useForks(sessionId: string, enabled: boolean): ForksView {
     return () => {
       alive = false;
     };
-  }, [sessionId, enabled, tick]);
+  }, [api, sessionId, enabled, tick]);
 
   const family = React.useMemo(
     () => familyOf(all, sessionId),
@@ -151,5 +166,5 @@ export function useForks(sessionId: string, enabled: boolean): ForksView {
     () => unseenDoneForks(family.forks, live, seen),
     [family.forks, live, seen],
   );
-  return { ...family, all, live, unseenDone, refresh };
+  return { ...family, all, live, unseenDone, refresh, loaded };
 }

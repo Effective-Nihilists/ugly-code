@@ -258,6 +258,12 @@ describe('phone methods for new session, Changes, Code and undo', () => {
       'aiComments.edit',
       'aiComments.remove',
       'aiComments.message',
+      'forkList',
+      'forkCreate',
+      'forkCompare',
+      'forkDiff',
+      'forkKeep',
+      'forkSeen',
     ]);
     expect(PHONE_TEXT_MAX).toBe(60_000);
   });

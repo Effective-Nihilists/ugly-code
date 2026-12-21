@@ -51,8 +51,10 @@ const plural = (n: number, one: string): string =>
 
 /** "4 files, +120 -8 since the fork point". */
 export function statsLine(side: ForkSide): string {
-  if (side.files.length === 0) return 'No changes since the fork point';
-  return `${plural(side.files.length, 'file')}, +${side.added} -${side.removed} since the fork point`;
+  // A phone reply may list only the first files; the count is the real one.
+  const n = side.fileCount ?? side.files.length;
+  if (n === 0) return 'No changes since the fork point';
+  return `${plural(n, 'file')}, +${side.added} -${side.removed} since the fork point`;
 }
 
 const PREVIEW_ORDER: readonly AssetKind[] = [
@@ -108,9 +110,10 @@ export function keepBody(
   return `The main folder gets ${l}'s version of ${plural(n, 'file')}. ${then} You can restore from Undo history.`;
 }
 
-/** The result line when Keep left paths alone. */
-export function skippedText(paths: string[]): string {
-  return `Kept. ${plural(paths.length, 'file')} ${paths.length === 1 ? 'was' : 'were'} left alone: ${paths.join(', ')}`;
+/** The result line when Keep left paths alone; `total` counts paths that are not listed. */
+export function skippedText(paths: string[], total = paths.length): string {
+  const more = total - paths.length;
+  return `Kept. ${plural(total, 'file')} ${total === 1 ? 'was' : 'were'} left alone: ${paths.join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
 }
 
 /** Where a fork's cwd sits in the main checkout: the same place relative to the repo. */

@@ -15,6 +15,7 @@ import {
   DiffPayloadSchema,
   FindReposPayloadSchema,
   ListDirPayloadSchema,
+  ListPayloadSchema,
   MAX_FRAME_BYTES,
   NewSessionPayloadSchema,
   PHONE_TEXT_MAX,
@@ -73,6 +74,7 @@ import {
   type ForkPresence,
   type LivePresence,
 } from './notifyPolicy';
+import { createHostForks, isForkMethod, type ForkBackend } from './hostForks';
 import { timeZone, unknownHealth } from './machineChecks';
 import type { LinkTransport } from './relayLink';
 import type { Computer } from './computerIdentity';
@@ -260,7 +262,8 @@ export function createRemoteHost(o: {
   computer: () => Computer;
   tasks: HostTasks;
   workspace: HostWorkspace;
-  listRows(): Promise<RemoteSessionRow[]>;
+  /** `include`: a session the phone asked for by id, listed even when it is old. */
+  listRows(include?: string): Promise<RemoteSessionRow[]>;
   /** This computer's health for the heartbeat (the link caches the checks). */
   health(): Promise<ComputerHealth>;
   /**
@@ -268,6 +271,8 @@ export function createRemoteHost(o: {
    * finished" pushes. Absent: no fork pushes.
    */
   forkIds?: () => Promise<Set<string>>;
+  /** This computer's fork service, for forks from a phone. */
+  forks?: ForkBackend;
   /** When each session was last marked seen (compare counts as a view of a fork). */
   seenTimes?: () => Promise<Readonly<Record<string, number>>>;
   /** Real paths for the containment checks (UglyNative's by default). */
@@ -445,6 +450,16 @@ export function createRemoteHost(o: {
     `This session is not running on ${o.computer().name}.`;
 
   const ws = o.workspace;
+  const hostForks =
+    o.forks !== undefined
+      ? createHostForks({
+          forks: o.forks,
+          tasks: o.tasks,
+          sessionCwd: (id) => ws.sessionCwd(id),
+          sessionRunning: (id) => ws.sessionRunning(id),
+          now: () => o.now(),
+        })
+      : null;
   const inside = (path: string, cwd: string): Promise<string | null> =>
     o.realpath !== undefined
       ? resolveInside(path, cwd, o.realpath)
@@ -661,6 +676,12 @@ export function createRemoteHost(o: {
     sessionId: string,
   ): Promise<unknown> => {
     if (WORKSPACE_METHODS.has(f.method)) return handleWorkspace(f, sessionId);
+    // Forks work while their sessions are not running, like Changes and Code.
+    if (isForkMethod(f.method)) {
+      if (hostForks === null)
+        throw new Error('Forks are not available on this computer.');
+      return hostForks(f.method, sessionId, f.payload);
+    }
     const live = await o.tasks.liveSessions();
     if (!live.includes(sessionId)) throw new Error(notRunning());
     switch (f.method) {
@@ -773,9 +794,11 @@ export function createRemoteHost(o: {
       let result: unknown;
       if (f.method === 'list') {
         const c = o.computer();
+        const p = ListPayloadSchema.safeParse(f.payload);
+        if (!p.success) throw new Error('Bad list request');
         result = {
           computer: { id: c.id, name: c.name },
-          sessions: await o.listRows(),
+          sessions: await o.listRows(p.data?.include),
         };
       } else if (f.method === 'start') {
         const p = StartPayloadSchema.safeParse(f.payload);

@@ -169,13 +169,22 @@ export function openRemoteProxy(o: {
   };
 }
 
-/** The sessions on one computer (fails when it is offline or not the caller's). */
+/** The sessions on one computer (fails when it is offline or not the caller's);
+ *  `include`: one to list even when it is not among the newest. */
 export function listRemoteSessions(
   relay: PageRelay,
   computerId: string,
-  timeoutMs = 6000,
+  o: { include?: string; timeoutMs?: number } = {},
 ): Promise<RemoteListResult> {
-  return relay.call(computerId, 'list', { timeoutMs }, RemoteListResultSchema);
+  return relay.call(
+    computerId,
+    'list',
+    {
+      timeoutMs: o.timeoutMs ?? 6000,
+      ...(o.include !== undefined ? { payload: { include: o.include } } : {}),
+    },
+    RemoteListResultSchema,
+  );
 }
 
 /** Resume a session that has no proxy on its computer. */

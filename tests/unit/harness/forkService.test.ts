@@ -308,6 +308,27 @@ describe('fork service', () => {
     expect(d.stopProxy).not.toHaveBeenCalled();
   });
 
+  it('two Keeps at once (a computer and a phone): one runs, the other is refused', async () => {
+    const { repo, d, a, b } = await twoForks();
+    writeFileSync(join(a.worktree, 'a.txt'), 'from A\n');
+    writeFileSync(join(b.worktree, 'a.txt'), 'from B\n');
+    const side = (r: ForkRecord) => ({ sessionId: r.forkId, cwd: r.cwd });
+    const [first, second] = await Promise.all([
+      keepFork(d, { keep: side(a), other: side(b), live: [] }),
+      keepFork(d, { keep: side(b), other: side(a), live: [] }),
+    ]);
+    const lost = first.ok ? second : first;
+    expect([first.ok, second.ok].filter(Boolean)).toHaveLength(1);
+    expect(lost).toEqual({ ok: false, error: 'Keep is already running' });
+    expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe(
+      first.ok ? 'from A\n' : 'from B\n',
+    );
+    // The lock is gone: a third Keep is refused for the real reason.
+    expect(
+      await keepFork(d, { keep: side(a), other: side(b), live: [] }),
+    ).toEqual({ ok: false, error: 'Keep already ran for one of these' });
+  });
+
   it('forkCreate deletes the copied conversation when the store write fails', async () => {
     const repo = mkRepo();
     const home = tmp('ugly-code-home-');
@@ -484,6 +505,7 @@ describe('fork service', () => {
       status: 'active',
       sourceTitle: 'Source title',
       createdAt: 1,
+      repoRoot: '/r',
     });
     expect(by('gone-fork')?.cwd).toBe('/r/pkg');
   });

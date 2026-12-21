@@ -13,6 +13,7 @@ import { homedir, hostname, platform } from 'node:os';
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
 import { native } from 'ugly-app/native';
 import { buildId as bundleBuildId } from '../../../shared/Build';
+import type { ForkRecord } from '../../../shared/harness/forks';
 import { repoName, resolveInCwd } from '../../../shared/harness/paths';
 import { turnWritePaths } from '../../../shared/harness/turnWrites';
 import {
@@ -56,6 +57,9 @@ import {
 } from '../index/aiCommentWrite';
 import { scanAiComments } from '../index/aiCommentScan';
 import { insertedRecord } from '../index/aiInserted';
+import { mainFolderOf } from '../ui/compareModel';
+import { forkDoneRows } from '../ui/homeModel';
+import type { SeenState } from '../ui/sessionMarks';
 import { listTree } from '../native/listTree';
 import {
   nativeCodeFs,
@@ -85,6 +89,7 @@ import {
   syncBoot,
   type BootNative,
 } from './bootRegistration';
+import type { ForkBackend } from './hostForks';
 import {
   checkClaudeSignIn,
   createHealthCache,
@@ -223,6 +228,8 @@ export interface LiveStatus {
   harness?: HarnessKind;
   /** Sub-agents running now; a background one keeps the session working. */
   agents?: number;
+  /** When its last turn ended (absent until one does). */
+  lastTurnEndedAt?: number;
   /** The proxy's folder (its task params): a new session has no index row yet. */
   cwd?: string;
 }
@@ -236,16 +243,65 @@ const liveStatus = (s: LiveStatus | undefined): RemoteSessionRow['status'] =>
         ? 'working'
         : 'idle';
 
+/** A phone row's source title is cut to this. */
+const SOURCE_TITLE_MAX = 120;
+/** Finished forks listed on top of the newest rows (the reply must fit a frame). */
+const MAX_DONE_EXTRA = 20;
+
+/**
+ * Index rows plus forks from the start (turn 0) that have no transcript yet: they are
+ * on disk only as a record until their first message. Resolves to the rows and the ids
+ * of those forks (they start as new sessions).
+ */
+export function withNewForks(
+  rows: SessionRow[],
+  records: ForkRecord[],
+): { rows: SessionRow[]; fresh: Set<string> } {
+  const byId = new Map(rows.map((r) => [r.sessionId, r]));
+  const added = records
+    .filter(
+      (r) =>
+        r.sourceTurn === 0 && r.status !== 'discarded' && !byId.has(r.forkId),
+    )
+    .map((r): SessionRow => {
+      const sourceTitle = byId.get(r.sourceSessionId)?.title;
+      return {
+        sessionId: r.forkId,
+        harness: r.harness,
+        title: r.title,
+        cwd: r.status === 'active' ? r.cwd : mainFolderOf(r),
+        lastActive: r.createdAt,
+        diskBytes: 0,
+        status: 'not_running',
+        fork: {
+          sourceSessionId: r.sourceSessionId,
+          rootSessionId: r.rootSessionId,
+          status: r.status,
+          createdAt: r.createdAt,
+          repoRoot: r.repoRoot,
+          ...(sourceTitle !== undefined ? { sourceTitle } : {}),
+        },
+      };
+    });
+  return {
+    rows: added.length > 0 ? [...rows, ...added] : rows,
+    fresh: new Set(added.map((r) => r.sessionId)),
+  };
+}
+
 /**
  * Home rows for a phone: newest first, status from our own live proxies. A live
  * session with no index row yet (new, nothing sent) is listed as a new session,
- * so a phone that just started one can open it.
+ * so a phone that just started one can open it. Forks say what they came from, and
+ * whether they finished unseen (Home's "Fork finished" rule); those and the session a
+ * phone asks for by id (`include`) are listed even when they are not among the newest.
  */
 export function remoteRows(
   rows: SessionRow[],
   live: LiveStatus[],
   max = MAX_ROWS,
   now = Date.now(),
+  o: { seen?: SeenState | null; include?: string } = {},
 ): RemoteSessionRow[] {
   const byId = new Map(live.map((s) => [s.sessionId, s]));
   const indexed = new Set(rows.map((r) => r.sessionId));
@@ -266,23 +322,49 @@ export function remoteRows(
       diskBytes: 0,
       status: 'idle',
     }));
-  return [...rows, ...fresh]
+  const all = [...rows, ...fresh]
     .filter((r) => /^[A-Za-z0-9_-]{1,80}$/.test(r.sessionId))
-    .sort((a, b) => b.lastActive - a.lastActive)
-    .slice(0, max)
+    .map((r) => ({ ...r, status: liveStatus(byId.get(r.sessionId)) }));
+  const done = new Set(
+    forkDoneRows(all, live, o.seen ?? null).map((r) => r.sessionId),
+  );
+  const sorted = all
     .map((r) => {
-      const s = byId.get(r.sessionId);
-      const status = liveStatus(s);
-      return {
-        sessionId: r.sessionId,
-        title: r.title,
-        repo: repoName(r.cwd),
-        lastActive: r.lastActive,
-        status,
-        pending: s?.pending ?? 0,
-        harness: r.harness,
-      };
-    });
+      // A new fork's last message is its source's: it is as recent as the fork itself.
+      const made = r.fork?.createdAt;
+      return made !== undefined && made > r.lastActive
+        ? { ...r, lastActive: made }
+        : r;
+    })
+    .sort((a, b) => b.lastActive - a.lastActive);
+  const older = sorted.slice(max);
+  return [
+    ...sorted.slice(0, max),
+    ...older.filter((r) => done.has(r.sessionId)).slice(0, MAX_DONE_EXTRA),
+    ...older.filter((r) => r.sessionId === o.include && !done.has(r.sessionId)),
+  ].map((r) => {
+    const s = byId.get(r.sessionId);
+    const sourceTitle = r.fork?.sourceTitle?.slice(0, SOURCE_TITLE_MAX);
+    return {
+      sessionId: r.sessionId,
+      title: r.title,
+      repo: repoName(r.fork?.repoRoot ?? r.cwd),
+      lastActive: r.lastActive,
+      status: r.status,
+      pending: s?.pending ?? 0,
+      harness: r.harness,
+      ...(r.fork !== undefined
+        ? {
+            fork: {
+              sourceSessionId: r.fork.sourceSessionId,
+              status: r.fork.status,
+              ...(sourceTitle !== undefined ? { sourceTitle } : {}),
+              ...(done.has(r.sessionId) ? { done: true } : {}),
+            },
+          }
+        : {}),
+    };
+  });
 }
 
 /** A phone cannot wait out a Codex install: it is started from the computer. */
@@ -336,6 +418,8 @@ interface LiveTask {
 export function createHostTasks(o: {
   origin: string | undefined;
   listSessionRows(live: string[]): Promise<SessionRow[]>;
+  /** Fork records: a fork from the start has no index row before its first message. */
+  forkRecords?: () => Promise<ForkRecord[]>;
   task?: TaskApi;
   findClaude?: typeof findOrStartClaudeInstall;
   findCodex?: () => Promise<string | null>;
@@ -442,8 +526,20 @@ export function createHostTasks(o: {
     pageTask.get(sessionId)?.id ??
     proxyTaskId(rowHarness.get(sessionId) ?? 'claude', sessionId);
 
+  /** Forks from the start with no transcript yet, as of the last listing. */
+  let newForks = new Set<string>();
+
   const listRows = async (live: string[]): Promise<SessionRow[]> => {
-    const rows = await o.listSessionRows(live);
+    const [indexed, records] = await Promise.all([
+      o.listSessionRows(live),
+      (o.forkRecords?.() ?? Promise.resolve([])).catch((e: unknown) => {
+        // Unreadable fork records must never hide the session list.
+        console.warn('remote: reading fork records failed', e);
+        return [];
+      }),
+    ]);
+    const { rows, fresh } = withNewForks(indexed, records);
+    newForks = fresh;
     for (const r of rows) rowHarness.set(r.sessionId, r.harness);
     return rows;
   };
@@ -496,7 +592,8 @@ export function createHostTasks(o: {
       await open({
         sessionId,
         cwd: row.cwd,
-        resume: true,
+        // A fork from the start has nothing to resume before its first message.
+        resume: !newForks.has(sessionId),
         cliPath: claudePath,
         ...origin,
       });
@@ -552,6 +649,12 @@ export function createHostTasks(o: {
                   state: r.data.state,
                   pending: r.data.pending,
                   harness: t.harness,
+                  ...(r.data.agents !== undefined
+                    ? { agents: r.data.agents }
+                    : {}),
+                  ...(r.data.lastTurnEndedAt !== undefined
+                    ? { lastTurnEndedAt: r.data.lastTurnEndedAt }
+                    : {}),
                   ...(t.cwd !== undefined ? { cwd: t.cwd } : {}),
                 }
               : null;
@@ -797,6 +900,8 @@ export function startComputerLink(o: {
   forkIds?: () => Promise<Set<string>>;
   /** When each session was last marked seen. */
   seenTimes?: () => Promise<Readonly<Record<string, number>>>;
+  /** The task's fork service, for forks from a phone. */
+  forks?: ForkBackend;
 }): ComputerLinkHandle {
   const home = homedir();
   const boot = o.boot ?? nativeBoot();
@@ -853,9 +958,11 @@ export function startComputerLink(o: {
     return undefined;
   };
 
+  const forks = o.forks;
   const tasks = createHostTasks({
     origin: o.origin,
     listSessionRows: (live) => o.listSessionRows(live),
+    ...(forks !== undefined ? { forkRecords: () => forks.records() } : {}),
   });
 
   const workspace = createHostWorkspace({
@@ -911,13 +1018,21 @@ export function startComputerLink(o: {
           computer: () => current ?? c,
           tasks,
           workspace,
-          async listRows() {
+          async listRows(include) {
             const live = await tasks.liveStatuses();
-            return remoteRows(
-              await tasks.listRows(live.map((s) => s.sessionId)),
-              live,
-            );
+            const [rows, seen] = await Promise.all([
+              tasks.listRows(live.map((s) => s.sessionId)),
+              (forks?.seen() ?? Promise.resolve(null)).catch((e: unknown) => {
+                console.warn('remote: reading seen times failed', e);
+                return null;
+              }),
+            ]);
+            return remoteRows(rows, live, MAX_ROWS, Date.now(), {
+              seen,
+              ...(include !== undefined ? { include } : {}),
+            });
           },
+          ...(forks !== undefined ? { forks } : {}),
           health: () => healthCache.get(),
           ...(o.forkIds !== undefined ? { forkIds: o.forkIds } : {}),
           ...(o.seenTimes !== undefined ? { seenTimes: o.seenTimes } : {}),

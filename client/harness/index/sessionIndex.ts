@@ -2,6 +2,7 @@
 import type { ForkRecord } from '../../../shared/harness/forks';
 import type { SessionRow } from '../../../shared/harness/types';
 import { rowTitle } from '../../../shared/harness/title';
+import { mainFolderOf } from '../ui/compareModel';
 import {
   claudeSessionPaths,
   sessionDiskBytes,
@@ -42,7 +43,8 @@ export interface ForkRowDeps {
 
 /**
  * Marks rows that are forks (any harness). An active fork whose worktree is
- * on disk runs there; otherwise it reopens in the folder it was forked from.
+ * on disk runs there; otherwise it reopens in the folder it was forked from, or
+ * (that folder was another fork's worktree, now gone) in the main checkout.
  */
 export async function annotateForks(
   rows: SessionRow[],
@@ -67,12 +69,17 @@ export async function annotateForks(
       const live = rec.status === 'active' && (await f.exists(rec.worktree));
       return {
         ...row,
-        cwd: live ? rec.cwd : rec.sourceCwd,
+        cwd: live
+          ? rec.cwd
+          : (await f.exists(rec.sourceCwd))
+            ? rec.sourceCwd
+            : mainFolderOf(rec),
         fork: {
           sourceSessionId: rec.sourceSessionId,
           rootSessionId: rec.rootSessionId,
           status: rec.status,
           createdAt: rec.createdAt,
+          repoRoot: rec.repoRoot,
           ...(sourceTitle !== undefined ? { sourceTitle } : {}),
         },
       };

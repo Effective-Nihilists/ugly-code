@@ -263,6 +263,18 @@ const link = startComputerLink({
         .map((r) => r.forkId),
     ),
   seenTimes: async () => (await readSeen(favFs, deps.home, Date.now())).seen,
+  // The same fork service the desktop calls below; the link resolves every folder.
+  forks: {
+    records: () => listForks(forkDeps),
+    create: (p) => createFork(forkDeps, p),
+    compare: (p) => compareForks(forkDeps, p),
+    diff: (p) => diffForks(forkDeps, p),
+    keep: (p) => keepFork(forkDeps, p),
+    seen: () => readSeen(favFs, deps.home, Date.now()),
+    markSeen: async (sessionId, at) => {
+      await markSeen(favFs, deps.home, sessionId, at, Date.now());
+    },
+  },
 });
 const writeFs = nodeWriteFs();
 
