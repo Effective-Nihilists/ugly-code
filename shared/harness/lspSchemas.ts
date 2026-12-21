@@ -1,5 +1,5 @@
 // Contract between the editor page and the harness-lsp Studio host task.
-// Both sides safeParse. Key format: `${serverId}:${root}`.
+// Both sides safeParse. Key format: see lspKey.
 import { z } from 'zod';
 
 export const LSP_TASK_ID = 'harness-lsp';
@@ -26,7 +26,15 @@ export const LspStateSchema = z.enum([
 export const LspOpenRequestSchema = z.object({
   serverId: LspServerIdSchema,
   root: z.string(),
+  /** Restart the server even when it runs (Retry). */
   fresh: z.boolean().optional(),
+  /** One page load. Each page gets its own server: an LSP server takes one client. */
+  client: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[A-Za-z0-9_-]+$/)
+    .optional(),
 });
 export const LspOpenReplySchema = z.object({
   key: z.string(),
@@ -63,3 +71,11 @@ export type LspState = z.infer<typeof LspStateSchema>;
 export type LspOpenRequest = z.infer<typeof LspOpenRequestSchema>;
 export type LspOpenReply = z.infer<typeof LspOpenReplySchema>;
 export type LspStatusEvent = z.infer<typeof LspStatusEventSchema>;
+
+/** The key of a server: `${serverId}:${root}`, plus `#${client}` for a page's own. */
+export function lspKey(
+  req: Pick<LspOpenRequest, 'serverId' | 'root' | 'client'>,
+): string {
+  const own = req.client === undefined ? '' : `#${req.client}`;
+  return `${req.serverId}:${req.root}${own}`;
+}

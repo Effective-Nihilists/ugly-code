@@ -6,10 +6,11 @@ import { LSPPlugin } from '@codemirror/lsp-client';
 import { EditorView, showDialog, type Command } from '@codemirror/view';
 import { z } from 'zod';
 import { uriToPath } from './catalog';
+import type { RenameRead } from './renameRead';
 
 export interface RenameDeps {
-  /** The current text of a file that is not open; null when it cannot be read or edited. */
-  readFile(path: string): Promise<string | null>;
+  /** The current text of a file that is not open, or why it cannot be edited. */
+  readFile(path: string): Promise<RenameRead>;
   /** Writes through the Code tab's save path (containment check included). */
   writeFile(path: string, text: string): Promise<void>;
   /** Asked when more than one file changes; `files` counts them all. */
@@ -102,6 +103,9 @@ function editsByPath(
   return out;
 }
 
+const nameOf = (path: string): string =>
+  path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+
 /**
  * Renames the symbol at the cursor to `newName`. Resolves with how many files changed
  * and which were written, or null when the user cancelled. Nothing changes when a file
@@ -129,10 +133,10 @@ export async function crossFileRename(
     byPath.delete(ownPath);
     const others: { path: string; text: string; edits: LspTextEdit[] }[] = [];
     for (const [path, { edits }] of byPath) {
-      const text = await deps.readFile(path);
-      if (text === null)
-        throw new Error(`${path} could not be read, so nothing was renamed.`);
-      others.push({ path, text, edits });
+      const r = await deps.readFile(path);
+      if (r.kind === 'refused')
+        throw new Error(`${nameOf(path)} ${r.why}. Nothing was renamed.`);
+      others.push({ path, text: r.text, edits });
     }
     const files = (own ? 1 : 0) + others.length;
     if (files > 1 && !(await deps.confirm(files))) return null;
@@ -183,7 +187,7 @@ export function renameCommand(deps: () => RenameDeps): Command {
       const name = input.value.trim();
       if (name === '') return;
       crossFileRename(view, name, deps()).catch((e: unknown) => {
-        plugin.reportError('Rename failed', e);
+        plugin.reportError('Rename stopped', e);
       });
     });
     return true;

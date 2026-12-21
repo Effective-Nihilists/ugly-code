@@ -13,6 +13,7 @@ import {
 import type { HarnessKind } from '../../../shared/harness/types';
 import { Button } from 'ugly-app/client';
 import { z } from 'zod';
+import { LocalFilesContext } from './localFiles';
 import { useRouter } from '../../router';
 import { createFork, listSessionRowsFromTask } from '../index/indexClient';
 import { forkableHarness } from '../forks/forkers';
@@ -1136,15 +1137,17 @@ export default function SessionPage(
   }
   const { sessionId, cwd, new: isNew, tab, agent, h } = parsed.data;
   return (
-    <Frame sessionId={sessionId}>
-      <Resolving
-        sessionId={sessionId}
-        cwd={cwd}
-        harness={harnessFromQuery(h)}
-        isNew={isNew === '1'}
-        tab={tab ?? 'chat'}
-        {...(agent !== undefined ? { agent } : {})}
-      />
-    </Frame>
+    <LocalFilesContext.Provider value>
+      <Frame sessionId={sessionId}>
+        <Resolving
+          sessionId={sessionId}
+          cwd={cwd}
+          harness={harnessFromQuery(h)}
+          isNew={isNew === '1'}
+          tab={tab ?? 'chat'}
+          {...(agent !== undefined ? { agent } : {})}
+        />
+      </Frame>
+    </LocalFilesContext.Provider>
   );
 }

@@ -6,6 +6,7 @@ import { Button, Modal, Pressable } from 'ugly-app/client';
 import type { Asset } from '../assets/sessionAssets';
 import { isGeneratedPath } from './assetSpendModel';
 import { FileLink, useOpenFile } from './FileLink';
+import { LocalFilesContext } from './localFiles';
 import { loadPreview } from '../native/loadPreview';
 import { createLimiter } from '../native/limiter';
 import { useRouter } from '../../router';
@@ -299,6 +300,7 @@ export function AssetsRail({
   generated?: ReadonlySet<string>;
 }): React.ReactElement | null {
   const router = useRouter();
+  const local = React.useContext(LocalFilesContext);
   if (assets.length === 0) return null;
   if (compact) {
     return (
@@ -308,14 +310,16 @@ export function AssetsRail({
           variant="ghost"
           onClick={() => {
             const popup = router.openPopup(
-              <RailPopup
-                assets={assets}
-                cwd={cwd}
-                {...(generated !== undefined ? { generated } : {})}
-                onClose={() => {
-                  popup.hide();
-                }}
-              />,
+              <LocalFilesContext.Provider value={local}>
+                <RailPopup
+                  assets={assets}
+                  cwd={cwd}
+                  {...(generated !== undefined ? { generated } : {})}
+                  onClose={() => {
+                    popup.hide();
+                  }}
+                />
+              </LocalFilesContext.Provider>,
               { mode: 'transient' },
             );
           }}

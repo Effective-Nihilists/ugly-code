@@ -6,11 +6,10 @@ import type { Extension } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import React from 'react';
 import { native } from 'ugly-app/native';
-import type { LspState } from '../../../shared/harness/lspSchemas';
 import { noServerLabel, type EditorLspStatus } from '../ui/LspStatusChip';
 import { SERVER_LABEL, findRoot, serverForPath } from './catalog';
 import type { RenameDeps } from './crossFileRename';
-import type { EditorHost } from './editorLspSession';
+import type { Attachment, EditorHost } from './editorLspSession';
 
 export interface UseEditorLspOptions {
   /** The open file; '' for none. */
@@ -57,24 +56,13 @@ const rootIo = {
     (await native.fs.readdir(p)).map((e) => e.name),
 };
 
-const dead = (s: LspState): boolean =>
-  s === 'stopped' || s === 'error' || s === 'unavailable';
-
 export function useEditorLsp(o: UseEditorLspOptions): EditorLsp {
   const opts = React.useRef(o);
   opts.current = o;
   const [extensions, setExtensions] = React.useState<Extension[]>(NONE);
   const [status, setStatus] = React.useState<EditorLspStatus>(OFF);
-  const statusRef = React.useRef(status);
-  statusRef.current = status;
   const [epoch, setEpoch] = React.useState(0);
-  const current = React.useRef<{ key: string; mod: Session } | null>(null);
-
-  const restart = React.useCallback((renewTask: boolean) => {
-    const c = current.current;
-    if (c) c.mod.drop(c.key, renewTask);
-    setEpoch((n) => n + 1);
-  }, []);
+  const attached = React.useRef<Attachment | null>(null);
 
   const host = React.useMemo<EditorHost>(
     () => ({
@@ -93,18 +81,13 @@ export function useEditorLsp(o: UseEditorLspOptions): EditorLsp {
             : { ...s, errors, warnings },
         );
       },
-      onUse: () => {
-        // A server stopped for idling comes back when the user types.
-        if (statusRef.current.state === 'stopped') restart(false);
-      },
     }),
-    [restart],
+    [],
   );
 
   const { enabled, path, sessionRoot } = o;
   React.useEffect(() => {
     setExtensions(NONE);
-    current.current = null;
     if (!enabled || path === '') {
       setStatus(OFF);
       return;
@@ -118,29 +101,30 @@ export function useEditorLsp(o: UseEditorLspOptions): EditorLsp {
     setStatus({ ...OFF, label, state: 'starting' });
     let alive = true;
     const live = (): boolean => alive;
-    let unwatch = (): void => undefined;
+    let mine: Attachment | null = null;
     void (async () => {
       try {
         const mod = await loadSession();
         const root = await findRoot(rootIo, path, sessionRoot, serverId);
         if (!live()) return;
-        const key = `${serverId}:${root}`;
-        current.current = { key, mod };
-        unwatch = mod.watch(key, (st) => {
-          if (!live()) return;
-          setStatus((s) => ({
-            ...s,
-            label,
-            state: st.state,
-            ...(st.detail !== undefined ? { detail: st.detail } : {}),
-            ...(st.state === 'ready' ? {} : { errors: 0, warnings: 0 }),
-          }));
-          if (dead(st.state)) setExtensions(mod.typingListener(host));
+        mine = mod.attach({
+          serverId,
+          root,
+          path,
+          host,
+          onChange: (st, ext) => {
+            if (!live()) return;
+            // Built from scratch, so an old error's detail never outlives it.
+            setStatus((s) => ({
+              label,
+              ...st,
+              errors: st.state === 'ready' ? s.errors : 0,
+              warnings: st.state === 'ready' ? s.warnings : 0,
+            }));
+            if (ext !== null) setExtensions(ext);
+          },
         });
-        const entry = await mod.connect(key, serverId, root);
-        if (!live()) return;
-        const ext = mod.extensionsFor(entry, path, host);
-        if (ext.length > 0) setExtensions(ext);
+        attached.current = mine;
       } catch (e) {
         // The editor chunk failed to load or the folder could not be read.
         console.warn('Could not connect the language server', e);
@@ -155,21 +139,20 @@ export function useEditorLsp(o: UseEditorLspOptions): EditorLsp {
     })();
     return () => {
       alive = false;
-      unwatch();
+      mine?.detach();
+      attached.current = null;
     };
   }, [enabled, path, sessionRoot, epoch, host]);
 
   const retry = React.useCallback(() => {
-    restart(true);
-  }, [restart]);
+    if (attached.current) attached.current.retry();
+    // The session chunk never loaded: run the whole thing again.
+    else setEpoch((n) => n + 1);
+  }, []);
 
-  const didSave = React.useCallback(
-    (text: string) => {
-      const c = current.current;
-      if (c) c.mod.didSave(c.key, path, text);
-    },
-    [path],
-  );
+  const didSave = React.useCallback((text: string) => {
+    attached.current?.didSave(text);
+  }, []);
 
   return { extensions, status, retry, didSave };
 }

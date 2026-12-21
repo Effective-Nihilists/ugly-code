@@ -10,6 +10,7 @@ import { openInStudioTab } from '../native/openInStudio';
 import { useRouter } from '../../router';
 import { FileEditorPopup } from './FileEditorPopup';
 import { FilePreview } from './FilePreview';
+import { LocalFilesContext } from './localFiles';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
 export const HOVER_DELAY_MS = 400;
@@ -20,6 +21,7 @@ let closeActive: (() => void) | null = null;
 /** Opens a file in the editor popup (images, PDFs and videos in a preview). */
 export function useOpenFilePopup(cwd: string): (abs: string) => void {
   const router = useRouter();
+  const local = React.useContext(LocalFilesContext);
   return React.useCallback(
     (abs: string) => {
       const popup = router.openPopup(
@@ -27,6 +29,7 @@ export function useOpenFilePopup(cwd: string): (abs: string) => void {
           abs={abs}
           cwd={cwd}
           outside={!isInside(abs, cwd)}
+          local={local}
           onClose={() => {
             popup.hide();
           }}
@@ -34,7 +37,7 @@ export function useOpenFilePopup(cwd: string): (abs: string) => void {
         { mode: 'transient' },
       );
     },
-    [router, cwd],
+    [router, cwd, local],
   );
 }
 

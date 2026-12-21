@@ -11,6 +11,10 @@ import {
   type RenameDeps,
 } from '../../../../client/harness/lsp/crossFileRename';
 import { HarnessWorkspace } from '../../../../client/harness/lsp/harnessWorkspace';
+import {
+  renameRead,
+  type RenameRead,
+} from '../../../../client/harness/lsp/renameRead';
 import { fakeServer, flush } from './fakeLsp';
 
 const A = 'file:///s/a.ts';
@@ -45,7 +49,13 @@ async function setup(doc: string, rename: unknown) {
 function deps(files: Record<string, string>, confirm = true) {
   const written: Record<string, string> = {};
   const d: RenameDeps = {
-    readFile: vi.fn((p: string) => Promise.resolve(files[p] ?? null)),
+    readFile: vi.fn((p: string) =>
+      Promise.resolve<RenameRead>(
+        files[p] === undefined
+          ? { kind: 'refused', why: 'could not be read' }
+          : { kind: 'text', text: files[p] },
+      ),
+    ),
     writeFile: vi.fn((p: string, t: string) => {
       written[p] = t;
       return Promise.resolve();
@@ -160,9 +170,28 @@ describe('crossFileRename', () => {
     });
     const { d } = deps({});
     await expect(crossFileRename(view, 'bar', d)).rejects.toThrow(
-      /could not be read/,
+      'b.ts could not be read. Nothing was renamed.',
     );
     expect(d.confirm).not.toHaveBeenCalled();
     expect(view.state.doc.toString()).toBe('const foo = 1;\n');
+  });
+
+  it('a CRLF or BOM file stops the rename and says why', async () => {
+    const text = (t: string) =>
+      renameRead({ kind: 'text', text: t, mtime: 1, editable: false });
+    for (const [read, why] of [
+      [text('foo;\r\n'), 'has line endings this editor cannot keep'],
+      [text('foo;\n'), 'has an encoding this editor cannot keep'],
+    ] as const) {
+      const { view } = await setup('const foo = 1;\n', {
+        changes: { [A]: [edit(0, 6, 9, 'bar')], [B]: [edit(0, 0, 3, 'bar')] },
+      });
+      const { d } = deps({});
+      d.readFile = () => Promise.resolve(read);
+      await expect(crossFileRename(view, 'bar', d)).rejects.toThrow(
+        `b.ts ${why}. Nothing was renamed.`,
+      );
+      expect(view.state.doc.toString()).toBe('const foo = 1;\n');
+    }
   });
 });

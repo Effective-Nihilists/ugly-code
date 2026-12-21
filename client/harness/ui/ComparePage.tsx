@@ -6,6 +6,7 @@ import { harnessQuery } from '../../../shared/harness/harnessRoute';
 import { useRouter } from '../../router';
 import { CompareView, Notice, type CompareTarget } from './CompareView';
 import { desktopForksApi } from './forksApi';
+import { LocalFilesContext } from './localFiles';
 import { SANS, themeVars, useHarnessMode, v } from './theme';
 
 const IdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/);
@@ -51,21 +52,23 @@ export default function ComparePage(
       }}
     >
       {parsed.success ? (
-        <CompareView
-          api={desktopForksApi}
-          a={parsed.data.a}
-          b={parsed.data.b}
-          {...(parsed.data.acwd !== undefined
-            ? { acwd: parsed.data.acwd }
-            : {})}
-          {...(parsed.data.bcwd !== undefined
-            ? { bcwd: parsed.data.bcwd }
-            : {})}
-          onOpen={open}
-          onLeave={() => {
-            router.push('', {});
-          }}
-        />
+        <LocalFilesContext.Provider value>
+          <CompareView
+            api={desktopForksApi}
+            a={parsed.data.a}
+            b={parsed.data.b}
+            {...(parsed.data.acwd !== undefined
+              ? { acwd: parsed.data.acwd }
+              : {})}
+            {...(parsed.data.bcwd !== undefined
+              ? { bcwd: parsed.data.bcwd }
+              : {})}
+            onOpen={open}
+            onLeave={() => {
+              router.push('', {});
+            }}
+          />
+        </LocalFilesContext.Provider>
       ) : (
         <Notice
           id="compare-bad-params"

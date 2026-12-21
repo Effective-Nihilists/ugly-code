@@ -1,8 +1,9 @@
 // The page's language server clients (loaded lazily with the editor, never in the
 // session page chunk). One LSPClient per server key for the whole page, shared by the
-// Code tab and the file popup; a key's client is replaced when its server stops or
-// fails, and on Retry. Module state is page-local (one desktop page), not per-user
-// server state.
+// Code tab and the file popup; when a key's client is replaced (its server stopped, or
+// Retry), every editor on that key moves to the new one. Each page load has its own
+// servers (PAGE_CLIENT): two tabs on one repo never share a session. Module state is
+// page-local (one desktop page), not per-user server state.
 import {
   LSPClient,
   findReferencesKeymap,
@@ -17,12 +18,17 @@ import {
 } from '@codemirror/lsp-client';
 import { forEachDiagnostic, lintGutter } from '@codemirror/lint';
 import type { Extension } from '@codemirror/state';
-import { EditorView, keymap } from '@codemirror/view';
-import type { LspServerId, LspState } from '../../../shared/harness/lspSchemas';
+import { EditorView, hoverTooltip, keymap } from '@codemirror/view';
+import {
+  lspKey,
+  type LspServerId,
+  type LspState,
+} from '../../../shared/harness/lspSchemas';
 import { fileUri, languageIdForPath } from './catalog';
 import { renameCommand, type RenameDeps } from './crossFileRename';
 import { HarnessWorkspace, type WorkspaceDeps } from './harnessWorkspace';
 import {
+  lspClose,
   lspOpen,
   onLspStatus,
   resetLspTask,
@@ -34,8 +40,6 @@ export interface EditorHost extends WorkspaceDeps {
   readonly rename: RenameDeps;
   /** The open file's diagnostics changed. */
   onCounts(errors: number, warnings: number): void;
-  /** The user edited: a stopped server comes back. */
-  onUse(): void;
 }
 
 export interface ServerStatus {
@@ -43,32 +47,42 @@ export interface ServerStatus {
   detail?: string;
 }
 
-export interface Entry {
+interface Entry {
   readonly key: string;
   status: ServerStatus;
   client: LSPClient | null;
-  /** Stopped, failed or replaced: its extensions must go. */
+  /** Stopped or failed: its extensions must go; the next connect replaces it. */
   dead: boolean;
   /** A status event arrived: the open reply no longer sets the state. */
   sawEvent: boolean;
-  ready: Promise<void>;
 }
 
 /** A first request after a fresh start can take a while (project load). */
 const REQUEST_TIMEOUT_MS = 15_000;
 
+/** This page load. A reload gets a new one, so it never meets an initialized server. */
+export const PAGE_CLIENT = Array.from(
+  crypto.getRandomValues(new Uint8Array(12)),
+  (b) => b.toString(16).padStart(2, '0'),
+).join('');
+
 const entries = new Map<string, Entry>();
-const watchers = new Map<string, Set<(s: ServerStatus) => void>>();
-let statusUnlisten: (() => void) | null = null;
-/** The editor that was used last: jumps and reads go through its tab. */
-let active: EditorHost | null = null;
+/** The editors on each key; told on every status change and when its client changes. */
+const watchers = new Map<string, Set<(e: Entry) => void>>();
+let listening = false;
+/** Mounted editors, the one used last at the end: jumps and reads go through it. */
+let hosts: EditorHost[] = [];
+
+function used(host: EditorHost): void {
+  if (hosts.includes(host)) hosts = [...hosts.filter((h) => h !== host), host];
+}
 
 const routed: WorkspaceDeps = {
   get sessionRoot() {
-    return active?.sessionRoot ?? '';
+    return hosts.at(-1)?.sessionRoot ?? '';
   },
-  readFile: (p) => (active ? active.readFile(p) : Promise.resolve(null)),
-  openPath: (p, o) => (active ? active.openPath(p, o) : Promise.resolve(null)),
+  readFile: (p) => hosts.at(-1)?.readFile(p) ?? Promise.resolve(null),
+  openPath: (p, o) => hosts.at(-1)?.openPath(p, o) ?? Promise.resolve(null),
 };
 
 const isDead = (s: LspState): boolean =>
@@ -76,7 +90,7 @@ const isDead = (s: LspState): boolean =>
 
 function notify(entry: Entry): void {
   if (entries.get(entry.key) !== entry) return;
-  for (const cb of [...(watchers.get(entry.key) ?? [])]) cb(entry.status);
+  for (const cb of [...(watchers.get(entry.key) ?? [])]) cb(entry);
 }
 
 function setStatus(entry: Entry, state: LspState, detail?: string): void {
@@ -88,13 +102,29 @@ function setStatus(entry: Entry, state: LspState, detail?: string): void {
   notify(entry);
 }
 
-function listenStatus(): void {
-  if (statusUnlisten) return;
-  statusUnlisten = onLspStatus((ev) => {
+function close(key: string): void {
+  lspClose(key).catch((e: unknown) => {
+    console.warn(`harness-lsp: could not close ${key}`, e);
+  });
+}
+
+function listenOnce(): void {
+  if (listening) return;
+  listening = true;
+  onLspStatus((ev) => {
     const entry = entries.get(ev.key);
     if (!entry || entry.dead) return;
     entry.sawEvent = true;
     setStatus(entry, ev.state, ev.detail);
+  });
+  // A reload or a closed tab frees its servers now, not after the idle limit. A page
+  // that comes back from the back/forward cache finds them stopped and restarts them.
+  window.addEventListener('pagehide', () => {
+    for (const entry of [...entries.values()]) {
+      if (entry.dead) continue;
+      close(entry.key);
+      setStatus(entry, 'stopped');
+    }
   });
 }
 
@@ -127,6 +157,7 @@ function startClient(entry: Entry, root: string): void {
   const init = client.initializing;
   client.initializing = init.catch(() => new Promise<null>(() => undefined));
   entry.client = client;
+  notify(entry);
   init.then(
     () => {
       if (!entry.dead && entry.status.state !== 'ready')
@@ -134,91 +165,63 @@ function startClient(entry: Entry, root: string): void {
     },
     (e: unknown) => {
       console.warn(`harness-lsp: ${entry.key} did not initialize`, e);
-      if (!entry.dead)
-        setStatus(entry, 'error', 'The language server did not answer.');
+      if (entry.dead) return;
+      setStatus(entry, 'error', 'The language server did not answer.');
+      // It may still have this client's half-done session: the next open starts clean.
+      close(entry.key);
     },
   );
 }
 
-/**
- * The live client for `key`, starting one when there is none (or it died). The first
- * start on a page opens the server fresh, so a reloaded page never re-initializes a
- * server the previous page already set up.
- */
-export function connect(
-  key: string,
-  serverId: LspServerId,
-  root: string,
-): Promise<Entry> {
-  listenStatus();
+/** Starts `key`'s client unless a live one exists. `fresh` restarts the server (Retry). */
+function connect(serverId: LspServerId, root: string, fresh: boolean): void {
+  listenOnce();
+  const key = lspKey({ serverId, root, client: PAGE_CLIENT });
   const known = entries.get(key);
-  if (known && !known.dead) return known.ready.then(() => known);
+  if (known && !known.dead) return;
   const entry: Entry = {
     key,
     status: { state: 'starting' },
     client: null,
     dead: false,
     sawEvent: false,
-    ready: Promise.resolve(),
   };
   entries.set(key, entry);
   notify(entry);
-  entry.ready = (async () => {
-    try {
-      const reply = await lspOpen({ serverId, root, fresh: true });
+  lspOpen({
+    serverId,
+    root,
+    client: PAGE_CLIENT,
+    ...(fresh ? { fresh } : {}),
+  }).then(
+    (reply) => {
       if (entry.dead) return;
-      if (isDead(reply.state)) {
+      if (isDead(reply.state) || !entry.sawEvent)
         setStatus(entry, reply.state, reply.detail);
-        return;
-      }
-      if (!entry.sawEvent) setStatus(entry, reply.state, reply.detail);
-      startClient(entry, root);
-    } catch (e) {
+      if (!isDead(reply.state)) startClient(entry, root);
+    },
+    (e: unknown) => {
       // No harness-lsp task (an older Studio, a test page): the editor still edits.
       console.warn('harness-lsp: language servers are not available', e);
       if (!entry.dead)
         setStatus(entry, 'error', 'Language servers could not start here.');
-    }
-  })();
-  return entry.ready.then(() => entry);
-}
-
-/** Watch `key`'s status, including entries that replace the current one. */
-export function watch(key: string, cb: (s: ServerStatus) => void): () => void {
-  const set = watchers.get(key) ?? new Set();
-  set.add(cb);
-  watchers.set(key, set);
-  const now = entries.get(key);
-  if (now) cb(now.status);
-  return () => {
-    set.delete(cb);
-    if (set.size === 0) watchers.delete(key);
-  };
-}
-
-/** Forget `key`'s client; the next connect starts a fresh one. Retry also renews the task. */
-export function drop(key: string, renewTask: boolean): void {
-  if (renewTask) resetLspTask();
-  const entry = entries.get(key);
-  if (!entry) return;
-  entry.dead = true;
-  entry.client?.disconnect();
-  entries.delete(key);
+    },
+  );
 }
 
 const isMac =
   typeof navigator !== 'undefined' &&
   /Mac|iPhone|iPad/.test(navigator.userAgent);
 
-/** The editor extensions for `path` on a live entry; none for a dead one. */
-export function extensionsFor(
-  entry: Entry,
+const isJumpClick = (e: MouseEvent): boolean =>
+  e.button === 0 && (isMac ? e.metaKey : e.ctrlKey);
+
+/** The editor extensions for `path` on a live client. */
+function liveExtensions(
+  client: LSPClient,
   path: string,
   host: EditorHost,
 ): Extension[] {
-  const client = entry.client;
-  if (!client || entry.dead) return [];
-  active ??= host;
   let counts = '';
   return [
     client.plugin(fileUri(path), languageIdForPath(path) || undefined),
@@ -229,14 +232,22 @@ export function extensionsFor(
         preventDefault: true,
       },
     ]),
-    EditorView.domEventHandlers({
+    // Observers run even when a key binding handles the event.
+    EditorView.domEventObservers({
       focus: () => {
-        active = host;
+        used(host);
       },
+      mousedown: () => {
+        used(host);
+      },
+      keydown: () => {
+        used(host);
+      },
+    }),
+    EditorView.domEventHandlers({
       mousedown: (e, view) => {
-        active = host;
         // Cmd-click (Ctrl-click off the Mac) jumps to the definition.
-        if (e.button !== 0 || !(isMac ? e.metaKey : e.ctrlKey)) return false;
+        if (!isJumpClick(e)) return false;
         const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
         if (pos === null) return false;
         view.dispatch({ selection: { anchor: pos } });
@@ -246,7 +257,6 @@ export function extensionsFor(
       },
     }),
     EditorView.updateListener.of((u) => {
-      if (u.docChanged) host.onUse();
       if (!u.docChanged && !u.transactions.some((t) => t.effects.length > 0))
         return;
       let errors = 0;
@@ -263,30 +273,104 @@ export function extensionsFor(
   ];
 }
 
-/** After a save: the server learns the file on disk changed (spec ruling 11). */
-export function didSave(key: string, path: string, text: string): void {
-  const entry = entries.get(key);
-  const client = entry?.client;
-  if (!entry || !client || entry.dead) return;
-  client.sync();
-  client.notification('textDocument/didSave', {
-    textDocument: { uri: fileUri(path) },
-    text,
-  });
+/**
+ * The extensions while there is no live client. `revive` starts a stopped server and
+ * returns whether it did: typing, hovering and every language key count as use.
+ */
+function idleExtensions(revive: () => boolean): Extension[] {
+  const keys = [
+    'F12',
+    'Shift-F12',
+    'F2',
+    'Shift-Alt-f',
+    'Ctrl-Space',
+    'Mod-Shift-Space',
+  ];
+  return [
+    keymap.of(keys.map((key) => ({ key, run: revive }))),
+    EditorView.domEventHandlers({
+      mousedown: (e) => isJumpClick(e) && revive(),
+    }),
+    hoverTooltip(() => {
+      revive();
+      return null;
+    }),
+    EditorView.updateListener.of((u) => {
+      if (u.docChanged) revive();
+    }),
+  ];
 }
 
-const typingListeners = new WeakMap<EditorHost, Extension[]>();
+export interface Attachment {
+  /** Retry: restarts a stopped or failed server, for every editor on it. */
+  retry(): void;
+  /** After a save: the server learns the file on disk changed (spec ruling 11). */
+  didSave(text: string): void;
+  detach(): void;
+}
 
-/** While the server is down: only notice typing, so a stopped server comes back. */
-export function typingListener(host: EditorHost): Extension[] {
-  let ext = typingListeners.get(host);
-  if (!ext) {
-    ext = [
-      EditorView.updateListener.of((u) => {
-        if (u.docChanged) host.onUse();
-      }),
-    ];
-    typingListeners.set(host, ext);
-  }
-  return ext;
+/**
+ * Puts one editor on the server for `serverId` and `root`, starting it when needed.
+ * `onChange` gets the server's status, and new extensions whenever the client behind
+ * them changed, whichever editor caused that.
+ */
+export function attach(o: {
+  serverId: LspServerId;
+  root: string;
+  path: string;
+  host: EditorHost;
+  onChange(status: ServerStatus, extensions: Extension[] | null): void;
+}): Attachment {
+  const { serverId, root, path, host } = o;
+  const key = lspKey({ serverId, root, client: PAGE_CLIENT });
+  const revive = (): boolean => {
+    if (entries.get(key)?.status.state !== 'stopped') return false;
+    connect(serverId, root, false);
+    return true;
+  };
+  const idle = idleExtensions(revive);
+  // undefined: nothing sent yet; null: the idle extensions.
+  let mine: LSPClient | null | undefined;
+  const onEntry = (entry: Entry): void => {
+    const client = entry.dead ? null : entry.client;
+    if (client === mine) {
+      o.onChange(entry.status, null);
+      return;
+    }
+    mine = client;
+    o.onChange(
+      entry.status,
+      client === null ? idle : liveExtensions(client, path, host),
+    );
+  };
+  // Mounted but not used yet: behind the others until it is.
+  if (!hosts.includes(host)) hosts = [host, ...hosts];
+  const set = watchers.get(key) ?? new Set();
+  set.add(onEntry);
+  watchers.set(key, set);
+  const known = entries.get(key);
+  if (known && !known.dead) onEntry(known);
+  else connect(serverId, root, false);
+  return {
+    retry() {
+      const entry = entries.get(key);
+      if (entry && !entry.dead) return;
+      resetLspTask();
+      connect(serverId, root, true);
+    },
+    didSave(text) {
+      const entry = entries.get(key);
+      if (!entry?.client || entry.dead) return;
+      entry.client.sync();
+      entry.client.notification('textDocument/didSave', {
+        textDocument: { uri: fileUri(path) },
+        text,
+      });
+    },
+    detach() {
+      set.delete(onEntry);
+      if (set.size === 0 && watchers.get(key) === set) watchers.delete(key);
+      hosts = hosts.filter((h) => h !== host);
+    },
+  };
 }

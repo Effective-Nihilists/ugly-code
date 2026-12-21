@@ -1,9 +1,13 @@
 // @vitest-environment happy-dom
-// The page hook: disabled views make no task calls, files without a server say so, and
+// The page hook: disabled views make no task calls, files without a server say so,
+// editors on one server share its client through Retry and idle stops, and
 // a page without the harness-lsp task fails quietly into a Retry state.
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The task's event channel, as the page subscribed to it.
+let emit: (event: string, data: unknown) => void = () => undefined;
 
 vi.mock('ugly-app/native', () => ({
   native: {
@@ -11,7 +15,10 @@ vi.mock('ugly-app/native', () => ({
       ensure: vi.fn(),
       enum: vi.fn(),
       call: vi.fn(),
-      listen: vi.fn(() => () => undefined),
+      listen: vi.fn((_id: string, cb: (e: string, d: unknown) => void) => {
+        emit = cb;
+        return () => undefined;
+      }),
     },
     fs: { readdir: vi.fn(() => Promise.resolve([])) },
   },
@@ -20,7 +27,10 @@ vi.mock('ugly-app/native', () => ({
 }));
 vi.mock('../../../../shared/Build', () => ({ buildId: 'b1' }));
 
+import { EditorState } from '@codemirror/state';
+import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { native } from 'ugly-app/native';
+import { PAGE_CLIENT } from '../../../../client/harness/lsp/editorLspSession';
 import {
   useEditorLsp,
   type EditorLsp,
@@ -50,7 +60,8 @@ const base: UseEditorLspOptions = {
   openPath: () => Promise.resolve(null),
   readFile: () => Promise.resolve(null),
   rename: {
-    readFile: () => Promise.resolve(null),
+    readFile: () =>
+      Promise.resolve({ kind: 'refused', why: 'could not be read' }),
     writeFile: () => Promise.resolve(),
     confirm: () => Promise.resolve(false),
   },
@@ -117,9 +128,251 @@ describe('useEditorLsp', () => {
       state: 'error',
       label: 'TypeScript',
     });
-    // Only the typing listener: no LSP plugin on a dead server.
-    expect(latest?.extensions).toHaveLength(1);
     expect(errors).not.toHaveBeenCalled();
     done();
+  });
+});
+
+describe('editors sharing a server', () => {
+  interface Call {
+    method: string;
+    params: { key: string; message: string; fresh?: boolean; client?: string };
+  }
+  const calls = (method: string): Call['params'][] =>
+    task.call.mock.calls
+      .map((c) => ({ method: c[1] as string, params: c[2] as Call['params'] }))
+      .filter((c) => c.method === method)
+      .map((c) => c.params);
+  const messages = (method: string) =>
+    calls('send')
+      .map(
+        (c) => JSON.parse(c.message) as { method?: string; params?: unknown },
+      )
+      .filter((m) => m.method === method);
+
+  // A harness-lsp task whose servers answer initialize; definition jumps to other.ts.
+  function serve(): void {
+    task.call.mockImplementation((_id: string, method: string, p: unknown) => {
+      const req = p as Record<string, string>;
+      if (method === 'open')
+        return Promise.resolve({
+          key: `${req.serverId}:${req.root}#${req.client}`,
+          state: 'starting',
+        });
+      if (method === 'send') {
+        const m = JSON.parse(req.message!) as { id?: number; method?: string };
+        const result =
+          m.method === 'initialize'
+            ? {
+                capabilities: { definitionProvider: true, textDocumentSync: 1 },
+              }
+            : m.method === 'textDocument/definition'
+              ? {
+                  uri: 'file:///s/other.ts',
+                  range: {
+                    start: { line: 0, character: 0 },
+                    end: { line: 0, character: 1 },
+                  },
+                }
+              : null;
+        if (m.id !== undefined && m.method !== undefined)
+          queueMicrotask(() => {
+            emit('lsp', {
+              key: req.key,
+              message: JSON.stringify({ jsonrpc: '2.0', id: m.id, result }),
+            });
+          });
+      }
+      return Promise.resolve({ ok: true });
+    });
+  }
+
+  const settle = (): Promise<void> =>
+    act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+  /** Two editors on one server: the Code tab's a.ts and a popup's b.ts. */
+  async function pair(sessionRoot: string) {
+    const seen: Record<string, EditorLsp> = {};
+    const opened: string[] = [];
+    const mount = (name: string) => {
+      const Editor = (): null => {
+        seen[name] = useEditorLsp({
+          ...base,
+          path: `${sessionRoot}/${name}.ts`,
+          sessionRoot,
+          openPath: () => {
+            opened.push(name);
+            return Promise.resolve(null);
+          },
+        });
+        return null;
+      };
+      const root = createRoot(document.createElement('div'));
+      act(() => {
+        root.render(<Editor />);
+      });
+      return () => {
+        act(() => {
+          root.unmount();
+        });
+      };
+    };
+    const offA = mount('a');
+    const offB = mount('b');
+    await settle();
+    const views: EditorView[] = [];
+    const view = (name: string): EditorView => {
+      const v = new EditorView({
+        state: EditorState.create({
+          doc: 'const x = 1;\n',
+          extensions: seen[name]!.extensions,
+        }),
+        parent: document.body,
+      });
+      views.push(v);
+      return v;
+    };
+    return {
+      key: `typescript:${sessionRoot}#${PAGE_CLIENT}`,
+      seen,
+      opened,
+      view,
+      states: () => [seen.a!.status.state, seen.b!.status.state],
+      offB,
+      done: () => {
+        for (const v of views) v.destroy();
+        offA();
+        offB();
+      },
+    };
+  }
+  const stop = (key: string, state: string, detail?: string): void => {
+    act(() => {
+      emit('status', {
+        key,
+        serverId: 'typescript',
+        state,
+        ...(detail ? { detail } : {}),
+      });
+    });
+  };
+  /** The file each live editor opens on the server proves which client it has. */
+  const didOpens = (): unknown[] =>
+    messages('textDocument/didOpen').map(
+      (m) => (m.params as { textDocument: { uri: string } }).textDocument.uri,
+    );
+  const press = (v: EditorView, key: string): boolean => {
+    let handled = false;
+    act(() => {
+      handled = runScopeHandlers(
+        v,
+        new KeyboardEvent('keydown', { key }),
+        'editor',
+      );
+    });
+    return handled;
+  };
+
+  it('opens one server with the page id, and not fresh', async () => {
+    serve();
+    const p = await pair('/one');
+    expect(p.states()).toEqual(['ready', 'ready']);
+    expect(PAGE_CLIENT).toMatch(/^[A-Za-z0-9_-]{16,64}$/);
+    expect(calls('open')).toEqual([
+      { serverId: 'typescript', root: '/one', client: PAGE_CLIENT },
+    ]);
+    p.done();
+  });
+
+  it('Retry in one editor moves both to the new client and clears the error', async () => {
+    serve();
+    const p = await pair('/retry');
+    const old = { a: p.seen.a!.extensions, b: p.seen.b!.extensions };
+    stop(p.key, 'error', 'The server exited (code 3)');
+    expect(p.seen.b!.status.detail).toBe('The server exited (code 3)');
+    act(() => {
+      p.seen.a!.retry();
+    });
+    await settle();
+    expect(calls('open').at(-1)?.fresh).toBe(true);
+    expect(calls('open')).toHaveLength(2);
+    expect(p.states()).toEqual(['ready', 'ready']);
+    expect(p.seen.a!.status).not.toHaveProperty('detail');
+    expect(p.seen.b!.status).not.toHaveProperty('detail');
+    expect(p.seen.a!.extensions).not.toBe(old.a);
+    expect(p.seen.b!.extensions).not.toBe(old.b);
+    // The editor that did not press Retry talks to the live server.
+    p.view('b');
+    await settle();
+    expect(didOpens()).toEqual(['file:///retry/b.ts']);
+    p.done();
+  });
+
+  it('typing in one editor after an idle stop revives both', async () => {
+    serve();
+    const p = await pair('/idle');
+    stop(p.key, 'stopped');
+    expect(p.states()).toEqual(['stopped', 'stopped']);
+    const a = p.view('a');
+    act(() => {
+      a.dispatch({ changes: { from: 0, insert: '/' } });
+    });
+    await settle();
+    expect(p.states()).toEqual(['ready', 'ready']);
+    expect(calls('open')).toHaveLength(2);
+    expect(calls('open').at(-1)).not.toHaveProperty('fresh');
+    p.view('b');
+    await settle();
+    expect(didOpens()).toContain('file:///idle/b.ts');
+    p.done();
+  });
+
+  it('F12 and F2 revive a stopped server; an error waits for Retry', async () => {
+    serve();
+    const p = await pair('/keys');
+    for (const key of ['F12', 'F2']) {
+      stop(p.key, 'stopped');
+      expect(press(p.view('a'), key)).toBe(true);
+      await settle();
+      expect(p.states()).toEqual(['ready', 'ready']);
+    }
+    stop(p.key, 'error', 'boom');
+    expect(press(p.view('a'), 'F12')).toBe(false);
+    await settle();
+    expect(calls('open')).toHaveLength(3);
+    p.done();
+  });
+
+  it('after the popup closes, F12 goes to the Code tab again', async () => {
+    serve();
+    const p = await pair('/jump');
+    const a = p.view('a');
+    const b = p.view('b');
+    b.contentDOM.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Shift', bubbles: true }),
+    );
+    press(b, 'F12');
+    await settle();
+    expect(p.opened).toEqual(['b']);
+    b.destroy();
+    p.offB();
+    press(a, 'F12');
+    await settle();
+    expect(p.opened).toEqual(['b', 'a']);
+    p.done();
+  });
+
+  it('pagehide closes this page servers', async () => {
+    serve();
+    const p = await pair('/hide');
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    await settle();
+    expect(calls('close').map((c) => c.key)).toContain(p.key);
+    expect(p.states()).toEqual(['stopped', 'stopped']);
+    p.done();
   });
 });

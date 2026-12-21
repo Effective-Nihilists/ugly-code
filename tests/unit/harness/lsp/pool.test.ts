@@ -199,6 +199,39 @@ describe('LspPool', () => {
     expect(spawns).toHaveLength(1);
   });
 
+  it('two pages on one root get their own servers and sessions', async () => {
+    const pool = makePool();
+    const open = (client: string) =>
+      pool.open({ serverId: 'typescript', root: dir, client });
+    const a = await open('page-a');
+    const b = await open('page-b');
+    expect(a.key).toBe(`typescript:${dir}#page-a`);
+    expect(b.key).toBe(`typescript:${dir}#page-b`);
+    expect(spawns).toHaveLength(2);
+    // Both initialize with the same request id; each gets its own answer.
+    pool.send(a.key, init(1));
+    pool.send(b.key, init(1));
+    await waitState(a.key, 'ready');
+    await waitState(b.key, 'ready');
+    const pidOf = async (key: string): Promise<unknown> => {
+      pool.send(
+        key,
+        JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'test/echo' }),
+      );
+      const m = await waitFor(
+        () => lspMessages(key).find((x) => x.msg.id === 2),
+        `echo from ${key}`,
+      );
+      return (m.msg.result as { pid: number }).pid;
+    };
+    expect(await pidOf(a.key)).not.toBe(await pidOf(b.key));
+    // Closing one page leaves the other's server alone.
+    pool.close(a.key);
+    await waitState(a.key, 'stopped');
+    expect(lastStatus(b.key)?.state).toBe('ready');
+    expect(pool.send(b.key, init(3))).toEqual({ ok: true });
+  });
+
   it('fresh restarts an initialized server', async () => {
     const pool = makePool();
     const { key } = await pool.open({ serverId: 'typescript', root: dir });

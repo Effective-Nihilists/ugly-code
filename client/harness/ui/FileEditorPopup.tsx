@@ -8,6 +8,7 @@ import { Button, Modal, Pressable } from 'ugly-app/client';
 import { native } from 'ugly-app/native';
 import type { CmEditorHandle } from '../../studio/components/CodeMirrorFileEditor';
 import { assetKind } from '../assets/sessionAssets';
+import { renameRead } from '../lsp/renameRead';
 import { useEditorLsp } from '../lsp/useEditorLsp';
 import {
   loadEditableFile,
@@ -31,8 +32,10 @@ import {
 import { HtmlPreview } from './HtmlPreview';
 import { JsonTree, jsonTreeVars } from './JsonTree';
 import { LazyFileEditor } from './LazyFileEditor';
+import { LocalFilesContext } from './localFiles';
 import { LspStatusChip } from './LspStatusChip';
 import { Markdown } from './Markdown';
+import { localFileSource } from './sources';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
 const BODY_H = 'min(70vh, 820px)';
@@ -240,15 +243,18 @@ function TextFile({
   abs,
   cwd,
   outside,
+  local,
   onDirtyChange,
 }: {
   abs: string;
   cwd: string;
   outside: boolean;
+  local: boolean;
   onDirtyChange: (dirty: boolean) => void;
 }): React.ReactElement {
   const mode = useHarnessMode();
   const router = useRouter();
+  const lspOn = local && !outside;
   const saved = React.useRef<(text: string) => void>(() => undefined);
   const f = useEditableFile(abs, cwd, (text) => {
     saved.current(text);
@@ -260,7 +266,7 @@ function TextFile({
   const lsp = useEditorLsp({
     path: f.loaded?.kind === 'text' && view === 'source' ? abs : '',
     sessionRoot: cwd,
-    enabled: !outside,
+    enabled: lspOn,
     openPath: (p) =>
       Promise.resolve(p === abs ? (editorRef.current?.view() ?? null) : null),
     readFile: async (p) => {
@@ -268,10 +274,7 @@ function TextFile({
       return r.kind === 'text' ? r.text : null;
     },
     rename: {
-      readFile: async (p) => {
-        const r = await loadEditableFile(p, cwd);
-        return r.kind === 'text' && r.editable ? r.text : null;
-      },
+      readFile: async (p) => renameRead(await localFileSource.read(p, cwd)),
       writeFile: async (p, text) => {
         await saveEditableFile(p, cwd, text);
       },
@@ -379,7 +382,7 @@ function TextFile({
           </div>
         )}
         <span style={{ flex: 1 }} />
-        {!outside && view === 'source' && (
+        {lspOn && view === 'source' && (
           <LspStatusChip status={lsp.status} onRetry={lsp.retry} />
         )}
         {f.hasDirty && (
@@ -506,11 +509,14 @@ export function FileEditorPopup({
   abs,
   cwd,
   outside,
+  local,
   onClose,
 }: {
   abs: string;
   cwd: string;
   outside: boolean;
+  /** The file is on this computer; false on a phone, which never gets a language server. */
+  local: boolean;
   onClose: () => void;
 }): React.ReactElement {
   const mode = useHarnessMode();
@@ -593,12 +599,15 @@ export function FileEditorPopup({
         {media ? (
           <FilePreview path={abs} kind={kind} />
         ) : (
-          <TextFile
-            abs={abs}
-            cwd={cwd}
-            outside={outside}
-            onDirtyChange={onDirtyChange}
-          />
+          <LocalFilesContext.Provider value={local}>
+            <TextFile
+              abs={abs}
+              cwd={cwd}
+              outside={outside}
+              local={local}
+              onDirtyChange={onDirtyChange}
+            />
+          </LocalFilesContext.Provider>
         )}
       </div>
     </Modal>

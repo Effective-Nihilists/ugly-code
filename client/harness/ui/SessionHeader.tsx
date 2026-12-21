@@ -12,6 +12,7 @@ import {
 } from './RunningAgents';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import { forkBlockedReason } from '../../../shared/harness/forks';
+import { LocalFilesContext } from './localFiles';
 import { useRouter } from '../../router';
 import type { TerminalResult } from './openInTerminal';
 import { FavoriteStar } from './FavoriteStar';
@@ -108,16 +109,19 @@ export function SessionHeader({
     if (usageView !== null) usageStore.set(usageView);
   }, [usageStore, usageView]);
 
+  const local = React.useContext(LocalFilesContext);
   const openUsage = (): void => {
     if (snap === null) return;
     const pop = router.openPopup(
-      <UsageDetails
-        source={usageStore}
-        cwd={snap.cwd}
-        onClose={() => {
-          pop.hide();
-        }}
-      />,
+      <LocalFilesContext.Provider value={local}>
+        <UsageDetails
+          source={usageStore}
+          cwd={snap.cwd}
+          onClose={() => {
+            pop.hide();
+          }}
+        />
+      </LocalFilesContext.Provider>,
       { mode: 'transient' },
     );
   };

@@ -1,17 +1,18 @@
 // The harness-lsp server pool (task side): one language server process per
-// key `${serverId}:${root}`. A framed pipe plus lifecycle: install (through
+// key (lspKey: server, root and the page that opened it). A framed pipe plus lifecycle: install (through
 // deps.ensure), spawn, idle stop, LRU cap, crash limits. It answers the few
 // server-to-client requests the editor cannot (configuration, progress,
 // capability registration) and forwards everything else as event `lsp`.
 // Task-side only (node builtins).
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import type {
-  LspOpenReply,
-  LspOpenRequest,
-  LspServerId,
-  LspState,
-  LspStatusEvent,
+import {
+  lspKey,
+  type LspOpenReply,
+  type LspOpenRequest,
+  type LspServerId,
+  type LspState,
+  type LspStatusEvent,
 } from '../../../shared/harness/lspSchemas';
 import { encodeMessage, MessageReader } from './framing';
 import { lspRoot, NPM_SERVERS, type ServerLaunch } from './servers';
@@ -115,7 +116,7 @@ export class LspPool {
   }
 
   async open(req: LspOpenRequest): Promise<LspOpenReply> {
-    const key = `${req.serverId}:${req.root}`;
+    const key = lspKey(req);
     let e = this.entries.get(key);
     if (!e) {
       e = {

@@ -13,6 +13,7 @@ import type { AiOpener } from '../../../shared/harness/aiComments';
 import type { AiScan } from '../../../shared/harness/aiCommentSchemas';
 import { isInside, type Asset } from '../assets/sessionAssets';
 import { opensReadOnly } from '../lsp/catalog';
+import { renameRead, type RenameRead } from '../lsp/renameRead';
 import { useEditorLsp } from '../lsp/useEditorLsp';
 import { resolveInside } from '../native/containment';
 import { mediaKindForPath } from '../native/mediaKind';
@@ -449,10 +450,8 @@ export function CodeView({
 
   // Rename across files: the other files are written through the same containment check as Save.
   const renameDeps = {
-    readFile: async (path: string): Promise<string | null> => {
-      const r = await files.read(path, cwd);
-      return r.kind === 'text' && r.editable ? r.text : null;
-    },
+    readFile: async (path: string): Promise<RenameRead> =>
+      renameRead(await files.read(path, cwd)),
     writeFile: async (path: string, text: string): Promise<void> => {
       if ((await resolveInside(path, cwd)) === null)
         throw new Error('It is outside the project, so it was not written.');
