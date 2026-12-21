@@ -91,6 +91,7 @@ import { forkerFor, registerForker } from '../forks/forkers';
 import {
   compareForks,
   createFork,
+  deleteClaudeSession,
   diffForks,
   forgetFork,
   forkRecordOf,
@@ -114,12 +115,7 @@ import {
   type FavoritesFs,
 } from './favorites';
 import { markSeen, readSeen } from './seen';
-import {
-  annotateForks,
-  deleteSessionGuarded,
-  listSessionRows,
-  totalsOf,
-} from './sessionIndex';
+import { annotateForks, listSessionRows, totalsOf } from './sessionIndex';
 
 const g = globalThis as typeof globalThis & { UglyNative?: unknown };
 g.UglyNative = createNodeUglyNative();
@@ -329,32 +325,23 @@ defineTask({
         return { ok: false };
       }
       const { sessionId, cwd, live, harness } = r.data;
-      // A fork row's cwd is its worktree; its files sit under the main repo's
-      // project folder (or the source's), so delete from those.
-      const fork = await forkRecordOf(forkDeps, sessionId).catch(
-        (e: unknown) => {
-          console.error('harness-index: reading fork records failed', e);
-          return undefined;
-        },
-      );
-      const res =
-        harness === 'codex'
-          ? await deleteCodexSession(codexDeps, sessionId, live ?? [])
-          : fork
-            ? await deleteSessionGuarded(
-                deps,
-                sessionId,
-                fork.repoRoot,
-                live ?? [],
-                [fork.sourceCwd],
-              )
-            : await deleteSessionGuarded(deps, sessionId, cwd, live ?? []);
-      if (res.ok && fork) {
-        try {
-          await forgetFork(forkDeps, fork);
-        } catch (e) {
-          console.error('harness-index: forgetting a deleted fork failed', e);
+      let res: { ok: boolean };
+      if (harness === 'codex') {
+        res = await deleteCodexSession(codexDeps, sessionId, live ?? []);
+        const fork = res.ok
+          ? await forkRecordOf(forkDeps, sessionId).catch(() => undefined)
+          : undefined;
+        if (fork) {
+          await forgetFork(forkDeps, fork).catch((e: unknown) => {
+            console.error('harness-index: forgetting a deleted fork failed', e);
+          });
         }
+      } else {
+        res = await deleteClaudeSession(deps, forkDeps, {
+          sessionId,
+          cwd,
+          live: live ?? [],
+        });
       }
       if (res.ok) {
         try {

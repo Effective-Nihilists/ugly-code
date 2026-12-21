@@ -28,8 +28,7 @@ import type {
 import {
   compareForks,
   createFork,
-  forgetFork,
-  forkRecordOf,
+  deleteClaudeSession,
   keepFork,
   listForks,
   type ForkServiceDeps,
@@ -41,10 +40,7 @@ import {
   type ForkStoreFs,
 } from '../../../client/harness/forks/forkStore';
 import { claudeSessionPaths } from '../../../client/harness/index/sessionDisk';
-import {
-  deleteSessionGuarded,
-  listSessionRows,
-} from '../../../client/harness/index/sessionIndex';
+import { listSessionRows } from '../../../client/harness/index/sessionIndex';
 
 const dirs: string[] = [];
 
@@ -345,43 +341,62 @@ describe('fork service', () => {
     expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('one\n');
   });
 
-  it('deleting a fork session removes its worktree and drops its record', async () => {
-    const { repo, home, d, a, b } = await twoForks();
-    const rec = await forkRecordOf(d, a.forkId);
-    if (!rec) throw new Error('no record');
-    // The transcript folders are cleared under both possible project folders.
+  it('deleting a fork session deletes from its source folder and forgets it', async () => {
+    const repo = mkRepo();
+    const home = tmp('ugly-code-home-');
+    const id = '0a1b2c3d-1111-2222-3333-444455556666';
+    const d = makeDeps(home, {
+      forkerFor: () => fakeForker(async () => ({ sessionId: id })),
+    });
+    const made = await createFork(d, {
+      harness: 'claude',
+      sessionId: SRC,
+      cwd: join(repo, 'pkg'),
+      turn: 1,
+      title: 'x',
+    });
+    if (!made.ok) throw new Error(made.error);
+    const rec = made.record;
+    expect(rec.sourceCwd).not.toBe(rec.repoRoot);
     const rm = vi.fn(async () => {});
     const deleteSdkSession = vi.fn(async () => {});
-    const id = '0a1b2c3d-1111-2222-3333-444455556666';
+    const pruneRefs = vi.fn(async () => {});
+    const indexDeps = {
+      home: '/h',
+      listSessions: async () => [],
+      stat: async () => null,
+      readdir: async () => [],
+      deleteSdkSession,
+      rm,
+      pruneRefs,
+      readRange: async () => '',
+    };
+    // The page sends the row's cwd, which is the worktree.
     expect(
-      await deleteSessionGuarded(
-        {
-          home: '/h',
-          listSessions: async () => [],
-          stat: async () => null,
-          readdir: async () => [],
-          deleteSdkSession,
-          rm,
-          pruneRefs: async () => {},
-          readRange: async () => '',
-        },
-        id,
-        rec.repoRoot,
-        [],
-        ['/r/pkg'],
-      ),
+      await deleteClaudeSession(indexDeps, d, {
+        sessionId: id,
+        cwd: rec.cwd,
+        live: [],
+      }),
     ).toEqual({ ok: true });
-    expect(deleteSdkSession).toHaveBeenCalledWith(id, rec.repoRoot);
+    expect(deleteSdkSession).toHaveBeenCalledWith(id, rec.sourceCwd);
+    expect(pruneRefs).toHaveBeenCalledWith(rec.repoRoot, id);
     const cleared = rm.mock.calls.map((c: unknown[]) => String(c[0]));
-    expect(cleared).toContain(claudeSessionPaths('/h', '/r/pkg', id)[1]);
+    expect(cleared).toContain(claudeSessionPaths('/h', rec.sourceCwd, id)[1]);
     expect(cleared).toContain(claudeSessionPaths('/h', rec.repoRoot, id)[1]);
+    expect(existsSync(rec.worktree)).toBe(false);
+    expect(sh(repo, 'worktree', 'list')).not.toContain(rec.worktree);
+    expect(await readForks(fs, home)).toEqual([]);
 
-    await forgetFork(d, rec);
-    expect(existsSync(a.worktree)).toBe(false);
-    expect(sh(repo, 'worktree', 'list')).not.toContain(a.worktree);
-    expect((await readForks(fs, home)).map((r) => r.forkId)).toEqual([
-      b.forkId,
-    ]);
+    // A plain session still deletes at the cwd it was given.
+    deleteSdkSession.mockClear();
+    const plain = '9a1b2c3d-1111-2222-3333-444455556666';
+    await deleteClaudeSession(indexDeps, d, {
+      sessionId: plain,
+      cwd: '/r',
+      live: [],
+    });
+    expect(deleteSdkSession).toHaveBeenCalledWith(plain, '/r');
   });
 
   it('missing worktree falls back to repo cwd', async () => {

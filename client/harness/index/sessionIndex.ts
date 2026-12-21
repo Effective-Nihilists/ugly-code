@@ -227,21 +227,25 @@ export async function deleteSessionGuarded(
   sessionId: string,
   cwd: string,
   live: string[],
-  /** More project folders the session's files may sit under (a fork's source folder). */
-  alsoDirs: string[] = [],
+  o: {
+    /** More project folders the session's files may sit under. */
+    alsoDirs?: string[];
+    /** The repo whose refs/ugly-code/<id> to prune; default cwd. */
+    refsCwd?: string;
+  } = {},
 ): Promise<{ ok: boolean }> {
   if (!SESSION_ID_RE.test(sessionId)) return { ok: false };
   if (live.includes(sessionId)) return { ok: false };
   await d.deleteSdkSession(sessionId, cwd);
   // paths[0] (the jsonl) is removed by the SDK; the folders are ours to clear.
   const folders = new Set(
-    [cwd, ...alsoDirs].flatMap((dir) =>
+    [cwd, ...(o.alsoDirs ?? [])].flatMap((dir) =>
       claudeSessionPaths(d.home, dir, sessionId).slice(1),
     ),
   );
   for (const p of folders) await d.rm(p, { recursive: true, force: true });
   try {
-    await d.pruneRefs(cwd, sessionId);
+    await d.pruneRefs(o.refsCwd ?? cwd, sessionId);
   } catch (e) {
     console.warn('harness-index: pruning snapshot refs failed', e);
   }

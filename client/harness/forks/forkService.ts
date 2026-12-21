@@ -25,6 +25,7 @@ import {
   sideStats,
   treeOf,
 } from '../git/forkTrees';
+import { deleteSessionGuarded, type IndexDeps } from '../index/sessionIndex';
 import { readForks, updateForks, type ForkStoreFs } from './forkStore';
 
 export interface SideRef {
@@ -409,4 +410,34 @@ export async function forgetFork(
   await updateForks(d.fs, d.home, (all) =>
     all.filter((r) => r.forkId !== rec.forkId),
   );
+}
+
+/**
+ * Delete a Claude session; a fork is deleted where its transcript is. The
+ * forker wrote it with dir = sourceCwd, while the row's cwd is the worktree
+ * and the refs live in the main repo. A deleted fork is then forgotten.
+ */
+export async function deleteClaudeSession(
+  d: IndexDeps,
+  f: Pick<ForkServiceDeps, 'fs' | 'home'>,
+  p: { sessionId: string; cwd: string; live: string[] },
+): Promise<{ ok: boolean }> {
+  const fork = await forkRecordOf(f, p.sessionId).catch((e: unknown) => {
+    console.error('harness-index: reading fork records failed', e);
+    return undefined;
+  });
+  if (!fork) return deleteSessionGuarded(d, p.sessionId, p.cwd, p.live);
+  const res = await deleteSessionGuarded(
+    d,
+    p.sessionId,
+    fork.sourceCwd,
+    p.live,
+    { alsoDirs: [fork.repoRoot], refsCwd: fork.repoRoot },
+  );
+  if (res.ok) {
+    await forgetFork(f, fork).catch((e: unknown) => {
+      console.error('harness-index: forgetting a deleted fork failed', e);
+    });
+  }
+  return res;
 }
