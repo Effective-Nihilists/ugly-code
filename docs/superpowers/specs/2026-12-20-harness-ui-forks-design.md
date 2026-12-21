@@ -132,6 +132,18 @@ A fork is described by `ForkRecord` (see `shared/harness/forks.ts`), kept in
 17. **Worktree removal uses `git worktree remove --force`** then `git worktree prune`.
     The fork-base ref stays until the session is deleted (pruneSessionRefs covers it).
 
+18. **A fork is kept in its own folder** (added after the real-CLI test). The copied
+    history names the main repo's absolute paths, and in the test the fork's agent
+    quoted `<repo>/b.txt` as its file. So a fork's proxy (a) appends to Claude's system
+    prompt: "This session is a fork. Work only in <fork cwd>. Files from earlier turns
+    are at the same paths relative to it. Never edit files under <repo root>." and (b)
+    blocks Write, Edit, MultiEdit and NotebookEdit on paths inside the repo root but
+    outside the worktree with a PreToolUse hook (hooks run even when settings
+    auto-allow the tool), telling the agent the matching worktree path. Bash is not
+    policed. Why: without it a fork can silently change the main checkout, which breaks
+    compare and Keep. Cost if wrong: a fork that deliberately needs the main checkout
+    is refused and must be told to use Bash.
+
 ## Not in this phase
 
 - Merging two forks hunk by hunk (Keep is whole-side).

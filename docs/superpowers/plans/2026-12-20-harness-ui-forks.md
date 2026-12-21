@@ -120,6 +120,23 @@
 - [ ] **Step 4:** e2e, existing `harness-session.spec.ts` and `harness-review.spec.ts`, typecheck, lint pass.
 - [ ] **Step 5:** Commit ("Fork a session from a turn or a plan"), rebase, push.
 
+### Task 4b: Keep a fork in its own folder (design ruling 18)
+
+**Files:**
+- Create: `client/harness/forks/forkGuard.ts` (pure: `forkPromptNote(rec: ForkRecord): string`, `guardEditPath(rec: ForkRecord, toolName: string, input: Record<string, unknown>): { block: false } | { block: true; reason: string }`)
+- Modify: `client/harness/proxy/harness-proxy-task.ts` (at start, read the session's record from `~/.ugly-code/forks.json` with `readForks`; when it is an `active` fork whose worktree exists, merge the note into the `systemPrompt.append` (keep the asset tools' append, joined by a blank line) and add a `hooks.PreToolUse` entry with matcher `Write|Edit|MultiEdit|NotebookEdit` that calls `guardEditPath`), `client/harness/proxy/SessionProxy.ts` only if `ExtraQueryOptions` needs `hooks` added to its pick list
+- Test: `tests/unit/harness/forkGuard.test.ts`, extend `tests/unit/harness/SessionProxy.test.ts` if the options merge lives there
+
+**Interfaces:**
+- Consumes: `ForkRecord`, `readForks` (Task 3 store).
+- `guardEditPath`: reads `file_path` (Write/Edit/MultiEdit) or `notebook_path` (NotebookEdit); blocks when the realpath-normalised target is inside `rec.repoRoot` and not inside `rec.worktree`; reason: `This session is a fork. Edit <same relative path under the worktree> instead.` Relative paths and paths elsewhere pass.
+
+- [ ] **Step 1: Failing tests:** `blocks an edit in the main checkout and names the worktree path`, `allows an edit inside the worktree`, `allows a path outside the repo`, `reads notebook_path for NotebookEdit`, `note names the fork cwd and the repo root`, and a proxy-options test `fork proxy appends the note after the asset prompt and adds the hook`.
+- [ ] **Step 2:** Run, see failures.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** Tests, typecheck, lint, `pnpm run build:tasks` pass.
+- [ ] **Step 5:** Commit ("Keep a fork's edits in its own folder"), rebase, push.
+
 ### Task 5: The compare page
 
 **Files:**
