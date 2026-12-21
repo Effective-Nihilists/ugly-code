@@ -11,6 +11,7 @@ import {
 } from 'ugly-app/native';
 import { getSessionMessages, query } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import type { ProxyState } from '../../../shared/harness/types';
 import {
   ASSET_SERVER,
   isAutoAllowedAssetTool,
@@ -315,11 +316,13 @@ defineTask({
     status: async () => {
       await started;
       // A read, not a viewer: polling the Sessions list must not keep the session alive.
-      const s = proxy.status();
+      const s: { state: ProxyState; pending: number; agents?: number } =
+        proxy.status();
       const ended = proxy.lastTurnEndedAt();
       return {
         state: s.state,
         pending: s.pending,
+        ...(s.agents !== undefined ? { agents: s.agents } : {}),
         ...(ended !== undefined ? { lastTurnEndedAt: ended } : {}),
         // A Codex thread id, which a new session's task id (the page's id) is not.
         ...(codex !== undefined ? { sessionId: codex.proxy.sessionId() } : {}),

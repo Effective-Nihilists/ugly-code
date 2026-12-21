@@ -12,6 +12,8 @@ export interface LiveStatus {
   pending: number;
   /** Epoch ms the proxy's last turn ended; absent until one does. */
   lastTurnEndedAt?: number;
+  /** Sub-agents running now: a background one keeps the session working after the turn. */
+  agents?: number;
 }
 
 export interface HomeModel {
@@ -29,7 +31,8 @@ function applyLive(row: SessionRow, live: LiveStatus | undefined): SessionRow {
   if (!live) return { ...row, status: 'not_running' };
   if (live.pending > 0 || live.state === 'needs_you')
     return { ...row, status: 'needs_you' };
-  if (live.state === 'running') return { ...row, status: 'working' };
+  if (live.state === 'running' || (live.agents ?? 0) > 0)
+    return { ...row, status: 'working' };
   return { ...row, status: 'idle' };
 }
 

@@ -295,7 +295,8 @@ export function SessionHeader({
           gap: 8,
         }}
       >
-        {runningAgents.length > 0 && (
+        {/* In Chat the strip above the composer shows them. */}
+        {runningAgents.length > 0 && tab !== 'chat' && (
           <Pressable
             data-id="running-agents-badge"
             aria-label={`${runningAgentsLabel(runningAgents.length)}: show them`}

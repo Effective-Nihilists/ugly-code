@@ -38,6 +38,22 @@ describe('buildHomeModel', () => {
     expect(m.inbox).toEqual([]);
   });
 
+  it('a resting proxy with a running sub-agent is working', () => {
+    const m = buildHomeModel(
+      [row('a')],
+      [{ sessionId: 'a', state: 'idle', pending: 0, agents: 2 }],
+    );
+    expect(m.rows[0].status).toBe('working');
+  });
+
+  it('a question still wins over running sub-agents', () => {
+    const m = buildHomeModel(
+      [row('a')],
+      [{ sessionId: 'a', state: 'idle', pending: 1, agents: 1 }],
+    );
+    expect(m.rows[0].status).toBe('needs_you');
+  });
+
   it('a session with no proxy of ours is not running, whatever the row said', () => {
     const m = buildHomeModel([row('a', { status: 'idle', lastActive: 1 })], []);
     expect(m.rows[0].status).toBe('not_running');

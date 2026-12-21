@@ -1631,6 +1631,30 @@ describe('remoteRows', () => {
     ]);
   });
 
+  it('a resting session with a running sub-agent is working', async () => {
+    vi.doMock('ugly-app/native', () => ({
+      native: {},
+      taskEntryUrl: () => '',
+    }));
+    const { remoteRows } =
+      await import('../../../client/harness/remote/computerLink');
+    const out = remoteRows(
+      [
+        {
+          sessionId: 'a',
+          harness: 'claude' as const,
+          title: 'a',
+          cwd: '/w/a',
+          lastActive: 1,
+          diskBytes: 1,
+          status: 'not_running' as const,
+        },
+      ],
+      [{ sessionId: 'a', state: 'idle', pending: 0, agents: 1 }],
+    );
+    expect(out[0]?.status).toBe('working');
+  });
+
   it('lists Codex rows with their harness and live status', async () => {
     vi.doMock('ugly-app/native', () => ({
       native: {},

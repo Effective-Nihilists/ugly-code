@@ -41,6 +41,7 @@ import { useMediaTools } from './useMediaTools';
 import { SessionPanel } from './SessionPanel';
 import { openSessionInNewTab } from './sessionUrl';
 import { sessionRunningAgents, shownSubagent } from './subagentModel';
+import { RunningAgentsStrip, useRunningAgentsPopup } from './RunningAgents';
 import { SubagentView } from './SubagentView';
 import {
   readPanelOpen,
@@ -404,6 +405,7 @@ function Loaded({
     },
     [router, sessionId, cwd, harness],
   );
+  const showAllAgents = useRunningAgentsPopup(agents, openAgent);
   const agentCard = React.useMemo(() => {
     if (agent === undefined || snap === null) return undefined;
     const it =
@@ -892,6 +894,11 @@ function Loaded({
                 />
               </div>
             </div>
+            <RunningAgentsStrip
+              agents={agents}
+              onOpen={openAgent}
+              onShowAll={showAllAgents}
+            />
             {handle !== null && (
               <Composer
                 sessionId={sessionId}

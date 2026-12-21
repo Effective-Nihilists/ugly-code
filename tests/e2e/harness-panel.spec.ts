@@ -52,6 +52,8 @@ const ROWS = [
     NOW - 60_000,
     'not_running',
   ),
+  // Its turn ended but a background sub-agent still runs: Working.
+  row('bg-6', 'Background audit', 'ugly-chat', NOW - 150_000, 'idle'),
   // Finished before seen-tracking began: counts as seen.
   row(
     'old-5',
@@ -61,10 +63,14 @@ const ROWS = [
     'not_running',
   ),
 ];
-const LIVE: Record<string, { state: string; pending: number }> = {
+const LIVE: Record<
+  string,
+  { state: string; pending: number; agents?: number }
+> = {
   'cur-1': { state: 'idle', pending: 0 },
   'ask-2': { state: 'needs_you', pending: 1 },
   'work-3': { state: 'running', pending: 0 },
+  'bg-6': { state: 'idle', pending: 0, agents: 1 },
 };
 
 async function installScriptedNative(page: Page): Promise<void> {
@@ -285,7 +291,7 @@ test('the panel lists sessions with one mark each on desktop, and hides on a pho
   await expect(panel).toBeVisible();
   await expect(page.locator('[data-id="assistant-a-cur-1"]')).toBeVisible();
   // Favorite first, then most recent activity.
-  await expect(panelRows(page)).toHaveCount(5);
+  await expect(panelRows(page)).toHaveCount(6);
   const ids = await panelRows(page).evaluateAll((els) =>
     els.map((e) => e.getAttribute('data-id')),
   );
@@ -295,7 +301,12 @@ test('the panel lists sessions with one mark each on desktop, and hides on a pho
     'panel-row-done-4',
     'panel-row-ask-2',
     'panel-row-work-3',
+    'panel-row-bg-6',
   ]);
+  await expect(panel.locator('[data-id="mark-working-bg-6"]')).toHaveAttribute(
+    'aria-label',
+    'Working',
+  );
 
   await expect(page.locator('[data-id="panel-row-cur-1"]')).toHaveAttribute(
     'aria-current',

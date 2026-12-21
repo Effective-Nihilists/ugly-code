@@ -334,6 +334,8 @@ export interface LiveProxyStatus {
   state: ProxyState;
   pending: number;
   lastTurnEndedAt?: number;
+  /** Sub-agents running now. */
+  agents?: number;
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {

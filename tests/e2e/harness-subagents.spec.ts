@@ -352,15 +352,34 @@ test('cards render with status, type, model, elapsed, tool count and activity', 
     'Explore · sonnet',
   );
 
-  // Header: one running sub-agent; the pill lists it and opens it.
+  // Above the composer: a strip lists the running sub-agent; the header pill is
+  // only for the other tabs.
+  const strip = page.locator('[data-id="running-agents-strip"]');
+  await expect(strip).toBeVisible();
+  await expect(
+    strip.locator('[data-id="running-agents-strip-label"]'),
+  ).toHaveText('1 agent running');
+  await expect(strip.locator(`[data-id="strip-agent-${RUN}"]`)).toContainText(
+    'Fix the webhook',
+  );
   const badge = page.locator('[data-id="running-agents-badge"]');
-  await expect(badge).toHaveText('1 agent running');
+  await expect(badge).toHaveCount(0);
+  await page.screenshot({ path: 'test-results/subagents-strip-desktop.png' });
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/chat-with-cards.png` });
+  await page.locator('[data-id="tab-code"]').click();
+  await expect(badge).toHaveText('1 agent running');
   await badge.click();
   await expect(page.locator(`[data-id="running-agent-${RUN}"]`)).toContainText(
     'Fix the webhook',
   );
-  await page.locator(`[data-id="running-agent-${RUN}"]`).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator(`[data-id="running-agent-${RUN}"]`)).toHaveCount(0);
+  await page.locator('[data-id="tab-chat"]').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(strip).toBeVisible();
+  await page.screenshot({ path: 'test-results/subagents-strip-phone.png' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await strip.locator(`[data-id="strip-agent-${RUN}"]`).click();
   await expect(page.locator('[data-id="subagent-view"]')).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`agent=${RUN}`));
   expect(errors).toEqual([]);

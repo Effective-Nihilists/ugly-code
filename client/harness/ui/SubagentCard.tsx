@@ -25,7 +25,7 @@ const TONE: Record<SubagentStatus, { fg: ColorToken; bg: ColorToken }> = {
 
 // The running dot's pulse, added to the document once (not once per card).
 const PULSE_ID = 'h-pulse-keyframes';
-function usePulseKeyframes(): void {
+export function usePulseKeyframes(): void {
   React.useEffect(() => {
     if (document.getElementById(PULSE_ID) !== null) return;
     const el = document.createElement('style');

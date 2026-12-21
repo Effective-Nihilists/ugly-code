@@ -216,6 +216,8 @@ export interface LiveStatus {
   state: ProxyState;
   pending: number;
   harness?: HarnessKind;
+  /** Sub-agents running now; a background one keeps the session working. */
+  agents?: number;
 }
 
 /** Home rows for a phone: newest first, status from our own live proxies. */
@@ -236,7 +238,7 @@ export function remoteRows(
           ? 'not_running'
           : s.pending > 0
             ? 'needs_you'
-            : s.state === 'running'
+            : s.state === 'running' || (s.agents ?? 0) > 0
               ? 'working'
               : 'idle';
       return {

@@ -278,6 +278,8 @@ export function paramsCliPath(p: {
 export const StatusSchema = z.object({
   state: ProxyStateSchema,
   pending: z.number(),
+  /** Sub-agents running now; absent from proxies started by an older build. */
+  agents: z.number().optional(),
   lastTurnEndedAt: z.number().optional(),
   // Presence (push notifications): absent from proxies started by an older build.
   lookingNow: z.boolean().optional(),

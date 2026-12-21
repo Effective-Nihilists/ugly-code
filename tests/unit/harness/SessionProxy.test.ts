@@ -773,7 +773,11 @@ describe('SessionProxy', () => {
     await h.proxy.start();
     for (let i = 0; i < 15; i++) {
       h.advance(60_000);
-      expect(h.proxy.status()).toEqual({ state: 'idle', pending: 0 });
+      expect(h.proxy.status()).toEqual({
+        state: 'idle',
+        pending: 0,
+        agents: 0,
+      });
     }
     expect(h.proxy.shouldExit(1000 + 15 * 60_000 + 1)).toBe(true);
   });
@@ -905,6 +909,15 @@ describe('SessionProxy sub-agents', () => {
         ],
       },
     });
+
+  it('status counts running sub-agents, so lists can show the session as working', async () => {
+    const h = harness();
+    await h.proxy.start();
+    expect(h.proxy.status().agents).toBe(0);
+    h.feed(agentUse('T1'));
+    await flush();
+    expect(h.proxy.status().agents).toBe(1);
+  });
 
   it('sub-agent messages are kept per tool use and emitted as subItems', async () => {
     const h = harness();

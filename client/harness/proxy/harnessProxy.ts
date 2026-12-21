@@ -19,7 +19,8 @@ import type { Presence, ViewerReport } from './presence';
 
 export interface HarnessProxy {
   start(): Promise<void>;
-  status(): { state: ProxyState; pending: number };
+  /** `agents`: sub-agents running now (a background one can outlive the turn). */
+  status(): { state: ProxyState; pending: number; agents?: number };
   attach(): ProxySnapshot;
   lastTurnEndedAt(): number | undefined;
   ping(v?: ViewerReport): void;

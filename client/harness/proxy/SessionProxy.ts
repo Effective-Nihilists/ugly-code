@@ -341,8 +341,12 @@ export class SessionProxy implements HarnessProxy {
    * State and open questions for a list that polls. Unlike attach, a read is not
    * activity: it never resets the idle clock, so a polled session still stops.
    */
-  status(): { state: ProxyState; pending: number } {
-    return { state: this.state, pending: this.pending.size };
+  status(): { state: ProxyState; pending: number; agents: number } {
+    return {
+      state: this.state,
+      pending: this.pending.size,
+      agents: this.runningSubagents(),
+    };
   }
 
   attach(): ProxySnapshot {
@@ -770,14 +774,19 @@ export class SessionProxy implements HarnessProxy {
   }
 
   private hasRunningSubagent(): boolean {
-    const running = (items: Map<string, ChatItem>): boolean =>
-      [...items.values()].some(
+    return this.runningSubagents() > 0;
+  }
+
+  /** Sub-agents running now, the ones started by sub-agents too (none once the session failed). */
+  private runningSubagents(): number {
+    if (this.state === 'error') return 0;
+    const running = (items: Map<string, ChatItem>): number =>
+      [...items.values()].filter(
         (i) => i.kind === 'subagent' && i.status === 'running',
-      );
-    if (running(this.adapter.items)) return true;
-    for (const sub of this.adapter.sub?.values() ?? [])
-      if (running(sub.items)) return true;
-    return false;
+      ).length;
+    let n = running(this.adapter.items);
+    for (const sub of this.adapter.sub?.values() ?? []) n += running(sub.items);
+    return n;
   }
 
   // ---------- internals ----------
