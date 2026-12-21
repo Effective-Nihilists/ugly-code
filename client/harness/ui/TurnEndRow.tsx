@@ -1,5 +1,5 @@
-// End-of-turn row with Review (to the Changes view for that turn), Fork, and a
-// small "..." menu holding Undo.
+// End-of-turn row with Review (to the Changes view for that turn) and a small
+// "..." menu holding the rare actions: Undo and Fork.
 // The file count is the turn's own diff (turn-n to turn-n-end) once the proxy has it,
 // so files made by Bash count too.
 import React from 'react';
@@ -33,7 +33,6 @@ export function TurnEndRow({
   const undoable = item.undoable !== false;
   const hasSummary = aiSummary !== undefined && aiSummary !== '';
   const hasReview = n > 0 && onReview !== undefined;
-  const hasFork = onFork !== undefined;
   return (
     <div
       data-id={`turn-end-${item.turn}`}
@@ -44,7 +43,7 @@ export function TurnEndRow({
         gap: '10px 14px',
         fontSize: 14,
         lineHeight: 1.5,
-        ...(hasSummary || hasReview || hasFork
+        ...(hasSummary || hasReview
           ? {
               padding: '10px 10px 10px 18px',
               borderRadius: 16,
@@ -73,42 +72,32 @@ export function TurnEndRow({
           Review {n} {n === 1 ? 'file' : 'files'}
         </Button>
       )}
-      {onFork && (
-        <Button
-          data-id={`fork-turn-${item.turn}`}
-          variant="ghost"
-          aria-label={`Fork from turn ${item.turn}`}
-          style={{ fontWeight: 500, color: v('accent'), padding: 0 }}
-          onClick={() => {
-            onFork(item.turn);
-          }}
-        >
-          Fork
-        </Button>
-      )}
-      {onUndo && (
+      {(onUndo !== undefined || onFork !== undefined) && (
         <TurnMenu
           item={item}
           canUndo={canUndo}
           undoable={undoable}
-          onUndo={onUndo}
+          {...(onUndo !== undefined ? { onUndo } : {})}
+          {...(onFork !== undefined ? { onFork } : {})}
         />
       )}
     </div>
   );
 }
 
-/** The row's "...": Undo is rare, so it lives here, with the reason when it cannot run. */
+/** The row's "...": Undo and Fork are rare, so they live here; Undo shows why it cannot run. */
 function TurnMenu({
   item,
   canUndo,
   undoable,
   onUndo,
+  onFork,
 }: {
   item: TurnEnd;
   canUndo: boolean;
   undoable: boolean;
-  onUndo: (turn: number) => void;
+  onUndo?: (turn: number) => void;
+  onFork?: (turn: number) => void;
 }): React.ReactElement {
   const router = useRouter();
   const anchor = React.useRef<HTMLSpanElement>(null);
@@ -122,16 +111,30 @@ function TurnMenu({
       router,
       anchor.current,
       (close) => (
-        <MenuItem
-          data-id={`undo-turn-${item.turn}`}
-          label="Undo this turn"
-          {...(hint !== undefined ? { hint } : {})}
-          disabled={hint !== undefined}
-          onPress={() => {
-            close();
-            onUndo(item.turn);
-          }}
-        />
+        <>
+          {onUndo && (
+            <MenuItem
+              data-id={`undo-turn-${item.turn}`}
+              label="Undo this turn"
+              {...(hint !== undefined ? { hint } : {})}
+              disabled={hint !== undefined}
+              onPress={() => {
+                close();
+                onUndo(item.turn);
+              }}
+            />
+          )}
+          {onFork && (
+            <MenuItem
+              data-id={`fork-turn-${item.turn}`}
+              label="Fork from this turn"
+              onPress={() => {
+                close();
+                onFork(item.turn);
+              }}
+            />
+          )}
+        </>
       ),
       { 'data-id': `turn-menu-${item.turn}`, 'width': 240 },
     );
