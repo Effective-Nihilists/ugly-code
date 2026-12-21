@@ -5,6 +5,8 @@ import type {
   ProxyState,
   SessionRow,
 } from '../../../shared/harness/types';
+import { harnessLabel } from '../../../shared/harness/harnessRoute';
+import { repoName } from '../../../shared/harness/paths';
 
 export interface LiveStatus {
   sessionId: string;
@@ -119,4 +121,14 @@ export function homeGroups(
       ? []
       : out.filter((r) => !o.favorites.has(r.sessionId));
   return { favorites, rest };
+}
+
+/**
+ * A row's second line: repo, agent, branch. The agent comes before the branch so a
+ * narrow row's ellipsis keeps it; Claude is named only when Codex sessions are listed too.
+ */
+export function rowSubtitle(r: SessionRow, bothKinds: boolean): string {
+  const agent =
+    r.harness === 'codex' || bothKinds ? ` · ${harnessLabel(r.harness)}` : '';
+  return `${repoName(r.cwd)}${agent}${r.branch !== undefined ? ` · ${r.branch}` : ''}`;
 }

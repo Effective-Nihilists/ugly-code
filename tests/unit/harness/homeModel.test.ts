@@ -3,6 +3,7 @@ import {
   buildHomeModel,
   harnessKinds,
   homeGroups,
+  rowSubtitle,
 } from '../../../client/harness/ui/homeModel';
 import type { SessionRow } from '../../../shared/harness/types';
 
@@ -171,5 +172,16 @@ describe('harness filter', () => {
     expect(harnessKinds(rows)).toEqual({ claude: true, codex: true });
     expect(harnessKinds([row('a')])).toEqual({ claude: true, codex: false });
     expect(harnessKinds([])).toEqual({ claude: false, codex: false });
+  });
+});
+
+describe('row subtitle', () => {
+  it('names Codex always, Claude only beside Codex, before the branch', () => {
+    const c = row('c', { cwd: '/w/app', branch: 'main' });
+    const x = row('x', { cwd: '/w/app', harness: 'codex', branch: 'dev' });
+    expect(rowSubtitle(c, false)).toBe('app · main');
+    expect(rowSubtitle(c, true)).toBe('app · Claude · main');
+    expect(rowSubtitle(x, false)).toBe('app · Codex · dev');
+    expect(rowSubtitle({ ...x, branch: undefined }, true)).toBe('app · Codex');
   });
 });

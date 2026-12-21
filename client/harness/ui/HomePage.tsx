@@ -15,6 +15,7 @@ import {
   GB,
   harnessKinds,
   homeGroups,
+  rowSubtitle,
   type HarnessFilter,
   type HomeFilter,
 } from './homeModel';
@@ -105,29 +106,6 @@ function commonParent(paths: string[]): string | null {
   }
   const out = first.slice(0, n).join('/');
   return out.length > 1 ? out : null;
-}
-
-/** A quiet tag on Codex rows; Claude rows carry none. */
-function CodexTag({ id }: { id: string }): React.ReactElement {
-  return (
-    <span
-      data-id={`codex-tag-${id}`}
-      style={{
-        display: 'inline-block',
-        marginLeft: 8,
-        padding: '1px 7px',
-        borderRadius: 9,
-        border: `1px solid ${v('line')}`,
-        color: v('muted'),
-        fontSize: 11,
-        fontWeight: 500,
-        lineHeight: '16px',
-        verticalAlign: 1,
-      }}
-    >
-      Codex
-    </span>
-  );
 }
 
 function Dot({ s }: { s: SessionRow['status'] }): React.ReactElement {
@@ -436,7 +414,6 @@ export default function HarnessHome(): React.ReactElement {
               />
             )}
             {r.title}
-            {r.harness === 'codex' && <CodexTag id={r.sessionId} />}
           </div>
           <div
             style={{
@@ -448,9 +425,7 @@ export default function HarnessHome(): React.ReactElement {
               whiteSpace: 'nowrap',
             }}
           >
-            {repoName(r.cwd)}
-            {r.branch !== undefined ? ` · ${r.branch}` : ''}
-            {r.harness === 'codex' ? ' · Codex' : ' · Claude'}
+            {rowSubtitle(r, bothKinds)}
           </div>
         </span>
         <span
