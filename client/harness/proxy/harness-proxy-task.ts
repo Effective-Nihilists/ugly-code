@@ -57,6 +57,9 @@ import {
   type CodexProxyDeps,
 } from '../codex/CodexSessionProxy';
 import { startAppServer } from '../codex/appServer';
+import { readForks } from '../forks/forkStore';
+import { withForkGuard } from '../forks/forkGuard';
+import { existsSync } from 'node:fs';
 
 const g = globalThis as typeof globalThis & { UglyNative?: unknown };
 g.UglyNative = createNodeUglyNative();
@@ -204,12 +207,27 @@ function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
       });
   }
 
+  /** An active fork whose worktree exists is kept in its own folder (ruling 18). */
+  async function wireForkGuard(): Promise<void> {
+    try {
+      const rec = (await readForks(choiceFs, homedir())).find(
+        (r) => r.forkId === params.sessionId,
+      );
+      if (rec?.status !== 'active' || !existsSync(rec.worktree)) return;
+      const prior = deps.queryOptions?.bind(deps);
+      deps.queryOptions = () => withForkGuard(prior?.() ?? {}, rec);
+    } catch (e) {
+      console.error('harness-proxy: fork guard unavailable', e);
+    }
+  }
+
   // Calls made before start finishes wait for it; a failed start rejects every call.
   const started = wireAssetTools()
     .catch((e: unknown) => {
       // The session still works without asset tools.
       console.error('harness-proxy: asset tools unavailable', e);
     })
+    .then(() => wireForkGuard())
     .then(() => proxy.start());
   started.catch((e: unknown) => {
     console.error('harness-proxy: start failed', e);

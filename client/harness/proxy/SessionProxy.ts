@@ -115,7 +115,7 @@ export interface ProxyDeps {
   /** The stored pick to start with; read once, before the query starts. */
   loadChoice?(): Promise<SessionChoice>;
   /**
-   * Extra query options: only MCP servers, allowed tools and the system prompt. Picked
+   * Extra query options: only MCP servers, allowed tools, the system prompt and hooks. Picked
    * key by key, so they can never replace canUseTool, resume, sessionId or cwd.
    */
   queryOptions?(): ExtraQueryOptions;
@@ -123,7 +123,7 @@ export interface ProxyDeps {
 
 export type ExtraQueryOptions = Pick<
   Options,
-  'mcpServers' | 'allowedTools' | 'systemPrompt'
+  'mcpServers' | 'allowedTools' | 'systemPrompt' | 'hooks'
 >;
 
 /** Only the keys ExtraQueryOptions names, whatever else the object carries. */
@@ -133,6 +133,7 @@ function pickExtraOptions(o: ExtraQueryOptions | undefined): ExtraQueryOptions {
     ...(o.mcpServers !== undefined ? { mcpServers: o.mcpServers } : {}),
     ...(o.allowedTools !== undefined ? { allowedTools: o.allowedTools } : {}),
     ...(o.systemPrompt !== undefined ? { systemPrompt: o.systemPrompt } : {}),
+    ...(o.hooks !== undefined ? { hooks: o.hooks } : {}),
   };
 }
 
