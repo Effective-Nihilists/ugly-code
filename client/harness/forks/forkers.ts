@@ -23,6 +23,8 @@ export function canFork(h: HarnessKind): boolean {
  * harnesses register a forker there. Which turns fork is forkTurnAllowed's call
  * (shared/harness/forks.ts): a Codex fork needs a finished turn.
  */
+const FORKABLE: ReadonlySet<HarnessKind> = new Set(['claude', 'codex']);
+
 export function forkableHarness(h: HarnessKind): boolean {
-  return h === 'claude' || h === 'codex';
+  return FORKABLE.has(h);
 }
