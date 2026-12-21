@@ -11,6 +11,7 @@ import {
   runningAgentsLabel,
 } from './RunningAgents';
 import type { ProxyHandle } from '../proxy/proxyClient';
+import { forkBlockedReason } from '../../../shared/harness/forks';
 import { useRouter } from '../../router';
 import type { TerminalResult } from './openInTerminal';
 import { FavoriteStar } from './FavoriteStar';
@@ -150,6 +151,8 @@ export function SessionHeader({
       (n, i) => (i.kind === 'turnEnd' ? Math.max(n, i.turn) : n),
       0,
     );
+    // A Codex session with no finished turn, or one whose turns are unknown, cannot fork.
+    const blocked = forkBlockedReason(snap.harness, lastEnded, snap.noFork);
     openAnchoredMenu(
       router,
       menuAnchor.current,
@@ -168,10 +171,12 @@ export function SessionHeader({
                   // Only finished turns fork (ruling 6): the last one with a turn end.
                   disabled:
                     lastEnded < 1 ||
+                    blocked !== undefined ||
                     snap.state === 'running' ||
                     snap.state === 'needs_you' ||
                     snap.state === 'starting' ||
                     snap.queued.length > 0,
+                  ...(blocked !== undefined ? { hint: blocked } : {}),
                   onFork: () => {
                     onForkLast(lastEnded);
                   },

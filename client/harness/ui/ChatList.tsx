@@ -29,6 +29,7 @@ import {
   toolVerb,
 } from './toolText';
 import { TurnEndRow } from './TurnEndRow';
+import { forkBlockedReason } from '../../../shared/harness/forks';
 import { useStickToBottom } from './useStickToBottom';
 
 /** Outcome cards for @ai comments. Absent (or without scan) the chat renders as before. */
@@ -408,9 +409,18 @@ export function ChatList({
   );
   const runningTurn =
     snap.state === 'running' && !lastTurnEnded ? lastTurn : -1;
+  // Fork is offered only where this harness can fork that turn (a Codex fork needs a
+  // finished turn) and the session knows its turn numbers.
+  const forkFrom = React.useCallback(
+    (turn: number): boolean =>
+      onFork !== undefined &&
+      forkBlockedReason(snap.harness, turn, snap.noFork) === undefined,
+    [onFork, snap.harness, snap.noFork],
+  );
   // The plan card forks from before the plan's turn, with that turn's prompt (ruling 5).
   const planFork = React.useMemo(() => {
-    if (onFork === undefined) return undefined;
+    if (onFork === undefined || !forkFrom(Math.max(0, lastTurn - 1)))
+      return undefined;
     const first = snap.items.find(
       (i) => i.kind === 'user' && i.turn === lastTurn,
     );
@@ -418,7 +428,7 @@ export function ChatList({
     return (): void => {
       onFork(Math.max(0, lastTurn - 1), prompt);
     };
-  }, [onFork, snap.items, lastTurn]);
+  }, [onFork, forkFrom, snap.items, lastTurn]);
   // Negative stat results expire when a turn ends (Claude may have created the file).
   React.useMemo(() => {
     expireMissing();
@@ -533,7 +543,9 @@ export function ChatList({
         canUndo={canUndo}
         {...(onReview ? { onReview } : {})}
         {...(onUndo ? { onUndo } : {})}
-        {...(onFork && item.turn !== runningTurn ? { onFork } : {})}
+        {...(onFork && item.turn !== runningTurn && forkFrom(item.turn)
+          ? { onFork }
+          : {})}
         {...(onOpenSubagent ? { onOpenSubagent } : {})}
       />
       {ai &&

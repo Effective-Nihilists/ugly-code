@@ -35,7 +35,12 @@ export function SessionMenu({
   /** Files were put back from a recovery point. */
   onRestored: (paths: string[]) => void;
   /** "Fork from the last turn"; absent when this harness cannot fork. */
-  fork?: { disabled: boolean; onFork: () => void };
+  fork?: {
+    disabled: boolean;
+    /** Why it is disabled; absent: the turn is still running. */
+    hint?: string;
+    onFork: () => void;
+  };
 }): React.ReactElement {
   const router = useRouter();
   const agent = harnessLabel(harness);
@@ -138,10 +143,12 @@ export function SessionMenu({
         <MenuItem
           data-id="menu-fork"
           label="Fork from the last turn"
-          {...(fork.disabled ? { hint: 'Wait for the turn to finish' } : {})}
+          {...(fork.disabled
+            ? { hint: fork.hint ?? 'Wait for the turn to finish' }
+            : {})}
           aria-label={
             fork.disabled
-              ? 'Fork from the last turn (wait for the turn to finish)'
+              ? `Fork from the last turn (${(fork.hint ?? 'Wait for the turn to finish').toLowerCase()})`
               : 'Fork from the last turn'
           }
           disabled={fork.disabled}

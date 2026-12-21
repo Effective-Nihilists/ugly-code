@@ -19,9 +19,10 @@ export function canFork(h: HarnessKind): boolean {
 
 /**
  * Whether the session page offers Fork for this harness. The registry above is
- * filled only inside the harness-index task, so the page cannot ask it. The Codex
- * team flips 'codex' to true here when they register their forker.
+ * filled only inside the harness-index task, so the page cannot ask it; both
+ * harnesses register a forker there. Which turns fork is forkTurnAllowed's call
+ * (shared/harness/forks.ts): a Codex fork needs a finished turn.
  */
 export function forkableHarness(h: HarnessKind): boolean {
-  return h === 'claude';
+  return h === 'claude' || h === 'codex';
 }

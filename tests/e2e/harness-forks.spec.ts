@@ -111,9 +111,14 @@ interface Script {
   files?: Record<string, string>;
 }
 
+/** The session's harness, read off its snapshot. */
+function harnessOf(s: Script): string {
+  return (s.snap as { harness?: string }).harness ?? 'claude';
+}
+
 async function install(page: Page, s: Script): Promise<void> {
   await page.addInitScript(
-    ([script, sid]) => {
+    ([script, sid, h]) => {
       const w = window as unknown as Record<string, unknown>;
       w['__AUTH_TOKEN__'] =
         'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
@@ -130,7 +135,7 @@ async function install(page: Page, s: Script): Promise<void> {
           'tasks',
           JSON.stringify(
             (script.liveForks ?? []).map((f) => ({
-              id: `harness:claude:${f.id}`,
+              id: `harness:${h}:${f.id}`,
               status: 'running',
               entry: 'x',
               kind: 'harness-proxy',
@@ -146,7 +151,7 @@ async function install(page: Page, s: Script): Promise<void> {
       const emptySnap = (id: string): unknown => ({
         sessionId: id,
         cwd: '/x',
-        harness: 'claude',
+        harness: h,
         state: 'idle',
         items: [],
         pending: [],
@@ -182,6 +187,11 @@ async function install(page: Page, s: Script): Promise<void> {
                 terminal: 'granted',
               },
             });
+          if (
+            channel === 'cli.status' &&
+            (payload as { cli?: string }).cli === 'codex'
+          )
+            return Promise.resolve({ path: '/opt/codex/bin/codex' });
           if (channel === 'cli.status')
             return Promise.resolve({
               home: '/Users/me',
@@ -213,8 +223,8 @@ async function install(page: Page, s: Script): Promise<void> {
               mtimeMs: 1,
             });
           const id = payload.id ?? '';
-          if (channel === 'task.call' && id.startsWith('harness:claude:')) {
-            const sessionId = id.slice('harness:claude:'.length);
+          if (channel === 'task.call' && id.startsWith(`harness:${h}:`)) {
+            const sessionId = id.slice(`harness:${h}:`.length);
             const mine = sessionId === sid;
             if (payload.method === 'status')
               return Promise.resolve({
@@ -279,7 +289,7 @@ async function install(page: Page, s: Script): Promise<void> {
         },
       };
     },
-    [s, SID] as const,
+    [s, SID, harnessOf(s)] as const,
   );
 }
 
@@ -469,6 +479,75 @@ for (const [name, size] of [
         .toEqual([{ text: 'Plan the API.' }]);
       const create = method(await callsOf(page), 'harness-index', 'forkCreate');
       expect(create[0]?.payload?.payload).toMatchObject({ turn: 0 });
+      expect(errors).toEqual([]);
+    });
+
+    test('a Codex session forks from a finished turn', async ({ page }) => {
+      const errors = errorsOf(page);
+      await install(page, {
+        snap: { ...IDLE, harness: 'codex' },
+        create: { ok: true, record: record({ harness: 'codex' }) },
+      });
+      await page.goto(`${SRC_URL}&h=codex`);
+      await page.locator('[data-id="turn-menu-open-1"]').click();
+      await page.locator('[data-id="fork-turn-1"]').click();
+      await expect(page.locator('[data-id="fork-popup"]')).toContainText(
+        'Fork from turn 1',
+      );
+      await page.locator('[data-id="fork-go"]').click();
+      await expect(page).toHaveURL(new RegExp(`/s/${FORK}\\?`));
+      const create = method(await callsOf(page), 'harness-index', 'forkCreate');
+      expect(create[0]?.payload?.payload).toMatchObject({
+        harness: 'codex',
+        sessionId: SID,
+        turn: 1,
+      });
+      expect(errors).toEqual([]);
+    });
+
+    test('a Codex plan on turn 1 offers no fork from the start', async ({
+      page,
+    }) => {
+      const errors = errorsOf(page);
+      await install(page, {
+        snap: snapshot({
+          harness: 'codex',
+          state: 'needs_you',
+          turn: 1,
+          items: [{ kind: 'user', id: 'u1', turn: 1, text: 'Plan the API.' }],
+          pending: PLAN['pending'] as unknown[],
+        }),
+      });
+      await page.goto(`${SRC_URL}&h=codex`);
+      await expect(page.locator('[data-id="user-u1"]')).toBeVisible();
+      await expect(page.locator('[data-id="plan-fork"]')).toHaveCount(0);
+      await page.locator('[data-id="session-menu-open"]').click();
+      await expect(page.locator('[data-id="menu-fork"]')).toBeDisabled();
+      await expect(page.locator('[data-id="menu-fork"]')).toContainText(
+        'Codex forks start from a finished turn',
+      );
+      expect(errors).toEqual([]);
+    });
+
+    test('a session whose turns are unknown offers no fork', async ({
+      page,
+    }) => {
+      const errors = errorsOf(page);
+      await install(page, {
+        snap: { ...IDLE, harness: 'codex', noFork: 'turns unknown' },
+      });
+      await page.goto(`${SRC_URL}&h=codex`);
+      await page.locator('[data-id="turn-menu-open-1"]').click();
+      await expect(page.locator('[data-id="undo-turn-1"]')).toBeVisible();
+      await expect(page.locator('[data-id="fork-turn-1"]')).toHaveCount(0);
+      await page
+        .locator('[data-id="turn-menu-1-backdrop"]')
+        .click({ position: { x: 5, y: 5 } });
+      await page.locator('[data-id="session-menu-open"]').click();
+      await expect(page.locator('[data-id="menu-fork"]')).toBeDisabled();
+      await expect(page.locator('[data-id="menu-fork"]')).toContainText(
+        'could not be counted',
+      );
       expect(errors).toEqual([]);
     });
 

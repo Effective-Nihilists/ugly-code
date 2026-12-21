@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { forkableHarness } from '../../../client/harness/forks/forkers';
 import {
+  CODEX_FORK_NEEDS_A_TURN,
+  FORK_TURNS_UNKNOWN,
+  forkBlockedReason,
+} from '../../../shared/harness/forks';
+import {
   forkMark,
   forksLabel,
   pillLabel,
@@ -44,9 +49,21 @@ describe('forks on the session page', () => {
     vi.unstubAllGlobals();
   });
 
-  it('only Claude forks from the page until Codex registers a forker', () => {
+  it('both harnesses fork from the page', () => {
     expect(forkableHarness('claude')).toBe(true);
-    expect(forkableHarness('codex')).toBe(false);
+    expect(forkableHarness('codex')).toBe(true);
+  });
+
+  it('a Codex fork is never offered from turn 0, nor from a session with uncounted turns', () => {
+    expect(forkBlockedReason('codex', 0)).toBe(CODEX_FORK_NEEDS_A_TURN);
+    expect(forkBlockedReason('codex', 1)).toBeUndefined();
+    expect(forkBlockedReason('claude', 0)).toBeUndefined();
+    expect(forkBlockedReason('codex', 3, 'turns unknown')).toBe(
+      FORK_TURNS_UNKNOWN,
+    );
+    expect(forkBlockedReason('claude', 3, 'turns unknown')).toBe(
+      FORK_TURNS_UNKNOWN,
+    );
   });
 
   it('the family is found through the open session’s own record', () => {

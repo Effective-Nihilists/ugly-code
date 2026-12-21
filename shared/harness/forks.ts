@@ -91,6 +91,23 @@ export function forkTurnAllowed(h: HarnessKind, turn: number): boolean {
   return h === 'codex' ? turn >= 1 : turn >= 0;
 }
 
+export const FORK_TURNS_UNKNOWN = 'Turns here could not be counted';
+
+/**
+ * Why Fork from `turn` is not offered, or undefined when it is. `noFork` is the
+ * session's own refusal (ProxySnapshot.noFork: its turn numbers are unknown).
+ */
+export function forkBlockedReason(
+  h: HarnessKind,
+  turn: number,
+  noFork?: string,
+): string | undefined {
+  if (noFork !== undefined) return FORK_TURNS_UNKNOWN;
+  if (!forkTurnAllowed(h, turn))
+    return h === 'codex' ? CODEX_FORK_NEEDS_A_TURN : 'Nothing to fork yet';
+  return undefined;
+}
+
 // ---- Payloads ----
 export const ForkCreatePayloadSchema = z.object({
   harness: HarnessSchema,
