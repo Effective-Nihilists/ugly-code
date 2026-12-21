@@ -1,7 +1,7 @@
 // Which language server handles a file, where its project root is, and URI
 // helpers. Pure: used by the editor page and by the harness-lsp task.
 import type { LspServerId } from '../../../shared/harness/lspSchemas';
-import { isInside } from '../../../shared/harness/paths';
+import { isInside, isWindowsPath } from '../../../shared/harness/paths';
 
 const SERVER_BY_EXT: Record<string, LspServerId> = {
   ts: 'typescript',
@@ -108,8 +108,11 @@ export function languageIdForPath(path: string): string {
   return LANGUAGE_BY_EXT[extOf(path)] ?? '';
 }
 
-function sepOf(path: string): string {
-  return path.includes('\\') && !path.includes('/') ? '\\' : '/';
+/** A Windows path with backslashes only and a capital drive letter, as VS Code has it. */
+function windowsForm(path: string): string {
+  return path
+    .replace(/\//g, '\\')
+    .replace(/^[a-z]:/, (drive) => drive.toUpperCase());
 }
 
 function trimSlash(path: string, sep: string): string {
@@ -124,6 +127,9 @@ function parentOf(dir: string, sep: string): string | null {
   const i = dir.lastIndexOf(sep);
   if (i < 0) return null;
   if (i === 0) return dir.length > 1 ? sep : null;
+  // `C:` alone is the drive's current folder; its root keeps the backslash.
+  if (/^[A-Za-z]:$/.test(dir.slice(0, i)))
+    return dir.length > i + 1 ? dir.slice(0, i + 1) : null;
   return dir.slice(0, i);
 }
 
@@ -145,13 +151,13 @@ export async function findRoot(
   sessionRoot: string,
   serverId: LspServerId,
 ): Promise<string> {
-  const sep = sepOf(sessionRoot.includes('\\') ? sessionRoot : filePath);
-  const root = trimSlash(sessionRoot, sep);
+  const win = isWindowsPath(sessionRoot);
+  const sep = win ? '\\' : '/';
+  const root = trimSlash(win ? windowsForm(sessionRoot) : sessionRoot, sep);
+  const file = win ? windowsForm(filePath) : filePath;
   const markers = [...ROOT_MARKERS[serverId], '.git'];
-  const inside = (p: string): boolean =>
-    p === root || p.startsWith(root.endsWith(sep) ? root : root + sep);
-  let dir = parentOf(trimSlash(filePath, sep), sep);
-  while (dir !== null && inside(dir)) {
+  let dir = parentOf(trimSlash(file, sep), sep);
+  while (dir !== null && isInside(dir, root)) {
     let entries: string[] = [];
     try {
       entries = await io.readdir(dir);
@@ -193,8 +199,5 @@ export function uriToPath(uri: string): string {
  * a dependency's own code under node_modules.
  */
 export function opensReadOnly(path: string, sessionRoot: string): boolean {
-  return (
-    !isInside(path.replace(/\\/g, '/'), sessionRoot.replace(/\\/g, '/')) ||
-    /[\\/]node_modules[\\/]/.test(path)
-  );
+  return !isInside(path, sessionRoot) || /[\\/]node_modules[\\/]/.test(path);
 }

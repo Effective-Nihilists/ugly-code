@@ -81,6 +81,18 @@ describe('HarnessWorkspace', () => {
     });
   });
 
+  it('finds an open Windows file however the server spells its drive', () => {
+    const { ws, client } = make({ sessionRoot: 'C:\\s' });
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: 'x',
+        extensions: client.plugin('file:///C:/s/a.ts', 'typescript'),
+      }),
+    });
+    expect(ws.getFile('file:///c%3A/s/a.ts')?.getView()).toBe(view);
+    view.destroy();
+  });
+
   it('a cancelled open gives null', async () => {
     const { ws } = make();
     expect(await ws.displayFile('file:///s/a.ts')).toBeNull();

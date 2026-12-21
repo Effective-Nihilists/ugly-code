@@ -5,6 +5,7 @@
 import { LSPPlugin } from '@codemirror/lsp-client';
 import { EditorView, showDialog, type Command } from '@codemirror/view';
 import { z } from 'zod';
+import { pathKey } from '../../../shared/harness/paths';
 import { uriToPath } from './catalog';
 import { docOf, HarnessWorkspace } from './harnessWorkspace';
 import type { RenameRead } from './renameRead';
@@ -70,11 +71,15 @@ export function applyTextEdits(text: string, edits: LspTextEdit[]): string {
   return out;
 }
 
-/** The edits of a WorkspaceEdit by file path. Throws when it holds more than text edits:
+interface FileEdits {
+  path: string;
+  uri: string;
+  edits: LspTextEdit[];
+}
+
+/** The edits of a WorkspaceEdit by file (its pathKey). Throws when it holds more than text edits:
  *  applying a part of a rename would leave the project broken. */
-function editsByPath(
-  raw: unknown,
-): Map<string, { uri: string; edits: LspTextEdit[] }> {
+function editsByFile(raw: unknown): Map<string, FileEdits> {
   const parsed = WorkspaceEditSchema.safeParse(raw);
   if (!parsed.success) {
     console.error(
@@ -85,13 +90,13 @@ function editsByPath(
       'The language server sent an edit this editor cannot read.',
     );
   }
-  const out = new Map<string, { uri: string; edits: LspTextEdit[] }>();
+  const out = new Map<string, FileEdits>();
   const add = (uri: string, edits: LspTextEdit[]): void => {
     if (edits.length === 0) return;
     const path = uriToPath(uri);
-    const known = out.get(path);
+    const known = out.get(pathKey(path));
     if (known) known.edits.push(...edits);
-    else out.set(path, { uri, edits: [...edits] });
+    else out.set(pathKey(path), { path, uri, edits: [...edits] });
   };
   const edit = parsed.data;
   if (edit === null) return out;
@@ -142,12 +147,12 @@ export async function crossFileRename(
       position: plugin.toPosition(word.from),
       textDocument: { uri },
     });
-    const byPath = editsByPath(raw);
-    const ownPath = uriToPath(uri);
-    const own = byPath.get(ownPath);
-    byPath.delete(ownPath);
+    const byFile = editsByFile(raw);
+    const ownKey = pathKey(uriToPath(uri));
+    const own = byFile.get(ownKey);
+    byFile.delete(ownKey);
     const others: { path: string; text: string; edits: LspTextEdit[] }[] = [];
-    for (const [path, { uri: target, edits }] of byPath) {
+    for (const { path, uri: target, edits } of byFile.values()) {
       const r = await deps.readFile(path);
       if (r.kind === 'refused')
         throw new Error(`${nameOf(path)} ${r.why}. Nothing was renamed.`);

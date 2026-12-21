@@ -21,6 +21,7 @@ import {
   type Extension,
 } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import { pathKey } from '../../../shared/harness/paths';
 import { languageIdForPath, opensReadOnly, uriToPath } from './catalog';
 
 export interface WorkspaceDeps {
@@ -95,8 +96,8 @@ export class HarnessWorkspace extends Workspace {
   }
 
   override getFile(uri: string): HarnessFile | null {
-    const path = uriToPath(uri);
-    return this.files.find((f) => uriToPath(f.uri) === path) ?? null;
+    const key = pathKey(uriToPath(uri));
+    return this.files.find((f) => pathKey(uriToPath(f.uri)) === key) ?? null;
   }
 
   syncFiles(): readonly FileUpdate[] {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   fileUri,
   findRoot,
@@ -116,6 +116,25 @@ describe('findRoot', () => {
       'gopls',
     );
     expect(r).toBe('C:\\s\\p');
+  });
+  it.each([
+    ['C:/s/p/src/a.go', 'C:\\s'],
+    ['C:\\s\\p/src\\a.go', 'C:/s/'],
+    ['c:\\s\\p\\src\\a.go', 'C:\\s'],
+  ])('finds %s in %s: mixed separators and drive case', async (file, root) => {
+    const r = await findRoot(
+      io({ 'C:\\s\\p\\src': [], 'C:\\s\\p': ['go.mod'], 'C:\\s': [] }),
+      file,
+      root,
+      'gopls',
+    );
+    expect(r).toBe('C:\\s\\p');
+  });
+  it('walks up to a drive root and stops there', async () => {
+    const readdir = vi.fn(() => Promise.resolve([] as string[]));
+    const r = await findRoot({ readdir }, 'C:\\a\\b.go', 'C:\\', 'gopls');
+    expect(r).toBe('C:\\');
+    expect(readdir.mock.calls).toEqual([['C:\\a'], ['C:\\']]);
   });
   it('falls back to the session root for a file outside it', async () => {
     const r = await findRoot(io({}), '/other/a.ts', '/s', 'typescript');

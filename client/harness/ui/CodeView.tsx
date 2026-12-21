@@ -11,6 +11,7 @@ import type {
 } from '../../studio/components/CodeMirrorFileEditor';
 import type { AiOpener } from '../../../shared/harness/aiComments';
 import type { AiScan } from '../../../shared/harness/aiCommentSchemas';
+import { samePath } from '../../../shared/harness/paths';
 import { isInside, type Asset } from '../assets/sessionAssets';
 import { opensReadOnly } from '../lsp/catalog';
 import { renameRead, type RenameRead } from '../lsp/renameRead';
@@ -362,7 +363,7 @@ export function CodeView({
     o: { readOnly?: boolean } = {},
   ): Promise<boolean> => {
     const viewOnly = o.readOnly === true;
-    if (abs === selected && viewOnly === external) {
+    if (selected !== null && samePath(abs, selected) && viewOnly === external) {
       if (compact) setListOpen(false);
       return Promise.resolve(true);
     }
@@ -435,7 +436,7 @@ export function CodeView({
     path: string,
     o: { readOnly: boolean },
   ): Promise<EditorView | null> => {
-    if (path === selected)
+    if (selected !== null && samePath(path, selected))
       return Promise.resolve(editorRef.current?.view() ?? null);
     if (mediaKindForPath(path) !== null) return Promise.resolve(null);
     settleView(null);

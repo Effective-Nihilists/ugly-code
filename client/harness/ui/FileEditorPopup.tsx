@@ -7,6 +7,7 @@ import React from 'react';
 import { Button, Modal, Pressable } from 'ugly-app/client';
 import { native } from 'ugly-app/native';
 import type { CmEditorHandle } from '../../studio/components/CodeMirrorFileEditor';
+import { samePath } from '../../../shared/harness/paths';
 import { assetKind } from '../assets/sessionAssets';
 import { renameRead } from '../lsp/renameRead';
 import { useEditorLsp } from '../lsp/useEditorLsp';
@@ -268,7 +269,9 @@ function TextFile({
     sessionRoot: cwd,
     enabled: lspOn,
     openPath: (p) =>
-      Promise.resolve(p === abs ? (editorRef.current?.view() ?? null) : null),
+      Promise.resolve(
+        samePath(p, abs) ? (editorRef.current?.view() ?? null) : null,
+      ),
     readFile: async (p) => {
       const r = await readViewOnlyFile(nativeCodeFs, p);
       return r.kind === 'text' ? r.text : null;
