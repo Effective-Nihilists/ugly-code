@@ -6,6 +6,7 @@ import type { Extension } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import React from 'react';
 import { native } from 'ugly-app/native';
+import { samePath } from '../../../shared/harness/paths';
 import { noServerLabel, type EditorLspStatus } from '../ui/LspStatusChip';
 import { SERVER_LABEL, findRoot, serverForPath } from './catalog';
 import type { RenameDeps } from './crossFileRename';
@@ -21,6 +22,8 @@ export interface UseEditorLspOptions {
   /** Text of a file that is not open, for the references list. */
   readFile(path: string): Promise<string | null>;
   rename: RenameDeps;
+  /** The open file has edits that are not saved. Asked when needed, so read it live. */
+  hasUnsaved(): boolean;
 }
 
 export interface EditorLsp {
@@ -74,6 +77,8 @@ export function useEditorLsp(o: UseEditorLspOptions): EditorLsp {
       get rename() {
         return opts.current.rename;
       },
+      hasUnsaved: (p) =>
+        samePath(p, opts.current.path) && opts.current.hasUnsaved(),
       onCounts: (errors, warnings) => {
         setStatus((s) =>
           s.errors === errors && s.warnings === warnings

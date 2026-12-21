@@ -39,6 +39,8 @@ export function MediaViewer({
   const [state, setState] = React.useState<State>({ kind: 'loading' });
   /** The mtime on screen (null: nothing read yet); a newer one loads the file again. */
   const shown = React.useRef<number | null>(null);
+  /** The last read found no file: load as soon as there is one. */
+  const missing = React.useRef(false);
   const [version, setVersion] = React.useState(0);
   React.useEffect(() => {
     shown.current = null;
@@ -51,9 +53,13 @@ export function MediaViewer({
       url: null,
     };
     const isLive = (): boolean => live.alive;
+    missing.current = false;
     void (async () => {
       try {
-        const st = await native.fs.stat(path);
+        const st = await native.fs.stat(path).catch((e: unknown) => {
+          if (isLive()) missing.current = true;
+          throw e;
+        });
         if (!isLive()) return;
         shown.current = st.mtimeMs;
         const cap = MEDIA_CAP_BYTES[kind];
@@ -87,11 +93,12 @@ export function MediaViewer({
     const check = (): void => {
       native.fs.stat(path).then(
         (st) => {
-          if (alive && shown.current !== null && st.mtimeMs !== shown.current)
-            setVersion((n) => n + 1);
+          if (!alive) return;
+          const newer = shown.current !== null && st.mtimeMs !== shown.current;
+          if (missing.current || newer) setVersion((n) => n + 1);
         },
         () => {
-          // Gone, or being replaced: keep the picture and look again.
+          // Not there, or being replaced: keep what shows and look again.
         },
       );
     };

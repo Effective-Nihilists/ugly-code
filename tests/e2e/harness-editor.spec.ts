@@ -678,7 +678,7 @@ test('one file in the hidden Code tab and the popup: the popup types, sees error
   await openPopup();
   await rename('sum', 'total');
   await expect(popup.locator('.cm-lsp-message')).toContainText(
-    'main.ts has unsaved changes or changed on disk. Nothing was renamed.',
+    'main.ts has unsaved changes. Nothing was renamed.',
   );
   await expect(text).toContainText('function sum(');
   expect(fs.readFileSync(main, 'utf8')).toBe(before);

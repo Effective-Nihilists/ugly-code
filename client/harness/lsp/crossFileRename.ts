@@ -19,6 +19,11 @@ export interface RenameDeps {
   confirm(files: number): Promise<boolean>;
 }
 
+export interface RenameHost extends RenameDeps {
+  /** Another editor holds text for `path` that is not on disk yet. */
+  hasUnsaved(path: string): boolean;
+}
+
 const PosSchema = z.object({ line: z.number(), character: z.number() });
 const TextEditSchema = z.object({
   range: z.object({ start: PosSchema, end: PosSchema }),
@@ -125,6 +130,11 @@ function editsByFile(raw: unknown): Map<string, FileEdits> {
 const nameOf = (path: string): string =>
   path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
 
+const sameRead = (a: RenameRead, b: RenameRead): boolean =>
+  a.kind === 'text'
+    ? b.kind === 'text' && a.text === b.text
+    : b.kind === 'refused' && a.why === b.why;
+
 /**
  * Renames the symbol at the cursor to `newName`. Resolves with how many files changed
  * and which were written, or null when the user cancelled. Every file is checked before
@@ -133,7 +143,7 @@ const nameOf = (path: string): string =>
 export async function crossFileRename(
   view: EditorView,
   newName: string,
-  deps: RenameDeps,
+  deps: RenameHost,
 ): Promise<{ files: number; written: string[] } | null> {
   const plugin = LSPPlugin.get(view);
   const word = view.state.wordAt(view.state.selection.main.head);
@@ -141,14 +151,19 @@ export async function crossFileRename(
   const { client, uri } = plugin;
   if (client.workspace instanceof HarnessWorkspace) client.workspace.use(view);
   client.sync();
+  const ownPath = uriToPath(uri);
+  const ownDoc = view.state.doc;
   return client.withMapping(async (mapping) => {
-    const raw = await client.request('textDocument/rename', {
-      newName,
-      position: plugin.toPosition(word.from),
-      textDocument: { uri },
-    });
+    const [raw, ownRead] = await Promise.all([
+      client.request('textDocument/rename', {
+        newName,
+        position: plugin.toPosition(word.from),
+        textDocument: { uri },
+      }),
+      deps.readFile(ownPath),
+    ]);
     const byFile = editsByFile(raw);
-    const ownKey = pathKey(uriToPath(uri));
+    const ownKey = pathKey(ownPath);
     const own = byFile.get(ownKey);
     byFile.delete(ownKey);
     const others: { path: string; text: string; edits: LspTextEdit[] }[] = [];
@@ -161,7 +176,7 @@ export async function crossFileRename(
       const open = client.workspace.getFile(target);
       if (open && !open.doc.eq(docOf(r.text)))
         throw new Error(
-          `${nameOf(path)} has unsaved changes or changed on disk. Nothing was renamed.`,
+          `${nameOf(path)} ${deps.hasUnsaved(path) ? 'has unsaved changes' : 'changed on disk'}. Nothing was renamed.`,
         );
       others.push({ path, text: r.text, edits });
     }
@@ -175,6 +190,13 @@ export async function crossFileRename(
           `${nameOf(o.path)} changed on disk. Nothing was renamed.`,
         );
     }
+    // This file too. The buffer is compared last, with nothing awaited before the edit:
+    // a reload from disk replaces the whole text, and every position in it is lost.
+    const ownNow = await deps.readFile(ownPath);
+    if (!sameRead(ownNow, ownRead) || view.state.doc !== ownDoc)
+      throw new Error(
+        `${nameOf(ownPath)} changed while you were deciding. Nothing was renamed.`,
+      );
     if (own) {
       view.dispatch({
         changes: own.edits.map((e) => ({
@@ -202,7 +224,7 @@ export async function crossFileRename(
 }
 
 /** F2: ask for the new name, then rename across files. */
-export function renameCommand(deps: () => RenameDeps): Command {
+export function renameCommand(deps: () => RenameHost): Command {
   return (view) => {
     const plugin = LSPPlugin.get(view);
     const word = view.state.wordAt(view.state.selection.main.head);

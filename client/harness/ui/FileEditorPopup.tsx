@@ -215,6 +215,7 @@ function useEditableFile(
     dirty,
     edit,
     hasDirty,
+    isDirtyNow: () => hasDirtyRef.current,
     saveError,
     diskChanged,
     save,
@@ -291,6 +292,7 @@ function TextFile({
       const r = await readViewOnlyFile(nativeCodeFs, p);
       return r.kind === 'text' ? r.text : null;
     },
+    hasUnsaved: f.isDirtyNow,
     rename: {
       readFile: async (p) => renameRead(await localFileSource.read(p, cwd)),
       writeFile: async (p, text) => {

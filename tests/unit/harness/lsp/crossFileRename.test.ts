@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   applyTextEdits,
   crossFileRename,
-  type RenameDeps,
+  type RenameHost,
 } from '../../../../client/harness/lsp/crossFileRename';
 import { HarnessWorkspace } from '../../../../client/harness/lsp/harnessWorkspace';
 import {
@@ -48,7 +48,7 @@ async function setup(doc: string, rename: unknown) {
 
 function deps(files: Record<string, string>, confirm = true) {
   const written: Record<string, string> = {};
-  const d: RenameDeps = {
+  const d: RenameHost = {
     readFile: vi.fn((p: string) =>
       Promise.resolve<RenameRead>(
         files[p] === undefined
@@ -61,6 +61,7 @@ function deps(files: Record<string, string>, confirm = true) {
       return Promise.resolve();
     }),
     confirm: vi.fn(() => Promise.resolve(confirm)),
+    hasUnsaved: vi.fn(() => false),
   };
   return { d, written };
 }
@@ -211,18 +212,23 @@ describe('crossFileRename', () => {
     changes: { [A]: [edit(0, 6, 9, 'bar')], [B]: [edit(0, 0, 3, 'bar')] },
   };
 
-  it('a target open elsewhere with other text than the disk stops the rename', async () => {
-    const { view } = await setup('const foo = 1;\n', twoFiles);
-    const other = await openOther(view, '// typed\nfoo;\n');
-    const { d, written } = deps({ '/s/b.ts': 'foo;\n' });
-    await expect(crossFileRename(view, 'bar', d)).rejects.toThrow(
-      'b.ts has unsaved changes or changed on disk. Nothing was renamed.',
-    );
-    expect(d.confirm).not.toHaveBeenCalled();
-    expect(written).toEqual({});
-    expect(view.state.doc.toString()).toBe('const foo = 1;\n');
-    other.destroy();
-  });
+  it.each([
+    [true, 'b.ts has unsaved changes. Nothing was renamed.'],
+    [false, 'b.ts changed on disk. Nothing was renamed.'],
+  ])(
+    'a target open elsewhere with other text than the disk stops the rename (unsaved: %s)',
+    async (unsaved, message) => {
+      const { view } = await setup('const foo = 1;\n', twoFiles);
+      const other = await openOther(view, '// other\nfoo;\n');
+      const { d, written } = deps({ '/s/b.ts': 'foo;\n' });
+      d.hasUnsaved = (p) => p === '/s/b.ts' && unsaved;
+      await expect(crossFileRename(view, 'bar', d)).rejects.toThrow(message);
+      expect(d.confirm).not.toHaveBeenCalled();
+      expect(written).toEqual({});
+      expect(view.state.doc.toString()).toBe('const foo = 1;\n');
+      other.destroy();
+    },
+  );
 
   it('a target open elsewhere with the text on disk is renamed', async () => {
     const { view } = await setup('const foo = 1;\n', twoFiles);
@@ -251,6 +257,76 @@ describe('crossFileRename', () => {
     );
     expect(written).toEqual({});
     expect(view.state.doc.toString()).toBe('const foo = 1;\n');
+  });
+
+  const OWN_CHANGED =
+    'a.ts changed while you were deciding. Nothing was renamed.';
+
+  it('its own buffer replaced during the confirm stops the rename', async () => {
+    const { view } = await setup('const foo = 1;\n', twoFiles);
+    const { d, written } = deps({
+      '/s/a.ts': 'const foo = 1;\n',
+      '/s/b.ts': 'foo;\n',
+    });
+    const next = '// agent\nconst foo = 1;\n';
+    d.confirm = () => {
+      // The disk check loads the file again: the whole text goes.
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: next },
+      });
+      return Promise.resolve(true);
+    };
+    await expect(crossFileRename(view, 'bar', d)).rejects.toThrow(OWN_CHANGED);
+    expect(d.writeFile).not.toHaveBeenCalled();
+    expect(written).toEqual({});
+    expect(view.state.doc.toString()).toBe(next);
+  });
+
+  it('its own buffer replaced while the files are read again stops the rename', async () => {
+    const { view } = await setup('const foo = 1;\n', twoFiles);
+    const { d } = deps({ '/s/b.ts': 'foo;\n' });
+    const read = d.readFile;
+    let asked = false;
+    d.confirm = () => {
+      asked = true;
+      return Promise.resolve(true);
+    };
+    d.readFile = async (p) => {
+      const r = await read(p);
+      if (asked && view.state.doc.lines === 2)
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: 'x\n\nfoo' },
+        });
+      return r;
+    };
+    await expect(crossFileRename(view, 'bar', d)).rejects.toThrow(OWN_CHANGED);
+    expect(d.writeFile).not.toHaveBeenCalled();
+    expect(view.state.doc.toString()).toBe('x\n\nfoo');
+  });
+
+  it('its own file changed on disk during the confirm stops the rename', async () => {
+    const { view } = await setup('const foo = 1;\n', twoFiles);
+    const files = { '/s/a.ts': 'const foo = 1;\n', '/s/b.ts': 'foo;\n' };
+    const { d, written } = deps(files);
+    d.confirm = () => {
+      files['/s/a.ts'] = '// agent\nconst foo = 1;\n';
+      return Promise.resolve(true);
+    };
+    await expect(crossFileRename(view, 'bar', d)).rejects.toThrow(OWN_CHANGED);
+    expect(d.writeFile).not.toHaveBeenCalled();
+    expect(written).toEqual({});
+    expect(view.state.doc.toString()).toBe('const foo = 1;\n');
+  });
+
+  it('unsaved text in its own buffer from before the request is no change', async () => {
+    const { view } = await setup('const foo = 1;\n', twoFiles);
+    const { d, written } = deps({
+      '/s/a.ts': '// as saved\n',
+      '/s/b.ts': 'foo;\n',
+    });
+    await crossFileRename(view, 'bar', d);
+    expect(written).toEqual({ '/s/b.ts': 'bar;\n' });
+    expect(view.state.doc.toString()).toBe('const bar = 1;\n');
   });
 
   it.each(['create', 'rename', 'delete'])(

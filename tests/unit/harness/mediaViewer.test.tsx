@@ -103,3 +103,17 @@ it('a file that cannot be read says so, and logs why', async () => {
   ).not.toBeNull();
   expect(err).toHaveBeenCalledTimes(1);
 });
+
+it('an image that appears later shows', async () => {
+  const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  disk.gone = true;
+  await show(true);
+  await tick(6000);
+  // Looking again is quiet: one missing file is one line in the log.
+  expect(err).toHaveBeenCalledTimes(1);
+  disk.gone = false;
+  await tick(2000);
+  expect(src()).toBe('blob:x/1');
+  await tick(6000);
+  expect(disk.reads).toBe(1);
+});

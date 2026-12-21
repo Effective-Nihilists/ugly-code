@@ -499,6 +499,7 @@ export function CodeView({
       return r.kind === 'text' ? r.text : null;
     },
     rename: renameDeps,
+    hasUnsaved: () => hasDirtyRef.current,
   });
 
   const write = async (path: string, text: string): Promise<void> => {

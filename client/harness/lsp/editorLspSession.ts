@@ -44,6 +44,8 @@ import { sanitizeDocs } from './sanitizeDocs';
 /** What one editor (the Code tab's, the popup's) gives the shared clients. */
 export interface EditorHost extends WorkspaceDeps {
   readonly rename: RenameDeps;
+  /** This editor shows `path` with edits that are not saved. */
+  hasUnsaved(path: string): boolean;
   /** The open file's diagnostics changed. */
   onCounts(errors: number, warnings: number): void;
 }
@@ -260,7 +262,10 @@ function liveExtensions(
     keymap.of([
       {
         key: 'F2',
-        run: renameCommand(() => host.rename),
+        run: renameCommand(() => ({
+          ...host.rename,
+          hasUnsaved: (p) => hosts.some((h) => h.hasUnsaved(p)),
+        })),
         preventDefault: true,
       },
     ]),

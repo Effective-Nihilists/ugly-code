@@ -65,6 +65,7 @@ const base: UseEditorLspOptions = {
   enabled: true,
   openPath: () => Promise.resolve(null),
   readFile: () => Promise.resolve(null),
+  hasUnsaved: () => false,
   rename: {
     readFile: () =>
       Promise.resolve({ kind: 'refused', why: 'could not be read' }),
