@@ -1,6 +1,7 @@
 // An image, video or audio file in the Code tab. Bytes come through the native fs into an
-// object URL (revoked when the file changes or the view goes away). Over the cap, or on
-// the phone, it says so and offers the nearest alternative.
+// object URL (revoked when the file changes or the view goes away). An image follows the
+// file while it shows. Over the cap, or on the phone, it says so and offers the nearest
+// alternative.
 import React from 'react';
 import { Button } from 'ugly-app/client';
 import { native } from 'ugly-app/native';
@@ -24,15 +25,25 @@ export function MediaViewer({
   mime,
   local,
   cwd,
+  active,
 }: {
   path: string;
   kind: MediaKind;
   mime: string;
   local: boolean;
   cwd: string;
+  /** False while the Code tab is hidden: no polling. */
+  active: boolean;
 }): React.ReactElement {
   const popupFor = useOpenFilePopup(cwd);
   const [state, setState] = React.useState<State>({ kind: 'loading' });
+  /** The mtime on screen (null: nothing read yet); a newer one loads the file again. */
+  const shown = React.useRef<number | null>(null);
+  const [version, setVersion] = React.useState(0);
+  React.useEffect(() => {
+    shown.current = null;
+    setState({ kind: 'loading' });
+  }, [path, kind, mime, local]);
   React.useEffect(() => {
     if (!local) return;
     const live: { alive: boolean; url: string | null } = {
@@ -40,11 +51,11 @@ export function MediaViewer({
       url: null,
     };
     const isLive = (): boolean => live.alive;
-    setState({ kind: 'loading' });
     void (async () => {
       try {
         const st = await native.fs.stat(path);
         if (!isLive()) return;
+        shown.current = st.mtimeMs;
         const cap = MEDIA_CAP_BYTES[kind];
         if (st.size > cap) {
           setState({ kind: 'big', mb: Math.round(cap / (1024 * 1024)) });
@@ -57,7 +68,8 @@ export function MediaViewer({
         );
         live.url = url;
         setState({ kind: 'ready', url });
-      } catch {
+      } catch (e) {
+        console.error('Could not read the media file', path, e);
         if (isLive()) setState({ kind: 'failed' });
       }
     })();
@@ -65,7 +77,31 @@ export function MediaViewer({
       live.alive = false;
       if (live.url !== null) URL.revokeObjectURL(live.url);
     };
-  }, [path, kind, mime, local]);
+  }, [path, kind, mime, local, version]);
+
+  // The agent may draw the image again while it is open. Not for sound and video:
+  // loading them again would stop what plays.
+  React.useEffect(() => {
+    if (!local || !active || kind !== 'image') return;
+    let alive = true;
+    const check = (): void => {
+      native.fs.stat(path).then(
+        (st) => {
+          if (alive && shown.current !== null && st.mtimeMs !== shown.current)
+            setVersion((n) => n + 1);
+        },
+        () => {
+          // Gone, or being replaced: keep the picture and look again.
+        },
+      );
+    };
+    check();
+    const id = setInterval(check, 2000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [path, kind, local, active]);
 
   const note = (
     id: string,

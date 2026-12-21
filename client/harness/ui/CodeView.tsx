@@ -19,7 +19,7 @@ import { useEditorLsp } from '../lsp/useEditorLsp';
 import { resolveInside } from '../native/containment';
 import { mediaKindForPath } from '../native/mediaKind';
 import { openInStudioTab } from '../native/openInStudio';
-import { shouldApplyReload } from '../native/reloadDecision';
+import { RELOAD_FAILED, shouldApplyReload } from '../native/reloadDecision';
 import {
   nativeCodeFs,
   readViewOnlyFile,
@@ -265,7 +265,13 @@ export function CodeView({
     readSelected(path)
       .then((r) => {
         if (selectedRef.current !== path) return;
+        // Gone, or no longer text: there is nothing to put in place of the edits.
+        if (r.kind !== 'text') {
+          setSaveError(RELOAD_FAILED);
+          return;
+        }
         keptMtimeRef.current = null;
+        setSaveError(null);
         setLoaded(r);
         setDirty(null);
         setDiskChanged(false);
@@ -503,11 +509,15 @@ export function CodeView({
         );
       await native.fs.writeFile(path, text);
       const st = await native.fs.stat(path);
-      setLoaded({ kind: 'text', text, mtime: st.mtimeMs, editable: true });
-      setDirty(null);
-      setDiskChanged(false);
-      setSaveError(null);
-      lsp.didSave(text);
+      // Another file may be open by now; this one is saved, and that is all.
+      if (selectedRef.current === path) {
+        setLoaded({ kind: 'text', text, mtime: st.mtimeMs, editable: true });
+        // What was typed while the file was written is not in it.
+        setDirty((now) => (now === text ? null : now));
+        setDiskChanged(false);
+        setSaveError(null);
+        lsp.didSave(text);
+      }
       const note = pendingNote.current;
       if (note !== null && note.path === path) {
         pendingNote.current = null;
@@ -1100,6 +1110,7 @@ export function CodeView({
           mime={media.mime}
           local={files === localFileSource}
           cwd={cwd}
+          active={active}
         />
       )}
       {selected !== null && loaded.kind === 'text' && md && preview && (

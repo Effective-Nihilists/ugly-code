@@ -14,10 +14,13 @@ import {
 } from '@codemirror/state';
 import {
   EditorView,
+  closeHoverTooltips,
+  hasHoverTooltips,
   keymap,
   lineNumbers,
   highlightActiveLine,
   hoverTooltip,
+  runScopeHandlers,
   tooltips,
   Decoration,
   gutter,
@@ -25,6 +28,7 @@ import {
   type DecorationSet,
 } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { closeCompletion } from '@codemirror/autocomplete';
 import { searchKeymap } from '@codemirror/search';
 import { javascript } from '@codemirror/lang-javascript';
 import { python } from '@codemirror/lang-python';
@@ -52,6 +56,9 @@ export interface CmEditorHandle {
   lineBox(line1: number): { top: number; bottom: number; left: number } | null;
   /** The live view (null before mount): where a language server jump lands. */
   view(): EditorView | null;
+  /** Close the topmost thing over the text (a completion list, a tooltip, the search
+   *  panel, a rename box). False when there is none, so Escape may go further out. */
+  dismissPopups(): boolean;
 }
 
 /** A non-empty selection: its 1-indexed inclusive line range, its text, and where it sits
@@ -220,6 +227,33 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, CmEditorProps>(
           return c ? { top: c.top, bottom: c.bottom, left: c.left } : null;
         },
         view: () => viewRef.current,
+        dismissPopups() {
+          const v = viewRef.current;
+          if (!v) return false;
+          if (v.dom.querySelector('.cm-tooltip') !== null) {
+            closeCompletion(v);
+            if (hasHoverTooltips(v.state))
+              v.dispatch({ effects: closeHoverTooltips });
+            // Whatever closes itself on Escape (signature help has no key of its own).
+            if (v.dom.querySelector('.cm-tooltip') !== null)
+              runScopeHandlers(
+                v,
+                new KeyboardEvent('keydown', { key: 'Escape' }),
+                'editor',
+              );
+            if (v.dom.querySelector('.cm-tooltip') === null) return true;
+          }
+          // Dialogs, the references list and the search panel each have a close button.
+          const close = [
+            ...v.dom.querySelectorAll<HTMLElement>(
+              '.cm-panels button[name="close"], .cm-panels .cm-dialog-close',
+            ),
+          ].at(-1);
+          if (close === undefined) return false;
+          close.click();
+          v.focus();
+          return true;
+        },
         insertBefore(line1: number, text: string) {
           const v = viewRef.current;
           if (!v) return;

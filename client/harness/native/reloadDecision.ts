@@ -13,3 +13,7 @@ export function shouldApplyReload(o: {
   if (!o.diskChanged) return 'skip';
   return o.dirtyNow ? 'flag' : 'apply';
 }
+
+/** A Reload found no text to load: the file is gone, or not readable any more. */
+export const RELOAD_FAILED =
+  'It could not be read from disk. Your changes are still here.';

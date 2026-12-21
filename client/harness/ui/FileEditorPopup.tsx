@@ -18,7 +18,7 @@ import {
 } from '../native/editableFile';
 import { openInStudioTab } from '../native/openInStudio';
 import { nativeCodeFs, readViewOnlyFile } from '../native/readCodeFile';
-import { shouldApplyReload } from '../native/reloadDecision';
+import { RELOAD_FAILED, shouldApplyReload } from '../native/reloadDecision';
 import { useRouter } from '../../router';
 import { ConfirmPopup } from './ConfirmPopup';
 import { FilePreview } from './FilePreview';
@@ -126,7 +126,13 @@ function useEditableFile(
   const reload = (): void => {
     loadEditableFile(path, cwd)
       .then((r) => {
+        // Gone, or no longer text: there is nothing to put in place of the edits.
+        if (r.kind !== 'text') {
+          setSaveError(RELOAD_FAILED);
+          return;
+        }
         keptMtimeRef.current = null;
+        setSaveError(null);
         setLoaded(r);
         setDirty(null);
         setDiskChanged(false);
@@ -151,7 +157,8 @@ function useEditableFile(
     try {
       const mtime = await saveEditableFile(path, cwd, text);
       setLoaded({ kind: 'text', text, mtime, editable: true, lockNote: null });
-      setDirty(null);
+      // What was typed while the file was written is not in it.
+      setDirty((now) => (now === text ? null : now));
       setDiskChanged(false);
       setSaveError(null);
       onSaved(text);
@@ -245,12 +252,14 @@ function TextFile({
   cwd,
   outside,
   local,
+  editorRef,
   onDirtyChange,
 }: {
   abs: string;
   cwd: string;
   outside: boolean;
   local: boolean;
+  editorRef: React.RefObject<CmEditorHandle | null>;
   onDirtyChange: (dirty: boolean) => void;
 }): React.ReactElement {
   const mode = useHarnessMode();
@@ -262,7 +271,6 @@ function TextFile({
   });
   const [views, setViews] = React.useState<FileViews | null>(null);
   const [view, setView] = React.useState<FileView>('source');
-  const editorRef = React.useRef<CmEditorHandle | null>(null);
   // Completion, hover and diagnostics; a jump only lands inside this file (spec ruling 16).
   const lsp = useEditorLsp({
     path: f.loaded?.kind === 'text' && view === 'source' ? abs : '',
@@ -531,7 +539,12 @@ export function FileEditorPopup({
   const onDirtyChange = React.useCallback((d: boolean) => {
     dirtyRef.current = d;
   }, []);
-  const close = (): void => {
+  const editorRef = React.useRef<CmEditorHandle | null>(null);
+  // Overlay says why it closes. It takes Escape before the editor sees it, so a
+  // completion list, a rename box or the search panel is closed from here first.
+  const close = (reason?: unknown): void => {
+    if (reason === 'escape' && editorRef.current?.dismissPopups() === true)
+      return;
     if (!dirtyRef.current) {
       onClose();
       return;
@@ -608,6 +621,7 @@ export function FileEditorPopup({
               cwd={cwd}
               outside={outside}
               local={local}
+              editorRef={editorRef}
               onDirtyChange={onDirtyChange}
             />
           </LocalFilesContext.Provider>
