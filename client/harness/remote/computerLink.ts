@@ -7,6 +7,7 @@
 // reconnect and every 5 minutes; a rejected token or another account stops it).
 // While it is on, anyone signed in to that account can use this computer's sessions
 // from a browser: there is no per-phone pairing.
+import { readGeneratedImage } from '../index/readGeneratedImage';
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir, hostname, platform } from 'node:os';
@@ -839,6 +840,7 @@ export function createHostWorkspace(o: {
     commit: (root, paths, message) =>
       commitFiles(root, paths, message, { exact: true }),
     tree: (dir) => listTree(fs, dir),
+    generatedImage: readGeneratedImage,
     readFile: (path, cwd) => readCodeFile(fs, path, cwd),
     ai: {
       // The same list the desktop builds (useSessionAssets): tool and turn-row paths resolved

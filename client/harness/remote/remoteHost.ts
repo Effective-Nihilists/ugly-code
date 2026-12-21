@@ -104,6 +104,11 @@ export interface HostTasks {
  * the same code the desktop page calls does the work.
  */
 export interface HostWorkspace {
+  generatedImage?(
+    sessionId: string,
+    name: string,
+    offset: number,
+  ): Promise<{ data: string; size: number }>;
   /** Read a saved conversation using only the index's own session records. */
   history?(sessionId: string): Promise<ProxySnapshot | null>;
   /** The session's folder from this computer's own records (never from the phone). */
@@ -196,6 +201,7 @@ const WORKSPACE_METHODS = new Set<string>([
   'commit',
   'tree',
   'readFile',
+  'generatedImage',
   'aiComments.list',
   'aiComments.insert',
   'aiComments.edit',
@@ -705,6 +711,16 @@ export function createRemoteHost(o: {
     f: Extract<RelayFrame, { kind: 'call' }>,
     sessionId: string,
   ): Promise<unknown> => {
+    if (f.method === 'generatedImage') {
+      const { name, offset } = z
+        .object({
+          name: z.string().regex(/^[A-Za-z0-9_-]+[.]png$/),
+          offset: z.number().int().nonnegative(),
+        })
+        .parse(f.payload);
+      if (!ws.generatedImage) throw new Error('Generated images unavailable.');
+      return ws.generatedImage(sessionId, name, offset);
+    }
     if (f.method === 'sessionHistory') {
       const { before } = z
         .object({ before: z.number().int().nonnegative().optional() })

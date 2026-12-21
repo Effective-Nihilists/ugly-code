@@ -38,7 +38,13 @@ export interface SubagentItem {
 
 export type ChatItem =
   | { kind: 'user'; id: string; turn: number; text: string }
-  | { kind: 'assistant'; id: string; turn: number; text: string }
+  | {
+      kind: 'assistant';
+      id: string;
+      turn: number;
+      text: string;
+      generatedImage?: string | undefined;
+    }
   | {
       kind: 'tool';
       id: string;

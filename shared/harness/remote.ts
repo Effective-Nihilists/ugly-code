@@ -52,6 +52,7 @@ export const SESSION_METHODS = [
   'commit',
   'tree',
   'readFile',
+  'generatedImage',
   'undoTurn',
   'undoPreview',
   'recoveries',

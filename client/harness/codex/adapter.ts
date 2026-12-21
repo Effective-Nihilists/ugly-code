@@ -10,6 +10,7 @@
 // Sub-agents: a collabAgentToolCall spawnAgent becomes one SubagentItem per
 // receiver thread. Every notification from a sub-agent thread goes to that
 // card's own chat (`subItems`), never the main chat or the stream.
+import { generatedImage } from './generatedImage';
 import { resolveInCwd } from '../../../shared/harness/paths';
 import type {
   ChatItem,
@@ -268,6 +269,8 @@ function mapItem(
         paths: [],
       };
     }
+    case 'imageGeneration':
+      return phase === 'completed' ? generatedImage(it, turn) : null;
     case 'imageView':
       return {
         kind: 'tool',

@@ -67,6 +67,7 @@ export const ChatItemSchema = z.discriminatedUnion('kind', [
   }),
   z.object({
     kind: z.literal('assistant'),
+    generatedImage: z.string().optional(),
     id: z.string(),
     turn: z.number(),
     text: z.string(),

@@ -1,6 +1,7 @@
 // The conversation: user bubbles, assistant markdown, compact tool rows, turn-end rows,
 // streaming text and any pending approvals pinned at the bottom.
 import { usePreference } from './preferences';
+import { GeneratedImage } from './GeneratedImage';
 import React from 'react';
 import { FlatList, Pressable, type FlatListHandle } from 'ugly-app/client';
 import type {
@@ -436,6 +437,8 @@ function ItemRow({
       );
     }
     case 'assistant': {
+      if (item.generatedImage)
+        return <GeneratedImage path={item.generatedImage} />;
       const round = ai ? plan?.byReply.get(item.id) : undefined;
       const text = round ? stripReplyBlock(item.text) : item.text;
       return (

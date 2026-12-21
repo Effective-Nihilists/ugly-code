@@ -836,3 +836,29 @@ describe('codex adapter: history replay cost', () => {
     expect(before.has('x')).toBe(false);
   });
 });
+
+it('keeps each Codex image generation as a separate image without relaying the result or prompt', () => {
+  const items = lastItems(
+    run(
+      ['a', 'b'].map((id) =>
+        item('item/completed', {
+          type: 'imageGeneration',
+          id,
+          status: 'completed',
+          result: 'secret',
+          revisedPrompt: 'private',
+          savedPath: `/c/generated_images/session/${id}.png`,
+        }),
+      ),
+    ).events,
+  );
+  expect([...items.values()]).toEqual(
+    ['a', 'b'].map((id) => ({
+      kind: 'assistant',
+      turn: 1,
+      text: 'Generated image',
+      id,
+      generatedImage: `/c/generated_images/session/${id}.png`,
+    })),
+  );
+});

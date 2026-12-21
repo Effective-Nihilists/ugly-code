@@ -41,3 +41,39 @@ it('reads only conversation messages across rollout formats, honoring rollbacks 
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+it('recovers generated images from extension events without the encoded data', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'images-'));
+  try {
+    const path = join(dir, 'rollout.jsonl');
+    const savedPath = '/codex/generated_images/test/exec-img.png';
+    await writeFile(
+      path,
+      JSON.stringify({
+        type: 'event_msg',
+        payload: {
+          type: 'item_completed',
+          item: {
+            type: 'Extension',
+            kind: 'image_gen.generation',
+            id: 'exec-img',
+            status: 'completed',
+            result: 'private',
+            savedPath,
+          },
+        },
+      }),
+    );
+    expect((await codexHistory(path)).items).toEqual([
+      {
+        id: 'exec-img',
+        kind: 'assistant',
+        text: 'Generated image',
+        turn: 0,
+        generatedImage: savedPath,
+      },
+    ]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

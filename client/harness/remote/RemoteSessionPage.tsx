@@ -4,6 +4,7 @@
 // the desktop. Opened inside Studio on that same computer, the link goes to the
 // local session page instead.
 import { useBarHeight } from '../ui/useBarHeight';
+import { ImageHost } from '../ui/GeneratedImage';
 import { RemoteFileContext } from '../ui/FileLink';
 import { useSavedHistory } from './useSavedHistory';
 import { SettingsButton } from '../ui/AppSettings';
@@ -743,30 +744,32 @@ function LiveTabs({
             }}
           >
             <div style={{ flex: 1, minWidth: 0 }}>
-              <RemoteFileContext.Provider value={openChatFile}>
-                <ChatList
-                  earlier={earlier}
-                  outgoing={outgoing}
-                  snap={snap}
-                  ai={{
-                    scan: aiComments.scan,
-                    onOpenFile: (path, line) => {
-                      setTrayOpen(false);
-                      setFile({ path, line });
-                    },
-                  }}
-                  onAnswer={async (id, d) => {
-                    if (handle === null) return { ok: false };
-                    return handle.answer(id, d);
-                  }}
-                  onReview={(turn) => {
-                    setScopeTurn(turn);
-                    setChangesTick((n) => n + 1);
-                    setTab('changes');
-                  }}
-                  {...(onFork !== undefined ? { onFork } : {})}
-                />
-              </RemoteFileContext.Provider>
+              <ImageHost.Provider value={{ computerId, sessionId }}>
+                <RemoteFileContext.Provider value={openChatFile}>
+                  <ChatList
+                    earlier={earlier}
+                    outgoing={outgoing}
+                    snap={snap}
+                    ai={{
+                      scan: aiComments.scan,
+                      onOpenFile: (path, line) => {
+                        setTrayOpen(false);
+                        setFile({ path, line });
+                      },
+                    }}
+                    onAnswer={async (id, d) => {
+                      if (handle === null) return { ok: false };
+                      return handle.answer(id, d);
+                    }}
+                    onReview={(turn) => {
+                      setScopeTurn(turn);
+                      setChangesTick((n) => n + 1);
+                      setTab('changes');
+                    }}
+                    {...(onFork !== undefined ? { onFork } : {})}
+                  />
+                </RemoteFileContext.Provider>
+              </ImageHost.Provider>
             </div>
           </div>
           {fileNote && <Note id="phone-file-note">{fileNote}</Note>}

@@ -171,6 +171,13 @@ export const KnownThreadItemSchema = z.discriminatedUnion('type', [
   McpToolCallItemSchema,
   WebSearchItemSchema,
   ImageViewItemSchema,
+  z.object({
+    type: z.literal('imageGeneration'),
+    id: str,
+    status: str.optional(),
+    savedPath: optStr,
+    ...itemTimes,
+  }),
   CollabAgentToolCallItemSchema,
   PlanItemSchema,
   ContextCompactionItemSchema,

@@ -194,6 +194,12 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
                     managed: false,
                   },
             );
+          if (channel === 'fs.readFileBytes')
+            return Promise.resolve({
+              data: atob(
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+              ),
+            });
           if (channel === 'fs.stat')
             return Promise.resolve({
               size: 1,
@@ -1192,4 +1198,37 @@ test('app settings find personal MCP and skills from Home', async ({
     path: info.outputPath('skills.png'),
     animations: 'disabled',
   });
+});
+
+test('generated images display inline as separate downloadable files', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  await expect(page.locator('[data-id="composer-input"]')).toBeVisible();
+  await page.evaluate(() => {
+    const emit = (window as unknown as { __emit: (e: unknown) => void }).__emit;
+    emit({
+      type: 'items',
+      items: ['a', 'b'].map((id) => ({
+        kind: 'assistant',
+        turn: 1,
+        text: 'Generated image',
+        id,
+        generatedImage: `/home/.codex/generated_images/thread/${id}.png`,
+      })),
+    });
+  });
+  const images = page.locator('[data-id=generated-image]');
+  await expect(images).toHaveCount(2);
+  await expect(images.first()).toHaveAttribute('download', 'a.png');
+  await expect
+    .poll(() =>
+      images
+        .locator('img')
+        .evaluateAll((els) =>
+          els.map((e) => (e as HTMLImageElement).naturalWidth),
+        ),
+    )
+    .toEqual([1, 1]);
 });

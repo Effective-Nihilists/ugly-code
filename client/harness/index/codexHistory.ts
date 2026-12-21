@@ -1,5 +1,6 @@
 // Read only conversation messages from the primary rollout. Reasoning, tool
 // payloads and injected context in response_item records stay on the computer.
+import { generatedImage } from '../codex/generatedImage';
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
@@ -10,10 +11,19 @@ const event = z.object({
   payload: z.discriminatedUnion('type', [
     z.object({
       type: z.literal('item_completed'),
-      item: z.object({
-        type: z.enum(['UserMessage', 'AgentMessage']),
-        content: z.array(z.object({ text: z.string().optional() })),
-      }),
+      item: z.union([
+        z.object({
+          type: z.literal('Extension'),
+          kind: z.literal('image_gen.generation'),
+          id: z.string(),
+          status: z.string().optional(),
+          savedPath: z.string().nullish(),
+        }),
+        z.object({
+          type: z.enum(['UserMessage', 'AgentMessage']),
+          content: z.array(z.object({ text: z.string().optional() })),
+        }),
+      ]),
     }),
     z.object({
       type: z.enum(['user_message', 'agent_message']),
@@ -35,7 +45,7 @@ export async function codexHistory(path: string) {
     for await (const line of lines) {
       if (
         !line.includes('"event_msg"') ||
-        !/(UserMessage|AgentMessage|user_message|agent_message|thread_rolled_back)/.test(
+        !/(UserMessage|AgentMessage|user_message|agent_message|thread_rolled_back|image_gen\.generation)/.test(
           line,
         )
       )
@@ -54,13 +64,19 @@ export async function codexHistory(path: string) {
         while (items.length && items[items.length - 1].turn > turn) items.pop();
         continue;
       }
+      if (p.type === 'item_completed' && p.item.type === 'Extension') {
+        items.push(generatedImage(p.item, turn));
+        continue;
+      }
       const user =
         p.type === 'item_completed'
           ? p.item.type === 'UserMessage'
           : p.type === 'user_message';
       const text =
         p.type === 'item_completed'
-          ? p.item.content.map((c) => c.text ?? '').join('')
+          ? 'content' in p.item
+            ? p.item.content.map((c) => c.text ?? '').join('')
+            : ''
           : p.message;
       if (user) turn++;
       if (!text.trim()) continue;
