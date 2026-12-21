@@ -781,20 +781,22 @@ export function turnEndItem(turn: number, paths: string[]): ChatItem {
 }
 
 /**
- * Rebuild the chat from `thread/resume`'s turns: turn n = index + 1, a turnEnd
- * row after every finished turn (paths from its file changes; `undoable` is
- * left to the proxy). `state` continues live from there, so later wait or
- * closeAgent items still find their cards.
+ * Rebuild the chat from a thread's turns in order: turns[i] is our turn
+ * `firstTurn + i` (1 when `turns` is the whole thread; later when it is only
+ * the most recent turns), a turnEnd row after every finished turn (paths from
+ * its file changes; `undoable` is left to the proxy). `state` continues live
+ * from there, so later wait or closeAgent items still find their cards.
  */
 export function itemsFromTurns(
   turns: Turn[],
   cwd: string,
   threadId?: string,
+  firstTurn = 1,
 ): { items: ChatItem[]; turnIds: string[]; state: CodexState } {
   let s = initialCodexState(threadId !== undefined ? { threadId } : {});
   const turnIds: string[] = [];
   turns.forEach((t, i) => {
-    const turn = i + 1;
+    const turn = firstTurn + i;
     turnIds.push(t.id);
     const ctx: Ctx = { turn, now: undefined, cwd };
     for (const it of t.items) s = onItem(s, MAIN, it, 'completed', ctx).state;

@@ -123,6 +123,45 @@ describe('framing', () => {
     expect(got.map((g) => g[0])).toEqual(['a', 'b', 'c']);
   });
 
+  it('frames a multi-MB line arriving in many chunks in linear time', async () => {
+    const { child, server } = setup();
+    const p = server.request('thread/turns/list', {}, { timeoutMs: 0 });
+    await tick();
+    const text = 'x'.repeat(32 * 1024 * 1024);
+    const line = `${JSON.stringify({ id: 1, result: { text } })}\n`;
+    const CHUNK = 16 * 1024;
+    const t0 = performance.now();
+    // Straight to the data listener: one call per chunk, as a pipe delivers it.
+    for (let i = 0; i < line.length; i += CHUNK)
+      child.stdout.emit('data', line.slice(i, i + CHUNK));
+    const r = z.object({ text: z.string() }).parse(await p);
+    const ms = performance.now() - t0;
+    expect(r.text.length).toBe(text.length);
+    // Rescanning the buffer per chunk took tens of seconds here.
+    expect(ms).toBeLessThan(5000);
+  });
+
+  it('drops a line over the size limit and fails its request', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { child, server } = setup({ maxLineLength: 1000 });
+    const got: string[] = [];
+    server.onNotification((m) => got.push(m));
+    const p = server.request('thread/read', {}, { timeoutMs: 0 });
+    const caught = p.catch((x: unknown) => x);
+    await tick();
+    child.out('{"id":1,"result":{"text":"');
+    for (let i = 0; i < 5; i++) child.out('y'.repeat(400));
+    child.out('"}}\n{"method":"after"}\n');
+    await tick();
+    expect(await caught).toMatchObject({
+      message: expect.stringMatching(/too large/),
+    });
+    // The stream recovers at the next line.
+    expect(got).toEqual(['after']);
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
+
   it('skips lines that are not JSON', async () => {
     const { child, server } = setup();
     const got: string[] = [];

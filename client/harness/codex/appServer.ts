@@ -46,6 +46,8 @@ export interface StartAppServerOptions {
   spawn?: SpawnAppServer;
   /** Default timeout of request(); 60 s. */
   defaultTimeoutMs?: number;
+  /** Longest stdout line kept, in UTF-16 units; longer ones are dropped. */
+  maxLineLength?: number;
 }
 
 export interface RequestOptions {
@@ -98,6 +100,12 @@ export const INTERNAL_ERROR = -32603;
 export const STDERR_TAIL_BYTES = 4096;
 export const CLOSE_GRACE_MS = 3000;
 const DEFAULT_TIMEOUT_MS = 60_000;
+/**
+ * A full thread/read of a long thread is one line of hundreds of MB (648 MB for
+ * 830 turns), past what one V8 string can hold (~512 M units). Such a line is
+ * dropped and its request fails instead of the process running out of memory.
+ */
+export const MAX_LINE_LENGTH = 256 * 1024 * 1024;
 
 const ErrorObjectSchema = z.object({
   code: z.number().default(INTERNAL_ERROR),
@@ -139,8 +147,13 @@ export function startAppServer(opts: StartAppServerOptions): AppServer {
     stdio: ['pipe', 'pipe', 'pipe'],
   });
 
+  const maxLine = opts.maxLineLength ?? MAX_LINE_LENGTH;
   let nextId = 1;
-  let stdoutBuf = '';
+  /** The current line's pieces so far; joined once, at its newline. */
+  let lineParts: string[] = [];
+  let lineLength = 0;
+  /** The current line went over maxLine; skip to its newline. */
+  let lineDropped = false;
   let stderr = '';
   let exited = false;
   const pending = new Map<number, Pending>();
@@ -251,12 +264,41 @@ export function startAppServer(opts: StartAppServerOptions): AppServer {
 
   child.stdout?.setEncoding('utf8');
   child.stderr?.setEncoding('utf8');
-  child.stdout?.on('data', (chunk: string | Buffer) => {
-    stdoutBuf += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
-    let nl: number;
-    while ((nl = stdoutBuf.indexOf('\n')) >= 0) {
-      const line = stdoutBuf.slice(0, nl).trim();
-      stdoutBuf = stdoutBuf.slice(nl + 1);
+  /** A line over maxLine: fail its request when its id is known, and say so. */
+  function dropLongLine(): void {
+    const head = (lineParts[0] ?? '').slice(0, 64);
+    const id = /^\s*\{\s*"id"\s*:\s*(\d+)/.exec(head)?.[1];
+    const p = id !== undefined ? settle(Number(id)) : undefined;
+    const why = `codex app-server sent a line over ${maxLine} characters${p ? ` (reply to ${p.method})` : ''}; dropped`;
+    console.error(why);
+    p?.reject(new Error(`codex ${p.method} reply too large`));
+    lineParts = [];
+    lineLength = 0;
+    lineDropped = true;
+  }
+
+  // Linear framing: only the new chunk is searched for newlines, and a long
+  // line's pieces are joined once (rescanning a growing buffer per chunk made a
+  // 648 MB line quadratic).
+  child.stdout?.on('data', (data: string | Buffer) => {
+    const chunk = typeof data === 'string' ? data : data.toString('utf8');
+    let start = 0;
+    for (;;) {
+      const nl = chunk.indexOf('\n', start);
+      const end = nl < 0 ? chunk.length : nl;
+      if (!lineDropped && end > start) {
+        if (lineLength + (end - start) > maxLine) dropLongLine();
+        else {
+          lineParts.push(chunk.slice(start, end));
+          lineLength += end - start;
+        }
+      }
+      if (nl < 0) break;
+      start = nl + 1;
+      const line = lineDropped ? '' : lineParts.join('').trim();
+      lineParts = [];
+      lineLength = 0;
+      lineDropped = false;
       if (line) onLine(line);
     }
   });

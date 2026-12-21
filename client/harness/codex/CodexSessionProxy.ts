@@ -11,7 +11,7 @@
 // model pick) uses the thread id, so a later resume by thread id finds it.
 //
 // Turn numbers. Our turn n is the Codex turn at index n-1 of the thread's turn
-// list: history turns from thread/resume, then every main-thread turn/started
+// list: history turns (thread/turns/list), then every main-thread turn/started
 // (ours, /compact, /review, or one Codex starts by itself). The Codex turn id
 // of each n is kept for fork(n) (thread/fork lastTurnId) and interrupt.
 //
@@ -59,6 +59,7 @@ import {
   parseServerRequest,
   ReviewStartResultSchema,
   ThreadSessionResultSchema,
+  ThreadTurnsListResultSchema,
   TurnStartResultSchema,
   type ApprovalResponse,
   type CodexNotification,
@@ -69,6 +70,7 @@ import {
   type RequestId,
   type RequestUserInputResponse,
   type ServerRequestParams,
+  type Turn,
 } from './protocol';
 import { z } from 'zod';
 
@@ -84,6 +86,16 @@ export const CODEX_SLASH_COMMANDS = ['compact', 'review'];
 const STDERR_LINES = 6;
 /** model/list pages read at most. */
 const MODEL_PAGES = 5;
+/**
+ * A resumed session shows the items of its last this-many turns. A long thread's
+ * full history is hundreds of MB (830 turns: 648 MB), so thread/resume is asked
+ * for none and the chat is rebuilt from a newest-first page instead.
+ */
+export const CODEX_HISTORY_TURNS = 50;
+/** Turns per thread/turns/list page of bare ids (the server may send fewer). */
+const TURN_ID_PAGE = 200;
+/** Page requests per listing; a runaway cursor stops here. */
+const MAX_TURN_PAGES = 10_000;
 
 export interface CodexProxyParams {
   /** The thread id (resume), or the page's placeholder id (new session). */
@@ -154,6 +166,60 @@ function hasNoFields(schema: unknown): boolean {
     .safeParse(schema);
   if (!r.success) return schema === undefined || schema === null;
   return Object.keys(r.data.properties ?? {}).length === 0;
+}
+
+/** Ids of all the thread's turns, oldest first, without their items. */
+async function listTurnIds(
+  app: AppServer,
+  threadId: string,
+): Promise<string[]> {
+  const ids: string[] = [];
+  let cursor: string | null = null;
+  for (let i = 0; i < MAX_TURN_PAGES; i++) {
+    const page: z.output<typeof ThreadTurnsListResultSchema> = await app.call(
+      'thread/turns/list',
+      {
+        threadId,
+        cursor,
+        limit: TURN_ID_PAGE,
+        sortDirection: 'asc',
+        itemsView: 'notLoaded',
+      },
+      ThreadTurnsListResultSchema,
+    );
+    for (const t of page.data) ids.push(t.id);
+    cursor = page.nextCursor ?? null;
+    if (cursor === null || page.data.length === 0) break;
+  }
+  return ids;
+}
+
+/** The thread's last `count` turns with their items, oldest first. */
+async function recentTurns(
+  app: AppServer,
+  threadId: string,
+  count: number,
+): Promise<Turn[]> {
+  const newestFirst: Turn[] = [];
+  let cursor: string | null = null;
+  for (let i = 0; i < MAX_TURN_PAGES && newestFirst.length < count; i++) {
+    const page: z.output<typeof ThreadTurnsListResultSchema> = await app.call(
+      'thread/turns/list',
+      {
+        threadId,
+        cursor,
+        limit: count - newestFirst.length,
+        sortDirection: 'desc',
+        itemsView: 'full',
+      },
+      ThreadTurnsListResultSchema,
+      { timeoutMs: 120_000 },
+    );
+    newestFirst.push(...page.data);
+    cursor = page.nextCursor ?? null;
+    if (cursor === null || page.data.length === 0) break;
+  }
+  return newestFirst.slice(0, count).reverse();
 }
 
 export class CodexSessionProxy implements HarnessProxy {
@@ -238,7 +304,7 @@ export class CodexSessionProxy implements HarnessProxy {
     const r = this.p.resume
       ? await app.call(
           'thread/resume',
-          { threadId: this.p.sessionId, cwd: this.p.cwd },
+          { threadId: this.p.sessionId, cwd: this.p.cwd, excludeTurns: true },
           ThreadSessionResultSchema,
           { timeoutMs: 120_000 },
         )
@@ -250,7 +316,7 @@ export class CodexSessionProxy implements HarnessProxy {
     const threadId = r.thread.id;
     this.threadId = threadId;
     if (r.thread.cliVersion) this.cliVersion = r.thread.cliVersion;
-    if (this.p.resume) await this.loadHistory(r.thread.turns);
+    if (this.p.resume) await this.loadHistory(app, threadId);
     else this.adapter = initialCodexState({ threadId });
     if (this.d.loadChoice) {
       try {
@@ -273,13 +339,24 @@ export class CodexSessionProxy implements HarnessProxy {
     });
   }
 
-  private async loadHistory(
-    turns: Parameters<typeof itemsFromTurns>[0],
-  ): Promise<void> {
-    const threadId = this.sessionId();
-    const h = itemsFromTurns(turns, this.p.cwd, threadId);
+  /** Every turn id in order, then the items of the last CODEX_HISTORY_TURNS turns. */
+  private async loadHistory(app: AppServer, threadId: string): Promise<void> {
+    let ids: string[] = [];
+    let recent: Turn[] = [];
+    try {
+      ids = await listTurnIds(app, threadId);
+      recent = await recentTurns(app, threadId, CODEX_HISTORY_TURNS);
+    } catch (e) {
+      console.warn('CodexSessionProxy: loading history failed', e);
+      this.warning = `Earlier messages could not be loaded (${e instanceof Error ? e.message : String(e)}). New messages still work.`;
+    }
+    // A turn that began between the two listings is appended to the ids.
+    for (const t of recent) if (!ids.includes(t.id)) ids.push(t.id);
+    const firstTurn =
+      recent.length > 0 ? ids.indexOf(recent[0]?.id ?? '') + 1 : 1;
+    const h = itemsFromTurns(recent, this.p.cwd, threadId, firstTurn);
     const state = { ...h.state, threadId };
-    this.turnIds = [...h.turnIds];
+    this.turnIds = ids;
     this.turnIds.forEach((id, i) => this.turnOf.set(id, i + 1));
     this.turn = this.turnIds.length;
     try {
@@ -305,7 +382,7 @@ export class CodexSessionProxy implements HarnessProxy {
     }
     this.adapter = state;
     // The last history turn may still run (a reattach to a live thread).
-    const last = turns.at(-1);
+    const last = recent.at(-1);
     if (last?.status === 'inProgress') {
       this.runningTurnId = last.id;
       this.turnActive = true;

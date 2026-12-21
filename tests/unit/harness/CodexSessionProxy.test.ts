@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { z } from 'zod';
 import {
+  CODEX_HISTORY_TURNS,
   CODEX_SLASH_COMMANDS,
   CodexSessionProxy,
   ERROR_EXIT_MS,
@@ -23,6 +24,8 @@ import type {
 const CWD = '/repo';
 const THREAD = '019b0000-0000-7000-8000-000000000001';
 const PAGE = 'aaaaaaaa-1111-4222-8333-444444444444';
+/** The fake server's largest thread/turns/list page. */
+const TURN_PAGE_CAP = 7;
 
 const flush = async () => {
   for (let i = 0; i < 8; i++) await new Promise<void>((r) => setTimeout(r, 0));
@@ -39,6 +42,7 @@ class FakeAppServer implements AppServer {
   private exits = new Set<(code: number | null, tail: string) => void>();
   exited = false;
   closed = false;
+  turnsListFails = false;
   private nextTurn = 1;
 
   constructor(turns: unknown[] = []) {
@@ -47,7 +51,33 @@ class FakeAppServer implements AppServer {
       model: 'gpt-5.5-codex',
     });
     this.results.set('thread/start', () => thread(THREAD));
-    this.results.set('thread/resume', () => thread(THREAD, turns));
+    // excludeTurns: history comes from thread/turns/list.
+    this.results.set('thread/resume', () => thread(THREAD));
+    // Pages of at most TURN_PAGE_CAP turns whatever the asked limit, like the
+    // real server; the cursor is the offset into the sorted list.
+    this.results.set('thread/turns/list', (params) => {
+      if (this.turnsListFails) throw new Error('rollout unreadable');
+      const p = params as {
+        cursor?: string | null;
+        limit?: number;
+        sortDirection?: 'asc' | 'desc';
+        itemsView?: string;
+      };
+      const size = Math.min(p.limit ?? TURN_PAGE_CAP, TURN_PAGE_CAP);
+      const sorted =
+        p.sortDirection === 'asc'
+          ? (turns as { items?: unknown[] }[])
+          : [...(turns as { items?: unknown[] }[])].reverse();
+      const start = p.cursor ? Number(p.cursor) : 0;
+      const data = sorted
+        .slice(start, start + size)
+        .map((t) => (p.itemsView === 'notLoaded' ? { ...t, items: [] } : t));
+      return {
+        data,
+        nextCursor: start + size < sorted.length ? String(start + size) : null,
+        backwardsCursor: null,
+      };
+    });
     this.results.set('thread/fork', () => thread('thr-fork'));
     this.results.set('turn/start', () => ({
       turn: { id: `turn-${String(this.nextTurn++)}`, status: 'inProgress' },
@@ -318,7 +348,7 @@ describe('CodexSessionProxy start', () => {
     });
     await h.proxy.start();
     expect(h.app.callsOf('thread/resume')).toEqual([
-      { threadId: THREAD, cwd: CWD },
+      { threadId: THREAD, cwd: CWD, excludeTurns: true },
     ]);
     const snap = h.proxy.attach();
     expect(snap.turn).toBe(2);
@@ -332,6 +362,95 @@ describe('CodexSessionProxy start', () => {
     // The next turn is 3 and snapshots under the thread id.
     await h.proxy.send('third');
     expect(h.log).toContain(`snap:${THREAD}:3`);
+  });
+
+  it('shows only the last turns of a long thread, numbered by their place in it', async () => {
+    const n = CODEX_HISTORY_TURNS + 12;
+    const turns = Array.from({ length: n }, (_, i) => ({
+      id: `h${String(i + 1)}`,
+      status: 'completed',
+      items: [
+        userItem(`u${String(i + 1)}`, `prompt ${String(i + 1)}`),
+        { type: 'agentMessage', id: `a${String(i + 1)}`, text: 'ok' },
+      ],
+    }));
+    const h = harness({ resume: true, turns });
+    await h.proxy.start();
+    const snap = h.proxy.attach();
+    expect(snap.turn).toBe(n);
+    expect(snap.warning).toBeUndefined();
+    // Every turn id is known (fork and undo number by them)...
+    expect(h.proxy.codexTurnId(1)).toBe('h1');
+    expect(h.proxy.codexTurnId(13)).toBe('h13');
+    expect(h.proxy.codexTurnId(n)).toBe(`h${String(n)}`);
+    // ...but only the last CODEX_HISTORY_TURNS turns' items are shown.
+    const users = snap.items.filter((i) => i.kind === 'user');
+    expect(users).toHaveLength(CODEX_HISTORY_TURNS);
+    expect(users[0]).toMatchObject({ id: 'u13', turn: 13 });
+    expect(users.at(-1)).toMatchObject({ id: `u${String(n)}`, turn: n });
+    expect(snap.items.some((i) => i.id === 'u12')).toBe(false);
+    // Ids are listed without items; items come in a newest-first page.
+    const lists = h.app.callsOf('thread/turns/list') as {
+      itemsView: string;
+      sortDirection: string;
+    }[];
+    expect(lists.filter((l) => l.itemsView === 'notLoaded').length).toBe(
+      Math.ceil(n / TURN_PAGE_CAP),
+    );
+    expect(
+      lists
+        .filter((l) => l.itemsView !== 'notLoaded')
+        .every((l) => l.sortDirection === 'desc' && l.itemsView === 'full'),
+    ).toBe(true);
+    await h.proxy.send('next');
+    expect(h.log).toContain(`snap:${THREAD}:${String(n + 1)}`);
+  });
+
+  it('keeps sub-agent cards from history and a running last turn', async () => {
+    const turns = [
+      { id: 'h1', status: 'completed', items: [userItem('u1', 'one')] },
+      {
+        id: 'h2',
+        status: 'inProgress',
+        items: [
+          userItem('u2', 'spawn one'),
+          {
+            type: 'collabAgentToolCall',
+            id: 'spawn',
+            tool: 'spawnAgent',
+            status: 'completed',
+            receiverThreadIds: ['sub-1'],
+            prompt: 'Look around',
+            agentsStates: { 'sub-1': { status: 'running' } },
+          },
+        ],
+      },
+    ];
+    const h = harness({ resume: true, turns });
+    await h.proxy.start();
+    const card = h.proxy.attach().items.find((i) => i.kind === 'subagent');
+    expect(card).toMatchObject({ id: 'spawn:sub-1', turn: 2 });
+    h.app.note('item/completed', {
+      threadId: 'sub-1',
+      turnId: 'sub-turn',
+      item: { type: 'agentMessage', id: 'sa', text: 'looking' },
+    });
+    expect(h.proxy.subagent('spawn:sub-1').items).toHaveLength(1);
+    // The last turn still runs: a new prompt waits for it.
+    expect(await h.proxy.send('more')).toEqual({ queued: true });
+  });
+
+  it('opens with a warning when the history cannot be loaded', async () => {
+    const h = harness({ resume: true, turns: [] });
+    h.app.turnsListFails = true;
+    await h.proxy.start();
+    const snap = h.proxy.attach();
+    expect(snap.state).toBe('idle');
+    expect(snap.items).toEqual([]);
+    expect(snap.warning).toMatch(/Earlier messages could not be loaded/);
+    expect(snap.warning).toMatch(/rollout unreadable/);
+    await h.proxy.send('hi');
+    expect(h.app.callsOf('turn/start')).toHaveLength(1);
   });
 });
 

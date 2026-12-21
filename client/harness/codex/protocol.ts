@@ -265,6 +265,13 @@ export const ThreadResumeResultSchema = ThreadSessionResultSchema;
 export const ThreadForkResultSchema = ThreadSessionResultSchema;
 
 export const ThreadReadResultSchema = z.object({ thread: ThreadSchema });
+
+/** thread/turns/list: one page of turns (no items with itemsView notLoaded). */
+export const ThreadTurnsListResultSchema = z.object({
+  data: z.array(TurnSchema),
+  nextCursor: z.string().nullish(),
+});
+export type ThreadTurnsListResult = z.infer<typeof ThreadTurnsListResultSchema>;
 export type ThreadReadResult = z.infer<typeof ThreadReadResultSchema>;
 
 export const TurnStartResultSchema = z.object({ turn: TurnSchema });
