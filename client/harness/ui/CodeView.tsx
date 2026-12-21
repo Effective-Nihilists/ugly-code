@@ -199,7 +199,7 @@ export function CodeView({
         const changedOnDisk =
           known !== null &&
           st.mtimeMs !== known &&
-          st.mtimeMs !== keptMtimeRef.current;
+          !(hasDirtyRef.current && st.mtimeMs === keptMtimeRef.current);
         const first = shouldApplyReload({
           dirtyNow: hasDirtyRef.current,
           selectedNow: selectedRef.current,
@@ -234,24 +234,31 @@ export function CodeView({
   const reloadFromDisk = (): void => {
     const path = selectedRef.current;
     if (path === null) return;
-    void files.read(path, cwd).then((r) => {
-      if (selectedRef.current !== path) return;
-      keptMtimeRef.current = null;
-      setLoaded(r);
-      setDirty(null);
-      setDiskChanged(false);
-    });
+    files
+      .read(path, cwd)
+      .then((r) => {
+        if (selectedRef.current !== path) return;
+        keptMtimeRef.current = null;
+        setLoaded(r);
+        setDirty(null);
+        setDiskChanged(false);
+      })
+      .catch((e: unknown) => {
+        console.error('Reload from disk failed', e);
+      });
   };
   const keepMine = (): void => {
     const path = selectedRef.current;
     if (path === null) return;
-    setDiskChanged(false);
-    void native.fs.stat(path).then(
-      (st) => {
+    native.fs
+      .stat(path)
+      .then((st) => {
         keptMtimeRef.current = st.mtimeMs;
-      },
-      () => undefined,
-    );
+        setDiskChanged(false);
+      })
+      .catch((e: unknown) => {
+        console.error('Keep mine failed', e);
+      });
   };
 
   React.useEffect(() => {

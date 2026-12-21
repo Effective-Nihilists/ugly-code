@@ -84,7 +84,8 @@ function useEditableFile(path: string, cwd: string) {
             selectedNow: path,
             requestedPath: path,
             diskChanged:
-              st.mtimeMs !== known && st.mtimeMs !== keptMtimeRef.current,
+              st.mtimeMs !== known &&
+              !(hasDirtyRef.current && st.mtimeMs === keptMtimeRef.current),
           });
           if (d === 'flag') setDiskChanged(true);
           if (d !== 'apply') return;
@@ -111,21 +112,27 @@ function useEditableFile(path: string, cwd: string) {
   }, [path, cwd]);
 
   const reload = (): void => {
-    void loadEditableFile(path, cwd).then((r) => {
-      keptMtimeRef.current = null;
-      setLoaded(r);
-      setDirty(null);
-      setDiskChanged(false);
-    });
+    loadEditableFile(path, cwd)
+      .then((r) => {
+        keptMtimeRef.current = null;
+        setLoaded(r);
+        setDirty(null);
+        setDiskChanged(false);
+      })
+      .catch((e: unknown) => {
+        console.error('Reload from disk failed', e);
+      });
   };
   const keepMine = (): void => {
-    setDiskChanged(false);
-    void native.fs.stat(path).then(
-      (st) => {
+    native.fs
+      .stat(path)
+      .then((st) => {
         keptMtimeRef.current = st.mtimeMs;
-      },
-      () => undefined,
-    );
+        setDiskChanged(false);
+      })
+      .catch((e: unknown) => {
+        console.error('Keep mine failed', e);
+      });
   };
 
   const write = async (text: string): Promise<void> => {

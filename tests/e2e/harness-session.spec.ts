@@ -1244,6 +1244,7 @@ test('Code view: a file changed on disk never replaces unsaved edits; a notice s
     'true',
   );
   await page.locator('[data-id="code-editor"] .cm-content').click();
+  await page.keyboard.press('ControlOrMeta+ArrowUp');
   await page.keyboard.type('// mine\n');
   await expect(page.locator('[data-id="code-dirty"]')).toBeVisible();
   await expect(page.locator('[data-id="code-disk-changed"]')).toHaveCount(0);
@@ -1278,6 +1279,20 @@ test('Code view: a file changed on disk never replaces unsaved edits; a notice s
   ).toContainText('// mine');
   await page.locator('[data-id="code-save"]').click();
   await expect(page.getByText('This file changed on disk')).toBeVisible();
+  await page.getByText('Cancel', { exact: true }).click();
+
+  // Undo back to clean: the buffer must follow the disk again (the kept mtime no longer applies).
+  const reads = async (): Promise<number> =>
+    (await callsOf(page)).filter((c) => c.channel === 'fs.readFileBytes')
+      .length;
+  const readsBefore = await reads();
+  // This editor has no undo history: delete the text typed at the top by hand.
+  await page.locator('[data-id="code-editor"] .cm-content').click();
+  await page.keyboard.press('ControlOrMeta+ArrowUp');
+  for (let i = 0; i < '// mine\n'.length; i++)
+    await page.keyboard.press('Delete');
+  await expect(page.locator('[data-id="code-dirty"]')).toHaveCount(0);
+  await expect.poll(reads, { timeout: 8000 }).toBeGreaterThan(readsBefore);
 });
 
 test('Code view: Reload drops the edits and shows the disk text', async ({
