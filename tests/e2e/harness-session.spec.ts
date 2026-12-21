@@ -1,3 +1,4 @@
+import { expectSessionLayout } from './helpers/sessionLayout';
 import { scriptedSocket } from './helpers/scriptedSocket';
 import { expect, test, type Page } from '@playwright/test';
 import { expectClean, setDevice } from 'ugly-app/playwright';
@@ -373,6 +374,19 @@ async function installScriptedNative(page: Page): Promise<void> {
             if (payload.method === 'ping') return Promise.resolve({ ok: true });
           }
           if (channel === 'task.call' && payload.id === 'harness-index') {
+            if (payload.method === 'computer')
+              return Promise.resolve({
+                id: 'e2e-mac-abcd2345',
+                name: 'E2E Mac',
+              });
+            if (payload.method === 'remoteStatus')
+              return Promise.resolve({
+                enabled: true,
+                connected: true,
+                registered: true,
+                watching: 0,
+              });
+
             if (payload.method === 'list') return Promise.resolve([outsideRow]);
             if (payload.method === 'codeReview')
               return Promise.resolve({
@@ -511,11 +525,11 @@ test('approval card renders, Allow answers by id, and a reload re-attaches', asy
   );
 
   // Desktop and phone layouts are clean (no overlaps, no safe-area violations).
-  await expectClean(page);
+  await expectSessionLayout(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await setDevice(page, 'ios');
   await expect(page.locator('[data-id="approval-card-ap1"]')).toBeVisible();
-  await expectClean(page);
+  await expectSessionLayout(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await setDevice(page, 'desktop');
 
@@ -573,7 +587,7 @@ test('Review opens the Changes view: files, line numbers, and Ask Claude to comm
   );
 
   await page.waitForTimeout(600); // tab indicator animation
-  await expectClean(page);
+  await expectSessionLayout(page);
 
   await page.locator('[data-id="scope-commit"]').click();
   await expect(page.locator('[data-id="commit-row-abc1234"]')).toContainText(
@@ -723,7 +737,7 @@ test('ExitPlanMode shows the whole plan, not 200 characters', async ({
       behavior: 'deny',
       message: '> # Plan\n\nAdd tests first',
     });
-  await expectClean(page);
+  await expectSessionLayout(page);
 });
 
 test('Undo lists the files it will touch, then tells Claude which ones', async ({
@@ -777,7 +791,7 @@ test('Changes view is clean on a phone', async ({ page }) => {
     page.locator('[data-id="diff-file-server/leads/dedupe.ts"]'),
   ).toBeVisible();
   await page.waitForTimeout(600);
-  await expectClean(page);
+  await expectSessionLayout(page);
 });
 
 const proxyStarts = (
@@ -903,13 +917,14 @@ test('file links render in chat and the files popup lists the asset (desktop and
     page.locator('[data-id="tool-t1"]').locator(`[data-id="file-link-${abs}"]`),
   ).toBeVisible();
   await expect(page.locator('[data-id="assets-rail"]')).toHaveCount(0);
+  await page.locator('[data-id="session-menu-open"]').click();
   await page.locator('[data-id="assets-button"]').click();
   const rail = page.locator('[data-id="assets-popup"]');
   await expect(rail).toBeVisible();
   await expect(rail.locator(`[data-id="asset-${abs}"]`)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(rail).toHaveCount(0);
-  await expectClean(page);
+  await expectSessionLayout(page);
 
   // Outside-repo and home paths in prose are never linked (fs.stat says yes to everything here).
   await expect(page.locator('[data-id="assistant-a3"]')).toContainText(
@@ -951,7 +966,7 @@ test('file links render in chat and the files popup lists the asset (desktop and
   await expect(page.locator('[data-id="assets-rail"]')).toHaveCount(0);
   const button = page.locator('[data-id="assets-button"]');
   await expect(button).toContainText('Files (');
-  await expectClean(page);
+  await expectSessionLayout(page);
   await button.click();
   await expect(
     page
@@ -1035,7 +1050,7 @@ test('Code view: pick a changed file, select lines, Explain fills the composer i
   await expect(page.locator('[data-id="code-mode-read"]')).toBeVisible();
   await expect(page.locator('[data-id="selection-bar"]')).toHaveCount(0);
   await page.waitForTimeout(600); // tab indicator animation
-  await expectClean(page);
+  await expectSessionLayout(page);
 
   // Select lines 2-3 by dragging, as a user would.
   const dragLines = async (): Promise<void> => {
@@ -1091,7 +1106,7 @@ test('Code view: pick a changed file, select lines, Explain fills the composer i
   await page.getByText('Code', { exact: true }).first().click();
   await expect(page.locator('[data-id="code-files"]')).toBeVisible();
   await page.waitForTimeout(600);
-  await expectClean(page);
+  await expectSessionLayout(page);
   await page
     .locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`)
     .click();
@@ -1698,6 +1713,21 @@ test('the chat follows new and streaming messages at the bottom, and offers a ju
   await page.waitForTimeout(300);
   expect(await list.evaluate((el) => el.scrollTop)).toBe(reading);
 
+  // The first message starts clear of the fixed header, then scrolls behind it.
+  await list.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  const first = page.locator('[data-id="user-u1"]');
+  const header = page.locator('[data-id="session-header"]');
+  const bar = (await header.boundingBox())!;
+  const initial = (await first.boundingBox())!;
+  expect(initial.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1);
+  await list.evaluate((el) => {
+    el.scrollTop = 48;
+  });
+  expect((await first.boundingBox())!.y).toBeLessThan(bar.y + bar.height);
+  expect((await header.boundingBox())!.y).toBe(bar.y);
+
   // A small control jumps back to the latest and the view follows again.
   const jump = page.locator('[data-id="chat-jump-latest"]');
   await expect(jump).toBeVisible();
@@ -1845,18 +1875,34 @@ test('the composer lines up with the message column in every layout', async ({
   await installScriptedNative(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
-  await expect(page.locator('[data-id="assets-button"]')).toBeVisible();
+  await expect(page.locator('[data-id="session-menu-open"]')).toBeVisible();
   await expect(page.locator('[data-id="assets-rail"]')).toHaveCount(0);
   const panel = page.locator('[data-id="session-panel"]');
   if ((await panel.count()) === 0) {
     await page.locator('[data-id="panel-toggle"]').click();
   }
   await expect(panel).toBeVisible();
+  await expect(panel.locator('[data-id="usage-badge"]')).toBeVisible();
+  await expect(page.locator('[data-id="panel-toggle"]')).toHaveCount(0);
+  const header = page.locator('[data-id="session-header"]');
+  await expect(
+    header.locator('[data-id="usage-badge"],[data-id="assets-button"]'),
+  ).toHaveCount(0);
+  const list = page.locator('[data-id="chat-list"]');
+  expect((await list.boundingBox())!.y).toBeLessThanOrEqual(
+    (await header.boundingBox())!.y,
+  );
   await page.screenshot({ path: 'test-results/align-panel-open.png' });
   await expectAligned(page);
   // The header stays on one line with the session panel open: the title shrinks, nothing wraps.
   const ys = await Promise.all(
-    ['panel-toggle', 'tab-chat', 'usage-badge'].map(async (id) => {
+    [
+      'panel-manage',
+      'panel-collapse',
+      'session-back',
+      'tab-chat',
+      'session-menu-open',
+    ].map(async (id) => {
       const b = await page.locator(`[data-id="${id}"]`).boundingBox();
       expect(b, id).not.toBeNull();
       return b!.y + b!.height / 2;
@@ -1868,6 +1914,10 @@ test('the composer lines up with the message column in every layout', async ({
   await expect(panel).toHaveCount(0);
   await expectAligned(page);
   await page.screenshot({ path: 'test-results/align-panel-closed.png' });
+  await page.locator('[data-id="session-menu-open"]').click();
+  await page.locator('[data-id="menu-usage"]').click();
+  await expect(page.locator('[data-id="usage-details"]')).toBeVisible();
+  await page.keyboard.press('Escape');
 
   // Narrow window: the column fills the width.
   await page.setViewportSize({ width: 640, height: 800 });
@@ -1943,7 +1993,9 @@ test('adding files keeps the chat still and Claude suggestions only fill an empt
     { type: 'suggestion', text: 'Check the tests' },
     { type: 'items', items: [SNAPSHOT.items[2]] },
   ]);
+  await page.locator('[data-id="session-menu-open"]').click();
   await expect(page.locator('[data-id="assets-button"]')).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(page.locator('[data-id="assets-rail"]')).toHaveCount(0);
   expect((await input.boundingBox())?.x).toBe(before?.x);
   await expect(input).toHaveValue('my draft');

@@ -22,7 +22,7 @@ import {
 } from '../index/indexClient';
 import { forkableHarness } from '../forks/forkers';
 import { liveProxyStatuses } from '../proxy/proxyClient';
-import { SessionFilesButton } from './AssetsRail';
+import { useOpenSessionFiles } from './AssetsRail';
 import { openRename } from './RenamePopup';
 import { refreshSessionList, useListedTitle } from './useSessionList';
 import { ChatList } from './ChatList';
@@ -251,9 +251,18 @@ function Frame({
       { mode: 'transient' },
     );
   };
+  const [usageSlot, setUsageSlot] = React.useState<HTMLDivElement | null>(null);
   const frame = React.useMemo<SessionFrame>(
-    () => ({ desktop, panelOpen, togglePanel, favorites, tabRef, setCodeOpen }),
-    [desktop, panelOpen, togglePanel, favorites],
+    () => ({
+      desktop,
+      panelOpen,
+      togglePanel,
+      favorites,
+      tabRef,
+      setCodeOpen,
+      usageSlot,
+    }),
+    [desktop, panelOpen, togglePanel, favorites, usageSlot],
   );
   return (
     <SessionFrameContext.Provider value={frame}>
@@ -272,6 +281,7 @@ function Frame({
       >
         {panelOpen && (
           <SessionPanel
+            usageRef={setUsageSlot}
             currentId={sessionId ?? ''}
             favorites={favorites.ids}
             onToggleFavorite={favorites.toggle}
@@ -483,6 +493,7 @@ function Loaded({
     () => generatedAbsolutePaths(snap?.usage.assets, cwd),
     [snap?.usage.assets, cwd],
   );
+  const openFiles = useOpenSessionFiles({ assets, cwd, generated });
   const compact = useIsPhone();
   // Looked at: on open, on focus, and whenever a turn ends while this page is in view.
   useMarkSeenWhileLooking(sessionId, `${turnEnds}:${snap?.state ?? ''}`);
@@ -831,17 +842,12 @@ function Loaded({
     );
   }
 
-  const files =
-    snap !== null &&
-    tab === 'chat' &&
-    agent === undefined &&
-    assets.length > 0 ? (
-      <SessionFilesButton assets={assets} cwd={cwd} generated={generated} />
-    ) : null;
+  const hasFiles =
+    snap !== null && tab === 'chat' && agent === undefined && assets.length > 0;
   return (
     <Shell>
       <SessionHeader
-        files={compact ? null : files}
+        {...(!compact && hasFiles ? { onFiles: openFiles } : {})}
         onUndo={askUndo}
         sessionId={sessionId}
         favorite={favorites.ids.has(sessionId)}
@@ -911,6 +917,11 @@ function Loaded({
         }}
       />
       <div
+        className={
+          snap !== null && tab === 'chat' && agent === undefined
+            ? 'session-chat-body'
+            : undefined
+        }
         style={{
           flex: 1,
           minHeight: 0,
@@ -979,9 +990,19 @@ function Loaded({
         )}
         {snap !== null && tab === 'chat' && agent === undefined && (
           <>
-            {compact && files && (
+            {compact && hasFiles && (
               <div style={{ padding: '6px 16px 0', display: 'flex' }}>
-                {files}
+                <Button
+                  data-id="assets-button"
+                  variant="ghost"
+                  style={{
+                    padding: '6px 10px',
+                    borderRadius: 18,
+                    color: v('muted'),
+                    fontSize: 13,
+                  }}
+                  onClick={openFiles}
+                >{`Files (${assets.length})`}</Button>
               </div>
             )}
             <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>

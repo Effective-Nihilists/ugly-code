@@ -1,3 +1,4 @@
+import { expectSessionLayout } from './helpers/sessionLayout';
 import { scriptedSocket } from './helpers/scriptedSocket';
 import { expect, test, type Page } from '@playwright/test';
 import { expectClean } from 'ugly-app/playwright';
@@ -367,7 +368,7 @@ for (const [name, size] of [
       await page.goto(SRC_URL);
       await expect(page.locator('[data-id="user-u2"]')).toBeVisible();
       await expect(page.locator('[data-id^="turn-menu-open-"]')).toHaveCount(0);
-      await expectClean(page);
+      await expectSessionLayout(page);
       // Select a completed turn from the session menu.
       await page.locator('[data-id="session-menu-open"]').click();
       await page.locator('[data-id="menu-turns"]').click();
@@ -406,7 +407,7 @@ for (const [name, size] of [
           prompt: 'Use OAuth instead.',
         },
       ]);
-      await expectClean(page);
+      await expectSessionLayout(page);
 
       // A reload re-attaches; the first message is not sent again.
       await page.reload();
@@ -427,7 +428,7 @@ for (const [name, size] of [
       await expect(page.locator('[data-id="session-turns"]')).toHaveCount(0);
       await expect(page.locator('[data-id="user-u2"]')).toBeVisible();
       await expect(page.locator('[data-id="turn-menu-open-2"]')).toHaveCount(0);
-      await expectClean(page);
+      await expectSessionLayout(page);
       // The menu's "Fork from the last turn" waits for the turn to finish.
       await page.locator('[data-id="session-menu-open"]').click();
       await expect(page.locator('[data-id="menu-fork"]')).toBeDisabled();
@@ -443,7 +444,7 @@ for (const [name, size] of [
       });
       await page.goto(SRC_URL);
       await expect(page.locator('[data-id="plan-fork"]')).toBeVisible();
-      await expectClean(page);
+      await expectSessionLayout(page);
       await page.locator('[data-id="plan-fork"]').click();
       await expect(page.locator('[data-id="fork-popup"]')).toContainText(
         'Fork from turn 1',
@@ -589,7 +590,7 @@ for (const [name, size] of [
       await expect(pill).toHaveText('2 forks');
       await expect(page.locator('[data-id="forks-pill-dot"]')).toBeVisible();
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-pill.png` });
-      await expectClean(page);
+      await expectSessionLayout(page);
       await pill.click();
       await expect(page.locator(`[data-id="fork-row-${FORK}"]`)).toContainText(
         'Add a login page. (fork)',
@@ -632,7 +633,7 @@ for (const [name, size] of [
       await page.goto(`/s/${FORK}?cwd=${encodeURIComponent(FORK_CWD)}`);
       const pill = page.locator('[data-id="forks-pill"]');
       await expect(pill).toHaveText('1 fork');
-      await expectClean(page);
+      await expectSessionLayout(page);
       await pill.click();
       await expect(page.locator('[data-id="fork-row-root"]')).toContainText(
         'Original',
@@ -685,9 +686,11 @@ for (const [name, size] of [
       await expect(
         page.locator('[data-id="running-agents-badge"]'),
       ).toBeVisible();
-      await expect(page.locator('[data-id="usage-badge"]')).toBeVisible();
+      if (name === 'desktop')
+        await expect(page.locator('[data-id="usage-badge"]')).toHaveCount(0);
+      else await expect(page.locator('[data-id="usage-badge"]')).toBeVisible();
       await page.waitForTimeout(400);
-      await expectClean(page);
+      await expectSessionLayout(page);
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-header.png` });
       expect(errors).toEqual([]);
     });
@@ -853,7 +856,7 @@ test.describe('compare desktop', () => {
       b: { sessionId: FORK, cwd: FORK_CWD },
     });
     await page.waitForTimeout(400);
-    await expectClean(page);
+    await expectSessionLayout(page);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/desktop-compare.png` });
     // Open goes to that side's session page.
     await page.locator('[data-id="compare-open-b"]').click();
@@ -884,7 +887,7 @@ test.describe('compare phone', () => {
     await expect(bar).toBeInViewport({ ratio: 1 });
     await expect(page.locator('[data-id="compare-keep-b"]')).toBeInViewport();
     await page.waitForTimeout(400);
-    await expectClean(page);
+    await expectSessionLayout(page);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/phone-compare-a.png` });
     await page.locator('[data-id="tab-b"]').click();
     await expect(page.locator('[data-id="compare-col-b"]')).toBeVisible();
@@ -898,7 +901,7 @@ test.describe('compare phone', () => {
     const box = await bar.boundingBox();
     expect(box !== null && box.y + box.height).toBeLessThanOrEqual(844);
     await page.waitForTimeout(400);
-    await expectClean(page);
+    await expectSessionLayout(page);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/phone-compare-b.png` });
     expect(errors).toEqual([]);
   });
@@ -959,7 +962,7 @@ for (const [name, size] of [
       // Diff still works while they run.
       await expect(page.locator('[data-id="compare-diff-open"]')).toBeEnabled();
       await page.waitForTimeout(400);
-      await expectClean(page);
+      await expectSessionLayout(page);
       expect(errors).toEqual([]);
     });
 
@@ -1119,7 +1122,7 @@ for (const [name, size] of [
         'Keep already ran for one of these',
       );
       await page.waitForTimeout(400);
-      await expectClean(page);
+      await expectSessionLayout(page);
       expect(errors).toEqual([]);
     });
 

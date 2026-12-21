@@ -1,5 +1,6 @@
 // Header: back, title, Chat / Code, usage badge and the "..." menu.
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { Pressable } from 'ugly-app/client';
 import type {
   ProxySnapshot,
@@ -22,7 +23,7 @@ import { SessionFrameContext } from './sessionFrame';
 import { PanelToggleIcon } from './SessionPanel';
 import { SessionMenu } from './SessionMenu';
 import type { Restored } from './undoFlow';
-import { openAnchoredMenu } from './AnchoredMenu';
+import { MenuItem, openAnchoredMenu } from './AnchoredMenu';
 import { UsageDetails, type UsageView } from './UsageDetails';
 import { usageBadgeText } from './usageModel';
 import { v } from './theme';
@@ -63,7 +64,7 @@ export function SessionHeader({
   forks,
   onFork,
   onUndo,
-  files,
+  onFiles,
 }: {
   sessionId: string;
   favorite: boolean;
@@ -85,7 +86,7 @@ export function SessionHeader({
   onOpenAgent?: (toolUseId: string) => void;
   /** The session family's forks for the pill; absent when this harness cannot fork. */
   forks?: React.ComponentProps<typeof ForksPill>;
-  files: React.ReactNode;
+  onFiles?: () => void;
   onUndo: (turn: number) => void;
   onFork?: (turn: number) => void;
 }): React.ReactElement {
@@ -159,29 +160,113 @@ export function SessionHeader({
       router,
       menuAnchor.current,
       (close) => (
-        <SessionMenu
-          handle={handle}
-          harness={snap.harness}
-          running={snap.state === 'running' || snap.state === 'needs_you'}
-          onClose={close}
-          onOpenTerminal={onOpenTerminal}
-          onStopped={onStopped}
-          onRestored={onRestored}
-          onRename={onRename}
-          turnActions={
-            <SessionTurnActions
-              snap={snap}
-              onClose={close}
-              onUndo={onUndo}
-              {...(onFork ? { onFork } : {})}
+        <>
+          {onFiles && (
+            <MenuItem
+              data-id="assets-button"
+              label="Session files"
+              onPress={() => {
+                close();
+                onFiles();
+              }}
             />
-          }
-        />
+          )}
+          {frame?.desktop && !frame.panelOpen && usage !== null && (
+            <MenuItem
+              data-id="menu-usage"
+              label="Usage details"
+              hint={usage}
+              onPress={() => {
+                close();
+                openUsage();
+              }}
+            />
+          )}
+          <SessionMenu
+            handle={handle}
+            harness={snap.harness}
+            running={snap.state === 'running' || snap.state === 'needs_you'}
+            onClose={close}
+            onOpenTerminal={onOpenTerminal}
+            onStopped={onStopped}
+            onRestored={onRestored}
+            onRename={onRename}
+            turnActions={
+              <SessionTurnActions
+                snap={snap}
+                onClose={close}
+                onUndo={onUndo}
+                {...(onFork ? { onFork } : {})}
+              />
+            }
+          />
+        </>
       ),
       { 'data-id': 'session-menu', 'width': 300 },
     );
   };
 
+  const badge =
+    usage === null ? null : (
+      <Pressable
+        data-id="usage-badge"
+        aria-label="Usage details"
+        onPress={openUsage}
+        style={{
+          ...(frame?.desktop
+            ? {
+                minHeight: 36,
+                margin: '10px 12px',
+                padding: '8px 10px',
+                textAlign: 'left' as const,
+                whiteSpace: 'normal' as const,
+                lineHeight: 1.45,
+              }
+            : { height: 36, padding: '0 14px', whiteSpace: 'nowrap' as const }),
+          borderRadius: 18,
+          border: `1px solid ${v('line')}`,
+          background: v('surface'),
+          color: v('muted'),
+          fontSize: 12.5,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+        }}
+      >
+        {week !== undefined && (
+          <svg
+            style={{ flexShrink: 0 }}
+            width="16"
+            height="16"
+            viewBox="0 0 36 36"
+            aria-hidden="true"
+          >
+            <circle
+              cx="18"
+              cy="18"
+              r="14"
+              fill="none"
+              stroke="var(--h-line)"
+              strokeWidth="5"
+            />
+            <circle
+              cx="18"
+              cy="18"
+              r="14"
+              fill="none"
+              stroke="var(--h-accent)"
+              strokeWidth="5"
+              strokeDasharray={`${Math.min(100, Math.max(0, week)) * 0.88} 88`}
+              transform="rotate(-90 18 18)"
+            />
+          </svg>
+        )}
+        {/* No week ring (Codex before its first rate-limit report): keep the words, or the pill is empty. */}
+        <span className={week !== undefined ? 'h-usage-text' : undefined}>
+          {usage}
+        </span>
+      </Pressable>
+    );
   return (
     <header
       data-id="session-header"
@@ -208,13 +293,11 @@ export function SessionHeader({
           minWidth: 0,
         }}
       >
-        {frame?.desktop === true && (
+        {frame?.desktop === true && !frame.panelOpen && (
           <Pressable
             data-id="panel-toggle"
-            aria-label={
-              frame.panelOpen ? 'Hide session list' : 'Show session list'
-            }
-            aria-expanded={frame.panelOpen}
+            aria-label="Show session list"
+            aria-expanded={false}
             onPress={frame.togglePanel}
             style={round}
           >
@@ -335,60 +418,12 @@ export function SessionHeader({
             </span>
           </Pressable>
         )}
-        {files}
         {forks !== undefined && <ForksPill {...forks} />}
-        {usage !== null && (
-          <Pressable
-            data-id="usage-badge"
-            aria-label="Usage details"
-            onPress={openUsage}
-            style={{
-              height: 36,
-              padding: '0 14px',
-              borderRadius: 18,
-              border: `1px solid ${v('line')}`,
-              background: v('surface'),
-              color: v('muted'),
-              fontSize: 12.5,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {week !== undefined && (
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 36 36"
-                aria-hidden="true"
-              >
-                <circle
-                  cx="18"
-                  cy="18"
-                  r="14"
-                  fill="none"
-                  stroke="var(--h-line)"
-                  strokeWidth="5"
-                />
-                <circle
-                  cx="18"
-                  cy="18"
-                  r="14"
-                  fill="none"
-                  stroke="var(--h-accent)"
-                  strokeWidth="5"
-                  strokeDasharray={`${Math.min(100, Math.max(0, week)) * 0.88} 88`}
-                  transform="rotate(-90 18 18)"
-                />
-              </svg>
-            )}
-            {/* No week ring (Codex before its first rate-limit report): keep the words, or the pill is empty. */}
-            <span className={week !== undefined ? 'h-usage-text' : undefined}>
-              {usage}
-            </span>
-          </Pressable>
-        )}
+        {frame?.desktop
+          ? frame.panelOpen &&
+            frame.usageSlot &&
+            createPortal(badge, frame.usageSlot)
+          : badge}
         {handle !== null && (
           <span ref={menuAnchor} style={{ display: 'flex', flexShrink: 0 }}>
             <Pressable

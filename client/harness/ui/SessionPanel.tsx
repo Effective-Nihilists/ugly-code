@@ -162,6 +162,7 @@ export function SessionPanel({
   onToggleFavorite,
   onOpen,
   onNew,
+  usageRef,
   onManage,
   onCollapse,
 }: {
@@ -171,6 +172,7 @@ export function SessionPanel({
   onOpen: (row: SessionRow, newTab: boolean) => void;
   /** New session; `newTab`: Cmd or Ctrl was held. */
   onNew: (newTab: boolean) => void;
+  usageRef: React.Ref<HTMLDivElement>;
   onManage: () => void;
   onCollapse: () => void;
 }): React.ReactElement {
@@ -310,7 +312,9 @@ export function SessionPanel({
           display: 'flex',
           alignItems: 'center',
           gap: 8,
-          padding: '16px 12px 10px 16px',
+          height: 'var(--session-header-height)',
+          flexShrink: 0,
+          padding: '0 12px 0 16px',
         }}
       >
         <Pressable
@@ -323,6 +327,9 @@ export function SessionPanel({
             fontWeight: 600,
             fontSize: 14,
             textAlign: 'left',
+            border: 0,
+            background: 'transparent',
+            fontFamily: 'inherit',
             padding: '6px 0',
             color: v('text'),
           }}
@@ -444,6 +451,7 @@ export function SessionPanel({
           </div>
         </ScrollView>
       </div>
+      <div ref={usageRef} data-id="panel-usage" style={{ flexShrink: 0 }} />
     </nav>
   );
 }

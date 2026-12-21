@@ -220,6 +220,19 @@ async function install(page: Page): Promise<void> {
             if (payload.method === 'recoveries') return Promise.resolve([]);
           }
           if (channel === 'task.call' && payload.id === 'harness-index') {
+            if (payload.method === 'computer')
+              return Promise.resolve({
+                id: 'e2e-mac-abcd2345',
+                name: 'E2E Mac',
+              });
+            if (payload.method === 'remoteStatus')
+              return Promise.resolve({
+                enabled: true,
+                connected: true,
+                registered: true,
+                watching: 0,
+              });
+
             if (payload.method === 'list') return Promise.resolve([]);
             if (payload.method === 'sessionWork')
               return Promise.resolve({
@@ -314,8 +327,10 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 async function openFromFiles(page: Page, path: string): Promise<void> {
-  if (!(await page.locator('[data-id="assets-popup"]').isVisible()))
+  if (!(await page.locator('[data-id="assets-popup"]').isVisible())) {
+    await page.locator('[data-id="session-menu-open"]').click();
     await page.locator('[data-id="assets-button"]').click();
+  }
   await page
     .locator(`[data-id="assets-popup"] [data-id="file-link-open-${path}"]`)
     .click();
@@ -326,12 +341,13 @@ test.beforeEach(async ({ page }) => {
   await install(page);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
-  await expect(page.locator('[data-id="assets-button"]')).toBeVisible();
+  await expect(page.locator('[data-id="session-menu-open"]')).toBeVisible();
 });
 
 test('the files popup keeps each file on one line, tags outside files once', async ({
   page,
 }) => {
+  await page.locator('[data-id="session-menu-open"]').click();
   await page.locator('[data-id="assets-button"]').click();
   const rail = page.locator('[data-id="assets-popup"]');
   const row = rail.locator(`[data-id="asset-${LONG}"]`);
@@ -434,6 +450,7 @@ test('HTML renders by default with its relative script, Source shows the editor'
 test('markdown hovers and opens rendered, with links and images from its folder; Source edits and saves', async ({
   page,
 }) => {
+  await page.locator('[data-id="session-menu-open"]').click();
   await page.locator('[data-id="assets-button"]').click();
   const link = page.locator(
     `[data-id="assets-popup"] [data-id="file-link-open-${SPEC}"]`,

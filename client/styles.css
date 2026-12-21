@@ -1477,3 +1477,46 @@ html {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+
+[data-id='session-frame'] {
+  --session-header-height: 68px;
+}
+@media (min-width: 1000px) {
+  [data-id='session-header'] {
+    height: var(--session-header-height);
+    box-sizing: border-box;
+    flex-shrink: 0;
+  }
+  /* Leave Code, subagents and the expanded comment tray in normal flow. */
+  [data-id='session-header']:has(+ .session-chat-body) {
+    position: relative;
+    z-index: 3;
+    pointer-events: none;
+  }
+  [data-id='session-header']:has(+ .session-chat-body)::before {
+    content: '';
+    position: absolute;
+    inset: calc(-1 * var(--safe-area-inset-top, 0px)) 0 0;
+    z-index: -1;
+    background: linear-gradient(
+      var(--h-bg),
+      color-mix(in srgb, var(--h-bg) 70%, transparent) 65%,
+      transparent
+    );
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    mask-image: linear-gradient(black 60%, transparent);
+  }
+  [data-id='session-header'] :is(button, [role='button'], [role='tablist']) {
+    pointer-events: auto;
+  }
+  [data-id='session-header'] + .session-chat-body {
+    --h-pad-top: calc(
+      var(--session-header-height) + var(--safe-area-inset-top, 0px)
+    );
+    margin-top: calc(-1 * var(--h-pad-top));
+  }
+  [data-id='chat-list'] {
+    scroll-padding-top: var(--h-pad-top, 0px);
+  }
+}

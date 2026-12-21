@@ -1,6 +1,6 @@
+import { expectSessionLayout } from './helpers/sessionLayout';
 import { scriptedSocket } from './helpers/scriptedSocket';
 import { expect, test, type Page } from '@playwright/test';
-import { expectClean } from 'ugly-app/playwright';
 
 // The session page's left panel against a scripted UglyNative: five sessions, one
 // in each state. Seen state and favorites live in localStorage, standing in for
@@ -427,7 +427,7 @@ test('the panel lists sessions with one mark each on desktop, and hides on a pho
   await expect(panelRows(page)).toHaveCount(1);
   await page.locator('[data-id="panel-search"] input').fill('');
 
-  await expectClean(page);
+  await expectSessionLayout(page);
   await page.screenshot({ path: 'test-results/harness-panel-desktop.png' });
 
   // Collapse from the panel; it stays collapsed after a reload; reopen from the header.
@@ -443,6 +443,7 @@ test('the panel lists sessions with one mark each on desktop, and hides on a pho
   await page.locator('[data-id="panel-toggle"]').click();
   await expect(panel).toBeVisible();
 
+  await expect(page.locator('[data-id="panel-toggle"]')).toHaveCount(0);
   // A phone has no room for it: no panel and no toggle.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(panel).toHaveCount(0);
@@ -684,7 +685,7 @@ test("New session opens the picker on this session's folder and agent; Cmd or Ct
   const btn = page.locator('[data-id="panel-new"]');
   await expect(btn).toHaveText('New session');
   await page.screenshot({ path: 'test-results/harness-panel-new.png' });
-  await expectClean(page);
+  await expectSessionLayout(page);
 
   // Cmd or Ctrl click: a new tab with a new session in the same folder.
   const [tab] = await Promise.all([

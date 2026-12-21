@@ -1,6 +1,6 @@
+import { expectSessionLayout } from './helpers/sessionLayout';
 import { scriptedSocket } from './helpers/scriptedSocket';
 import { expect, test, type Page } from '@playwright/test';
-import { expectClean } from 'ugly-app/playwright';
 import {
   ASSET_PROMPT,
   ENABLE_3D_GENERATION,
@@ -337,7 +337,7 @@ test('budget card shows four options and answering sends answers.choice', async 
         decision: { behavior: 'allow', answers: { choice: 'cap5' } },
       },
     ]);
-  await expectClean(page);
+  await expectSessionLayout(page);
   expect(errors).toEqual([]);
 });
 
@@ -491,6 +491,7 @@ test('generated tag in the files popup', async ({ page }) => {
   await install(page, SPENT_SNAPSHOT);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(url);
+  await page.locator('[data-id="session-menu-open"]').click();
   await page.locator('[data-id="assets-button"]').click();
   const rail = page.locator('[data-id="assets-popup"]');
   await expect(rail).toBeVisible();

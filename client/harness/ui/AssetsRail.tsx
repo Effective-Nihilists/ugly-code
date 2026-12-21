@@ -303,7 +303,7 @@ function FilesPopup({
   );
 }
 
-export function SessionFilesButton({
+export function useOpenSessionFiles({
   assets,
   cwd,
   generated,
@@ -311,39 +311,22 @@ export function SessionFilesButton({
   assets: Asset[];
   cwd: string;
   generated?: ReadonlySet<string>;
-}): React.ReactElement | null {
+}): () => void {
   const router = useRouter();
   const local = React.useContext(LocalFilesContext);
-  if (assets.length === 0) return null;
-  return (
-    <Button
-      data-id="assets-button"
-      aria-label={`Files (${assets.length})`}
-      style={{
-        whiteSpace: 'nowrap',
-        padding: '6px 10px',
-        borderRadius: 18,
-        color: v('muted'),
-        fontSize: 13,
-      }}
-      variant="ghost"
-      onClick={() => {
-        const popup = router.openPopup(
-          <LocalFilesContext.Provider value={local}>
-            <FilesPopup
-              assets={assets}
-              cwd={cwd}
-              {...(generated !== undefined ? { generated } : {})}
-              onClose={() => {
-                popup.hide();
-              }}
-            />
-          </LocalFilesContext.Provider>,
-          { mode: 'transient' },
-        );
-      }}
-    >
-      {`Files (${assets.length})`}
-    </Button>
-  );
+  return () => {
+    const popup = router.openPopup(
+      <LocalFilesContext.Provider value={local}>
+        <FilesPopup
+          assets={assets}
+          cwd={cwd}
+          {...(generated !== undefined ? { generated } : {})}
+          onClose={() => {
+            popup.hide();
+          }}
+        />
+      </LocalFilesContext.Provider>,
+      { mode: 'transient' },
+    );
+  };
 }

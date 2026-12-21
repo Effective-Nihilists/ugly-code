@@ -263,6 +263,19 @@ async function installHost(page: Page, cwd: string): Promise<void> {
             if (payload.method === 'recoveries') return Promise.resolve([]);
           }
           if (channel === 'task.call' && payload.id === 'harness-index') {
+            if (payload.method === 'computer')
+              return Promise.resolve({
+                id: 'e2e-mac-abcd2345',
+                name: 'E2E Mac',
+              });
+            if (payload.method === 'remoteStatus')
+              return Promise.resolve({
+                enabled: true,
+                connected: true,
+                registered: true,
+                watching: 0,
+              });
+
             if (payload.method === 'codeReview')
               return Promise.resolve({ kind: 'projects', projects: [] });
             if (payload.method === 'sessionWork')
@@ -596,6 +609,7 @@ test('one file in the hidden Code tab and the popup: the popup types, sees error
   const text = popup.locator('[data-id="code-editor"] .cm-content');
   const openPopup = async (): Promise<void> => {
     await tab('Chat').click();
+    await page.locator('[data-id="session-menu-open"]').click();
     await page.locator('[data-id="assets-button"]').click();
     await page
       .locator(`[data-id="assets-popup"] [data-id="file-link-open-${util}"]`)

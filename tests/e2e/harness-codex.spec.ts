@@ -1,6 +1,7 @@
+import { expectSessionLayout } from './helpers/sessionLayout';
 import { scriptedSocket } from './helpers/scriptedSocket';
 import { expect, test, type Page } from '@playwright/test';
-import { expectClean, setDevice } from 'ugly-app/playwright';
+import { setDevice } from 'ugly-app/playwright';
 
 // A Codex session against a scripted UglyNative. The proxy task is
 // `harness:codex:<thread id>`: attach() returns a Codex snapshot (a Bash and an Edit
@@ -475,7 +476,7 @@ for (const l of LAYOUTS) {
       await expect(
         page.locator('[data-id="session-header"]'),
       ).not.toContainText('Claude');
-      await expectClean(page);
+      await expectSessionLayout(page);
       if (SHOTS)
         await page.screenshot({ path: `${SHOTS}/codex-session-${l.name}.png` });
 
@@ -502,7 +503,7 @@ for (const l of LAYOUTS) {
         decision: { behavior: 'allow', answers: { [QUESTION]: SECRET } },
       });
       await expect(page.locator('body')).not.toContainText(SECRET);
-      await expectClean(page);
+      await expectSessionLayout(page);
       expect(errors).toEqual([]);
     });
 
@@ -561,7 +562,7 @@ for (const l of LAYOUTS) {
       await expect(
         page.locator('[data-id="session-row-claude-2"]'),
       ).toBeVisible();
-      await expectClean(page);
+      await expectSessionLayout(page);
       await page.locator(`[data-id="open-${SID}"]`).click();
       await expect(page).toHaveURL(
         new RegExp(

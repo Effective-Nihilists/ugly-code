@@ -10,6 +10,7 @@ export interface SessionFrame {
   desktop: boolean;
   /** The panel is shown (desktop and not collapsed). */
   panelOpen: boolean;
+  usageSlot: HTMLDivElement | null;
   setCodeOpen: (value: boolean) => void;
   togglePanel: () => void;
   favorites: Favorites;
