@@ -19,6 +19,7 @@ import {
   type HarnessFilter,
   type HomeFilter,
 } from './homeModel';
+import { budgetLines } from './usageModel';
 import { FAVORITE_ROW_CSS, FavoriteStar } from './FavoriteStar';
 import { GlassTabs } from './GlassTabs';
 import { NewSessionPopup } from './NewSessionPopup';
@@ -247,6 +248,8 @@ export default function HarnessHome(): React.ReactElement {
   const [filter, setFilter] = React.useState<HomeFilter>('all');
   const [harness, setHarness] = React.useState<HarnessFilter>('all');
   const { rawRows, live, model, error, refresh } = useSessionList();
+  // The account's 5-hour and weekly windows, per agent, from live sessions.
+  const budget = React.useMemo(() => budgetLines(live), [live]);
   const seen = useSeen();
   const unseen = React.useMemo(
     () => newSessionIds(model.rows, live, seen),
@@ -848,6 +851,29 @@ export default function HarnessHome(): React.ReactElement {
               </div>
             </div>
 
+            {budget.length > 0 && (
+              <div
+                data-id="home-budget"
+                aria-label="Usage limits"
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: '4px 18px',
+                  fontSize: 13.5,
+                  color: v('muted'),
+                }}
+              >
+                {budget.map((b) => (
+                  <span
+                    key={b.harness}
+                    data-id={`home-budget-${b.harness}`}
+                    {...(b.title !== '' ? { title: b.title } : {})}
+                  >
+                    {b.text}
+                  </span>
+                ))}
+              </div>
+            )}
             {rawRows !== null && (
               <div
                 data-id="home-footer"

@@ -2,6 +2,7 @@
 // task both validate payloads with these. The type-level checks at the bottom fail
 // the typecheck if a schema and its interface drift apart.
 import { z } from 'zod';
+import { UsageLimitsSchema } from './usageLimits';
 import { isAbsoluteCliPath } from './cliPath';
 import { SessionForkSchema } from './forks';
 import { SessionChoiceSchema } from './sessionChoice';
@@ -288,6 +289,8 @@ export const StatusSchema = z.object({
   lastLookedAt: z.number().optional(),
   /** A Codex proxy's thread id, which a new session's task id (the page's id) is not. */
   sessionId: z.string().optional(),
+  /** The account's 5-hour and weekly windows as this proxy last heard them. */
+  limits: UsageLimitsSchema.optional(),
 });
 
 export const SessionRowSchema = z.object({

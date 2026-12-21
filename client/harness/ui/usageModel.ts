@@ -1,5 +1,10 @@
 // Text for the header usage badge and its details popover.
-import type { UsageInfo } from '../../../shared/harness/types';
+import { harnessLabel } from '../../../shared/harness/harnessRoute';
+import type { HarnessKind, UsageInfo } from '../../../shared/harness/types';
+import {
+  latestLimits,
+  type UsageLimits,
+} from '../../../shared/harness/usageLimits';
 import { formatBytes } from './homeModel';
 import { assetBadgeLine } from './assetSpendModel';
 
@@ -46,4 +51,49 @@ export function usageDetailRows(
   if (diskBytes !== undefined)
     rows.push({ label: 'Session disk', value: formatBytes(diskBytes) });
   return rows;
+}
+
+export interface BudgetLine {
+  harness: HarnessKind;
+  /** "Codex: 42% of 5-hour · 61% of week". */
+  text: string;
+  /** When each window resets, for the line's tooltip; '' when unknown. */
+  title: string;
+}
+
+function windowsText(l: UsageLimits): string | null {
+  const parts: string[] = [];
+  if (l.fiveHourPct !== undefined)
+    parts.push(`${pct(l.fiveHourPct)} of 5-hour`);
+  if (l.weekPct !== undefined) parts.push(`${pct(l.weekPct)} of week`);
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/**
+ * Home's budget lines: per harness, the newest 5-hour and weekly windows a live
+ * proxy reported, Claude first. Empty when no live proxy has reported any.
+ */
+export function budgetLines(
+  live: { harness?: HarnessKind; limits?: UsageLimits }[],
+): BudgetLine[] {
+  const latest = latestLimits(live);
+  const out: BudgetLine[] = [];
+  for (const h of ['claude', 'codex'] as const) {
+    const l = latest[h];
+    const text = l === undefined ? null : windowsText(l);
+    if (l === undefined || text === null) continue;
+    out.push({
+      harness: h,
+      text: `${harnessLabel(h)}: ${text}`,
+      title: [
+        l.fiveHourResetsAt !== undefined
+          ? `5-hour${resetText(l.fiveHourResetsAt)}`
+          : '',
+        l.weekResetsAt !== undefined ? `Week${resetText(l.weekResetsAt)}` : '',
+      ]
+        .filter((x) => x !== '')
+        .join('\n'),
+    });
+  }
+  return out;
 }

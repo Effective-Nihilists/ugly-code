@@ -7,6 +7,7 @@ import type {
 } from '../../../shared/harness/types';
 import { harnessLabel } from '../../../shared/harness/harnessRoute';
 import { repoName } from '../../../shared/harness/paths';
+import type { UsageLimits } from '../../../shared/harness/usageLimits';
 
 export interface LiveStatus {
   sessionId: string;
@@ -16,6 +17,10 @@ export interface LiveStatus {
   lastTurnEndedAt?: number;
   /** Sub-agents running now: a background one keeps the session working after the turn. */
   agents?: number;
+  /** Absent: Claude. */
+  harness?: HarnessKind;
+  /** The account's 5-hour and weekly windows as this proxy last heard them. */
+  limits?: UsageLimits;
 }
 
 export interface HomeModel {

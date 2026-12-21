@@ -23,6 +23,7 @@ import type {
   UndoPreview,
   UndoResult,
 } from '../../../shared/harness/types';
+import type { UsageLimits } from '../../../shared/harness/usageLimits';
 import { z } from 'zod';
 import type { ViewerPing } from '../../../shared/harness/remote';
 import {
@@ -336,6 +337,8 @@ export interface LiveProxyStatus {
   lastTurnEndedAt?: number;
   /** Sub-agents running now. */
   agents?: number;
+  /** The account's 5-hour and weekly windows as this proxy last heard them. */
+  limits?: UsageLimits;
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {

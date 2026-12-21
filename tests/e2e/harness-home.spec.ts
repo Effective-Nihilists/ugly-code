@@ -62,6 +62,13 @@ async function installScriptedNative(
         entry: 'x',
         kind: 'harness-proxy',
       };
+      // A live Codex session that heard the account's rate-limit windows.
+      const codexTask = {
+        id: 'harness:codex:thr-9',
+        status: 'running',
+        entry: 'x',
+        kind: 'harness-proxy',
+      };
       w['UglyNative'] = {
         platform: 'desktop',
         subscribe: () => () => undefined,
@@ -71,7 +78,9 @@ async function installScriptedNative(
         ) => {
           calls.push({ channel, payload });
           if (channel === 'task.enum')
-            return Promise.resolve({ tasks: [liveTask, ...started] });
+            return Promise.resolve({
+              tasks: [liveTask, codexTask, ...started],
+            });
           if (channel === 'task.start') {
             const p = payload as unknown as {
               id: string;
@@ -90,6 +99,13 @@ async function installScriptedNative(
           if (channel === 'task.call') {
             if (payload.id === 'harness:claude:live-1')
               return Promise.resolve({ state: 'needs_you', pending: 1 });
+            if (payload.id === 'harness:codex:thr-9')
+              return Promise.resolve({
+                state: 'idle',
+                pending: 0,
+                sessionId: 'thr-9',
+                limits: { fiveHourPct: 42, weekPct: 61, at: 1 },
+              });
             if (payload.method === 'list') return Promise.resolve(rows);
             if (payload.method === 'deleteSession')
               return Promise.resolve({ ok });
@@ -174,6 +190,11 @@ test('Home shows the live inbox and the session table', async ({
   await expect(page.locator('[data-id="home-footer"]')).toContainText(
     '3 sessions are over 50 MB',
   );
+  // The account's windows a live Codex session reported; Claude reported none.
+  await expect(page.locator('[data-id="home-budget-codex"]')).toHaveText(
+    'Codex: 42% of 5-hour · 61% of week',
+  );
+  await expect(page.locator('[data-id="home-budget-claude"]')).toHaveCount(0);
   await expect(page.locator('[data-id="phone-access-status"]')).toContainText(
     'E2E Mac',
   );

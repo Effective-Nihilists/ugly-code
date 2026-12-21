@@ -11,7 +11,11 @@ import {
 } from 'ugly-app/native';
 import { getSessionMessages, query } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import type { ProxyState } from '../../../shared/harness/types';
+import type { ProxyEvent, ProxyState } from '../../../shared/harness/types';
+import {
+  noteLimits,
+  type UsageLimits,
+} from '../../../shared/harness/usageLimits';
 import {
   ASSET_SERVER,
   isAutoAllowedAssetTool,
@@ -81,6 +85,12 @@ const choiceFs: ChoiceFs = {
   },
 };
 
+// The account's rate-limit windows as this session last heard them (one task per session).
+let limits: UsageLimits | undefined;
+function noteUsage(e: ProxyEvent): void {
+  if (e.type === 'usage') limits = noteLimits(limits, e.usage, Date.now());
+}
+
 /** Claude: SessionProxy with ugly-code's asset tools. */
 function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
   const deps: ProxyDeps = {
@@ -115,6 +125,7 @@ function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
     restoreRecovery: (ref) =>
       restoreRecovery(params.cwd, params.sessionId, ref),
     emit: (e) => {
+      noteUsage(e);
       t.emit('proxy', e);
     },
     setTaskSnapshot: (s) => {
@@ -242,6 +253,7 @@ function startCodex(): { proxy: CodexSessionProxy; started: Promise<void> } {
     listRecoveries: (id) => listRecoveries(cwd, id),
     restoreRecovery: (id, ref) => restoreRecovery(cwd, id, ref),
     emit: (e) => {
+      noteUsage(e);
       t.emit('proxy', e);
     },
     setTaskSnapshot: (s) => {
@@ -326,6 +338,8 @@ defineTask({
         ...(ended !== undefined ? { lastTurnEndedAt: ended } : {}),
         // A Codex thread id, which a new session's task id (the page's id) is not.
         ...(codex !== undefined ? { sessionId: codex.proxy.sessionId() } : {}),
+        // The account's 5-hour and weekly windows, for Home's budget line.
+        ...(limits !== undefined ? { limits } : {}),
         // Who is looking and since when questions wait: the computer link decides pushes from this.
         ...proxy.presence(Date.now()),
       };

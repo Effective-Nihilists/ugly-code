@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { noteLimits } from '../../../shared/harness/usageLimits';
 import {
+  budgetLines,
   usageBadgeText,
   usageDetailRows,
 } from '../../../client/harness/ui/usageModel';
@@ -44,5 +46,41 @@ describe('usageModel', () => {
         },
       }),
     ).toBe('10% of week · Assets $0.40 of $5');
+  });
+});
+
+describe('budget lines', () => {
+  it('shows the newest windows per agent, Claude first, and nothing without a report', () => {
+    expect(budgetLines([])).toEqual([]);
+    expect(budgetLines([{ harness: 'codex', limits: { at: 1 } }])).toEqual([]);
+    const lines = budgetLines([
+      { harness: 'codex', limits: { fiveHourPct: 10, weekPct: 20, at: 1 } },
+      {
+        harness: 'codex',
+        limits: { fiveHourPct: 42.4, weekPct: 61, weekResetsAt: 1, at: 2 },
+      },
+      { limits: { weekPct: 78, at: 5 } },
+      { harness: 'claude' },
+    ]);
+    expect(lines.map((l) => l.text)).toEqual([
+      'Claude: 78% of week',
+      'Codex: 42% of 5-hour · 61% of week',
+    ]);
+    expect(lines[1]?.title).toMatch(/^Week \(resets /);
+    expect(lines[0]?.title).toBe('');
+  });
+});
+
+describe('noteLimits', () => {
+  it('keeps the last windows and ignores usage that names none', () => {
+    expect(noteLimits(undefined, { contextPct: 4 }, 1)).toBeUndefined();
+    const a = noteLimits(undefined, { fiveHourPct: 5, contextPct: 4 }, 1);
+    expect(a).toEqual({ fiveHourPct: 5, at: 1 });
+    expect(noteLimits(a, { weekPct: 9 }, 2)).toEqual({
+      fiveHourPct: 5,
+      weekPct: 9,
+      at: 2,
+    });
+    expect(noteLimits(a, { contextPct: 7 }, 3)).toBe(a);
   });
 });
