@@ -232,6 +232,19 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
             if (m === 'ping') return Promise.resolve({ ok: true });
             if (m === 'models') return Promise.resolve(models);
             if (m === 'recoveries') return Promise.resolve([]);
+            if (m === 'steerQueued') {
+              if (
+                payload.payload?.['index'] !== 1 ||
+                payload.payload?.['token'] !== 'turn1/1'
+              )
+                throw new Error('Wrong queue entry');
+              emit({
+                type: 'queued',
+                queued: ['later'],
+                steerToken: 'turn1/2',
+              });
+              return Promise.resolve({ ok: true });
+            }
             if (m === 'setCodexFullAccess') {
               emit({
                 type: 'meta',
@@ -607,4 +620,41 @@ test('Codex full access requires confirmation and can be switched off', async ({
   await expect(chip).toHaveText('Full access');
   await chip.click();
   await expect(chip).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('the queue shows multiline messages and sends a selected message now', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  const input = page.locator('[data-id="composer-input"]');
+  await expect(input).toBeVisible();
+  await page.evaluate(() => {
+    const emit = (window as unknown as { __emit: (e: unknown) => void }).__emit;
+    emit({
+      type: 'queued',
+      queued: ['later', 'now\nsecond line'],
+      steerToken: 'turn1/1',
+    });
+  });
+  const queue = page.locator('[data-id="composer-queued"]');
+  await expect(queue).toContainText('second line');
+  await page.locator('[data-id="queue-send-1"]').click();
+  await expect(queue).toContainText('Queued (1)');
+  await expect(queue).toContainText('later');
+  await expect(queue).not.toContainText('second line');
+  await page.evaluate(() => {
+    const emit = (window as unknown as { __emit: (e: unknown) => void }).__emit;
+    emit({ type: 'queued', queued: [] });
+    emit({ type: 'pending', pending: [] });
+    emit({
+      type: 'items',
+      items: [{ kind: 'turnEnd', id: 'end', turn: 1, paths: ['pay.ts'] }],
+    });
+    emit({ type: 'state', state: 'idle' });
+  });
+  await expect(queue).toHaveCount(0);
+  await expect(input).toHaveValue('');
+  await page.locator('[data-id="accept-suggestion"]').click();
+  await expect(input).toHaveValue(/run the relevant tests/);
 });

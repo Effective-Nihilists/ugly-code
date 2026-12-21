@@ -73,14 +73,16 @@ export interface ProxyHandle {
   id: string;
   attach(): Promise<ProxySnapshot>;
   onEvent(cb: (e: ProxyEvent) => void): () => void;
+  /** Send one waiting message into the active Codex turn. */
+  steerQueued?(index: number, token: string): Promise<void>;
   /** queued: a turn was running, so the message waits and is sent when it ends. */
   send(text: string): Promise<{ queued: boolean }>;
   answer(approvalId: string, d: ApprovalDecision): Promise<{ ok: boolean }>;
   /** Stops the turn; returns queued messages that were not sent. */
   interrupt(): Promise<string[]>;
   setModel(model: string): Promise<void>;
-  /** Move the session to this model, effort and ultracode, and keep it. */
   setCodexFullAccess?(enabled: boolean): Promise<void>;
+  /** Move the session to this model, effort and ultracode, and keep it. */
   setChoice(c: SessionChoice): Promise<ChoiceResult>;
   /** The models Claude Code offers, with the effort levels each takes. */
   models(): Promise<ModelOption[]>;
@@ -287,6 +289,14 @@ export async function openProxy(o: {
         cb(r.data);
       });
     },
+    async steerQueued(index, token) {
+      const reply = parseReply(
+        ProxyOkSchema,
+        await native.task.call(taskId, 'steerQueued', { index, token }),
+        'steerQueued',
+      );
+      if (!reply.ok) throw new Error('Codex did not accept this message.');
+    },
     async send(text) {
       const r = parseReply(
         SendReplySchema,
@@ -465,8 +475,14 @@ export function applyProxyEvent(
         ...(e.error !== undefined ? { error: e.error } : {}),
       };
     }
-    case 'queued':
-      return { ...s, queued: e.queued };
+    case 'queued': {
+      const next = { ...s, queued: e.queued };
+      if (e.steerToken === undefined) delete next.steerToken;
+      else next.steerToken = e.steerToken;
+      return next;
+    }
+    case 'suggestion':
+      return { ...s, promptSuggestion: e.text };
     case 'warning':
       return { ...s, warning: e.text };
     case 'usage':

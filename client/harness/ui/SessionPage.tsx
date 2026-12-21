@@ -802,8 +802,7 @@ function Loaded({
     );
   }
 
-  const showRail =
-    snap !== null && tab === 'chat' && agent === undefined && !compact;
+  const showRail = tab === 'chat' && agent === undefined && !compact;
   return (
     <Shell
       aside={

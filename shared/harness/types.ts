@@ -170,6 +170,9 @@ export interface ProxySnapshot {
   turn: number;
   /** Messages sent while a turn was running; each is sent when the turn before it ends. */
   queued: string[];
+  /** Identifies the Codex turn and queue revision that can be steered. */
+  steerToken?: string;
+  promptSuggestion?: string;
   error?: string;
   /** Something the user should know that did not stop the session (e.g. history failed to load). */
   warning?: string;
@@ -191,7 +194,8 @@ export type ProxyEvent =
   | { type: 'streaming'; text: string } // replaces streamingText; '' clears
   | { type: 'pending'; pending: PendingApproval[] } // full replacement
   | { type: 'state'; state: ProxyState; error?: string }
-  | { type: 'queued'; queued: string[] } // full replacement
+  | { type: 'queued'; queued: string[]; steerToken?: string } // full replacement
+  | { type: 'suggestion'; text: string }
   | { type: 'warning'; text: string }
   | { type: 'usage'; usage: UsageInfo } // merged into current usage
   | {

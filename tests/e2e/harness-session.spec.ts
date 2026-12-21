@@ -1901,3 +1901,31 @@ test('first send retains the composer and tab positions', async ({ page }) => {
   expect(await oldInput?.evaluate((el) => el.isConnected)).toBe(true);
   expect((await tabs.boundingBox())?.x).toBe(before?.x);
 });
+
+test('the empty files rail keeps the chat still and Claude suggestions only fill an empty draft', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.addInitScript(() => {
+    sessionStorage.setItem('emptySession', '1');
+  });
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await expect(page.locator('[data-id="assets-empty"]')).toBeVisible();
+  const input = page.locator('[data-id="composer-input"]');
+  const before = await input.boundingBox();
+  await input.fill('my draft');
+  await emitFromPage(page, [
+    { type: 'suggestion', text: 'Check the tests' },
+    { type: 'items', items: [SNAPSHOT.items[2]] },
+  ]);
+  await expect(page.locator('[data-id="assets-rail"]')).toContainText(
+    'dedupe.ts',
+  );
+  expect((await input.boundingBox())?.x).toBe(before?.x);
+  await expect(input).toHaveValue('my draft');
+  await input.fill('');
+  await expect(input).toHaveAttribute('placeholder', 'Check the tests');
+  await input.press('Tab');
+  await expect(input).toHaveValue('Check the tests');
+  await expect(input).toBeFocused();
+});

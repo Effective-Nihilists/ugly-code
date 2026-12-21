@@ -219,6 +219,12 @@ export class SessionProxy implements HarnessProxy {
   /** Stop was pressed while a message was being snapshotted: interrupt it once it starts. */
   private stopAfterDispatch = false;
   private queued: string[] = [];
+  private suggestion = '';
+  private setSuggestion(text: string): void {
+    if (text === this.suggestion) return;
+    this.suggestion = text;
+    this.d.emit({ type: 'suggestion', text });
+  }
   /** Turns sent without a snapshot; they cannot be undone. */
   private noSnapshot = new Set<number>();
   /** Start snapshots of turns Claude began by itself; the turn end waits for them. */
@@ -333,6 +339,7 @@ export class SessionProxy implements HarnessProxy {
       pathToClaudeCodeExecutable: this.p.claudePath,
       settingSources: ['user', 'project', 'local'],
       includePartialMessages: true,
+      promptSuggestions: true,
       canUseTool: (toolName, input, o) => this.canUseTool(toolName, input, o),
       // Claude Code keeps none of these across processes: every start re-applies the pick.
       ...startOptions(this.choice),
@@ -372,6 +379,7 @@ export class SessionProxy implements HarnessProxy {
       model: this.model,
       turn: this.adapter.turn,
       queued: this.queuedView(),
+      ...(this.suggestion ? { promptSuggestion: this.suggestion } : {}),
       ...(this.errorText !== undefined ? { error: this.errorText } : {}),
       ...(this.warning !== undefined ? { warning: this.warning } : {}),
       ...(nested.length ? { nestedAgents: structuredClone(nested) } : {}),
@@ -909,6 +917,7 @@ export class SessionProxy implements HarnessProxy {
 
   /** Snapshot turn n+1, then hand the message to the query. */
   private async dispatch(text: string): Promise<void> {
+    this.setSuggestion('');
     this.dispatching = true;
     this.ending = null; // the turn before is fully over once we send
     this.dispatchingText = text;
@@ -1105,6 +1114,16 @@ export class SessionProxy implements HarnessProxy {
       for await (const msg of q) {
         // Anything heard (sub-agent messages and task events too) counts as activity.
         this.touch();
+        if (msg.type === 'prompt_suggestion') {
+          // The SDK sends this after result, possibly while finishTurn is recording.
+          if (
+            !this.dispatching &&
+            (!this.turnActive || this.ending) &&
+            !this.queued.length
+          )
+            this.setSuggestion(msg.suggestion.trim());
+          continue;
+        }
         if (this.startsOwnTurn(msg)) this.beginOwnTurn();
         const m = ModeMessageSchema.safeParse(msg);
         if (m.success && m.data.permissionMode !== undefined)
@@ -1141,6 +1160,7 @@ export class SessionProxy implements HarnessProxy {
 
   /** Number it n+1 and snapshot it like a sent message, so its turn end, Review and Undo work. */
   private beginOwnTurn(): void {
+    this.setSuggestion('');
     const turn = this.adapter.turn + 1;
     this.adapter = { ...this.adapter, turn };
     this.turnActive = true;

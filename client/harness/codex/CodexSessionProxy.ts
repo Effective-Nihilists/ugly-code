@@ -297,6 +297,9 @@ export class CodexSessionProxy implements HarnessProxy {
   private dispatchingText: string | null = null;
   private stopAfterDispatch = false;
   private queued: string[] = [];
+  private queueRevision = 0;
+  private steering: Promise<void> | undefined;
+  private stoppingQueue = false;
   private noSnapshot = new Set<number>();
   /** Start snapshots of turns Codex began by itself; their end waits for them. */
   private ownTurnSnapshots = new Map<number, Promise<void>>();
@@ -496,7 +499,7 @@ export class CodexSessionProxy implements HarnessProxy {
       slashCommands: [...CODEX_SLASH_COMMANDS],
       model: this.model,
       turn: this.turn,
-      queued: this.queuedView(),
+      ...this.queueView(),
       ...(this.errorText !== undefined ? { error: this.errorText } : {}),
       ...(this.warning !== undefined ? { warning: this.warning } : {}),
       choice: { ...this.choice },
@@ -542,6 +545,42 @@ export class CodexSessionProxy implements HarnessProxy {
     return { queued: false };
   }
 
+  /** Keep the entry in place until Codex acknowledges it. While waiting,
+   * neither normal turn completion nor Stop can take it a second time. */
+  async steerQueued(index: number, token: string): Promise<void> {
+    const text = this.queued[index];
+    const turnId = this.runningTurnId;
+    if (!this.app || !turnId || !text || this.queueView().steerToken !== token)
+      throw new Error(
+        'The turn or queue changed. Check the queue and try again.',
+      );
+    if (['/compact', '/review'].includes(text.trim()))
+      throw new Error('This command needs its own turn.');
+    this.touch();
+    const request = this.app
+      .call(
+        'turn/steer',
+        {
+          threadId: this.sessionId(),
+          expectedTurnId: turnId,
+          input: [{ type: 'text', text, text_elements: [] }],
+        },
+        z.object({ turnId: z.literal(turnId) }),
+      )
+      .then(() => {
+        this.queued.splice(index, 1);
+      });
+    this.steering = request;
+    this.publishQueued();
+    try {
+      await request;
+    } finally {
+      this.steering = undefined;
+      this.publishQueued();
+      this.drain();
+    }
+  }
+
   answer(approvalId: string, dec: ApprovalDecision): { ok: boolean } {
     this.touch();
     const e = this.pending.get(approvalId);
@@ -553,6 +592,11 @@ export class CodexSessionProxy implements HarnessProxy {
   /** Stop the running turn; pending cards are cancelled and queued messages handed back. */
   async interrupt(): Promise<string[]> {
     this.touch();
+    if (this.steering) {
+      this.stoppingQueue = true;
+      await this.steering.catch(() => undefined);
+      this.stoppingQueue = false;
+    }
     const back = this.queued;
     this.queued = [];
     if (back.length > 0) this.publishQueued();
@@ -809,21 +853,40 @@ export class CodexSessionProxy implements HarnessProxy {
   }
 
   private busy(): boolean {
-    return this.turnActive || this.dispatching || this.pending.size > 0;
+    return (
+      this.turnActive ||
+      this.dispatching ||
+      this.pending.size > 0 ||
+      this.steering !== undefined
+    );
   }
 
   private touch(): void {
     this.lastTouch = this.d.now();
   }
 
-  private queuedView(): string[] {
-    return this.dispatchingText !== null
-      ? [this.dispatchingText, ...this.queued]
-      : [...this.queued];
+  private queueView(): Pick<ProxySnapshot, 'queued' | 'steerToken'> {
+    const queued =
+      this.dispatchingText !== null
+        ? [this.dispatchingText, ...this.queued]
+        : [...this.queued];
+    if (
+      !this.runningTurnId ||
+      this.dispatching ||
+      this.steering ||
+      !this.turnActive ||
+      !queued.length
+    )
+      return { queued };
+    return {
+      queued,
+      steerToken: `${this.runningTurnId}/${this.queueRevision}`,
+    };
   }
 
   private publishQueued(): void {
-    this.d.emit({ type: 'queued', queued: this.queuedView() });
+    this.queueRevision++;
+    this.d.emit({ type: 'queued', ...this.queueView() });
   }
 
   /** Snapshot turn n+1, then start it in Codex (a message, /compact or /review). */
@@ -869,6 +932,7 @@ export class CodexSessionProxy implements HarnessProxy {
         void this.interruptRunning().catch(() => undefined);
     } finally {
       this.dispatching = false;
+      if (this.queued.length) this.publishQueued();
       this.stopAfterDispatch = false;
       if (this.dispatchingText !== null) {
         this.dispatchingText = null;
@@ -1017,7 +1081,7 @@ export class CodexSessionProxy implements HarnessProxy {
   }
 
   private drain(): void {
-    if (this.busy() || this.state === 'error') return;
+    if (this.stoppingQueue || this.busy() || this.state === 'error') return;
     const next = this.queued.shift();
     if (next === undefined) return;
     this.dispatch(next).catch((e: unknown) => {
@@ -1040,8 +1104,10 @@ export class CodexSessionProxy implements HarnessProxy {
       return;
     }
     if (note.method === 'turn/started') {
-      if (main) this.onTurnStarted(note.params.turn.id);
-      else this.subTurns.set(note.params.threadId, note.params.turn.id);
+      if (main) {
+        this.onTurnStarted(note.params.turn.id);
+        if (this.queued.length) this.publishQueued();
+      } else this.subTurns.set(note.params.threadId, note.params.turn.id);
     }
     if (note.method === 'turn/completed' && !main) {
       if (this.subTurns.get(note.params.threadId) === note.params.turn.id)
@@ -1052,6 +1118,7 @@ export class CodexSessionProxy implements HarnessProxy {
       const n = this.turnOf.get(note.params.turn.id) ?? this.turn;
       if (this.runningTurnId === note.params.turn.id)
         this.runningTurnId = undefined;
+      if (this.queued.length) this.publishQueued();
       const ending = this.finishTurn(n);
       this.ending = ending;
       void ending.finally(() => {

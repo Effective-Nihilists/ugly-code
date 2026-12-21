@@ -284,6 +284,23 @@ describe('SessionProxy', () => {
     );
   });
 
+  it('publishes Claude suggestions after a result and drops stale suggestions during the next turn', async () => {
+    const h = harness();
+    await h.proxy.start();
+    expect(h.options().promptSuggestions).toBe(true);
+    await h.proxy.send('hello');
+    h.feed(result());
+    h.feed(sdk({ type: 'prompt_suggestion', suggestion: 'Run tests' }));
+    await flush();
+    expect(h.proxy.attach().promptSuggestion).toBe('Run tests');
+    expect(h.events).toContainEqual({ type: 'suggestion', text: 'Run tests' });
+    await h.proxy.send('another');
+    h.feed(sdk({ type: 'prompt_suggestion', suggestion: 'stale' }));
+    await flush();
+    expect(h.proxy.attach().promptSuggestion).toBeUndefined();
+    expect(h.events).toContainEqual({ type: 'suggestion', text: '' });
+  });
+
   it('send snapshots turn n+1 before the message reaches the query', async () => {
     const h = harness();
     await h.proxy.start();

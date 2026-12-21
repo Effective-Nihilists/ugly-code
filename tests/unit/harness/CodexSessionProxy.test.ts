@@ -586,6 +586,77 @@ describe('CodexSessionProxy turns', () => {
     expect(h.proxy.lastTurnEndedAt()).toBe(h.now());
   });
 
+  it('steers the selected queued message once even if the turn ends before acknowledgement', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('first');
+    runTurn(h, 'turn-1');
+    await h.proxy.send('later');
+    const stale = h.proxy.attach().steerToken!;
+    await h.proxy.send('now');
+    await expect(h.proxy.steerQueued(0, stale)).rejects.toThrow(/changed/);
+    let ack!: () => void;
+    h.app.results.set(
+      'turn/steer',
+      () =>
+        new Promise((resolve) => {
+          ack = () => resolve({ turnId: 'turn-1' });
+        }),
+    );
+    const token = h.proxy.attach().steerToken!;
+    const steering = h.proxy.steerQueued(1, token);
+    await expect(h.proxy.steerQueued(1, token)).rejects.toThrow(/changed/);
+    expect(h.app.callsOf('turn/steer')).toEqual([
+      {
+        threadId: THREAD,
+        expectedTurnId: 'turn-1',
+        input: [{ type: 'text', text: 'now', text_elements: [] }],
+      },
+    ]);
+    complete(h, 'turn-1');
+    await flush();
+    expect(h.app.callsOf('turn/start')).toHaveLength(1);
+    ack();
+    await steering;
+    await flush();
+    expect(h.app.callsOf('turn/start')[1]).toMatchObject({
+      input: [{ text: 'later' }],
+    });
+    expect(h.proxy.attach().queued).toEqual([]);
+  });
+
+  it('returns only unsent messages when Stop races a steer', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('first');
+    await h.proxy.send('now');
+    await h.proxy.send('later');
+    h.app.results.set('turn/steer', () => ({ turnId: 'turn-1' }));
+    const steering = h.proxy.steerQueued(0, h.proxy.attach().steerToken!);
+    const stopped = h.proxy.interrupt();
+    await steering;
+    expect(await stopped).toEqual(['later']);
+    expect(h.proxy.attach().queued).toEqual([]);
+  });
+
+  it('keeps rejected steers queued and never steers a slash action', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('first');
+    await h.proxy.send('/review');
+    await h.proxy.send('other');
+    const token = h.proxy.attach().steerToken!;
+    await expect(h.proxy.steerQueued(0, token)).rejects.toThrow(/own turn/);
+    h.app.results.set('turn/steer', () => {
+      throw new Error('not steerable');
+    });
+    await expect(h.proxy.steerQueued(1, token)).rejects.toThrow(
+      /not steerable/,
+    );
+    expect(h.proxy.attach().queued).toEqual(['/review', 'other']);
+    expect(await h.proxy.interrupt()).toEqual(['/review', 'other']);
+  });
+
   it('queues messages during a turn and sends each after the one before ends', async () => {
     const h = harness();
     await h.proxy.start();

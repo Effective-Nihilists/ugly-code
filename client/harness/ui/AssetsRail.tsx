@@ -318,7 +318,7 @@ export function AssetsRail({
 }): React.ReactElement | null {
   const router = useRouter();
   const local = React.useContext(LocalFilesContext);
-  if (assets.length === 0) return null;
+  if (compact && assets.length === 0) return null;
   if (compact) {
     return (
       <div style={{ padding: '6px 16px 0', display: 'flex' }}>
@@ -369,6 +369,11 @@ export function AssetsRail({
           marginBottom: 12,
         }}
       >{`Files (${assets.length})`}</div>
+      {assets.length === 0 && (
+        <div data-id="assets-empty" style={{ color: v('muted'), fontSize: 13 }}>
+          No files in this session yet.
+        </div>
+      )}
       <AssetsList
         assets={assets}
         cwd={cwd}

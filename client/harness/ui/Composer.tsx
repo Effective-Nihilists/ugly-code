@@ -58,6 +58,27 @@ export function slashMatches(text: string, commands: string[]): string[] {
   return commands.filter((c) => c.toLowerCase().startsWith(q)).slice(0, 8);
 }
 
+// Codex app-server has no next-prompt event. Offer a local follow-up only
+// after a finished turn, without generating a message or making an API call.
+function nextPrompt(snap: ProxySnapshot): string {
+  if (snap.state !== 'idle' || snap.queued.length || snap.pending.length)
+    return '';
+  if (snap.harness === 'claude') return snap.promptSuggestion ?? '';
+  const last = snap.items.at(-1);
+  if (last?.kind !== 'turnEnd') return '';
+  if (last.paths.length)
+    return 'Review the changes and run the relevant tests.';
+  for (let i = snap.items.length - 2; i >= 0; i--) {
+    const item = snap.items[i];
+    if (item.turn !== last.turn) break;
+    if (item.kind === 'tool' && item.status === 'error' && !item.stopped)
+      return 'Investigate the failed step and suggest a fix.';
+    if (item.kind === 'assistant' && item.text.trim().endsWith('?'))
+      return 'What would you recommend and why?';
+  }
+  return 'What should we do next?';
+}
+
 export function Composer({
   sessionId,
   snap,
@@ -107,6 +128,14 @@ export function Composer({
     [sessionId],
   );
 
+  const [dismissed, setDismissed] = React.useState<number | null>(null);
+  const suggestion =
+    text === '' && dismissed !== snap.turn ? nextPrompt(snap) : '';
+  const acceptSuggestion = (): void => {
+    setText(suggestion);
+    setDismissed(snap.turn);
+    ref.current?.focus();
+  };
   const matches = menuOpen ? slashMatches(text, snap.slashCommands) : [];
 
   const send = (): void => {
@@ -152,6 +181,23 @@ export function Composer({
     if (isSendKey(e)) {
       e.preventDefault();
       send();
+      return;
+    }
+    if (
+      suggestion &&
+      e.key === 'Tab' &&
+      !e.shiftKey &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey
+    ) {
+      e.preventDefault();
+      acceptSuggestion();
+      return;
+    }
+    if (suggestion && e.key === 'Escape') {
+      e.preventDefault();
+      setDismissed(snap.turn);
       return;
     }
     if (matches.length > 0) {
@@ -239,30 +285,70 @@ export function Composer({
       {snap.queued.length > 0 && (
         <div
           data-id="composer-queued"
+          aria-live="polite"
           style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6,
-            paddingBottom: 10,
+            marginBottom: 10,
+            padding: '8px 12px',
+            borderRadius: 14,
+            background: v('surface'),
+            border: `1px solid ${v('line')}`,
+            fontSize: 13,
           }}
         >
-          {snap.queued.map((q, i) => (
-            <div
-              key={i}
-              style={{
-                fontSize: 13,
-                color: v('muted'),
-                background: v('raised'),
-                borderRadius: 12,
-                padding: '8px 12px',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-            >
-              {`Queued, sends when this turn ends: ${q}`}
-            </div>
-          ))}
+          <div style={{ color: v('muted'), fontWeight: 600, marginBottom: 4 }}>
+            Queued ({snap.queued.length}) · Sends after this turn
+          </div>
+          <div style={{ overflowY: 'auto', maxHeight: 'min(24vh, 200px)' }}>
+            {snap.queued.map((q, i) => {
+              const token = snap.steerToken;
+              return (
+                <div
+                  key={i}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 8,
+                    padding: '6px 0',
+                    borderTop: i ? `1px solid ${v('line')}` : undefined,
+                  }}
+                >
+                  <span
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      color: v('text'),
+                      whiteSpace: 'pre-wrap',
+                      overflowWrap: 'anywhere',
+                    }}
+                  >
+                    {q}
+                  </span>
+                  {handle.steerQueued &&
+                    token &&
+                    !['/review', '/compact'].includes(q.trim()) && (
+                      <Button
+                        data-id={`queue-send-${i}`}
+                        aria-label={`Send queued message ${i + 1} now`}
+                        variant="ghost"
+                        style={{ flexShrink: 0, color: v('accent') }}
+                        onClick={() => {
+                          setError(null);
+                          void handle
+                            .steerQueued?.(i, token)
+                            .catch((e: unknown) => {
+                              setError(
+                                e instanceof Error ? e.message : String(e),
+                              );
+                            });
+                        }}
+                      >
+                        Send now
+                      </Button>
+                    )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
       <div
@@ -277,34 +363,54 @@ export function Composer({
           gap: 8,
         }}
       >
-        <textarea
-          ref={ref}
-          data-id="composer-input"
-          aria-label={`Message ${harnessLabel(snap.harness)}`}
-          rows={2}
-          value={text}
-          placeholder={placeholder}
-          onChange={(e) => {
-            setText(e.target.value);
-            setActive(0);
-            setMenuOpen(true);
-          }}
-          onKeyDown={onKeyDown}
-          style={{
-            width: '100%',
-            background: 'transparent',
-            border: 0,
-            color: v('text'),
-            fontSize: 15,
-            resize: 'none',
-            outline: 'none',
-            fontFamily: 'inherit',
-            lineHeight: 1.5,
-            padding: 0,
-            boxSizing: 'border-box',
-            maxHeight: MAX_INPUT_PX,
-          }}
-        />
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+          <textarea
+            ref={ref}
+            data-id="composer-input"
+            aria-label={`Message ${harnessLabel(snap.harness)}`}
+            rows={2}
+            value={text}
+            placeholder={suggestion || placeholder}
+            onChange={(e) => {
+              setText(e.target.value);
+              setActive(0);
+              setMenuOpen(true);
+            }}
+            onKeyDown={onKeyDown}
+            style={{
+              width: '100%',
+              minWidth: 0,
+              background: 'transparent',
+              border: 0,
+              color: v('text'),
+              fontSize: 15,
+              resize: 'none',
+              outline: 'none',
+              fontFamily: 'inherit',
+              lineHeight: 1.5,
+              padding: 0,
+              boxSizing: 'border-box',
+              maxHeight: MAX_INPUT_PX,
+            }}
+          />
+          {suggestion && (
+            <Pressable
+              data-id="accept-suggestion"
+              aria-label={`Use suggested prompt: ${suggestion}`}
+              onPress={acceptSuggestion}
+              style={{
+                color: v('accent'),
+                background: v('raised'),
+                padding: '4px 9px',
+                borderRadius: 10,
+                fontSize: 12,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Use ↹
+            </Pressable>
+          )}
+        </div>
         <div
           style={{
             display: 'flex',

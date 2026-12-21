@@ -428,6 +428,20 @@ defineTask({
       await proxy.setModel(model);
       return { ok: true };
     },
+    steerQueued: async (p: unknown) => {
+      const { index, token } = parse(
+        z.object({
+          index: z.number().int().nonnegative(),
+          token: z.string().min(1),
+        }),
+        p,
+        'steerQueued',
+      );
+      if (!codex) throw new Error('Only available for Codex');
+      await started;
+      await codex.proxy.steerQueued(index, token);
+      return { ok: true };
+    },
     setCodexFullAccess: async (p: unknown) => {
       const { enabled } = parse(
         z.object({ enabled: z.boolean() }),
