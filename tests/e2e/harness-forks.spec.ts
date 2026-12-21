@@ -237,6 +237,7 @@ async function install(page: Page, s: Script): Promise<void> {
               return Promise.resolve({ since: 0, seen: {} });
             if (payload.method === 'repos')
               return Promise.resolve({ kind: 'single', root: '/w/app' });
+            if (payload.method === 'diff') return Promise.resolve({ diff: '' });
             if (payload.method === 'changedSince')
               return Promise.resolve({ changes: null });
             return Promise.resolve([]);
@@ -324,6 +325,8 @@ for (const [name, size] of [
       );
       await expect(page).not.toHaveURL(/new=1/);
       await expect(popup).toHaveCount(0);
+      // The source page fades out after the push: wait until only the fork's is left.
+      await expect(page.locator('[data-id="session-frame"]')).toHaveCount(1);
       const forkTask = `harness:claude:${FORK}`;
       await expect
         .poll(async () =>
@@ -543,7 +546,8 @@ for (const [name, size] of [
         },
         forks: [record()],
       });
-      await page.goto(SRC_URL);
+      // The running-agents badge shows in the header off the Chat tab.
+      await page.goto(`${SRC_URL}&tab=changes`);
       await expect(page.locator('[data-id="forks-pill"]')).toHaveText('1 fork');
       await expect(
         page.locator('[data-id="running-agents-badge"]'),
