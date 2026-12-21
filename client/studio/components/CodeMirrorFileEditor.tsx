@@ -75,7 +75,8 @@ export interface CmEditorProps {
   /** Mod-Shift-A (selection's first line) and the "+" gutter (that line). Omit for no "+" gutter. */
   onAddAiComment?: (line1: number) => void;
   /** More extensions (the language server's, from Task 7). Reconfigured in place when the
-   *  array changes; the editor is not rebuilt. */
+   *  array changes; the editor is not rebuilt. Compared by identity: memoize the array
+   *  (useMemo), or every render reconfigures it. */
   extraExtensions?: Extension[];
 }
 
