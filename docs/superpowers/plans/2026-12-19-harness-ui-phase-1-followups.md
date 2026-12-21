@@ -43,6 +43,6 @@ Open after the final review (2026-12-19). Phase 1 is on main at dfb84b1.
 
 Review notes JSON + send sheet, push notifications, phone route and relay, Codex, plan review, forks.
 
-**Full code editor (requested 2026-12-19).** Edit every normal dev file type (js, ts, cs, css, py and the rest) with VS Code level features: autocomplete, go to definition, find references, rename, live diagnostics. Plan: Monaco or CodeMirror 6 in the Code tab, with language servers (typescript-language-server, pyright, csharp-ls, vscode-css, ...) run per repo by a Studio background task and spoken to over LSP through task calls; media files get viewers by type (bmp/png/jpg images, mp4 video, mp3/wav audio).
+**Full code editor (requested 2026-12-19, built 2026-12-20).** The Code tab edits every normal dev file with completion, hover, go to definition, references, rename and diagnostics, and shows images, video and audio. Language servers run in the `harness-lsp` task and install on demand into `~/.ugly-code/lsp`. Spec with rulings: `docs/superpowers/specs/2026-12-20-harness-ui-editor-design.md`; plan: `2026-12-20-harness-ui-editor.md`. Not verified: a run inside Studio itself, Windows and Linux. Later: code actions, format on save, a Problems panel, language features on the phone.
 
 **Sub-agents (requested 2026-12-19).** Read-only sub-sessions with live status cards in chat, their own history view and a running count in the panel and header. Spec section "Sub-agents"; plan in `2026-12-19-harness-ui-subagents.md`.

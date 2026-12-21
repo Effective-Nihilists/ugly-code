@@ -167,6 +167,20 @@ language on demand) with no server.
     (`lspHome`, default `os.homedir()`); the installer writes nowhere else. Unit tests and
     e2e use temp folders.
 
+19. **One language server per page.** The server key carries a random page id
+    (`<server>:<root>#<page>`); `fresh` is only for Retry, and a page closes its servers on
+    `pagehide`. Why: two tabs on one repo restarted each other's server. This replaces the
+    shared-process wording in Lifecycle. Cost if wrong: a second server process per extra tab.
+20. **HTML from language servers is sanitized** with a strict allow-list (no images,
+    scripts, styles or relative links). Why: doc comments in any opened repo reach the
+    page, and the page has file access. Cost if wrong: some docs show less formatting.
+21. **Rename refuses instead of guessing** when a target has unsaved changes, changed on
+    disk since the request, cannot be written back unchanged, or the server asks to
+    create, move or delete files. Cost if wrong: the user saves or reloads and repeats it.
+22. **Pins:** `typescript-language-server@^5` (6.x needs Node 22.22.2) and one shared
+    install of `vscode-langservers-extracted` for CSS, HTML and JSON. Cost if wrong: we
+    miss 6.x features until the pin moves.
+
 ## Testing
 
 - Unit (vitest): framing, root finding, catalog, install planner (fake runner),
