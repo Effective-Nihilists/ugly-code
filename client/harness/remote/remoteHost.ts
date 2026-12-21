@@ -39,6 +39,7 @@ import {
   type RemoteSnapshot,
 } from '../../../shared/harness/remote';
 import {
+  ChatCursorSchema,
   ProxySnapshotSchema,
   RenameSessionPayloadSchema,
   SetFavoritePayloadSchema,
@@ -57,6 +58,7 @@ import type {
 import type {
   HarnessKind,
   PendingApproval,
+  ChatCursor,
   ProxyEvent,
 } from '../../../shared/harness/types';
 import type {
@@ -217,6 +219,7 @@ export const STREAM_EVERY_MS = 500;
 export const HEARTBEAT_MS = 60_000;
 
 interface Lease {
+  cursor?: ChatCursor;
   viewers: Map<string, number>;
   unlisten: () => void;
   streamText: string | null;
@@ -431,6 +434,7 @@ export function createRemoteHost(o: {
   const onProxyEvent = (sessionId: string, e: ProxyEvent): void => {
     const l = leases.get(sessionId);
     if (!l || e.type === 'subItems') return; // sub-agent messages stay on this computer
+    if (e.cursor) l.cursor = e.cursor;
     if (e.type === 'streaming') {
       l.streamText = e.text;
       if (l.streamTimer !== null) return;
@@ -765,6 +769,14 @@ export function createRemoteHost(o: {
         );
         if (!r.success)
           throw new Error('The session sent a malformed snapshot.');
+        const lease = leases.get(sessionId);
+        if (
+          lease &&
+          r.data.cursor &&
+          (lease.cursor?.run !== r.data.cursor.run ||
+            lease.cursor.seq < r.data.cursor.seq)
+        )
+          lease.cursor = r.data.cursor;
         let max = 150;
         let t = trimSnapshot(r.data, max);
         while (jsonBytes(t.snap) > MAX_FRAME_BYTES - 2048 && max > 5) {
@@ -807,12 +819,39 @@ export function createRemoteHost(o: {
         const p = PingPayloadSchema.safeParse(f.payload);
         if (!p.success) throw new Error('Bad ping request');
         holdLease(sessionId, f.viewerId);
-        await o.tasks.call(sessionId, 'ping', {
+        const reply = await o.tasks.call(sessionId, 'ping', {
           viewerId: f.viewerId,
           visible: p.data.visible,
           remote: true,
         });
-        return { ok: true, run, seq: seqs.get(sessionId) ?? 0 };
+        const cursor = ChatCursorSchema.safeParse(
+          reply && typeof reply === 'object' && 'cursor' in reply
+            ? reply.cursor
+            : undefined,
+        ).data;
+        // The phone's relay sequence cannot see a loss between the proxy task
+        // and this host. Renew that listener too when the task is ahead.
+        const lease = leases.get(sessionId);
+        if (
+          cursor &&
+          lease?.cursor &&
+          (cursor.run !== lease.cursor.run || cursor.seq > lease.cursor.seq)
+        ) {
+          log(
+            `[chat-sync] renewing host listener for ${sessionId} at ${lease.cursor.seq}, task at ${cursor.seq}`,
+          );
+          lease.unlisten();
+          lease.unlisten = o.tasks.listen(sessionId, (e) => {
+            onProxyEvent(sessionId, e);
+          });
+          lease.cursor = cursor;
+        }
+        return {
+          ok: true,
+          run,
+          seq: seqs.get(sessionId) ?? 0,
+          ...(cursor ? { cursor } : {}),
+        };
       }
       case 'undoTurn':
       case 'undoPreview': {

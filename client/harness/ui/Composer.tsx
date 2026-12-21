@@ -63,25 +63,11 @@ export function slashMatches(text: string, commands: string[]): string[] {
   return commands.filter((c) => c.toLowerCase().startsWith(q)).slice(0, 8);
 }
 
-// Codex app-server has no next-prompt event. Offer a local follow-up only
-// after a finished turn, without generating a message or making an API call.
+// Only show suggestions supplied by the agent.
 function nextPrompt(snap: ProxySnapshot): string {
   if (snap.state !== 'idle' || snap.queued.length || snap.pending.length)
     return '';
-  if (snap.harness === 'claude') return snap.promptSuggestion ?? '';
-  const last = snap.items.at(-1);
-  if (last?.kind !== 'turnEnd') return '';
-  if (last.paths.length)
-    return 'Review the changes and run the relevant tests.';
-  for (let i = snap.items.length - 2; i >= 0; i--) {
-    const item = snap.items[i];
-    if (item.turn !== last.turn) break;
-    if (item.kind === 'tool' && item.status === 'error' && !item.stopped)
-      return 'Investigate the failed step and suggest a fix.';
-    if (item.kind === 'assistant' && item.text.trim().endsWith('?'))
-      return 'What would you recommend and why?';
-  }
-  return 'What should we do next?';
+  return snap.promptSuggestion ?? '';
 }
 
 const permissionLabels: Record<ClaudePermission, string> = {

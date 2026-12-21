@@ -2,6 +2,7 @@
 // resume, harness), disposed on unmount and whenever any of them changes, unless it
 // was handed off (handOff below) to the page that shows the same session by its real id.
 import React from 'react';
+import { useListedStatus } from './useSessionList';
 import { useOutgoing, type Outgoing } from './useOutgoing';
 import { findOrInstallClaudeCli } from '../../studio/agent/claudeCliInstall';
 import { findOrInstallCodexCli } from '../../studio/agent/codexCliDetect';
@@ -104,6 +105,10 @@ export function useProxySession(
       if (ctl.current === mine) ctl.current = null;
     };
   }, [sessionId, cwd, resume, harness]);
+  const status = useListedStatus(sessionId, harness);
+  React.useEffect(() => {
+    if (status) ctl.current?.c.check(status);
+  }, [status]);
   const handOff = React.useCallback(
     (to: string): void => {
       const mine = ctl.current;

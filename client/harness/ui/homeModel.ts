@@ -1,6 +1,7 @@
 // Pure model for the Home page: merges the on-disk session rows with the live
 // status of our own proxies, and derives the inbox and footer figures.
 import type {
+  ChatCursor,
   HarnessKind,
   ProxyState,
   SessionRow,
@@ -12,6 +13,7 @@ import type { UsageLimits } from '../../../shared/harness/usageLimits';
 import { isNew, type SeenState } from './sessionMarks';
 
 export interface LiveStatus {
+  cursor?: ChatCursor;
   sessionId: string;
   state: ProxyState;
   pending: number;

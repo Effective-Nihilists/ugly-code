@@ -182,7 +182,12 @@ export const ProxyStateSchema = z.enum([
   'error',
 ]);
 
+export const ChatCursorSchema = z.object({
+  run: z.string(),
+  seq: z.number().int().nonnegative(),
+});
 export const ProxySnapshotSchema = z.object({
+  cursor: ChatCursorSchema.optional(),
   sessionId: z.string(),
   cwd: z.string(),
   harness: z.enum(['claude', 'codex']),
@@ -209,45 +214,47 @@ export const ProxySnapshotSchema = z.object({
   noFork: z.string().optional(),
 });
 
-export const ProxyEventSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('items'), items: z.array(ChatItemSchema) }),
-  z.object({ type: z.literal('streaming'), text: z.string() }),
-  z.object({
-    type: z.literal('pending'),
-    pending: z.array(PendingApprovalSchema),
-  }),
-  z.object({
-    type: z.literal('state'),
-    codexTurnFullAccess: z.boolean().optional(),
-    state: ProxyStateSchema,
-    error: z.string().optional(),
-  }),
-  z.object({
-    type: z.literal('queued'),
-    queued: z.array(z.string()),
-    steerToken: z.string().optional(),
-  }),
-  z.object({ type: z.literal('suggestion'), text: z.string() }),
-  z.object({ type: z.literal('warning'), text: z.string() }),
-  z.object({ type: z.literal('usage'), usage: UsageInfoSchema }),
-  z.object({
-    type: z.literal('meta'),
-    slashCommands: z.array(z.string()),
-    model: z.string(),
-    choice: SessionChoiceSchema.optional(),
-    codexFullAccess: z.boolean().optional(),
-    claudePermission: z.string().optional(),
-    modelPending: z.string().nullable().optional(),
-    cliVersion: z.string().optional(),
-    /** A new Codex session's thread id, once Codex has started the thread. */
-    sessionId: z.string().optional(),
-  }),
-  z.object({
-    type: z.literal('subItems'),
-    toolUseId: z.string(),
-    items: z.array(ChatItemSchema),
-  }),
-]);
+export const ProxyEventSchema = z
+  .discriminatedUnion('type', [
+    z.object({ type: z.literal('items'), items: z.array(ChatItemSchema) }),
+    z.object({ type: z.literal('streaming'), text: z.string() }),
+    z.object({
+      type: z.literal('pending'),
+      pending: z.array(PendingApprovalSchema),
+    }),
+    z.object({
+      type: z.literal('state'),
+      codexTurnFullAccess: z.boolean().optional(),
+      state: ProxyStateSchema,
+      error: z.string().optional(),
+    }),
+    z.object({
+      type: z.literal('queued'),
+      queued: z.array(z.string()),
+      steerToken: z.string().optional(),
+    }),
+    z.object({ type: z.literal('suggestion'), text: z.string() }),
+    z.object({ type: z.literal('warning'), text: z.string() }),
+    z.object({ type: z.literal('usage'), usage: UsageInfoSchema }),
+    z.object({
+      type: z.literal('meta'),
+      slashCommands: z.array(z.string()),
+      model: z.string(),
+      choice: SessionChoiceSchema.optional(),
+      codexFullAccess: z.boolean().optional(),
+      claudePermission: z.string().optional(),
+      modelPending: z.string().nullable().optional(),
+      cliVersion: z.string().optional(),
+      /** A new Codex session's thread id, once Codex has started the thread. */
+      sessionId: z.string().optional(),
+    }),
+    z.object({
+      type: z.literal('subItems'),
+      toolUseId: z.string(),
+      items: z.array(ChatItemSchema),
+    }),
+  ])
+  .and(z.object({ cursor: ChatCursorSchema.optional() }));
 
 /** Start params handed to the harness-proxy task. */
 export const ProxyParamsSchema = z
@@ -293,6 +300,7 @@ export function paramsCliPath(p: {
 
 /** `lastTurnEndedAt`: epoch ms the proxy's last turn ended (absent until one does). */
 export const StatusSchema = z.object({
+  cursor: ChatCursorSchema.optional(),
   state: ProxyStateSchema,
   pending: z.number(),
   /** Sub-agents running now; absent from proxies started by an older build. */

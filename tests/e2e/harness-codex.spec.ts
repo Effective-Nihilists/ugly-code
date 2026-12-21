@@ -125,6 +125,7 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
           cb({ event: 'proxy', data: e });
       };
       w['__emit'] = emit;
+      w['__disconnectChat'] = () => subs.delete(`task.event:${taskId}`);
       // Answered approvals, kept across a reload like the real task's state.
       const answered = (): string[] =>
         JSON.parse(sessionStorage.getItem('answered') ?? '[]') as string[];
@@ -144,8 +145,10 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
         const choice = sessionStorage.getItem('choice');
         return {
           ...(snapshot as object),
+          cursor: { run: 'test', seq: 0 },
           pending,
           state: pending.length > 0 ? 'needs_you' : 'running',
+          ...JSON.parse(sessionStorage.getItem('agentUpdate') ?? '{}'),
           ...(choice !== null ? JSON.parse(choice) : {}),
         };
       };
@@ -225,6 +228,7 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
               const s = snap();
               return Promise.resolve({
                 state: s.state,
+                cursor: s.cursor,
                 pending: s.pending.length,
                 sessionId: (snapshot as { sessionId: string }).sessionId,
               });
@@ -619,6 +623,60 @@ test('Codex full access requires confirmation and can be switched off', async ({
   await expect(chip).toHaveAttribute('aria-pressed', 'false');
 });
 
+test('a silent chat catches up from the sidebar poll without losing the draft', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  const input = page.locator('[data-id="composer-input"]');
+  const logs: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.text().includes('[chat-sync]')) logs.push(msg.text());
+  });
+  await input.fill('Keep this draft');
+  // No event, focus change, ping cursor or send. Only status and attach know.
+  await page.evaluate(() => {
+    (window as unknown as { __disconnectChat: () => void }).__disconnectChat();
+    sessionStorage.setItem(
+      'agentUpdate',
+      JSON.stringify({
+        cursor: { run: 'test', seq: 3 },
+        state: 'idle',
+        pending: [],
+        items: [
+          {
+            kind: 'assistant',
+            id: 'missing',
+            turn: 1,
+            text: 'Recovered reply',
+          },
+        ],
+      }),
+    );
+  });
+  await expect(page.getByText('Recovered reply', { exact: true })).toBeVisible({
+    timeout: 12000,
+  });
+  await expect(input).toHaveValue('Keep this draft');
+  expect(logs.join(' ')).toContain('[chat-sync] mismatch');
+  expect(logs.join(' ')).toContain('[chat-sync] snapshot applied');
+  expect(logs.join(' ')).not.toMatch(/Keep this draft|Recovered reply/);
+  await page.evaluate(() => {
+    const emit = (window as unknown as { __emit: (e: unknown) => void }).__emit;
+    emit({
+      type: 'items',
+      cursor: { run: 'test', seq: 4 },
+      items: [{ kind: 'assistant', id: 'next', turn: 2, text: 'Live again' }],
+    });
+  });
+  await expect(page.getByText('Live again', { exact: true })).toBeVisible({
+    timeout: 2000,
+  });
+  await expect(page.getByText('Recovered reply', { exact: true })).toHaveCount(
+    1,
+  );
+});
+
 test('the queue shows multiline messages and sends a selected message now', async ({
   page,
 }) => {
@@ -652,8 +710,13 @@ test('the queue shows multiline messages and sends a selected message now', asyn
   });
   await expect(queue).toHaveCount(0);
   await expect(input).toHaveValue('');
+  await expect(page.locator('[data-id="accept-suggestion"]')).toHaveCount(0);
+  await page.evaluate(() => {
+    const emit = (window as unknown as { __emit: (e: unknown) => void }).__emit;
+    emit({ type: 'suggestion', text: 'From the agent' });
+  });
   await page.locator('[data-id="accept-suggestion"]').click();
-  await expect(input).toHaveValue(/run the relevant tests/);
+  await expect(input).toHaveValue('From the agent');
 });
 
 test('a phone opens desktop links with top tabs and a title below the composer until typing', async ({

@@ -281,6 +281,55 @@ describe('openProxy', () => {
     expect(task.ensure).toHaveBeenCalledTimes(1);
   });
 
+  it('probes the native listener independently of a successful ping and cleans up the timer', async () => {
+    vi.useFakeTimers();
+    try {
+      task.ensure.mockResolvedValue({ handle: {}, reused: true });
+      task.enum.mockResolvedValue([
+        { id: 'harness:claude:s1', status: 'running' },
+      ]);
+      task.call.mockResolvedValue({ state: 'idle', pending: 0 });
+      let listener: ((event: string, data: unknown) => void) | undefined;
+      task.listen.mockImplementation((_id: string, cb: typeof listener) => {
+        listener = cb;
+        return () => undefined;
+      });
+      const h = await openProxy({
+        sessionId: 's1',
+        cwd: '/r',
+        resume: true,
+        cliPath: '/c',
+      });
+      const silent = vi.fn();
+      const off = h.onEvent(() => undefined, silent);
+      const viewer = { viewerId: 'v', visible: true };
+      let deliver = true;
+      task.call.mockImplementation(
+        (_id: string, _method: string, p: { probe: string }) => {
+          if (deliver) listener?.('proxy-probe', p.probe);
+          return Promise.resolve({
+            ok: true,
+            probe: p.probe,
+            cursor: { run: 'one', seq: 3 },
+          });
+        },
+      );
+      await h.ping(viewer);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(silent).not.toHaveBeenCalled();
+      deliver = false;
+      await h.ping(viewer);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(silent).toHaveBeenCalledTimes(1);
+      await h.ping(viewer);
+      off();
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(silent).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('malformed task event is dropped and logged, not thrown', async () => {
     task.ensure.mockResolvedValue({ handle: {}, reused: true });
     task.enum.mockResolvedValue([

@@ -8,6 +8,7 @@ import {
   type RemoteListResult,
 } from '../../../shared/harness/remote';
 import {
+  ChatCursorSchema,
   RecoveryPointSchema,
   RenameSessionReplySchema,
   UndoPreviewSchema,
@@ -54,6 +55,7 @@ export function openRemoteProxy(o: {
     );
 
   const pingSchema = OkSchema.extend({
+    cursor: ChatCursorSchema.optional(),
     run: z.string().optional(),
     seq: z.number().optional(),
   });
@@ -144,6 +146,7 @@ export function openRemoteProxy(o: {
         (reply.run !== run || (reply.seq !== undefined && reply.seq > lastSeq))
       )
         gap();
+      else return reply.cursor;
     },
     setModel: unsupported,
     // The phone shows the pick; it is changed on the computer.

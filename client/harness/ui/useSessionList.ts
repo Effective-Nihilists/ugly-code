@@ -81,6 +81,14 @@ export function useSessionList(): SessionList {
   return { rawRows: s.rows, live: s.live, model, error: s.error, refresh };
 }
 
+export function useListedStatus(
+  sessionId: string,
+  harness: SessionRow['harness'],
+): LiveStatus | undefined {
+  const s = React.useSyncExternalStore(subscribe, read, read);
+  return s.live.find((x) => x.sessionId === sessionId && x.harness === harness);
+}
+
 /** The session's name as every list shows it; undefined until it is listed. */
 export function useListedTitle(sessionId: string): string | undefined {
   const s = React.useSyncExternalStore(subscribe, read, read);

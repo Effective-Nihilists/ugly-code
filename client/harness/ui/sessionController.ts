@@ -4,8 +4,10 @@
 // (sessionId, cwd, resume, harness) and disposed on unmount or when any of them changes,
 // unless it was handed to the page of the same session under its real id (a new Codex
 // session: see adopt()).
+import type { LiveStatus } from './homeModel';
 import { applyProxyEvent, type ProxyHandle } from '../proxy/proxyClient';
 import type {
+  ChatCursor,
   HarnessKind,
   ProxyEvent,
   ProxySnapshot,
@@ -81,6 +83,7 @@ export interface SessionArgs {
 export interface SessionController {
   start: () => void;
   refresh: () => void;
+  check: (status: LiveStatus) => void;
   dispose: () => void;
   /** Hand the live controller to another view: it publishes there from now on, and
    *  this returns what it shows now. */
@@ -116,7 +119,25 @@ export function createSessionController(
   let view: SessionView = { snap: null, handle: null };
   let unsubscribe: (() => void) | null = null;
   let timer: ReturnType<typeof setInterval> | null = null;
-  let refreshLive: (() => void) | undefined;
+  type Reason =
+    | 'status'
+    | 'heartbeat'
+    | 'event-gap'
+    | 'probe-timeout'
+    | 'legacy-status'
+    | 'focus'
+    | 'send';
+  let refreshLive:
+    ((reason: Reason, reported?: ChatCursor) => void) | undefined;
+  let previousEnd: number | undefined;
+  const checkCursor = (
+    cursor: ChatCursor,
+    reason: 'status' | 'heartbeat',
+  ): void => {
+    const local = view.snap?.cursor;
+    if (view.snap && (local?.run !== cursor.run || local.seq < cursor.seq))
+      refreshLive?.(reason, cursor);
+  };
   let stopLooking: (() => void) | null = null;
 
   const publish = (next: SessionView): void => {
@@ -152,7 +173,7 @@ export function createSessionController(
     });
     if (dead()) return;
 
-    // Events can arrive while attach() is in flight, and we cannot tell whether
+    // Legacy tasks can emit while attach() is in flight, and we cannot tell whether
     // each is already inside the snapshot. Applying them on top of the snapshot
     // could regress state (an old 'running' over a newer 'idle'), so instead we
     // note that something arrived and RE-ATTACH: the new snapshot is at least as
@@ -163,54 +184,170 @@ export function createSessionController(
       current: null,
       buffer: [],
     };
-    unsubscribe = handle.onEvent((e) => {
+    const remote = handle.id.startsWith('remote:');
+    // Keep the last contiguous position. A later state update must never mask
+    // a dropped message, even when both the task and the view now say idle.
+    function fold(snap: ProxySnapshot, e: ProxyEvent): ProxySnapshot | null {
+      if (!e.cursor) return applyProxyEvent(snap, e);
+      const prev = snap.cursor;
+      if (e.cursor.run !== prev?.run) return null;
+      if (e.cursor.seq <= prev.seq) return snap;
+      if (e.cursor.seq !== prev.seq + 1) return null;
+      return { ...applyProxyEvent(snap, e), cursor: e.cursor };
+    }
+    const looking = deps.looking ?? documentLooking;
+    let lastAt = Date.now();
+    let lastType: ProxyEvent['type'] | undefined;
+    let generation = 0;
+    const diagnostic = () => ({
+      task: handle.id,
+      generation,
+      looking: looking.now(),
+      lastType,
+      quietMs: Date.now() - lastAt,
+      cursor: st.current?.cursor,
+      state: st.current?.state,
+    });
+    let duringRead: ProxyEvent[] | null = null;
+    const receive = (e: ProxyEvent): void => {
       if (dead()) return;
-      // A sub-agent's own messages are for its view; only cards of agents it started matter here.
       if (e.type === 'subItems' && !e.items.some((i) => i.kind === 'subagent'))
         return;
-      if (st.current === null) {
+      if (!st.current) {
         st.buffer.push(e);
         return;
       }
-      st.current = applyProxyEvent(st.current, e);
-      publish({ snap: st.current, handle });
-    });
-
-    const looking = deps.looking ?? documentLooking;
-    const viewerId = globalThis.crypto.randomUUID();
-    const ping = (): void => {
-      handle.ping({ viewerId, visible: looking.now() }).catch((e: unknown) => {
-        console.warn('harness: ping failed', e);
+      duringRead?.push(e);
+      const next = fold(st.current, e);
+      if (!next) {
+        refreshLive?.('event-gap', e.cursor);
+        return;
+      }
+      if (next === st.current) return;
+      lastAt = Date.now();
+      lastType = e.type;
+      st.current = next;
+      publish({ snap: next, handle });
+    };
+    const listen = () => {
+      generation++;
+      unsubscribe = handle.onEvent(receive, () => {
+        if (!dead() && looking.now()) refreshLive?.('probe-timeout');
       });
     };
-    timer = setInterval(ping, PING_MS);
-    // A backgrounded desktop can miss the last task event. Keep the current
-    // controller and never overwrite events that arrive during a refresh.
-    refreshLive = () => {
-      const before = st.current;
-      if (!before || dead()) return;
+    listen();
+    const viewerId = globalThis.crypto.randomUUID();
+    const ping = (): void => {
       handle
-        .attach()
-        .then((snap) => {
-          if (dead() || st.current !== before) return;
-          st.current = snap;
-          publish({ snap, handle });
+        .ping({ viewerId, visible: looking.now() })
+        .then((cursor) => {
+          if (dead()) return;
+          if (cursor) checkCursor(cursor, 'heartbeat');
         })
         .catch((e: unknown) => {
-          console.warn('harness: refresh failed', e);
+          if (!dead())
+            console.warn(
+              '[chat-sync] ping failed',
+              diagnostic(),
+              e instanceof Error ? e.name : 'unknown',
+            );
+        });
+    };
+    timer = setInterval(ping, PING_MS);
+    refreshLive = (reason, reported) => {
+      const repair = reason !== 'focus' && reason !== 'send';
+      const before = st.current;
+      if (!before || dead() || duringRead) return;
+      const events: ProxyEvent[] = [];
+      duringRead = events;
+      // Renew a silent native listener before reading. The phone's listener
+      // belongs to the relay and has its own lease and sequence checks.
+      const began = Date.now();
+      if (repair)
+        console.warn('[chat-sync] mismatch', {
+          ...diagnostic(),
+          reason,
+          reported,
+        });
+      // Never mutate native listener sets inside their delivery loop.
+      const read = async () => {
+        if (repair && !remote) {
+          await Promise.resolve();
+          if (dead()) return;
+          unsubscribe?.();
+          listen();
+        }
+        return handle.attach();
+      };
+      read()
+        .then((snap) => {
+          if (dead() || !snap) return;
+          if (!snap.cursor) {
+            if (st.current !== before) return;
+          } else {
+            // A reply can cross subsequent events. Replay only events beyond
+            // the snapshot, never an earlier state over a newer one.
+            for (const event of events) {
+              const next = fold(snap, event);
+              if (next === null) break;
+              snap = next;
+            }
+            const current = st.current?.cursor;
+            if (
+              current &&
+              current.run === snap.cursor?.run &&
+              current.seq > snap.cursor.seq
+            )
+              return;
+          }
+          st.current = snap;
+          publish({ snap, handle });
+          if (repair || reason === 'send')
+            console.info('[chat-sync] snapshot applied', {
+              ...diagnostic(),
+              reason,
+              elapsedMs: Date.now() - began,
+              itemsBefore: before.items.length,
+              itemsAfter: snap.items.length,
+            });
+        })
+        .catch((e: unknown) => {
+          if (!dead())
+            console.warn('[chat-sync] refresh failed', {
+              ...diagnostic(),
+              reason,
+              error: e instanceof Error ? e.name : 'unknown',
+            });
+        })
+        .finally(() => {
+          duringRead = null;
         });
     };
     let visible = looking.now();
     stopLooking = looking.subscribe(() => {
       const next = looking.now();
-      if (!visible && next && !handle.id.startsWith('remote:')) refreshLive?.();
+      if (!visible && next && !remote) refreshLive?.('focus');
       visible = next;
       ping();
     });
     ping();
 
+    let initialGap: ChatCursor | undefined;
     let snap = await handle.attach();
     for (let i = 1; !dead() && st.buffer.length > 0; i++) {
+      if (snap.cursor) {
+        // Task positions disambiguate events that crossed the first attach.
+        for (const event of st.buffer) {
+          const next = fold(snap, event);
+          if (next === null) {
+            initialGap = event.cursor;
+            break;
+          }
+          snap = next;
+        }
+        st.buffer = [];
+        break;
+      }
       if (i >= MAX_ATTACH_TRIES) {
         // 'state' and 'pending' are full replacements, not idempotent: an old one
         // could regress the newest snapshot, so only fold the mergeable kinds.
@@ -226,12 +363,31 @@ export function createSessionController(
     }
     if (dead()) return;
     st.current = snap;
+    console.info('[chat-sync] attached', diagnostic());
     publish({ snap, handle });
+    if (initialGap) refreshLive('event-gap', initialGap);
   }
 
   return {
+    check(status) {
+      if (dead()) return;
+      const ended = status.lastTurnEndedAt;
+      const changed = ended !== undefined && ended !== previousEnd;
+      previousEnd = ended;
+      if (status.cursor) checkCursor(status.cursor, 'status');
+      else if (
+        view.snap &&
+        !view.snap.cursor &&
+        (changed ||
+          status.state !== view.snap.state ||
+          status.pending !== view.snap.pending.length)
+      ) {
+        // Already-running tasks from older builds have no event numbers.
+        refreshLive?.('legacy-status');
+      }
+    },
     refresh() {
-      refreshLive?.();
+      refreshLive?.('send');
     },
     adopt(cb) {
       notify = cb;

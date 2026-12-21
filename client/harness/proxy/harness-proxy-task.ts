@@ -127,7 +127,18 @@ async function ownFork(): Promise<
 
 // The account's rate-limit windows as this session last heard them (one task per session).
 let limits: UsageLimits | undefined;
-function noteUsage(e: ProxyEvent): void {
+// The relay coalesces partial text and omits sub-agent messages. Count only
+// events that both desktop and phone must apply in order.
+const run = randomUUID();
+let seq = 0;
+const cursor = () => ({ run, seq });
+function emitEvent(e: ProxyEvent): void {
+  if (e.type === 'streaming' || e.type === 'subItems') {
+    t.emit('proxy', e);
+    return;
+  }
+  seq++;
+  t.emit('proxy', { ...e, cursor: cursor() });
   if (e.type === 'usage') limits = noteLimits(limits, e.usage, Date.now());
 }
 
@@ -163,10 +174,7 @@ function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
     listRecoveries: () => listRecoveries(params.cwd, params.sessionId),
     restoreRecovery: (ref) =>
       restoreRecovery(params.cwd, params.sessionId, ref),
-    emit: (e) => {
-      noteUsage(e);
-      t.emit('proxy', e);
-    },
+    emit: emitEvent,
     setTaskSnapshot: (s) => {
       t.setSnapshot(s);
     },
@@ -311,10 +319,7 @@ function startCodex(): { proxy: CodexSessionProxy; started: Promise<void> } {
     undoPreview: (id, turn) => undoPreview(cwd, id, turn),
     listRecoveries: (id) => listRecoveries(cwd, id),
     restoreRecovery: (id, ref) => restoreRecovery(cwd, id, ref),
-    emit: (e) => {
-      noteUsage(e);
-      t.emit('proxy', e);
-    },
+    emit: emitEvent,
     setTaskSnapshot: (s) => {
       t.setSnapshot(s);
     },
@@ -396,7 +401,7 @@ defineTask({
   onCall: {
     attach: async () => {
       await started;
-      return proxy.attach();
+      return { ...proxy.attach(), cursor: cursor() };
     },
     status: async () => {
       await started;
@@ -406,6 +411,7 @@ defineTask({
       const began = proxy.lastTurnStartedAt();
       const ended = proxy.lastTurnEndedAt();
       return {
+        cursor: cursor(),
         state: s.state,
         pending: s.pending,
         ...(s.agents !== undefined ? { agents: s.agents } : {}),
@@ -430,10 +436,20 @@ defineTask({
       const v =
         p === undefined || p === null
           ? undefined
-          : parse(ViewerPingSchema, p, 'ping');
+          : parse(
+              ViewerPingSchema.extend({ probe: z.uuid().optional() }),
+              p,
+              'ping',
+            );
       await started;
       proxy.ping(v);
-      return { ok: true };
+      // Exercise the event channel independently of the RPC reply, even when idle.
+      if (v?.probe) t.emit('proxy-probe', v.probe);
+      return {
+        ok: true,
+        cursor: cursor(),
+        ...(v?.probe ? { probe: v.probe } : {}),
+      };
     },
     answer: async (p: unknown) => {
       const { approvalId, decision } = parse(AnswerP, p, 'answer');

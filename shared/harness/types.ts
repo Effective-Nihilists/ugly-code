@@ -156,7 +156,14 @@ export interface UsageInfo {
 export type ProxyState =
   'starting' | 'idle' | 'running' | 'needs_you' | 'error';
 
+/** Position in one proxy task's durable chat event stream. */
+export interface ChatCursor {
+  run: string;
+  seq: number;
+}
+
 export interface ProxySnapshot {
+  cursor?: ChatCursor;
   sessionId: string;
   cwd: string;
   harness: HarnessKind;
@@ -191,7 +198,7 @@ export interface ProxySnapshot {
   noFork?: string;
 }
 
-export type ProxyEvent =
+export type ProxyEvent = { cursor?: ChatCursor } & (
   | { type: 'items'; items: ChatItem[] } // upsert by id, in order
   | { type: 'streaming'; text: string } // replaces streamingText; '' clears
   | { type: 'pending'; pending: PendingApproval[] } // full replacement
@@ -219,7 +226,8 @@ export type ProxyEvent =
       sessionId?: string;
     }
   /** Messages of one sub-agent (keyed by its Agent tool_use id); never part of the main chat. */
-  | { type: 'subItems'; toolUseId: string; items: ChatItem[] };
+  | { type: 'subItems'; toolUseId: string; items: ChatItem[] }
+);
 
 export interface SessionRow {
   sessionId: string;

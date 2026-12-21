@@ -309,6 +309,25 @@ describe('remote host (computer link)', () => {
     ]);
   });
 
+  it('renews a silent task listener and reports the task position even if the relay lost nothing', async () => {
+    const cursor = { run: 'task-a', seq: 5 };
+    const h = setup({
+      attach: () => ({ ...snap(), cursor: { ...cursor, seq: 1 } }),
+    });
+    await h.call({ method: 'attach', sessionId: 's1' });
+    vi.mocked(h.tasks.call).mockResolvedValueOnce({ ok: true, cursor });
+    await h.call({
+      method: 'ping',
+      sessionId: 's1',
+      payload: { visible: true },
+    });
+    expect(h.tasks.listen).toHaveBeenCalledTimes(2);
+    expect(h.replies()[1]).toMatchObject({
+      ok: true,
+      result: { cursor, seq: 0 },
+    });
+  });
+
   it('send, answer, interrupt and ping go to the session’s proxy task', async () => {
     const h = setup();
     await h.call({ method: 'send', sessionId: 's1', payload: { text: 'hi' } });

@@ -106,6 +106,87 @@ afterEach(() => {
 });
 
 describe('createSessionController', () => {
+  const cursor = (seq: number, run = 'first') => ({ run, seq });
+  it('detects a lost last reply even if idle never changed, and rebinds the listener once', async () => {
+    let current = snap({ cursor: cursor(2) });
+    const h = fakeHandle(async () => current);
+    const s = setup(h);
+    const c = createSessionController(
+      { sessionId: 's1', cwd: '/r', resume: true },
+      s.deps,
+      (v) => s.views.push(v),
+    );
+    c.start();
+    await flush();
+    const status = { sessionId: 's1', state: 'idle' as const, pending: 0 };
+    c.check({ ...status, cursor: cursor(2) });
+    expect(h.handle.attach).toHaveBeenCalledTimes(1);
+    current = snap({
+      cursor: cursor(6),
+      items: [{ kind: 'assistant', id: 'a', text: 'done', turn: 1 }],
+    });
+    c.check({ ...status, cursor: cursor(6) });
+    c.check({ ...status, cursor: cursor(6) });
+    h.emit({ type: 'state', state: 'running', cursor: cursor(7) });
+    await flush();
+    expect(h.handle.attach).toHaveBeenCalledTimes(2);
+    expect(h.handle.onEvent).toHaveBeenCalledTimes(2);
+    expect(s.last().snap?.items).toEqual(current.items);
+    expect(s.last().snap?.state).toBe('running');
+    h.emit({ type: 'state', state: 'idle', cursor: cursor(6) });
+    expect(s.last().snap?.state).toBe('running');
+    expect(h.handle.send).not.toHaveBeenCalled();
+    c.dispose();
+  });
+
+  it('repairs a gap before a later event can hide it and handles restarted task numbers', async () => {
+    let current = snap({ cursor: cursor(1) });
+    const h = fakeHandle(async () => current);
+    const s = setup(h);
+    const c = createSessionController(
+      { sessionId: 's1', cwd: '/r', resume: true },
+      s.deps,
+      (v) => s.views.push(v),
+    );
+    c.start();
+    await flush();
+    current = snap({
+      cursor: cursor(3),
+      items: [{ kind: 'assistant', id: 'a', text: 'missed', turn: 1 }],
+    });
+    h.emit({ type: 'state', state: 'idle', cursor: cursor(3) });
+    await flush();
+    expect(s.last().snap).toEqual(current);
+    current = snap({ cursor: cursor(0, 'second'), state: 'running' });
+    vi.mocked(h.handle.ping).mockResolvedValue(cursor(0, 'second'));
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(s.last().snap).toEqual(current);
+    c.dispose();
+  });
+
+  it('uses completion time to recover a legacy task with no cursor', async () => {
+    let current = snap();
+    const h = fakeHandle(async () => current);
+    const s = setup(h);
+    const c = createSessionController(
+      { sessionId: 's1', cwd: '/r', resume: true },
+      s.deps,
+      (v) => s.views.push(v),
+    );
+    c.start();
+    await flush();
+    current = snap({ turn: 2 });
+    c.check({
+      sessionId: 's1',
+      state: 'idle',
+      pending: 0,
+      lastTurnEndedAt: 42,
+    });
+    await flush();
+    expect(s.last().snap).toEqual(current);
+    c.dispose();
+  });
+
   it('recovers a missing desktop prompt and never overwrites newer events', async () => {
     let current = snap();
     const h = fakeHandle(async () => current);

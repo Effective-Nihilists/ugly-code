@@ -4,6 +4,7 @@ import type { ClaudePermission } from '../../../shared/harness/claudePermissions
 import { native, taskEntryUrl } from 'ugly-app/native';
 import { buildId } from '../../../shared/Build';
 import {
+  ChatCursorSchema,
   ChatItemSchema,
   ProxyEventSchema,
   ProxySnapshotSchema,
@@ -14,6 +15,7 @@ import {
 } from '../../../shared/harness/schemas';
 import type {
   ApprovalDecision,
+  ChatCursor,
   ChatItem,
   HarnessKind,
   ProxyEvent,
@@ -73,7 +75,7 @@ export function sessionIdFromNew(): string {
 export interface ProxyHandle {
   id: string;
   attach(): Promise<ProxySnapshot>;
-  onEvent(cb: (e: ProxyEvent) => void): () => void;
+  onEvent(cb: (e: ProxyEvent) => void, onSilent?: () => void): () => void;
   /** Send one waiting message into the active Codex turn. */
   steerQueued?(index: number, token: string): Promise<void>;
   /** queued: a turn was running, so the message waits and is sent when it ends. */
@@ -94,7 +96,7 @@ export interface ProxyHandle {
   restoreRecovery(ref: string): Promise<UndoResult>;
   /** Tell the proxy a viewer is still attached (it stops itself when idle and unwatched),
    *  and, with `v`, whether this view is visible and focused (for push notifications). */
-  ping(v?: ViewerPing): Promise<void>;
+  ping(v?: ViewerPing): Promise<ChatCursor | undefined>;
   /** Stop the proxy task (and the Claude process it owns). */
   stop(): Promise<void>;
   /** Messages of one sub-agent this proxy saw live ([] when none). */
@@ -271,6 +273,16 @@ export async function openProxy(o: {
     await ensure();
   }
   const taskId = id;
+  // Only the chat controller owns the health check. Sub-agent views can
+  // subscribe to the same task without masking a dead chat subscription.
+  let monitor:
+    | {
+        silent: () => void;
+        token?: string;
+        timeout?: ReturnType<typeof setTimeout>;
+      }
+    | undefined;
+  let missed = false;
   return {
     id: taskId,
     async attach() {
@@ -280,19 +292,42 @@ export async function openProxy(o: {
         'attach',
       );
     },
-    onEvent(cb) {
-      return native.task.listen(taskId, (event, data) => {
+    onEvent(cb, onSilent) {
+      const watcher: typeof monitor = onSilent
+        ? { silent: onSilent }
+        : undefined;
+      if (watcher) monitor = watcher;
+      const off = native.task.listen(taskId, (event, data) => {
+        if (event === 'exit' && watcher)
+          console.warn('[chat-sync] task exited', taskId);
+        if (event === 'proxy-probe' && watcher && data === watcher.token) {
+          clearTimeout(watcher.timeout);
+          delete watcher.token;
+          if (missed) console.info('[chat-sync] event probe restored', taskId);
+          missed = false;
+          return;
+        }
         if (event !== 'proxy') return;
         const r = ProxyEventSchema.safeParse(data);
         if (!r.success) {
           console.error(
             'harness proxy: dropped malformed event',
-            r.error.message,
+            taskId,
+            r.error.issues
+              .slice(0, 3)
+              .map(({ code, path }) => ({ code, path })),
           );
           return;
         }
         cb(r.data);
       });
+      return () => {
+        if (watcher && monitor === watcher) {
+          clearTimeout(watcher.timeout);
+          monitor = undefined;
+        }
+        off();
+      };
     },
     async steerQueued(index, token) {
       const reply = parseReply(
@@ -380,7 +415,46 @@ export async function openProxy(o: {
       );
     },
     async ping(v) {
-      await native.task.call(taskId, 'ping', v);
+      const watcher = monitor;
+      // Set the token before the call: the event can precede the reply.
+      const probe =
+        watcher && v?.visible && !watcher.token
+          ? crypto.randomUUID()
+          : undefined;
+      if (watcher && probe) watcher.token = probe;
+      try {
+        const raw = await native.task.call(
+          taskId,
+          'ping',
+          probe ? { ...v, probe } : v,
+        );
+        const reply = z
+          .object({
+            cursor: ChatCursorSchema.optional(),
+            probe: z.string().optional(),
+          })
+          .safeParse(raw).data;
+        if (
+          watcher &&
+          probe &&
+          watcher === monitor &&
+          watcher.token === probe
+        ) {
+          if (reply?.probe !== probe)
+            delete watcher.token; // legacy proxy
+          else
+            watcher.timeout = setTimeout(() => {
+              delete watcher.token;
+              if (watcher !== monitor) return;
+              missed = true;
+              watcher.silent();
+            }, 3000);
+        }
+        return reply?.cursor;
+      } catch (e) {
+        if (watcher && watcher.token === probe) delete watcher.token;
+        throw e;
+      }
     },
     async stop() {
       await native.task.stop(taskId);
@@ -402,6 +476,7 @@ export async function openProxy(o: {
 }
 
 export interface LiveProxyStatus {
+  cursor?: ChatCursor;
   /** The session the task runs: for Codex the thread id it reports, else the id in the task id. */
   sessionId: string;
   harness: HarnessKind;
