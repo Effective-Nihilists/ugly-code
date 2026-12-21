@@ -3,6 +3,7 @@
 // commit) and a read-only Code view read from that computer. The session runs on
 // the desktop. Opened inside Studio on that same computer, the link goes to the
 // local session page instead.
+import { useBarHeight } from '../ui/useBarHeight';
 import { RemoteFileContext } from '../ui/FileLink';
 import { useSavedHistory } from './useSavedHistory';
 import { SettingsButton } from '../ui/AppSettings';
@@ -116,29 +117,6 @@ function statusOf(
   if (snap.state === 'needs_you') return 'needs_you';
   if (snap.state === 'running') return 'working';
   return 'idle';
-}
-
-/** A bar over the page and its height, so what scrolls under it can start below it. */
-function useBarHeight(): {
-  ref: React.RefObject<HTMLDivElement | null>;
-  height: number;
-} {
-  const ref = React.useRef<HTMLDivElement>(null);
-  const [height, setHeight] = React.useState(0);
-  React.useLayoutEffect(() => {
-    const el = ref.current;
-    if (el === null) return undefined;
-    const read = (): void => {
-      setHeight(el.offsetHeight);
-    };
-    read();
-    const ro = new ResizeObserver(read);
-    ro.observe(el);
-    return () => {
-      ro.disconnect();
-    };
-  }, []);
-  return { ref, height };
 }
 
 /** Re-attach (a fresh controller) on a sequence gap or returning to the session. */

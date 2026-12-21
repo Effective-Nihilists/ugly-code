@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectClean } from 'ugly-app/playwright';
+import { scriptedSocket } from './helpers/scriptedSocket';
+import { expectSessionLayout } from './helpers/sessionLayout';
 
-// The @ai tray against a scripted UglyNative: one open comment. The pill lives in the
-// page's flow (under the header), so it never covers the composer, on a phone or a desktop.
+// The collapsed tray floats with the header. Opening it pushes the list down.
 const COMMENT = {
   absPath: '/w/app/server/rooms.ts',
   repo: '/w/app',
@@ -150,16 +150,27 @@ for (const [name, size] of [
     page,
   }) => {
     await page.setViewportSize(size);
+    await scriptedSocket(page);
     await install(page);
     await page.goto(`/s/s1?cwd=${encodeURIComponent('/w/app')}`);
     const pill = page.locator('[data-id="ai-tray-pill"]');
     await expect(pill).toHaveText('1 @ai');
     const composer = page.locator('[data-id="composer"], textarea').last();
     await expect(composer).toBeVisible();
+    const header = page.locator('[data-id="session-header"]');
+    const list = page.locator('[data-id="chat-list"]');
+    await expect(header).toHaveCSS('border-bottom-width', '0px');
+    const top = async () => (await list.boundingBox())!.y;
+    await expect.poll(top).toBeLessThanOrEqual((await header.boundingBox())!.y);
+    const first = page.locator('[data-id="user-u"]');
+    const pillBox = (await pill.boundingBox())!;
+    await expect
+      .poll(async () => (await first.boundingBox())!.y)
+      .toBeGreaterThanOrEqual(pillBox.y + pillBox.height);
     const cb = (await composer.boundingBox())!;
     expect(overlap((await pill.boundingBox())!, cb)).toBe(false);
     // Closed, then open: the panel is in the page flow and pushes the chat down.
-    await expectClean(page);
+    await expectSessionLayout(page);
     await pill.click();
     const panel = page.locator('[data-id="ai-tray"]');
     await expect(panel).toBeVisible();
@@ -167,6 +178,10 @@ for (const [name, size] of [
       page.locator('[data-id="ai-row-server/rooms.ts:44"]'),
     ).toBeVisible();
     expect(overlap((await panel.boundingBox())!, cb)).toBe(false);
-    await expectClean(page);
+    const tray = (await panel.boundingBox())!;
+    expect(await top()).toBeGreaterThanOrEqual(tray.y + tray.height);
+    await pill.click();
+    await expect.poll(top).toBeLessThanOrEqual((await header.boundingBox())!.y);
+    await expectSessionLayout(page);
   });
 }

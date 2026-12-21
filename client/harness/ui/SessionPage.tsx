@@ -13,6 +13,7 @@ import {
 import type { HarnessKind } from '../../../shared/harness/types';
 import { Button } from 'ugly-app/client';
 import { z } from 'zod';
+import { useBarHeight } from './useBarHeight';
 import { LocalFilesContext } from './localFiles';
 import { useRouter } from '../../router';
 import {
@@ -787,6 +788,9 @@ function Loaded({
     return r;
   };
 
+  const overlay =
+    snap !== null && tab === 'chat' && agent === undefined && !trayOpen;
+  const bar = useBarHeight(overlay);
   if (stopped) {
     return (
       <Notice
@@ -846,83 +850,100 @@ function Loaded({
     snap !== null && tab === 'chat' && agent === undefined && assets.length > 0;
   return (
     <Shell>
-      <SessionHeader
-        {...(!compact && hasFiles ? { onFiles: openFiles } : {})}
-        onUndo={askUndo}
-        sessionId={sessionId}
-        favorite={favorites.ids.has(sessionId)}
-        onToggleFavorite={() => {
-          favorites.toggle(sessionId);
-        }}
-        title={title}
-        subtitle={`${repoName(ownFork?.repoRoot ?? cwd)} · ${harnessLabel(harness)}`}
-        tab={tab}
-        onTab={(t) => {
-          setTab(t);
-          if (t !== 'changes') setScopeTurn(undefined);
-        }}
-        {...(diskBytes !== undefined ? { diskBytes } : {})}
-        snap={snap}
-        handle={handle}
-        onBack={() => {
-          router.push('', {});
-        }}
-        onOpenTerminal={terminal}
-        onStopped={() => {
-          setStopped(true);
-        }}
-        onRestored={(r) => {
-          prefillRestored(sessionId, r);
-        }}
-        onRename={() => {
-          openRename(router, title, async (name) => {
-            await renameSessionViaTask(sessionId, name);
-            await refreshSessionList();
-          });
-        }}
-        runningAgents={agents}
-        onOpenAgent={openAgent}
-        {...(forkable
-          ? {
-              forks: {
-                forks: forksView.forks,
-                root: forksView.root,
-                live: forksView.live,
-                unseenDone: forksView.unseenDone,
-                onOpen: openForkTarget,
-                onCompare: compareForkTarget,
-              },
-              onFork: openFork,
-            }
-          : {})}
-      />
-      <AiTray
-        scan={aiComments.scan}
-        scanError={aiComments.error}
-        api={aiApi}
-        items={snap?.items ?? []}
-        cwd={cwd}
-        open={trayOpen}
-        onToggle={() => {
-          setTrayOpen((o) => !o);
-        }}
-        onOpenFile={(path, line) => {
-          setTrayOpen(false);
-          setOpenAt((o) => ({ path, line, nonce: (o?.nonce ?? 0) + 1 }));
-          setTab('code');
-        }}
-        onSend={openSendSheet}
-        onChanged={() => {
-          aiComments.refresh();
-        }}
-      />
       <div
-        className={
-          snap !== null && tab === 'chat' && agent === undefined
-            ? 'session-chat-body'
-            : undefined
-        }
+        ref={bar.ref}
+        className={overlay ? 'session-top overlay' : 'session-top'}
+      >
+        <SessionHeader
+          {...(!compact && hasFiles ? { onFiles: openFiles } : {})}
+          onUndo={askUndo}
+          sessionId={sessionId}
+          favorite={favorites.ids.has(sessionId)}
+          onToggleFavorite={() => {
+            favorites.toggle(sessionId);
+          }}
+          title={title}
+          subtitle={`${repoName(ownFork?.repoRoot ?? cwd)} · ${harnessLabel(harness)}`}
+          tab={tab}
+          onTab={(t) => {
+            setTab(t);
+            if (t !== 'changes') setScopeTurn(undefined);
+          }}
+          {...(diskBytes !== undefined ? { diskBytes } : {})}
+          snap={snap}
+          handle={handle}
+          onBack={() => {
+            router.push('', {});
+          }}
+          onOpenTerminal={terminal}
+          onStopped={() => {
+            setStopped(true);
+          }}
+          onRestored={(r) => {
+            prefillRestored(sessionId, r);
+          }}
+          onRename={() => {
+            openRename(router, title, async (name) => {
+              await renameSessionViaTask(sessionId, name);
+              await refreshSessionList();
+            });
+          }}
+          runningAgents={agents}
+          onOpenAgent={openAgent}
+          {...(forkable
+            ? {
+                forks: {
+                  forks: forksView.forks,
+                  root: forksView.root,
+                  live: forksView.live,
+                  unseenDone: forksView.unseenDone,
+                  onOpen: openForkTarget,
+                  onCompare: compareForkTarget,
+                },
+                onFork: openFork,
+              }
+            : {})}
+        />
+        <AiTray
+          scan={aiComments.scan}
+          scanError={aiComments.error}
+          api={aiApi}
+          items={snap?.items ?? []}
+          cwd={cwd}
+          open={trayOpen}
+          onToggle={() => {
+            setTrayOpen((o) => !o);
+          }}
+          onOpenFile={(path, line) => {
+            setTrayOpen(false);
+            setOpenAt((o) => ({ path, line, nonce: (o?.nonce ?? 0) + 1 }));
+            setTab('code');
+          }}
+          onSend={openSendSheet}
+          onChanged={() => {
+            aiComments.refresh();
+          }}
+        />
+        {compact && hasFiles && (
+          <div style={{ padding: '6px 16px 0', display: 'flex' }}>
+            <Button
+              data-id="assets-button"
+              variant="ghost"
+              style={{
+                padding: '6px 10px',
+                borderRadius: 18,
+                color: v('muted'),
+                fontSize: 13,
+              }}
+              onClick={openFiles}
+            >{`Files (${assets.length})`}</Button>
+          </div>
+        )}
+      </div>
+      <div
+        className={overlay ? 'session-chat-body' : undefined}
         style={{
+          ...(overlay ? { '--h-pad-top': `${bar.height}px` } : {}),
           flex: 1,
           minHeight: 0,
           display: 'flex',
@@ -990,21 +1011,6 @@ function Loaded({
         )}
         {snap !== null && tab === 'chat' && agent === undefined && (
           <>
-            {compact && hasFiles && (
-              <div style={{ padding: '6px 16px 0', display: 'flex' }}>
-                <Button
-                  data-id="assets-button"
-                  variant="ghost"
-                  style={{
-                    padding: '6px 10px',
-                    borderRadius: 18,
-                    color: v('muted'),
-                    fontSize: 13,
-                  }}
-                  onClick={openFiles}
-                >{`Files (${assets.length})`}</Button>
-              </div>
-            )}
             <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
               <div
                 style={{

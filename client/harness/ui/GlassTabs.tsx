@@ -3,14 +3,21 @@ import React from 'react';
 import { v, type HarnessMode } from './theme';
 
 const STYLE = `
+.gt-pill{position:absolute;inset:0 auto 0 0;pointer-events:none;transition:transform .5s cubic-bezier(.3,1.5,.45,1)}
+.gt-pill>span{display:block;height:100%;box-shadow:inset 0 -2px var(--h-accent)}
+.gt-tab{transition:color .25s}
+@keyframes gt-flow{from{scale:1 1}25%{scale:1.18 .86}55%{scale:.96 1.05}78%{scale:1.02 .98}to{scale:1 1}}
+@media (prefers-reduced-motion: no-preference){.gt-pill .gt-moving{animation:gt-flow .55s ease-out}}
+@media (prefers-reduced-motion: reduce){.gt-pill,.gt-tab{transition:none}}
 .gt-tab:focus-visible{outline:2px solid var(--h-accent);outline-offset:-3px}
 .gt-tab[aria-disabled=false]:hover{color:var(--h-accent)!important}
 `;
 
 export function glassBand(mode: HarnessMode): React.CSSProperties {
   return {
-    background: v('surface'),
-    border: '1px solid ' + v('line'),
+    background: 'color-mix(in srgb, var(--h-surface) 82%, transparent)',
+    backdropFilter: 'blur(14px)',
+    WebkitBackdropFilter: 'blur(14px)',
     boxShadow: mode === 'dark' ? 'none' : 'var(--h-shadow)',
   };
 }
@@ -50,6 +57,16 @@ export function GlassTabs<K extends string>({
   );
   const refs = React.useRef<(HTMLDivElement | null)[]>([]);
 
+  // Keep the track mounted for translation. Restart the stretch only on selection.
+  const indicator = React.useRef<HTMLSpanElement>(null);
+  const previous = React.useRef(at);
+  React.useLayoutEffect(() => {
+    if (previous.current !== at) {
+      previous.current = at;
+      indicator.current?.classList.add('gt-moving');
+    }
+  }, [at]);
+
   const move = (to: number): void => {
     const n = tabs.length;
     const i = ((to % n) + n) % n;
@@ -70,6 +87,16 @@ export function GlassTabs<K extends string>({
       }}
     >
       <style>{STYLE}</style>
+      <div
+        aria-hidden="true"
+        className="gt-pill"
+        style={{
+          width: `calc(100% / ${tabs.length})`,
+          transform: `translateX(${at * 100}%)`,
+        }}
+      >
+        <span key={at} ref={indicator} />
+      </div>
       {tabs.map((t, i) => {
         const on = i === at;
         return (
@@ -111,7 +138,6 @@ export function GlassTabs<K extends string>({
               fontSize: embedded ? 'clamp(11px, 3.5vw, 13.5px)' : 13.5,
               fontWeight: on ? 600 : 500,
               color: on ? v('accent') : v('muted'),
-              boxShadow: on ? 'inset 0 -2px ' + v('accent') : undefined,
               cursor: 'pointer',
               userSelect: 'none',
               whiteSpace: 'nowrap',

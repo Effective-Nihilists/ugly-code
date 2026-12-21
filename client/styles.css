@@ -1494,38 +1494,35 @@ html {
     box-sizing: border-box;
     flex-shrink: 0;
   }
-  /* Leave Code, subagents and the expanded comment tray in normal flow. */
-  [data-id='session-header']:has(+ .session-chat-body) {
-    position: relative;
-    z-index: 3;
-    pointer-events: none;
-  }
-  [data-id='session-header']:has(+ .session-chat-body)::before {
-    content: '';
-    position: absolute;
-    inset: calc(-1 * var(--safe-area-inset-top, 0px)) 0 0;
-    z-index: -1;
-    background: linear-gradient(
-      var(--h-bg),
-      color-mix(in srgb, var(--h-bg) 70%, transparent) 65%,
-      transparent
-    );
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    mask-image: linear-gradient(black 60%, transparent);
-  }
-  [data-id='session-header'] :is(button, [role='button'], [role='tablist']) {
-    pointer-events: auto;
-  }
-  [data-id='session-header'] + .session-chat-body {
-    --h-pad-top: calc(
-      var(--session-header-height) + var(--safe-area-inset-top, 0px)
-    );
-    margin-top: calc(-1 * var(--h-pad-top));
-  }
-  [data-id='chat-list'] {
-    scroll-padding-top: var(--h-pad-top, 0px);
-  }
+}
+
+.session-top {
+  flex: none;
+}
+.session-top.overlay {
+  position: relative;
+  z-index: 3;
+  pointer-events: none;
+}
+.session-top.overlay::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -12px;
+  z-index: -1;
+  background: color-mix(in srgb, var(--h-bg) 82%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  mask-image: linear-gradient(black calc(100% - 18px), transparent);
+}
+.session-top.overlay :is(button, [role='button'], [role='tablist']) {
+  pointer-events: auto;
+}
+/* ChatList reserves the same space inside its scroller for the first message. */
+.session-chat-body {
+  margin-top: calc(-1 * var(--h-pad-top));
+}
+[data-id='chat-list'] {
+  scroll-padding-top: var(--h-pad-top, 0px);
 }
 
 /* Keep CodeMirror's language tokens, cursor and diagnostics on the session palette. */

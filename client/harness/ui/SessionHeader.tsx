@@ -307,7 +307,7 @@ export function SessionHeader({
         alignItems: 'center',
         gap: frame?.desktop ? 12 : 6,
         padding: '10px clamp(10px,2vw,24px)',
-        borderBottom: '1px solid ' + v('line'),
+        borderBottom: tab === 'chat' ? undefined : '1px solid ' + v('line'),
         containerType: 'inline-size',
       }}
     >

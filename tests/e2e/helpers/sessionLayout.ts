@@ -1,14 +1,13 @@
 import { expect, type Page } from '@playwright/test';
 import { expectClean, inspectMark, inspectRead } from 'ugly-app/playwright';
 
-// The desktop message list intentionally scrolls behind the fixed header.
+// The message list intentionally scrolls behind the fixed header.
 // Check both ends of each reported overlap so collisions within the controls,
 // the sidebar, or the chat itself still fail.
 export async function expectSessionLayout(page: Page): Promise<void> {
   const layers = await page.evaluate(() => {
-    if (!window.matchMedia('(min-width: 1000px)').matches) return null;
     const header = document.querySelector(
-      '[data-id="session-header"]:has(+ .session-chat-body)',
+      '.session-top.overlay:has(+ .session-chat-body)',
     );
     const chat = document.querySelector(
       '.session-chat-body [data-id="chat-list"]',

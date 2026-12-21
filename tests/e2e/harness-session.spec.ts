@@ -2091,3 +2091,32 @@ test('app settings from the panel and session menu update chat without losing a 
     )
     .toEqual([{ text: 'Keep this draft' }]);
 });
+
+test('the session underline follows selection and honors reduced motion', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  const tabs = page.locator('[data-id="session-tabs"]');
+  const track = tabs.locator('.gt-pill');
+  const chat = tabs.getByRole('tab', { name: 'Chat' });
+  const code = tabs.getByRole('tab', { name: 'Code' });
+  await expect(chat).toBeVisible();
+  await expect(track).toHaveCSS('transition-property', 'transform');
+  await code.click();
+  await expect(track.locator('span')).toHaveCSS('animation-name', 'gt-flow');
+  await expect
+    .poll(async () =>
+      Math.abs((await track.boundingBox())!.x - (await code.boundingBox())!.x),
+    )
+    .toBeLessThan(1);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await code.press('ArrowLeft');
+  await expect(track).toHaveCSS('transition-property', 'none');
+  await expect(track.locator('span')).toHaveCSS('animation-name', 'none');
+  expect((await track.boundingBox())!.x).toBeCloseTo(
+    (await chat.boundingBox())!.x,
+    0,
+  );
+});
