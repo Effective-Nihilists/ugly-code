@@ -159,7 +159,7 @@ function useEditableFile(path: string, cwd: string) {
       const popup = router.openPopup(
         <ConfirmPopup
           title="This file changed on disk"
-          body="This file changed on disk after you opened it. Saving replaces those changes with yours."
+          body="The agent or another program changed it after you opened it. Saving replaces those changes with yours."
           confirmLabel="Overwrite"
           onCancel={() => {
             popup.hide();
