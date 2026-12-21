@@ -644,7 +644,7 @@ function Loaded({
   };
 
   const terminal = async (): ReturnType<typeof openInTerminal> => {
-    const r = await openInTerminal(sessionId, cwd);
+    const r = await openInTerminal(sessionId, cwd, harness);
     if (r.ok) setHandedOff({});
     else if (r.stopped) setHandedOff({ command: r.command, reason: r.reason });
     return r;
