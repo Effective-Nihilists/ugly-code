@@ -45,6 +45,7 @@ export const SESSION_METHODS = [
   'diff',
   'commits',
   'repos',
+  'sessionWork',
   'commit',
   'tree',
   'readFile',

@@ -63,7 +63,10 @@ import type {
   FindReposReply,
   PickerStartReply,
 } from '../../../shared/harness/folderSchemas';
-import { capDiff } from '../git/changesQueries';
+import { capDiff, committedIn, fitDiff } from '../git/changesQueries';
+import type { SessionWork } from '../index/sessionWork';
+import { workReply } from '../index/sessionWorkQueries';
+import { isInside } from '../../../shared/harness/paths';
 import type { CommitInfo } from '../git/commitLog';
 import type { DiffScope } from '../git/turnSnapshots';
 import type { FolderListing } from '../index/folderScan';
@@ -118,9 +121,20 @@ export interface HostWorkspace {
     root: string,
     sessionId: string,
     scope: DiffScope,
-  ): Promise<{ diff: string | null; truncated: boolean }>;
+    sessionCwd: string,
+  ): Promise<{
+    diff: string | null;
+    truncated: boolean;
+    committed?: string[];
+  }>;
   commits(root: string): Promise<CommitInfo[]>;
-  repos(cwd: string, paths: string[]): Promise<SessionReposInfo>;
+  repos(
+    cwd: string,
+    paths: string[],
+    sessionId: string,
+  ): Promise<SessionReposInfo>;
+  /** Everything the session changed; absent where no transcript can be read. */
+  sessionWork?(cwd: string, sessionId: string): Promise<SessionWork>;
   commit(
     root: string,
     paths: string[],
@@ -171,6 +185,7 @@ const WORKSPACE_METHODS = new Set<string>([
   'diff',
   'commits',
   'repos',
+  'sessionWork',
   'commit',
   'tree',
   'readFile',
@@ -481,6 +496,18 @@ export function createRemoteHost(o: {
       ? resolveInside(path, cwd, o.realpath)
       : resolveInside(path, cwd);
 
+  /** The session's repos, without any outside its folder (its shell may have worked there). */
+  const sessionRepos = async (
+    cwd: string,
+    paths: string[],
+    sessionId: string,
+  ): Promise<SessionReposInfo> => {
+    const r = await ws.repos(cwd, paths, sessionId);
+    if (r.kind === 'single') return r;
+    const ok = await Promise.all(r.repos.map((x) => inside(x.root, cwd)));
+    return { ...r, repos: r.repos.filter((_, i) => ok[i] !== null) };
+  };
+
   /**
    * A repo root the phone names must be one this computer found for the session:
    * a dirty repo under its folder, or one it wrote to (clean once committed).
@@ -494,9 +521,10 @@ export function createRemoteHost(o: {
     const paths =
       (await ws.ai.agentPaths(sessionId, cwd).catch(() => null)) ?? [];
     const real = await Promise.all(paths.map((x) => inside(x, cwd)));
-    const r = await ws.repos(
+    const r = await sessionRepos(
       cwd,
       paths.filter((_, i) => real[i] !== null),
+      sessionId,
     );
     const roots = r.kind === 'single' ? [r.root] : r.repos.map((x) => x.root);
     if (!roots.includes(root)) throw new Error(FOREIGN_REPO);
@@ -633,10 +661,21 @@ export function createRemoteHost(o: {
         const p = DiffPayloadSchema.safeParse(f.payload);
         if (!p.success) throw new Error('Bad diff request');
         await checkRoot(cwd, p.data.root, sessionId);
-        const d = await ws.diff(p.data.root, sessionId, p.data.scope);
+        const d = await ws.diff(p.data.root, sessionId, p.data.scope, cwd);
         if (d.diff === null) return d;
-        const c = capDiff(d.diff, PHONE_TEXT_MAX);
-        return { diff: c.diff, truncated: d.truncated || c.truncated === true };
+        const committed = d.committed ?? [];
+        // The list of committed files shares the frame with the diff.
+        const c =
+          committed.length > 0
+            ? fitDiff(d.diff, PHONE_TEXT_MAX * 0.8)
+            : capDiff(d.diff, PHONE_TEXT_MAX);
+        return {
+          diff: c.diff,
+          truncated: d.truncated || c.truncated === true,
+          ...(committed.length > 0
+            ? { committed: committedIn(c.diff, committed) }
+            : {}),
+        };
       }
       case 'commits': {
         const p = CommitsPayloadSchema.safeParse(f.payload);
@@ -650,9 +689,28 @@ export function createRemoteHost(o: {
         // Only paths inside the session reach git: no command runs elsewhere, and
         // no root comes back that diff or commit would refuse.
         const real = await Promise.all(p.data.paths.map((x) => inside(x, cwd)));
-        return ws.repos(
+        return sessionRepos(
           cwd,
           p.data.paths.filter((_, i) => real[i] !== null),
+          sessionId,
+        );
+      }
+      case 'sessionWork': {
+        if (ws.sessionWork === undefined)
+          throw new Error('Not available on this computer.');
+        const work = await ws.sessionWork(cwd, sessionId);
+        // A phone reads the session's folder only.
+        return workReply(
+          {
+            ...work,
+            files: work.files.filter((x) => isInside(x.path, cwd)),
+            absent: work.absent.filter((x) => isInside(x, cwd)),
+            moved: new Map(
+              [...work.moved].filter(([, to]) => isInside(to, cwd)),
+            ),
+          },
+          cwd,
+          PHONE_TEXT_MAX,
         );
       }
       case 'commit': {

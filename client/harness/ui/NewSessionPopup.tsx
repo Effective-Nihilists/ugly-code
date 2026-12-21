@@ -28,6 +28,8 @@ import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 export interface NewSessionPopupProps {
   /** A known session folder, used only to help find the Claude binary. */
   root: string | null;
+  /** Open on this folder and agent instead of the last ones used. */
+  initial?: { cwd: string; harness: HarnessKind };
   /** `harness` absent: Claude. A new Codex session gets h=codex in its route. */
   onStart: (cwd: string, harness?: HarnessKind) => void;
   onClose: () => void;
@@ -140,6 +142,7 @@ const iconBtn: React.CSSProperties = {
 
 export function NewSessionPopup({
   root,
+  initial,
   onStart,
   onClose,
   folders = localFolderSource,
@@ -147,8 +150,11 @@ export function NewSessionPopup({
   const mode = useHarnessMode();
   // Another computer's folders: that computer looks for the agent's CLI when it starts.
   const local = folders === localFolderSource;
-  const [harness, setHarness] = React.useState<HarnessKind>('claude');
-  const picked = React.useRef(false);
+  const [harness, setHarness] = React.useState<HarnessKind>(
+    initial?.harness ?? 'claude',
+  );
+  const picked = React.useRef(initial !== undefined);
+  const initialCwd = initial?.cwd;
   // Per agent: its CLI path, null when missing, 'remote' for another computer, undefined while looking.
   const [clis, setClis] = React.useState<
     Partial<Record<HarnessKind, string | null>>
@@ -208,7 +214,7 @@ export function NewSessionPopup({
     [folders],
   );
 
-  // Open at the last folder used, falling back to home.
+  // Open at the given folder, else the last one used, falling back to home.
   React.useEffect(() => {
     void (async () => {
       try {
@@ -216,6 +222,7 @@ export function NewSessionPopup({
         if (!alive.current) return;
         setHome(s.home);
         if (!picked.current && s.harness !== undefined) setHarness(s.harness);
+        if (initialCwd !== undefined && (await go(initialCwd, s.home))) return;
         if (!(await go(s.start, s.home)) && s.start !== s.home)
           await go(s.home, s.home);
       } catch (e) {
@@ -223,7 +230,7 @@ export function NewSessionPopup({
           setDirError(e instanceof Error ? e.message : String(e));
       }
     })();
-  }, [go, local]);
+  }, [go, local, initialCwd]);
 
   // Repos: cached answer first, then follow a background rescan a few times.
   React.useEffect(() => {

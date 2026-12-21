@@ -581,20 +581,17 @@ function onItem(
   return out;
 }
 
-/** Tools of the main chat still running: settled as errors (the turn ended without them). */
+/** Tools of the main chat still running: stopped (the turn ended without them). */
 function settleRunningTools(s: CodexState): Out {
   const changed: ChatItem[] = [];
   for (const it of s.items.values())
     if (it.kind === 'tool' && it.status === 'running')
-      changed.push({ ...it, status: 'error' });
+      changed.push({ ...it, status: 'error', stopped: true });
   return putMain(s, changed);
 }
 
 function onTurnCompleted(s: CodexState, turn: Turn): Out {
-  let out: Out =
-    turn.status === 'completed'
-      ? { state: s, events: [] }
-      : settleRunningTools(s);
+  let out: Out = settleRunningTools(s);
   if (turn.status === 'failed') {
     const msg = turn.error?.message.trim() ?? '';
     const text = msg !== '' ? msg : 'The turn failed.';

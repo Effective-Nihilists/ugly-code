@@ -46,7 +46,12 @@ export interface ChangesSource {
   diff(
     cwd: string,
     scope: DiffScope,
-  ): Promise<{ diff: string | null; truncated: boolean }>;
+  ): Promise<{
+    diff: string | null;
+    truncated: boolean;
+    /** This session scope: files of the diff that are already committed. */
+    committed?: string[];
+  }>;
   commits(cwd: string): Promise<CommitInfo[]>;
   repos(cwd: string, paths: string[]): Promise<SessionReposInfo>;
   commit(
@@ -69,12 +74,16 @@ export const localFolderSource: FolderSource = {
   setLastFolder,
 };
 
-export function localChangesSource(sessionId: string): ChangesSource {
+/** `sessionCwd`: the session's folder; the view names the repo inside it. */
+export function localChangesSource(
+  sessionId: string,
+  sessionCwd: string,
+): ChangesSource {
   return {
     turns: (cwd) => listSessionTurns(cwd, sessionId),
-    diff: (cwd, scope) => readScopeDiff(cwd, sessionId, scope),
+    diff: (cwd, scope) => readScopeDiff(cwd, sessionId, scope, sessionCwd),
     commits: listRecentCommits,
-    repos: findSessionRepos,
+    repos: (cwd, paths) => findSessionRepos(cwd, paths, sessionId),
     commit: (cwd, paths, message) =>
       commitFiles(cwd, paths, message, { exact: true }),
   };

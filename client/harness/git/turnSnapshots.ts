@@ -329,6 +329,75 @@ async function turnEndPoint(
   return next === undefined ? workingTreeSha(repo) : turnRef(sessionId, next);
 }
 
+/** The session's work a 'written' diff needs (index/sessionWork.ts finds it). */
+export interface WrittenWork {
+  repos: {
+    home: string;
+    committed: Map<string, { first: string; last: string }>;
+  }[];
+  uncommitted: Map<string, Set<string>>;
+}
+
+/**
+ * The session's changes to `paths` in this repo, committed or not: a committed file
+ * from before its first commit to its last one (to the working tree when the session
+ * changed it again since), the rest from HEAD to the working tree.
+ */
+export async function writtenDiff(
+  repo: string,
+  paths: string[],
+  work: WrittenWork,
+): Promise<{ diff: string; committed: string[] } | null> {
+  if (!(await isGitRepo(repo))) return null;
+  const top = await topLevel(repo);
+  const spans = work.repos.find((r) => r.home === top)?.committed;
+  const dirty = work.uncommitted.get(top);
+  const groups = new Map<
+    string,
+    { from: string; to: string; rels: string[] }
+  >();
+  const committed: string[] = [];
+  const WORKING = '';
+  for (const rel of repoRelative(top, paths)) {
+    const span = spans?.get(rel);
+    const again = dirty?.has(rel) === true;
+    const from = span === undefined ? WORKING : span.first;
+    const to = span === undefined || again ? WORKING : span.last;
+    if (to !== WORKING) committed.push(rel);
+    const g = groups.get(`${from} ${to}`) ?? { from, to, rels: [] };
+    g.rels.push(rel);
+    groups.set(`${from} ${to}`, g);
+  }
+  let working: string | null = null;
+  const files: string[] = [];
+  for (const g of groups.values()) {
+    const before = g.from === WORKING ? 'HEAD' : `${g.from}^`;
+    const known = await refExists(top, before);
+    if (g.to === WORKING) working ??= await workingTreeSha(top);
+    for (let i = 0; i < g.rels.length; i += ARG_CHUNK) {
+      const out = await run(
+        top,
+        [
+          '-c',
+          'core.quotePath=false',
+          'diff',
+          '--no-color',
+          '--no-ext-diff',
+          known ? before : await emptyTree(top),
+          g.to === WORKING ? (working ?? 'HEAD') : g.to,
+          '--',
+          ...g.rels.slice(i, i + ARG_CHUNK).map((r) => `:(top,literal)${r}`),
+        ],
+        {},
+      );
+      files.push(...out.split(/^(?=diff --git )/m).filter((f) => f !== ''));
+    }
+  }
+  // One list by path, whichever commits each file came from.
+  files.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return { diff: files.join(''), committed };
+}
+
 export async function diffForScope(
   repo: string,
   sessionId: string,

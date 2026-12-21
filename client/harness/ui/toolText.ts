@@ -1,5 +1,9 @@
 // Short human text for a tool call: what it runs or touches.
-import type { ChatItem, SubagentItem } from '../../../shared/harness/types';
+import type {
+  ChatItem,
+  ProxyState,
+  SubagentItem,
+} from '../../../shared/harness/types';
 import {
   ASSET_TOOL_PREFIX,
   assetToolName,
@@ -54,7 +58,40 @@ export function waiting(askedAt: number, now: number): string {
   return min < 1 ? 'waiting now' : `waiting ${min} min`;
 }
 
-type ToolItem = Extract<ChatItem, { kind: 'tool' }>;
+export type ToolItem = Extract<ChatItem, { kind: 'tool' }>;
+
+/**
+ * A tool call as shown: one without a result is running only while its own turn is.
+ * Once the session is idle or failed, or a later turn has started, it was stopped.
+ */
+export function shownTool(
+  t: ToolItem,
+  state: ProxyState,
+  lastTurn: number,
+): ToolItem {
+  return t.status === 'running' &&
+    (state === 'idle' || state === 'error' || t.turn < lastTurn)
+    ? { ...t, status: 'error', stopped: true }
+    : t;
+}
+
+/** What a step that is not done says beside it. */
+export function toolStateLabel(t: ToolItem): string | null {
+  if (t.status === 'running') return 'running';
+  if (t.status === 'error') return t.stopped === true ? 'stopped' : 'failed';
+  return null;
+}
+
+const ONE_LINE_MAX = 300;
+
+/** A command on one line: a script's line breaks become spaces, a long one is cut. */
+export function oneLineTarget(target: string): string {
+  const s = target
+    .slice(0, ONE_LINE_MAX * 2)
+    .replace(/\s+/g, ' ')
+    .trim();
+  return s.length > ONE_LINE_MAX ? s.slice(0, ONE_LINE_MAX) : s;
+}
 
 /** A chat row: an item as it is, or a run of tool calls shown as one summary. */
 export type ChatRow =

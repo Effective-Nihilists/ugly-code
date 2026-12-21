@@ -44,7 +44,7 @@ const MessageSchema = z.object({
   content: z.array(TextPart).catch([]),
 });
 
-const CallSchema = z.object({
+export const CallSchema = z.object({
   type: z.enum(['function_call', 'custom_tool_call']),
   call_id: z.string(),
   name: z.string().catch('tool'),
@@ -52,7 +52,7 @@ const CallSchema = z.object({
   input: z.string().optional().catch(undefined),
 });
 
-const OutputSchema = z.object({
+export const OutputSchema = z.object({
   type: z.enum(['function_call_output', 'custom_tool_call_output']),
   call_id: z.string(),
   output: z.union([z.string(), z.array(TextPart)]).catch(''),

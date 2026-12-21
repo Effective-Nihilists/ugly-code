@@ -24,6 +24,7 @@ import { selectionPrompt } from './askAboutSelection';
 import { aiCountFor, anchorInWorking } from './changesAnchor';
 import { parseUnifiedDiff, type DiffFile } from './diffModel';
 import { localChangesSource, type ChangesSource } from './sources';
+import { changesEmptyText, workKey, type WorkState } from './sessionWorkModel';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
 export const ASK_COMMIT_TEXT = 'Commit these changes with a clear message.';
@@ -56,6 +57,16 @@ export function pillsFor(
     scopeTurn !== undefined && scopeTurn !== last
       ? `Turn ${scopeTurn}`
       : 'Last turn';
+  // Snapshots that start later miss the turns before them (made in a terminal, say):
+  // then the snapshot scope says so, and the session's own files get their pill too.
+  if (turns[0] > 1)
+    return [
+      { id: 'turn', label },
+      { id: 'written', label: 'This session' },
+      { id: 'session', label: `Since turn ${turns[0]}` },
+      all,
+      commit,
+    ];
   return [
     { id: 'turn', label },
     { id: 'session', label: 'Whole session' },
@@ -170,9 +181,12 @@ const span = (p: Pick): { from: number; to: number } => ({
 /** One file's diff lines; also the compare page's "Diff A against B" (no aiCtx there). */
 export function FileBody({
   file,
+  emptyNote,
   aiCtx,
 }: {
   file: DiffFile;
+  /** Said when the diff came without this file's lines. */
+  emptyNote?: string;
   aiCtx?: DiffAiCtx;
 }): React.ReactElement {
   const [shown, setShown] = React.useState(LINES_PER_CHUNK);
@@ -310,7 +324,7 @@ export function FileBody({
       <div style={{ padding: '12px 16px', color: v('muted'), fontSize: 13 }}>
         {file.status === 'renamed'
           ? `Renamed from ${file.oldPath ?? 'an earlier path'}.`
-          : 'No content changes.'}
+          : (emptyNote ?? 'No content changes.')}
       </div>
     );
   }
@@ -521,11 +535,16 @@ function FileBlock({
   file,
   open,
   reviewed,
+  committed,
+  emptyNote,
   onToggleOpen,
   onToggleReviewed,
   aiCtx,
 }: {
   file: DiffFile;
+  /** Its changes are already in commits. */
+  committed: boolean;
+  emptyNote?: string;
   open: boolean;
   reviewed: boolean;
   onToggleOpen: () => void;
@@ -626,6 +645,14 @@ function FileBlock({
               binary
             </span>
           )}
+          {committed && (
+            <span
+              data-id={`committed-${file.path}`}
+              style={{ fontSize: 11.5, color: v('muted') }}
+            >
+              committed
+            </span>
+          )}
           {file.status === 'added' && (
             <span style={{ fontSize: 11.5, color: v('ok') }}>new</span>
           )}
@@ -652,7 +679,11 @@ function FileBlock({
       </div>
       {open && (
         <div style={{ borderTop: `1px solid ${v('line')}` }}>
-          <FileBody file={file} {...(aiCtx !== undefined ? { aiCtx } : {})} />
+          <FileBody
+            file={file}
+            {...(emptyNote !== undefined ? { emptyNote } : {})}
+            {...(aiCtx !== undefined ? { aiCtx } : {})}
+          />
         </div>
       )}
     </div>
@@ -764,11 +795,14 @@ function RepoChanges({
   onPrefill,
   agent,
   written,
+  work,
   wroteHere,
 }: {
   source: ChangesSource;
   /** Files the session wrote (absolute); the This session scope diffs only these. */
   written: string[];
+  /** Everything the session changed; the This session scope waits for it. */
+  work: WorkState;
   /** The session wrote files in this repo, so This session is the default. */
   wroteHere: boolean;
   /** The repo (or the session cwd inside it) the diffs and commits run in. */
@@ -796,6 +830,7 @@ function RepoChanges({
   const [text, setText] = React.useState<{
     diff: string | null;
     truncated: boolean;
+    committed?: string[];
   } | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [reviewed, setReviewed] = React.useState<Set<string>>(new Set());
@@ -833,7 +868,9 @@ function RepoChanges({
   }, [cwd, source, turnsEnabled]);
 
   const scope =
-    turns === null || pill === null
+    turns === null ||
+    pill === null ||
+    (pill === 'written' && work === undefined)
       ? null
       : scopeOf(pill, turns, scopeTurn, sha, written);
 
@@ -856,7 +893,10 @@ function RepoChanges({
     };
   }, [pill, commits, cwd, source]);
 
-  const scopeKey = scope === null ? '' : JSON.stringify(scope);
+  const scopeKey =
+    scope === null
+      ? ''
+      : `${JSON.stringify(scope)}${scope.kind === 'written' ? workKey(work) : ''}`;
   React.useEffect(() => {
     if (scope === null) {
       setText(null);
@@ -891,7 +931,10 @@ function RepoChanges({
   const added = files.reduce((n, f) => n + f.added, 0);
   const removed = files.reduce((n, f) => n + f.removed, 0);
   const pills = turns === null ? [] : pillsFor(turns, scopeTurn);
-  const canCommit = !running && pill !== 'commit' && files.length > 0;
+  // Files the session already committed are shown, never committed again.
+  const committed = new Set(text?.committed ?? []);
+  const open = files.filter((f) => !committed.has(f.path));
+  const canCommit = !running && pill !== 'commit' && open.length > 0;
   const missing =
     turns === null || pill !== 'turn' ? null : missingTurn(turns, scopeTurn);
 
@@ -899,9 +942,9 @@ function RepoChanges({
     const popup = router.openPopup(
       <CommitModal
         source={source}
-        paths={commitPaths(files)}
+        paths={commitPaths(open)}
         cwd={cwd}
-        aiCount={aiCountFor(commitPaths(files), repoRoot, ai?.scan ?? null)}
+        aiCount={aiCountFor(commitPaths(open), repoRoot, ai?.scan ?? null)}
         onClose={() => {
           popup.hide();
         }}
@@ -1000,9 +1043,7 @@ function RepoChanges({
     body = (
       <div data-id="changes-empty" style={{ padding: 24, color: v('muted') }}>
         {pill === 'written'
-          ? written.length === 0
-            ? `${agent} has not changed any files yet.`
-            : 'No uncommitted changes in the files this session wrote. Its commits are under Pick a commit.'
+          ? changesEmptyText(work, written.length > 0, agent)
           : 'No changes in this scope.'}
       </div>
     );
@@ -1028,7 +1069,9 @@ function RepoChanges({
                   fontSize: 13,
                 }}
               >
-                This diff is very large, so only the first 2 MB is shown.
+                {pill === 'written'
+                  ? 'This change is very large, so the lines of its longest files are left out.'
+                  : 'This diff is very large, so only the first 2 MB is shown.'}
               </div>
             )}
             {collapsedByDefault && (
@@ -1051,6 +1094,13 @@ function RepoChanges({
             file={item}
             open={isOpen(item)}
             reviewed={reviewed.has(item.path)}
+            committed={committed.has(item.path)}
+            {...(text.truncated && pill === 'written'
+              ? {
+                  emptyNote:
+                    'Its lines are left out: this change is very large.',
+                }
+              : {})}
             onToggleOpen={() => {
               setOpenOverride((m) => new Map(m).set(item.path, !isOpen(item)));
             }}
@@ -1179,6 +1229,9 @@ function RepoChanges({
             style={{ fontFamily: MONO, color: v('del') }}
           >{`-${removed}`}</span>
           <span>{`${reviewed.size} of ${files.length} reviewed`}</span>
+          {files.length > open.length && (
+            <span data-id="changes-committed">{`${files.length - open.length} committed`}</span>
+          )}
         </div>
       )}
       <div
@@ -1266,10 +1319,13 @@ export function ChangesView({
   onPrefill,
   agent = 'Claude',
   written = [],
+  work = null,
 }: {
   sessionId: string;
   /** Files the session itself wrote (absolute): the This session scope and the repo list. */
   written?: string[];
+  /** Everything the session changed; undefined while it is looked up. */
+  work?: WorkState;
   /** Where diffs, turns and commits come from; defaults to this computer. */
   source?: ChangesSource;
   cwd: string;
@@ -1290,8 +1346,8 @@ export function ChangesView({
   const [picked, setPicked] = React.useState<string | null>(null);
   const [allRepos, setAllRepos] = React.useState(false);
   const source = React.useMemo(
-    () => given ?? localChangesSource(sessionId),
-    [given, sessionId],
+    () => given ?? localChangesSource(sessionId, cwd),
+    [given, sessionId, cwd],
   );
   const wrap = (child: React.ReactNode): React.ReactElement => (
     <div
@@ -1329,7 +1385,8 @@ export function ChangesView({
         running={running}
         agent={agent}
         written={written}
-        wroteHere={written.length > 0}
+        work={work}
+        wroteHere={written.length > 0 || (work?.files.length ?? 0) > 0}
         turnsEnabled
         {...(scopeTurn !== undefined ? { scopeTurn } : {})}
         onAskClaudeToCommit={(mine) => {
@@ -1380,7 +1437,9 @@ export function ChangesView({
       >
         {repos.partial && repos.repos.length === 0
           ? 'This folder is not a git repository, and the search for repos in it ran out of time before it found any.'
-          : `This folder is not a git repository, and ${agent} has not changed files in a repo in it.`}
+          : work != null && work.commands > 0
+            ? `This folder is not a git repository. ${changesEmptyText(work, false, agent)}`
+            : `This folder is not a git repository, and ${agent} has not changed files in a repo in it.`}
         {othersToggle}
       </div>,
     );
@@ -1466,6 +1525,7 @@ export function ChangesView({
       running={running}
       agent={agent}
       written={written}
+      work={work}
       wroteHere={(current?.touched ?? 0) > 0}
       turnsEnabled={false}
       picker={picker}

@@ -47,7 +47,10 @@ import { openUndoConfirm, prefillRestored } from './undoFlow';
 import { useFavorites } from './useFavorites';
 import { useMediaTools } from './useMediaTools';
 import { SessionPanel } from './SessionPanel';
-import { openSessionInNewTab } from './sessionUrl';
+import { openNewSessionInNewTab, openSessionInNewTab } from './sessionUrl';
+import { withSessionWork } from './sessionWorkModel';
+import { useSessionWork } from './useSessionWork';
+import { readSessionWork } from '../index/indexClient';
 import { sessionRunningAgents, shownSubagent } from './subagentModel';
 import { RunningAgentsStrip, useRunningAgentsPopup } from './RunningAgents';
 import { SubagentView } from './SubagentView';
@@ -177,9 +180,12 @@ function Shell({
  */
 function Frame({
   sessionId,
+  at,
   children,
 }: {
   sessionId: string | null;
+  /** The open session's folder and agent: where New session starts. */
+  at?: { cwd: string; harness: HarnessKind };
   children: React.ReactNode;
 }): React.ReactElement {
   const mode = useHarnessMode();
@@ -195,6 +201,31 @@ function Frame({
     });
   }, []);
   const panelOpen = desktop && open;
+  const startNew = (newTab: boolean): void => {
+    if (newTab && at !== undefined) {
+      openNewSessionInNewTab(sessionIdFromNew(), at.cwd, at.harness);
+      return;
+    }
+    const popup = router.openPopup(
+      <NewSessionPopup
+        root={at?.cwd ?? null}
+        {...(at !== undefined ? { initial: at } : {})}
+        onClose={() => {
+          popup.hide();
+        }}
+        onStart={(cwd, harness = 'claude') => {
+          popup.hide();
+          router.push('s/:sessionId', {
+            sessionId: sessionIdFromNew(),
+            cwd,
+            new: '1',
+            ...harnessQuery(harness),
+          });
+        }}
+      />,
+      { mode: 'transient' },
+    );
+  };
   const frame = React.useMemo<SessionFrame>(
     () => ({ desktop, panelOpen, togglePanel, favorites, tabRef }),
     [desktop, panelOpen, togglePanel, favorites],
@@ -219,6 +250,7 @@ function Frame({
             currentId={sessionId ?? ''}
             favorites={favorites.ids}
             onCollapse={togglePanel}
+            onNew={startNew}
             onOpen={(r, newTab) => {
               if (newTab) {
                 openSessionInNewTab(r.sessionId, r.cwd, r.harness);
@@ -365,7 +397,22 @@ function Loaded({
     () => sessionWrittenPaths(snap?.items ?? [], cwd),
     [snap?.items, cwd],
   );
-  const repos = useSessionRepos(cwd, written, turnEnds * 1000 + reposTick);
+  const repos = useSessionRepos(
+    cwd,
+    sessionId,
+    written,
+    turnEnds * 1000 + reposTick,
+  );
+  // The chat holds only its own tool calls after the last compaction; this also has
+  // earlier turns, sub-agents, shell writes and commits.
+  const loadWork = React.useCallback(
+    () => readSessionWork(cwd, sessionId),
+    [cwd, sessionId],
+  );
+  const work = useSessionWork(
+    loadWork,
+    `${turnEnds}:${reposTick}:${tab === 'code' || tab === 'changes' ? tab : ''}`,
+  );
   const aiApi = React.useMemo(
     () =>
       desktopAiApi({
@@ -389,16 +436,15 @@ function Loaded({
       console.warn('could not record the @ai comment', e);
     });
   }, []);
-  const assets = React.useMemo(
-    () =>
-      repos?.kind === 'multi'
-        ? markRepoAssets(
-            rawAssets,
-            repos.repos.map((r) => r.root),
-          )
-        : rawAssets,
-    [rawAssets, repos],
-  );
+  const assets = React.useMemo(() => {
+    const all = withSessionWork(rawAssets, work, cwd);
+    return repos?.kind === 'multi'
+      ? markRepoAssets(
+          all,
+          repos.repos.map((r) => r.root),
+        )
+      : all;
+  }, [rawAssets, work, cwd, repos]);
   const generated = React.useMemo(
     () => generatedAbsolutePaths(snap?.usage.assets, cwd),
     [snap?.usage.assets, cwd],
@@ -981,6 +1027,7 @@ function Loaded({
             <CodeView
               cwd={cwd}
               assets={assets}
+              work={work}
               compact={compact}
               active={tab === 'code'}
               {...(openAt !== undefined ? { openAt } : {})}
@@ -1019,6 +1066,7 @@ function Loaded({
             {...(scopeTurn !== undefined ? { scopeTurn } : {})}
             agent={harnessLabel(harness)}
             written={written}
+            work={work}
             onAskClaudeToCommit={(text) => {
               setPendingPrefill(text);
               setScopeTurn(undefined);
@@ -1153,7 +1201,7 @@ export default function SessionPage(
   const { sessionId, cwd, new: isNew, tab, agent, h } = parsed.data;
   return (
     <LocalFilesContext.Provider value>
-      <Frame sessionId={sessionId}>
+      <Frame sessionId={sessionId} at={{ cwd, harness: harnessFromQuery(h) }}>
         <Resolving
           sessionId={sessionId}
           cwd={cwd}

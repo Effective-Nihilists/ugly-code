@@ -281,6 +281,15 @@ async function install(
               return Promise.resolve({ since: Date.now(), seen: {} });
             if (payload.method === 'repos')
               return Promise.resolve({ kind: 'single', root: '/w/overhaul' });
+            if (payload.method === 'sessionWork')
+              return Promise.resolve({
+                files: [],
+                filesOmitted: 0,
+                moved: [],
+                absent: [],
+                absentInside: 0,
+                commands: 0,
+              });
             if (payload.method === 'changedSince')
               return Promise.resolve({ changes: null });
             return Promise.resolve([]);

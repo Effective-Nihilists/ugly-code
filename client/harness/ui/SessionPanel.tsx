@@ -26,6 +26,9 @@ const scrollStore = {
 };
 
 const PANEL_CSS = `
+.h-pnew>button{all:unset;box-sizing:border-box;width:100%;height:34px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:10px;cursor:pointer;font-size:13.5px;font-weight:500;color:var(--h-accent)}
+.h-pnew>button:hover{background:var(--h-raised)}
+.h-pnew>button:focus-visible{outline:2px solid var(--h-accent);outline-offset:-2px}
 .h-psearch input{width:100%;height:32px;box-sizing:border-box;padding:0 12px;border-radius:16px;border:1px solid var(--h-line);background:var(--h-bg);color:var(--h-text);font:inherit;font-size:13px;outline:none;transition:border-color .15s,box-shadow .15s}
 .h-psearch input::placeholder{color:var(--h-muted)}
 .h-psearch input:focus{border-color:var(--h-accent);box-shadow:0 0 0 3px var(--h-accentSoft)}
@@ -134,11 +137,14 @@ export function SessionPanel({
   currentId,
   favorites,
   onOpen,
+  onNew,
   onCollapse,
 }: {
   currentId: string;
   favorites: ReadonlySet<string>;
   onOpen: (row: SessionRow, newTab: boolean) => void;
+  /** New session; `newTab`: Cmd or Ctrl was held. */
+  onNew: (newTab: boolean) => void;
   onCollapse: () => void;
 }): React.ReactElement {
   const { rawRows, live, model, error } = useSessionList();
@@ -171,6 +177,7 @@ export function SessionPanel({
     [model.rows, live, seen],
   );
   const listRef = React.useRef<HTMLDivElement>(null);
+  const newMod = React.useRef(false);
 
   // Up / Down move between rows; Enter (a native button) opens the focused one.
   const onKeyDown = (e: React.KeyboardEvent): void => {
@@ -237,6 +244,39 @@ export function SessionPanel({
           }}
         >
           <PanelToggleIcon />
+        </Pressable>
+      </div>
+      <div
+        className="h-pnew"
+        style={{ padding: '0 8px 8px' }}
+        onClickCapture={(e) => {
+          newMod.current = e.metaKey || e.ctrlKey;
+        }}
+      >
+        <Pressable
+          as="button"
+          data-id="panel-new"
+          aria-label="New session"
+          onPress={() => {
+            const newTab = newMod.current;
+            newMod.current = false;
+            onNew(newTab);
+          }}
+          activeOpacity={0.7}
+        >
+          <svg
+            width="14"
+            height="14"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            aria-hidden="true"
+          >
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          New session
         </Pressable>
       </div>
       <div style={{ padding: '0 12px 8px' }}>

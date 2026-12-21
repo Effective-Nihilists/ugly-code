@@ -13,6 +13,11 @@ import type { AiOpener } from '../../../shared/harness/aiComments';
 import type { AiScan } from '../../../shared/harness/aiCommentSchemas';
 import { samePath } from '../../../shared/harness/paths';
 import { isInside, type Asset } from '../assets/sessionAssets';
+import {
+  codeEmptyText,
+  codeListNote,
+  type WorkState,
+} from './sessionWorkModel';
 import { opensReadOnly } from '../lsp/catalog';
 import { renameRead, type RenameRead } from '../lsp/renameRead';
 import { useEditorLsp } from '../lsp/useEditorLsp';
@@ -100,9 +105,32 @@ const pill = (on: boolean): React.CSSProperties => ({
   whiteSpace: 'nowrap',
 });
 
+/** A path on one line. When it is too long the folder is cut, never the file
+ *  name: a list of repos has many long paths that start the same. */
+function FilePath({ path }: { path: string }): React.ReactElement {
+  const cut = path.lastIndexOf('/') + 1;
+  const line: React.CSSProperties = {
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  };
+  return (
+    <span title={path} style={{ flex: 1, minWidth: 0, display: 'flex' }}>
+      {cut > 0 && (
+        <span style={{ ...line, flex: '0 1000 auto' }}>
+          {path.slice(0, cut)}
+        </span>
+      )}
+      <span style={{ ...line, flex: '0 1 auto' }}>{path.slice(cut)}</span>
+    </span>
+  );
+}
+
 export function CodeView({
   cwd,
   assets,
+  work = null,
   compact,
   active,
   onAsk,
@@ -113,6 +141,8 @@ export function CodeView({
 }: {
   cwd: string;
   assets: Asset[];
+  /** Everything the session changed; undefined while it is looked up. */
+  work?: WorkState;
   compact: boolean;
   /** False while the Code tab is hidden: polling and key listeners pause. */
   active: boolean;
@@ -735,6 +765,7 @@ export function CodeView({
     return { position: 'absolute', top, left, width };
   })();
 
+  const note = codeListNote(work);
   const showList = !compact || listOpen;
   const showEditor = !compact || !listOpen;
   const current = selected === null ? null : relTo(selected, cwd);
@@ -799,57 +830,62 @@ export function CodeView({
                 lineHeight: 1.45,
               }}
             >
-              Nothing has changed yet. Switch to All files to read the project.
+              {codeEmptyText(work, cwd)}
             </div>
           ) : (
-            changed.map((a) => (
-              <Pressable
-                key={a.path}
-                data-id={`code-file-${a.path}`}
-                aria-label={`Open ${relTo(a.path, cwd)}`}
-                onPress={() => {
-                  choose(a.path);
-                }}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  minHeight: 36,
-                  padding: '0 12px',
-                  fontFamily: MONO,
-                  fontSize: 12.5,
-                  background:
-                    selected === a.path ? v('accentSoft') : 'transparent',
-                  color: selected === a.path ? v('accent') : v('text'),
-                }}
-              >
-                <span
+            <>
+              {changed.map((a) => (
+                <Pressable
+                  key={a.path}
+                  data-id={`code-file-${a.path}`}
+                  aria-label={`Open ${relTo(a.path, cwd)}`}
+                  onPress={() => {
+                    choose(a.path);
+                  }}
                   style={{
-                    flex: 1,
-                    minWidth: 0,
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    minHeight: 36,
+                    padding: '0 12px',
+                    fontFamily: MONO,
+                    fontSize: 12.5,
+                    background:
+                      selected === a.path ? v('accentSoft') : 'transparent',
+                    color: selected === a.path ? v('accent') : v('text'),
                   }}
                 >
-                  {relTo(a.path, cwd)}
-                </span>
-                {(aiCounts.get(a.path) ?? 0) > 0 && (
-                  <AiCountChip
-                    path={relTo(a.path, cwd)}
-                    n={aiCounts.get(a.path) ?? 0}
-                  />
-                )}
-                <span
+                  <FilePath path={relTo(a.path, cwd)} />
+                  {(aiCounts.get(a.path) ?? 0) > 0 && (
+                    <AiCountChip
+                      path={relTo(a.path, cwd)}
+                      n={aiCounts.get(a.path) ?? 0}
+                    />
+                  )}
+                  <span
+                    style={{
+                      fontSize: 11,
+                      color: a.change === 'new' ? v('ok') : v('muted'),
+                    }}
+                  >
+                    {a.change === 'new' ? 'new' : 'edited'}
+                  </span>
+                </Pressable>
+              ))}
+              {note !== null && (
+                <div
+                  data-id="code-files-note"
                   style={{
-                    fontSize: 11,
-                    color: a.change === 'new' ? v('ok') : v('muted'),
+                    padding: 14,
+                    color: v('muted'),
+                    fontSize: 12.5,
+                    lineHeight: 1.45,
                   }}
                 >
-                  {a.change === 'new' ? 'new' : 'edited'}
-                </span>
-              </Pressable>
-            ))
+                  {note}
+                </div>
+              )}
+            </>
           )
         ) : (
           <CodeTree

@@ -64,7 +64,13 @@ import {
   setRemoteFavorite,
   startRemoteSession,
 } from './remoteProxy';
-import { remoteChangesSource, remoteFileSource } from './remoteSources';
+import {
+  readRemoteSessionWork,
+  remoteChangesSource,
+  remoteFileSource,
+} from './remoteSources';
+import { withSessionWork } from '../ui/sessionWorkModel';
+import { useSessionWork } from '../ui/useSessionWork';
 import { Note, PhoneShell, StatusPill, type PhoneVars } from './phoneUi';
 
 const ParamsSchema = z.object({
@@ -408,13 +414,23 @@ function LiveTabs({
       ),
     [snap.items, cwd],
   );
-  const assets = React.useMemo(
-    () => collectAssetsFrom(absolute, [], cwd),
-    [absolute, cwd],
-  );
   const turnEnds = snap.items.reduce(
     (n, i) => (i.kind === 'turnEnd' ? n + 1 : n),
     0,
+  );
+  // Read once Changes or Code is opened: earlier turns, shell writes and commits too.
+  const loadWork = React.useCallback(
+    () => readRemoteSessionWork(pageRelay(), computerId, sessionId),
+    [computerId, sessionId],
+  );
+  const work = useSessionWork(
+    loadWork,
+    `${turnEnds}:${changesTick}:${tab}`,
+    tab !== 'chat',
+  );
+  const assets = React.useMemo(
+    () => withSessionWork(collectAssetsFrom(absolute, [], cwd), work, cwd),
+    [absolute, work, cwd],
   );
   // Only the session's own writes pick its repos and its This session diff.
   const written = React.useMemo(
@@ -740,6 +756,7 @@ function LiveTabs({
             onPrefill={toChat}
             {...(scopeTurn !== undefined ? { scopeTurn } : {})}
             written={written}
+            work={work}
             agent={harnessLabel(snap.harness)}
             onAskClaudeToCommit={toChat}
           />
@@ -758,6 +775,7 @@ function LiveTabs({
           <CodeView
             cwd={cwd}
             assets={assets}
+            work={work}
             compact
             active={tab === 'code'}
             files={fileSource}

@@ -77,6 +77,7 @@ export const ChatItemSchema = z.discriminatedUnion('kind', [
     name: z.string(),
     input,
     status: z.enum(['running', 'done', 'error']),
+    stopped: z.boolean().optional(),
     resultText: z.string().optional(),
     paths: z.array(z.string()),
   }),
@@ -489,6 +490,8 @@ export const ChangesDiffPayloadSchema = z.object({
   cwd: z.string().min(1),
   sessionId: RefSafeId,
   scope: DiffScopeSchema,
+  /** The session's own folder (`cwd` is the repo): 'written' then covers its commits. */
+  sessionCwd: z.string().min(1).optional(),
 });
 export const ChangesCommitsPayloadSchema = z.object({ cwd: z.string().min(1) });
 export const ChangedSincePayloadSchema = z.object({
@@ -502,7 +505,12 @@ export const ChangesTurnsReplySchema = z.union([
   ErrorReply,
 ]);
 export const ChangesDiffReplySchema = z.union([
-  z.object({ diff: z.string().nullable(), truncated: z.boolean().optional() }),
+  z.object({
+    diff: z.string().nullable(),
+    truncated: z.boolean().optional(),
+    /** 'written' scope: files of the diff whose changes are all in commits. */
+    committed: z.array(z.string()).optional(),
+  }),
   ErrorReply,
 ]);
 export const CommitInfoSchema = z.object({
@@ -535,6 +543,33 @@ export const ChangedSinceReplySchema = z.union([
 export const SessionReposPayloadSchema = z.object({
   cwd: z.string().min(1),
   paths: z.array(z.string()).max(5000),
+  /** With it, the files the session changed by other means count too. */
+  sessionId: RefSafeId.optional(),
+});
+
+/** `sessionWork`: every file a session changed, committed or not, from its whole transcript. */
+export const SessionWorkPayloadSchema = z.object({
+  cwd: z.string().min(1),
+  sessionId: RefSafeId,
+});
+export const SessionWorkReplySchema = z.object({
+  /** Files that exist now. */
+  files: z.array(
+    z.object({
+      path: z.string(),
+      change: z.enum(['new', 'edited']),
+      committed: z.boolean(),
+    }),
+  ),
+  filesOmitted: z.number(),
+  /** Paths the agent named, and where that file is now (its worktree may be gone). */
+  moved: z.array(z.tuple([z.string(), z.string()])),
+  /** Changed files that are not there now. */
+  absent: z.array(z.string()),
+  /** How many of those belong inside the session's folder (never cut short). */
+  absentInside: z.number(),
+  /** Shell commands the session ran. */
+  commands: z.number(),
 });
 export const SessionReposReplySchema = z.union([
   z.object({ kind: z.literal('single'), root: z.string() }),

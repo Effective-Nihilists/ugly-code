@@ -281,6 +281,15 @@ async function install(page: Page, s: Script): Promise<void> {
             if (payload.method === 'repos')
               return Promise.resolve({ kind: 'single', root: '/w/app' });
             if (payload.method === 'diff') return Promise.resolve({ diff: '' });
+            if (payload.method === 'sessionWork')
+              return Promise.resolve({
+                files: [],
+                filesOmitted: 0,
+                moved: [],
+                absent: [],
+                absentInside: 0,
+                commands: 0,
+              });
             if (payload.method === 'changedSince')
               return Promise.resolve({ changes: null });
             return Promise.resolve([]);

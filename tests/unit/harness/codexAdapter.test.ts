@@ -388,7 +388,25 @@ describe('codex adapter: turns, usage, rate limits', () => {
       }),
       turn('interrupted'),
     ]);
-    expect(lastItems(r.events).get('c1')).toMatchObject({ status: 'error' });
+    expect(lastItems(r.events).get('c1')).toMatchObject({
+      status: 'error',
+      stopped: true,
+    });
+  });
+
+  it('a command with no end is stopped when its turn completes, running until then', () => {
+    const started = item('item/started', {
+      type: 'commandExecution',
+      id: 'c1',
+      command: 'sleep 99',
+      status: 'inProgress',
+    });
+    expect(lastItems(run([started]).events).get('c1')).toMatchObject({
+      status: 'running',
+    });
+    expect(
+      lastItems(run([started, turn('completed')]).events).get('c1'),
+    ).toMatchObject({ status: 'error', stopped: true });
   });
 
   it('completed turns emit no warning', () => {

@@ -7,6 +7,7 @@ import { findSessionRepos, type SessionReposInfo } from '../index/indexClient';
 
 export function useSessionRepos(
   cwd: string,
+  sessionId: string,
   paths: string[],
   refresh: number,
 ): SessionReposInfo | null {
@@ -17,7 +18,7 @@ export function useSessionRepos(
   );
   React.useEffect(() => {
     let alive = true;
-    findSessionRepos(cwd, key === '' ? [] : key.split('\n'))
+    findSessionRepos(cwd, key === '' ? [] : key.split('\n'), sessionId)
       .then((r) => {
         if (alive) setRepos(r);
       })
@@ -28,6 +29,6 @@ export function useSessionRepos(
     return () => {
       alive = false;
     };
-  }, [cwd, key, refresh]);
+  }, [cwd, sessionId, key, refresh]);
   return repos;
 }

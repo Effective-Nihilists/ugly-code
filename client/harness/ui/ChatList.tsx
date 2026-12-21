@@ -24,9 +24,13 @@ import { messagedCards, shownSubagent } from './subagentModel';
 import { MONO, v } from './theme';
 import {
   groupToolRuns,
+  oneLineTarget,
+  shownTool,
   toolGroupSummary,
+  toolStateLabel,
   toolTarget,
   toolVerb,
+  type ToolItem,
 } from './toolText';
 import { TurnEndRow } from './TurnEndRow';
 import { forkBlockedReason } from '../../../shared/harness/forks';
@@ -96,19 +100,16 @@ function planRounds(items: ChatItem[], settled: boolean): RoundPlan {
   return plan;
 }
 
-type Tool = Extract<ChatItem, { kind: 'tool' }>;
-
-/** One step, in full: the command or path wraps instead of being cut off. */
+/** One finished step, in full: the command or path wraps instead of being cut off. */
 function ToolRow({
   item,
   cwd,
 }: {
-  item: Tool;
+  item: ToolItem;
   cwd: string;
 }): React.ReactElement {
   const target = toolTarget(item.input);
   const linked = item.paths.length > 0 ? item.paths[0] : null;
-  const color = item.status === 'error' ? v('del') : v('muted');
   return (
     <div
       data-id={`tool-${item.id}`}
@@ -119,7 +120,7 @@ function ToolRow({
         padding: '3px 0',
         fontSize: 12.5,
         lineHeight: 1.45,
-        color,
+        color: v('muted'),
         minWidth: 0,
       }}
     >
@@ -140,32 +141,134 @@ function ToolRow({
           target
         )}
       </span>
-      {item.status === 'running' && (
-        <span style={{ flexShrink: 0 }}>running</span>
+    </div>
+  );
+}
+
+/** The triangle of a row that opens. */
+function Chevron({ open }: { open: boolean }): React.ReactElement {
+  return (
+    <svg
+      width="10"
+      height="10"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="3"
+      aria-hidden="true"
+      style={{
+        flexShrink: 0,
+        transform: open ? 'rotate(90deg)' : 'none',
+        transition: 'transform .15s',
+      }}
+    >
+      <path d="M9 6l6 6-6 6" />
+    </svg>
+  );
+}
+
+/** A step that is running, failed or stopped: one line that opens to the whole command. */
+function OpenStepRow({
+  item,
+  cwd,
+  open,
+  onToggle,
+}: {
+  item: ToolItem;
+  cwd: string;
+  open: boolean;
+  onToggle: (id: string) => void;
+}): React.ReactElement {
+  const target = toolTarget(item.input);
+  const label = toolStateLabel(item);
+  const failed = item.status === 'error' && item.stopped !== true;
+  return (
+    <div data-id={`tool-${item.id}`} style={{ minWidth: 0 }}>
+      <Pressable
+        data-id={`tool-${item.id}-toggle`}
+        aria-expanded={open}
+        aria-label={`${toolVerb(item.name)} ${oneLineTarget(target).slice(0, 80)}, ${label ?? 'done'}. ${open ? 'Hide' : 'Show'} all of it`}
+        onPress={() => {
+          onToggle(item.id);
+        }}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          width: '100%',
+          minWidth: 0,
+          padding: '2px 0',
+          fontSize: 12.5,
+          textAlign: 'left',
+          color: failed ? v('del') : v('muted'),
+        }}
+      >
+        <Chevron open={open} />
+        <span style={{ flexShrink: 0 }}>{toolVerb(item.name)}</span>
+        <span
+          data-id={`tool-${item.id}-line`}
+          style={{
+            fontFamily: MONO,
+            fontSize: 12,
+            minWidth: 0,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {oneLineTarget(target)}
+        </span>
+        <span data-id={`tool-${item.id}-state`} style={{ flexShrink: 0 }}>
+          {label}
+        </span>
+      </Pressable>
+      {open && (
+        <div
+          data-id={`tool-${item.id}-full`}
+          style={{
+            marginTop: 4,
+            marginLeft: 4,
+            paddingLeft: 12,
+            borderLeft: `2px solid ${v('line')}`,
+            fontFamily: MONO,
+            fontSize: 12,
+            lineHeight: 1.45,
+            color: v('muted'),
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere',
+          }}
+        >
+          {item.paths.length > 0 ? (
+            <FileLink path={item.paths[0]} cwd={cwd} label={target} />
+          ) : (
+            target
+          )}
+        </div>
       )}
-      {item.status === 'error' && <span style={{ flexShrink: 0 }}>failed</span>}
     </div>
   );
 }
 
 /**
  * A run of tool calls: finished ones fold into one small line ("Ran 3 commands,
- * read 2 files") that opens to every step in full; running and failed ones stay
- * in view below it.
+ * read 2 files") that opens to every step in full; running, failed and stopped ones
+ * stay in view below it, one line each.
  */
 function ToolGroupRow({
   id,
   tools,
   cwd,
-  open,
+  openIds,
   onToggle,
 }: {
   id: string;
-  tools: Tool[];
+  tools: ToolItem[];
   cwd: string;
-  open: boolean;
+  /** Opened groups and steps, by id. */
+  openIds: ReadonlySet<string>;
   onToggle: (id: string) => void;
 }): React.ReactElement {
+  const open = openIds.has(id);
   const done = tools.filter((t) => t.status === 'done');
   const live = tools.filter((t) => t.status !== 'done');
   return (
@@ -189,22 +292,7 @@ function ToolGroupRow({
             textAlign: 'left',
           }}
         >
-          <svg
-            width="10"
-            height="10"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="3"
-            aria-hidden="true"
-            style={{
-              flexShrink: 0,
-              transform: open ? 'rotate(90deg)' : 'none',
-              transition: 'transform .15s',
-            }}
-          >
-            <path d="M9 6l6 6-6 6" />
-          </svg>
+          <Chevron open={open} />
           <span data-id={`${id}-summary`}>{toolGroupSummary(done)}</span>
         </Pressable>
       )}
@@ -224,7 +312,13 @@ function ToolGroupRow({
         </div>
       )}
       {live.map((t) => (
-        <ToolRow key={t.id} item={t} cwd={cwd} />
+        <OpenStepRow
+          key={t.id}
+          item={t}
+          cwd={cwd}
+          open={openIds.has(t.id)}
+          onToggle={onToggle}
+        />
       ))}
     </div>
   );
@@ -593,9 +687,9 @@ export function ChatList({
             <div style={{ paddingTop: 12 }}>
               <ToolGroupRow
                 id={row.id}
-                tools={row.tools}
+                tools={row.tools.map((t) => shownTool(t, snap.state, lastTurn))}
                 cwd={snap.cwd}
-                open={openGroups.has(row.id)}
+                openIds={openGroups}
                 onToggle={toggleGroup}
               />
               {ai &&

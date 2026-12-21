@@ -208,6 +208,15 @@ async function install(page: Page): Promise<void> {
           }
           if (channel === 'task.call' && payload.id === 'harness-index') {
             if (payload.method === 'list') return Promise.resolve([]);
+            if (payload.method === 'sessionWork')
+              return Promise.resolve({
+                files: [],
+                filesOmitted: 0,
+                moved: [],
+                absent: [],
+                absentInside: 0,
+                commands: 0,
+              });
             if (payload.method === 'changedSince')
               return Promise.resolve({ changes: null });
             if (payload.method === 'repos') {

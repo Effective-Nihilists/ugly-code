@@ -281,6 +281,15 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
                 scannedAt: 0,
                 errors: [],
               });
+            if (m === 'sessionWork')
+              return Promise.resolve({
+                files: [],
+                filesOmitted: 0,
+                moved: [],
+                absent: [],
+                absentInside: 0,
+                commands: 0,
+              });
             if (m === 'changedSince') return Promise.resolve({ changes: null });
             if (m === 'repos')
               return Promise.resolve({ kind: 'single', root: cwd });

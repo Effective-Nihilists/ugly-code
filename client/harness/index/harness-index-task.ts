@@ -113,6 +113,7 @@ import { proxyTaskId } from '../proxy/proxyClient';
 import {
   codexHomeDir,
   codexSessionRows,
+  scanCodexSessions,
   deleteCodexSession,
   type CodexDeps,
 } from './codexSessions';
@@ -130,6 +131,7 @@ import {
   renameSessionTo,
   setTitle,
 } from './sessionTitles';
+import { createWorkReader, handleSessionWork } from './sessionWorkQueries';
 import { annotateForks, listSessionRows, totalsOf } from './sessionIndex';
 
 const g = globalThis as typeof globalThis & { UglyNative?: unknown };
@@ -181,6 +183,14 @@ const codexDeps: CodexDeps = {
   rm: (p) => rm(p, { force: true }),
   pruneRefs: deps.pruneRefs,
 };
+
+/** Every file a session changed, from its transcripts and git. */
+const sessionWork = createWorkReader({
+  home: deps.home,
+  codexPaths: async (id) =>
+    (await scanCodexSessions(codexDeps)).find((s) => s.sessionId === id)
+      ?.paths ?? [],
+});
 
 /** Claude and Codex rows, forks marked; a failed Codex scan never hides the Claude list. */
 async function allRows(live: string[]): Promise<SessionRow[]> {
@@ -287,6 +297,7 @@ const link = startComputerLink({
   // Claude and Codex rows: the link starts each with its own harness.
   listSessionRows: (live) => allRows(live),
   folders,
+  sessionWork,
   // Active forks get one "A fork finished" push per turn end.
   forkIds: async () =>
     new Set(
@@ -345,9 +356,10 @@ defineTask({
     list: async (p: unknown) => allRows(liveOf(p)),
     totals: async (p: unknown) => totalsOf(await allRows(liveOf(p))),
     turns: (p: unknown) => handleTurns(p),
-    diff: (p: unknown) => handleDiff(p),
+    diff: (p: unknown) => handleDiff(p, sessionWork),
     commits: (p: unknown) => handleCommits(p),
-    repos: (p: unknown) => handleRepos(p),
+    repos: (p: unknown) => handleRepos(p, sessionWork),
+    sessionWork: (p: unknown) => handleSessionWork(p, sessionWork),
     changedSince: async (p: unknown) => {
       const r = ChangedSincePayloadSchema.safeParse(p);
       if (!r.success) return { error: 'Invalid changedSince request' };

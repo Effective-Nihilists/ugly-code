@@ -55,7 +55,12 @@ import {
 } from '../../client/harness/index/aiCommentWrite';
 import { insertedRecord } from '../../client/harness/index/aiInserted';
 import { unknownHealth } from '../../client/harness/remote/machineChecks';
+import { handleDiff } from '../../client/harness/git/changesQueries';
 import { discoverSessionRepos } from '../../client/harness/git/sessionRepos';
+import {
+  createWorkReader,
+  mergeWork,
+} from '../../client/harness/index/sessionWorkQueries';
 import { createNodeUglyNative } from 'ugly-app/native';
 import {
   compareForks,
@@ -103,6 +108,8 @@ const CODEX_SID = 'e2e-remote-codex-thread-1';
 const CODEX_QUESTION = 'Which API key should I use?';
 /** A Codex session in a folder of repos: it edited mine/a.ts; others left edits too. */
 const FOLDER_SID = 'e2e-remote-codex-folder-1';
+/** A session whose chat shows no edit: it wrote by shell and committed as it went. */
+const WORK_SID = 'e2e-remote-shell-work-1';
 /** A long chat whose last reply keeps growing. */
 const LONG_SID = 'e2e-remote-long-1';
 /** iPhone insets: the status bar and the home indicator. */
@@ -304,6 +311,84 @@ function folderSnap(base: ProxySnapshot, folder: string): ProxySnapshot {
       },
       { kind: 'assistant', id: 'fa1', turn: 1, text: 'Changed a.' },
       { kind: 'turnEnd', id: 'fe1', turn: 1, paths: [a] },
+    ],
+  };
+}
+
+/**
+ * A folder of repos with a real transcript beside it: the session committed web/new.ts
+ * and left web/draft.ts, both by shell; web/theirs.ts is somebody else's.
+ */
+function makeWorkFolder(): { folder: string; config: string } {
+  const folder = realpathSync(
+    mkdtempSync(join(tmpdir(), 'ugly-code-phone-work-')),
+  );
+  const config = join(folder, '.cfg');
+  const slug = join(config, 'projects', 'slug');
+  mkdirSync(slug, { recursive: true });
+  const web = join(folder, 'web');
+  mkdirSync(web);
+  const sh = (command: string): string =>
+    execFileSync('bash', ['-c', command], { cwd: folder, encoding: 'utf8' });
+  sh(
+    'git -C web init -q -b main && cd web && git config user.email e@example.com && git config user.name E && echo one > keep.ts && git add . && git commit -qm Initial',
+  );
+  const lines: string[] = [];
+  [
+    `cat > web/new.ts <<'EOF'\nexport const n = 1;\nEOF`,
+    'cd web && git add new.ts && git commit -m "Add n"',
+    'echo draft > web/draft.ts',
+  ].forEach((command, i) => {
+    const rec = (type: string, block: object): void => {
+      lines.push(
+        JSON.stringify({
+          type,
+          timestamp: new Date().toISOString(),
+          cwd: folder,
+          message: { content: [block] },
+        }),
+      );
+    };
+    const id = `toolu_${i}`;
+    rec('assistant', {
+      type: 'tool_use',
+      id,
+      name: 'Bash',
+      input: { command },
+    });
+    rec('user', { type: 'tool_result', tool_use_id: id, content: sh(command) });
+  });
+  writeFileSync(join(slug, `${WORK_SID}.jsonl`), `${lines.join('\n')}\n`);
+  writeFileSync(join(web, 'theirs.ts'), 'theirs\n');
+  return { folder, config };
+}
+
+/** What is left of that chat after a compaction: one script that was cut off. */
+function workSnap(base: ProxySnapshot, folder: string): ProxySnapshot {
+  return {
+    ...base,
+    sessionId: WORK_SID,
+    cwd: folder,
+    state: 'idle',
+    pending: [],
+    queued: [],
+    streamingText: '',
+    turn: 2,
+    items: [
+      { kind: 'user', id: 'wu1', turn: 1, text: 'Check it live.' },
+      {
+        kind: 'tool',
+        id: 'wc1',
+        turn: 1,
+        name: 'Bash',
+        input: {
+          command: `cd ${folder} || exit 1\ncat > /tmp/live.mjs <<'EOF'\n${'console.log(1);\n'.repeat(30)}EOF\nnode /tmp/live.mjs`,
+        },
+        status: 'running',
+        paths: [],
+      },
+      { kind: 'user', id: 'wu2', turn: 2, text: 'Still there?' },
+      { kind: 'assistant', id: 'wa2', turn: 2, text: 'Yes.' },
     ],
   };
 }
@@ -724,7 +809,13 @@ async function startDesktop(
   aiRepo: string,
   folder: string,
   forkDesk: ForkDesk,
+  work: { folder: string; config: string },
 ): Promise<Desktop> {
+  const readWork = createWorkReader({
+    home: work.folder,
+    configDir: () => work.config,
+    codexPaths: () => Promise.resolve([]),
+  });
   const newCalls: string[] = [];
   const folderScopes: { kind: string; paths?: string[] }[] = [];
   const inFolder = (p: string): boolean => p.startsWith(`${folder}/`);
@@ -819,7 +910,9 @@ async function startDesktop(
                   ? aiRepo
                   : sid === FOLDER_SID
                     ? folder
-                    : null,
+                    : sid === WORK_SID
+                      ? work.folder
+                      : null,
             ),
       sessionRunning: () => Promise.resolve(false),
       folders: {
@@ -850,7 +943,19 @@ async function startDesktop(
       },
       // A folder of repos keeps no turn snapshots.
       turns: (cwd) => Promise.resolve(inFolder(cwd) ? [] : [1]),
-      diff: (root, _sid, scope) => {
+      sessionWork: (cwd, sid) =>
+        sid === WORK_SID
+          ? readWork(cwd, sid)
+          : Promise.reject(new Error('no transcript in e2e')),
+      diff: async (root, sid, scope, sessionCwd) => {
+        if (sid === WORK_SID) {
+          const r = await handleDiff(
+            { cwd: root, sessionId: sid, scope, sessionCwd },
+            readWork,
+          );
+          if ('error' in r) throw new Error(r.error);
+          return { ...r, truncated: r.truncated === true };
+        }
         if (!inFolder(root))
           return Promise.resolve({ diff: SCRIPTED_DIFF, truncated: false });
         folderScopes.push(scope);
@@ -864,10 +969,15 @@ async function startDesktop(
       },
       commits: () => Promise.resolve([]),
       // The real discovery: the folder's dirty repos, ranked by the session's writes.
-      repos: (cwd, paths) =>
-        cwd === folder
-          ? discoverSessionRepos(cwd, paths)
-          : Promise.resolve({ kind: 'single', root: repo }),
+      repos: async (cwd, paths, sid) =>
+        sid === WORK_SID
+          ? discoverSessionRepos(
+              cwd,
+              mergeWork(paths, await readWork(cwd, sid)),
+            )
+          : cwd === folder
+            ? discoverSessionRepos(cwd, paths)
+            : Promise.resolve({ kind: 'single', root: repo }),
       commit: (root, paths, message) => {
         execFileSync('git', ['-C', root, 'add', '--', ...paths]);
         const out = execFileSync(
@@ -921,6 +1031,7 @@ async function startDesktop(
           ...forkDesk.live(),
           CODEX_SID,
           FOLDER_SID,
+          WORK_SID,
           LONG_SID,
           ...(newStarted ? [NEW_SID] : []),
           ...(codexNewStarted ? [CODEX_PAGE, CODEX_NEW] : []),
@@ -974,6 +1085,11 @@ async function startDesktop(
         if (sid === LONG_SID) {
           if (method === 'attach') return longSnap(proxy.attach(), folder);
           if (method === 'status') return { state: 'running', pending: 0 };
+          return { ok: true };
+        }
+        if (sid === WORK_SID) {
+          if (method === 'attach') return workSnap(proxy.attach(), work.folder);
+          if (method === 'status') return { state: 'idle', pending: 0 };
           return { ok: true };
         }
         if (sid === FOLDER_SID) {
@@ -1140,6 +1256,14 @@ async function startDesktop(
           pending: 0,
           harness: 'codex' as const,
         },
+        {
+          sessionId: WORK_SID,
+          title: 'Shell work',
+          repo: 'repos',
+          lastActive: Date.now() - 200_000,
+          status: 'idle' as const,
+          pending: 0,
+        },
         ...(newStarted
           ? [
               {
@@ -1269,6 +1393,7 @@ test.describe('phone access', () => {
   let repo: string;
   let aiRepo = '';
   let folder = '';
+  let work = { folder: '', config: '' };
   let forkDesk: ForkDesk;
 
   test.beforeAll(async ({ baseURL, browser }) => {
@@ -1277,6 +1402,7 @@ test.describe('phone access', () => {
     repo = makeRepo();
     aiRepo = makeAiRepo();
     folder = makeFolderOfRepos();
+    work = makeWorkFolder();
     forkDesk = makeForkDesk();
     desktop = await startDesktop(
       baseURL ?? '',
@@ -1285,6 +1411,7 @@ test.describe('phone access', () => {
       aiRepo,
       folder,
       forkDesk,
+      work,
     );
     // An aborted earlier run may have left the computer marked as going away.
     const { ctx, page } = await phonePage(browser, owner);
@@ -1296,6 +1423,8 @@ test.describe('phone access', () => {
     desktop.stop(); // idempotent
     if (aiRepo !== '') rmSync(aiRepo, { recursive: true, force: true });
     if (folder !== '') rmSync(folder, { recursive: true, force: true });
+    if (work.folder !== '')
+      rmSync(work.folder, { recursive: true, force: true });
     forkDesk.clean();
   });
 
@@ -1804,6 +1933,41 @@ test.describe('phone access', () => {
     await page.screenshot({
       path: info.outputPath('phone-changes-others.png'),
     });
+    await expectClean(page);
+    await ctx.close();
+  });
+
+  test('work done by shell and already committed shows in Changes and Code, and a cut-off command says stopped', async ({
+    browser,
+  }, info) => {
+    const { ctx, page } = await phonePage(browser, owner);
+    await page.goto(`/${COMPUTER.id}/${WORK_SID}`);
+    const row = page.locator('[data-id="tool-wc1"]');
+    await expect(row).toContainText('stopped');
+    await expect(row).not.toContainText('running');
+    expect((await row.boundingBox())?.height ?? 99).toBeLessThan(30);
+    await page.screenshot({ path: info.outputPath('phone-stopped.png') });
+    await expectClean(page);
+
+    await page.locator('[data-id="phone-tab-changes"]').click();
+    await expect(page.locator('[data-id="changes-repo-web"]')).toContainText(
+      '2',
+    );
+    await expect(page.locator('[data-id="diff-file-new.ts"]')).toContainText(
+      'committed',
+    );
+    await expect(page.locator('[data-id="diff-file-draft.ts"]')).toBeVisible();
+    await expect(page.locator('[data-id="committed-draft.ts"]')).toHaveCount(0);
+    await expect(page.locator('[data-id="diff-file-theirs.ts"]')).toHaveCount(
+      0,
+    );
+    await page.screenshot({ path: info.outputPath('phone-work-changes.png') });
+    await expectClean(page);
+
+    await page.locator('[data-id="phone-tab-code"]').click();
+    const files = page.locator('[data-id^="code-file-"]');
+    await expect(files).toHaveText([/web\/draft\.ts/, /web\/new\.ts/]);
+    await page.screenshot({ path: info.outputPath('phone-work-code.png') });
     await expectClean(page);
     await ctx.close();
   });

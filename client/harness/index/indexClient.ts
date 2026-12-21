@@ -29,6 +29,7 @@ import {
   RenameSessionReplySchema,
   SeenStateSchema,
   SessionReposReplySchema,
+  SessionWorkReplySchema,
   SessionRowSchema,
   SubagentHistoryReplySchema,
   SubagentMetaSchema,
@@ -266,15 +267,25 @@ export async function readScopeDiff(
   cwd: string,
   sessionId: string,
   scope: DiffScope,
-): Promise<{ diff: string | null; truncated: boolean }> {
+  sessionCwd: string,
+): Promise<{ diff: string | null; truncated: boolean; committed: string[] }> {
   await ensureIndexTask();
   const r = parseReply(
     ChangesDiffReplySchema,
-    await native.task.call(INDEX_TASK_ID, 'diff', { cwd, sessionId, scope }),
+    await native.task.call(INDEX_TASK_ID, 'diff', {
+      cwd,
+      sessionId,
+      scope,
+      sessionCwd,
+    }),
     'diff',
   );
   if ('error' in r) throw new Error(r.error);
-  return { diff: r.diff, truncated: r.truncated === true };
+  return {
+    diff: r.diff,
+    truncated: r.truncated === true,
+    committed: r.committed ?? [],
+  };
 }
 
 /** The last 20 commits of the repo at cwd. */
@@ -301,6 +312,7 @@ export type SessionReposInfo =
 export async function findSessionRepos(
   cwd: string,
   paths: string[],
+  sessionId: string,
 ): Promise<SessionReposInfo> {
   await ensureIndexTask();
   const r = parseReply(
@@ -308,8 +320,23 @@ export async function findSessionRepos(
     await native.task.call(INDEX_TASK_ID, 'repos', {
       cwd,
       paths: paths.slice(0, 5000),
+      sessionId,
     }),
     'repos',
+  );
+  if ('error' in r) throw new Error(r.error);
+  return r;
+}
+
+/** Every file the session changed, committed or not, from its whole transcript. */
+export async function readSessionWork(
+  cwd: string,
+  sessionId: string,
+): Promise<z.infer<typeof SessionWorkReplySchema>> {
+  const r = parseReply(
+    z.union([SessionWorkReplySchema, z.object({ error: z.string() })]),
+    await callFresh('sessionWork', { cwd, sessionId }),
+    'sessionWork',
   );
   if ('error' in r) throw new Error(r.error);
   return r;

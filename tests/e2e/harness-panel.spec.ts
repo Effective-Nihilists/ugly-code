@@ -258,6 +258,15 @@ async function installScriptedNative(page: Page): Promise<void> {
               return Promise.resolve(s);
             }
             if (payload.method === 'turns') return Promise.resolve([1]);
+            if (payload.method === 'sessionWork')
+              return Promise.resolve({
+                files: [],
+                filesOmitted: 0,
+                moved: [],
+                absent: [],
+                absentInside: 0,
+                commands: 0,
+              });
             if (payload.method === 'changedSince')
               return Promise.resolve({ changes: null });
             if (payload.method === 'commits') return Promise.resolve([]);
@@ -535,4 +544,76 @@ test('renaming from the session menu renames the header and the list', async ({
   await expect(page.locator('[data-id="panel-row-cur-1"]')).toContainText(
     'Fix the brakes',
   );
+});
+
+test("New session opens the picker on this session's folder and agent; Cmd or Ctrl click starts one in a new tab", async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await installScriptedNative(page);
+  await page.addInitScript(() => {
+    // The picker's calls, answered from the folder it is asked for.
+    const w = window as unknown as {
+      UglyNative: {
+        invoke: (c: string, p: Record<string, unknown>) => Promise<unknown>;
+      };
+    };
+    const inner = w.UglyNative.invoke;
+    w.UglyNative.invoke = (c, p) => {
+      if (c === 'task.call' && p['id'] === 'harness-index') {
+        if (p['method'] === 'pickerStart')
+          return Promise.resolve({
+            home: '/Users/u',
+            start: '/Users/u/last-used',
+            harness: 'codex',
+          });
+        if (p['method'] === 'listDir')
+          return Promise.resolve({
+            path: (p['payload'] as { path: string }).path,
+            parent: '/w',
+            isRepo: true,
+            branch: 'main',
+            entries: [],
+          });
+        if (p['method'] === 'findRepos')
+          return Promise.resolve({
+            repos: [],
+            scannedAt: 1,
+            refreshing: false,
+          });
+      }
+      return inner(c, p);
+    };
+  });
+  await open(page, 'cur-1', '/w/overhaul');
+  await expect(page.locator('[data-id="assistant-a-cur-1"]')).toBeVisible();
+  const btn = page.locator('[data-id="panel-new"]');
+  await expect(btn).toHaveText('New session');
+  await page.screenshot({ path: 'test-results/harness-panel-new.png' });
+  await expectClean(page);
+
+  // Cmd or Ctrl click: a new tab with a new session in the same folder.
+  const [tab] = await Promise.all([
+    context.waitForEvent('page'),
+    btn.click({ modifiers: ['ControlOrMeta'] }),
+  ]);
+  await expect(tab).toHaveURL(/\/s\/[0-9a-f-]{36}\?cwd=%2Fw%2Foverhaul&new=1/);
+  await tab.close();
+  await expect(page).toHaveURL(/\/s\/cur-1\?/);
+
+  // A click: the picker, already on this session's folder and agent.
+  await btn.click();
+  const popup = page.locator('[data-id="new-session-popup"]');
+  await expect(
+    popup.locator('[data-id="new-session-harness-claude"]'),
+  ).toHaveAttribute('aria-selected', 'true');
+  await expect(popup.locator('[data-id="new-session-chosen"]')).toContainText(
+    '/w/overhaul',
+  );
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: 'test-results/harness-panel-new-popup.png' });
+  await popup.locator('[data-id="new-session-start"]').click();
+  await expect(page).toHaveURL(/\/s\/[0-9a-f-]{36}\?/);
+  expect(new URL(page.url()).searchParams.get('cwd')).toBe('/w/overhaul');
 });

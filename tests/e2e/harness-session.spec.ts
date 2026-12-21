@@ -369,6 +369,15 @@ async function installScriptedNative(page: Page): Promise<void> {
                 scannedAt: 0,
                 errors: [],
               });
+            if (payload.method === 'sessionWork')
+              return Promise.resolve({
+                files: [],
+                filesOmitted: 0,
+                moved: [],
+                absent: [],
+                absentInside: 0,
+                commands: 0,
+              });
             if (payload.method === 'changedSince')
               return Promise.resolve({ changes: null });
             if (payload.method === 'commits')
@@ -1409,6 +1418,7 @@ test('tool steps fold into one small line; open shows every step in full; runnin
     await installScriptedNative(page);
     await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
     await expect(page.locator('[data-id="assistant-a2"]')).toBeVisible();
+    const script = `cd /w || exit 1\ncat > live.mjs <<'EOF'\n${'console.log("a line of the script");\n'.repeat(40)}EOF\nnode live.mjs`;
     const tool = (
       id: string,
       name: string,
@@ -1417,7 +1427,7 @@ test('tool steps fold into one small line; open shows every step in full; runnin
     ) => ({
       kind: 'tool',
       id,
-      turn: 1,
+      turn: 9,
       name,
       input,
       status,
@@ -1431,12 +1441,13 @@ test('tool steps fold into one small line; open shows every step in full; runnin
         });
       },
       [
-        { kind: 'assistant', id: 'g-a', turn: 1, text: 'Reading around.' },
+        { kind: 'assistant', id: 'g-a', turn: 9, text: 'Reading around.' },
         tool('g1', 'Bash', { command: long }),
         tool('g2', 'Read', { file_path: 'server/leads/dedupe.ts' }),
         tool('g3', 'Bash', { command: 'pnpm test' }),
         tool('g4', 'Bash', { command: 'pnpm run lint' }, 'error'),
         tool('g5', 'Bash', { command: 'pnpm run build' }, 'running'),
+        tool('g6', 'Bash', { command: script }, 'running'),
       ],
     );
     const group = page.locator('[data-id="tools-g1"]');
@@ -1446,7 +1457,23 @@ test('tool steps fold into one small line; open shows every step in full; runnin
     // Folded: the finished steps are hidden; the failed and running ones are not.
     await expect(page.locator('[data-id="tool-g1"]')).toHaveCount(0);
     await expect(page.locator('[data-id="tool-g4"]')).toContainText('failed');
-    await expect(page.locator('[data-id="tool-g5"]')).toContainText('running');
+    await expect(page.locator('[data-id="tool-g5"]')).toBeVisible();
+    // The turn runs: its open commands run, each on one line however long.
+    const row = page.locator('[data-id="tool-g6"]');
+    await emitFromPage(page, [{ type: 'state', state: 'running' }]);
+    await expect(row).toContainText('running');
+    expect((await row.boundingBox())?.height ?? 99).toBeLessThan(30);
+    await page.locator('[data-id="tool-g6-toggle"]').click();
+    await expect(page.locator('[data-id="tool-g6-full"]')).toContainText(
+      'node live.mjs',
+    );
+    await page.locator('[data-id="tool-g6-toggle"]').click();
+    await expect(page.locator('[data-id="tool-g6-full"]')).toHaveCount(0);
+    // It ended without their results (an interrupt): they are stopped, not running.
+    await emitFromPage(page, [{ type: 'state', state: 'idle' }]);
+    await expect(row).toContainText('stopped');
+    await expect(page.locator('[data-id="tool-g5"]')).toContainText('stopped');
+    await expect(page.locator('[data-id="tool-g4"]')).toContainText('failed');
     await page.locator('[data-id="tools-g1-toggle"]').click();
     const step = page.locator('[data-id="tool-g1"]');
     // The whole command, wrapped, never cut off.

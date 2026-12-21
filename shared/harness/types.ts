@@ -45,6 +45,8 @@ export type ChatItem =
       name: string;
       input: Record<string, unknown>;
       status: 'running' | 'done' | 'error';
+      /** With 'error': it never finished, because its turn or its process ended. */
+      stopped?: boolean;
       resultText?: string;
       paths: string[];
     }

@@ -11,7 +11,7 @@ import {
   pruneSubAdapters,
   reduceSdkMessage,
   reduceTranscriptRecord,
-  stopRunningCards,
+  stopRunning,
   SUB_ITEMS_MAX,
   type AdapterState,
 } from '../../../client/harness/claude/adapter';
@@ -665,14 +665,14 @@ describe('review fixes: notifications without a tool-use id, stop on failure, me
     });
   });
 
-  it('stopRunningCards stops main and nested running cards and emits them', () => {
+  it('stopRunning stops main and nested running cards and emits them', () => {
     const { state } = run([
       agentUse('T1', { description: 'Outer', prompt: 'p' }),
       agentUse('T2', { description: 'Inner', prompt: 'q' }, 'T1'),
       agentUse('T3', { description: 'Done one', prompt: 'r' }),
       toolResult('T3', 'Report.\nagentId: a3'),
     ]);
-    const r = stopRunningCards(state, 9000);
+    const r = stopRunning(state, 9000);
     expect(subOf(r.state, 'T1')).toMatchObject({
       status: 'stopped',
       endedAt: 9000,

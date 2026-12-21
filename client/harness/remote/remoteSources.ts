@@ -18,6 +18,7 @@ import {
   ChangesDiffReplySchema,
   ChangesTurnsReplySchema,
   SessionReposReplySchema,
+  SessionWorkReplySchema,
 } from '../../../shared/harness/schemas';
 import type { HarnessKind } from '../../../shared/harness/types';
 import type { ChangesSource, FileSource, FolderSource } from '../ui/sources';
@@ -127,7 +128,11 @@ export function remoteChangesSource(
       const r = orThrow(
         await call('diff', ChangesDiffReplySchema, { root: cwd, scope }),
       );
-      return { diff: r.diff, truncated: r.truncated === true };
+      return {
+        diff: r.diff,
+        truncated: r.truncated === true,
+        committed: r.committed ?? [],
+      };
     },
     commits: async (cwd) =>
       orThrow(await call('commits', ChangesCommitsReplySchema, { root: cwd })),
@@ -147,6 +152,21 @@ export function remoteChangesSource(
         }),
       ),
   };
+}
+
+/** What the session changed, read on its computer (one that is not updated yet refuses). */
+export function readRemoteSessionWork(
+  relay: PageRelay,
+  computerId: string,
+  sessionId: string,
+): Promise<z.infer<typeof SessionWorkReplySchema>> {
+  return callParsed(
+    relay,
+    computerId,
+    'sessionWork',
+    { sessionId },
+    SessionWorkReplySchema,
+  );
 }
 
 /** The computer keeps `tree` inside the session's folder, so `root` is not sent. */

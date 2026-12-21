@@ -23,7 +23,7 @@ export type SessionRepos =
 export interface DiscoverOptions {
   maxRepos?: number;
   timeoutMs?: number;
-  /** Distinct folders of touched files looked up at most. */
+  /** Git lookups for the folders of touched files at most. */
   maxDirs?: number;
 }
 
@@ -32,7 +32,7 @@ export const DISCOVER_TIMEOUT_MS = 5000;
 const MAX_DIRS = 200;
 const PARALLEL = 6;
 
-function gitOut(
+export function gitOut(
   cwd: string,
   args: string[],
   timeoutMs: number,
@@ -82,7 +82,7 @@ export function rankRepos(repos: RepoSummary[]): RepoSummary[] {
   );
 }
 
-async function pool<T>(
+export async function pool<T>(
   items: T[],
   n: number,
   fn: (t: T) => Promise<void>,
@@ -129,9 +129,10 @@ export async function discoverSessionRepos(
   const perDir = new Map<string, number>();
   for (const p of touchedPaths)
     perDir.set(dirname(p), (perDir.get(dirname(p)) ?? 0) + 1);
-  const dirs = [...perDir.keys()].slice(0, opts.maxDirs ?? MAX_DIRS);
+  const maxDirs = opts.maxDirs ?? MAX_DIRS;
+  const rest: string[] = [];
   const topOf = new Map<string, string | null>();
-  await pool(dirs, PARALLEL, async (d) => {
+  await pool([...perDir.keys()], PARALLEL, async (d) => {
     let dir = d;
     while (dir !== '/' && dir !== '.' && !(await isDir(dir)))
       dir = dirname(dir);
@@ -140,6 +141,10 @@ export async function discoverSessionRepos(
       return;
     }
     let top = topOf.get(dir);
+    if (top === undefined && topOf.size >= maxDirs) {
+      rest.push(d);
+      return;
+    }
     if (top === undefined) {
       const out = await gitOut(dir, ['rev-parse', '--show-toplevel'], left());
       top = out === null || out.trim() === '' ? null : out.trim();
@@ -147,6 +152,11 @@ export async function discoverSessionRepos(
     }
     if (top !== null) entry(top).touched += perDir.get(d) ?? 0;
   });
+  // Past the limit, a folder counts for a repo already found around it.
+  for (const d of rest) {
+    const root = [...byRoot.keys()].find((r) => d.startsWith(`${r}/`));
+    if (root !== undefined) entry(root).touched += perDir.get(d) ?? 0;
+  }
 
   // 2. Repos directly under cwd (depth 1) with uncommitted changes.
   let names: string[] = [];

@@ -44,7 +44,7 @@ import {
   turnEndsFromHistory,
   pruneSubAdapters,
   reduceSdkMessage,
-  stopRunningCards,
+  stopRunning,
   type AdapterState,
 } from '../claude/adapter';
 import {
@@ -285,8 +285,8 @@ export class SessionProxy implements HarnessProxy {
         const next = initialAdapterState(h.turn);
         for (const it of items) next.items.set(it.id, it);
         next.cwd = this.p.cwd;
-        // Agents die with their process: one the transcript never saw finish is not running.
-        this.adapter = stopRunningCards(next).state;
+        // Commands and agents die with their process: one the transcript never saw finish is not running.
+        this.adapter = stopRunning(next).state;
         historyTurn = h.turn;
       } catch (e) {
         console.warn('SessionProxy: loading history failed', e);
@@ -1172,7 +1172,7 @@ export class SessionProxy implements HarnessProxy {
   private fail(message: string): void {
     if (this.state === 'error') return;
     // Its sub-agents died with it.
-    const stopped = stopRunningCards(this.adapter, this.d.now());
+    const stopped = stopRunning(this.adapter, this.d.now());
     this.adapter = stopped.state;
     for (const e of stopped.events) this.d.emit(e);
     const entries = [...this.pending.values()];

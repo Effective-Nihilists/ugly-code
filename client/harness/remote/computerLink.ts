@@ -55,6 +55,7 @@ import {
   aiRemove,
   nodeWriteFs,
 } from '../index/aiCommentWrite';
+import type { WorkReader } from '../index/sessionWorkQueries';
 import { scanAiComments } from '../index/aiCommentScan';
 import { insertedRecord } from '../index/aiInserted';
 import { mainFolderOf } from '../ui/compareModel';
@@ -702,6 +703,8 @@ export function createHostWorkspace(o: {
     startNewCodex?: (cwd: string) => Promise<{ sessionId: string }>;
   };
   folders: HostWorkspace['folders'];
+  /** Everything a session changed (absent: only what its chat shows). */
+  sessionWork?: WorkReader;
   fs?: CodeFs;
   /** The session transcript (tests swap it). */
   loadHistory?: typeof getSessionMessages;
@@ -786,16 +789,28 @@ export function createHostWorkspace(o: {
     async turns(cwd, sessionId) {
       return orThrow(await handleTurns({ cwd, sessionId }));
     },
-    async diff(root, sessionId, scope) {
-      const r = orThrow(await handleDiff({ cwd: root, sessionId, scope }));
-      return { diff: r.diff, truncated: r.truncated === true };
+    async diff(root, sessionId, scope, sessionCwd) {
+      const r = orThrow(
+        await handleDiff(
+          { cwd: root, sessionId, scope, sessionCwd },
+          o.sessionWork,
+        ),
+      );
+      return {
+        diff: r.diff,
+        truncated: r.truncated === true,
+        committed: r.committed ?? [],
+      };
     },
     async commits(root) {
       return orThrow(await handleCommits({ cwd: root }));
     },
-    async repos(cwd, paths) {
-      return orThrow(await handleRepos({ cwd, paths }));
+    async repos(cwd, paths, sessionId) {
+      return orThrow(
+        await handleRepos({ cwd, paths, sessionId }, o.sessionWork),
+      );
     },
+    ...(o.sessionWork !== undefined ? { sessionWork: o.sessionWork } : {}),
     commit: (root, paths, message) =>
       commitFiles(root, paths, message, { exact: true }),
     tree: (dir) => listTree(fs, dir),
@@ -894,6 +909,8 @@ export function startComputerLink(o: {
   listSessionRows(live: string[]): Promise<SessionRow[]>;
   /** The task's folder picker service (the desktop's New session uses the same one). */
   folders: HostWorkspace['folders'];
+  /** Everything a session changed, from its transcripts and git. */
+  sessionWork?: WorkReader;
   /** Studio's boot-task calls (tests pass a fake). */
   boot?: BootNative;
   /** The build this task bundle came from. */
@@ -974,6 +991,7 @@ export function startComputerLink(o: {
     listSessionRows: (live) => tasks.listRows(live),
     tasks,
     folders: o.folders,
+    ...(o.sessionWork !== undefined ? { sessionWork: o.sessionWork } : {}),
   });
 
   const stop = (reason: string | undefined): void => {

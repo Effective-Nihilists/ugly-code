@@ -11,6 +11,19 @@ export function sessionUrl(
   return `/s/${encodeURIComponent(sessionId)}?${q.toString()}`;
 }
 
+/** Starts a new session in `cwd` in a new browser or Studio tab. */
+export function openNewSessionInNewTab(
+  sessionId: string,
+  cwd: string,
+  harness?: HarnessKind,
+): void {
+  window.open(
+    `${sessionUrl(sessionId, cwd, harness)}&new=1`,
+    '_blank',
+    'noopener',
+  );
+}
+
 /** Opens a session in a new browser or Studio tab. */
 export function openSessionInNewTab(
   sessionId: string,

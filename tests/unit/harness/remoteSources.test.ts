@@ -170,6 +170,7 @@ describe('remoteChangesSource', () => {
     await expect(c.diff('/w/app', { kind: 'session' })).resolves.toEqual({
       diff: 'diff --git a/x b/x',
       truncated: true,
+      committed: [],
     });
     await expect(c.commits('/w/app')).resolves.toHaveLength(1);
     await expect(c.repos('/w/app', ['/w/app/a.ts'])).resolves.toEqual({
@@ -201,7 +202,7 @@ describe('remoteChangesSource', () => {
     const h = setup(() => ok({ diff: null }));
     await expect(
       remoteChangesSource(h.relay, C, S).diff('/w', { kind: 'lastTurn' }),
-    ).resolves.toEqual({ diff: null, truncated: false });
+    ).resolves.toEqual({ diff: null, truncated: false, committed: [] });
   });
 
   it('a malformed reply throws', async () => {

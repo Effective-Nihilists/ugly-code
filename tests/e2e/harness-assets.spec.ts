@@ -247,6 +247,15 @@ async function install(
               });
             if (payload.method === 'repos')
               return Promise.resolve({ kind: 'single', root: cwd });
+            if (payload.method === 'sessionWork')
+              return Promise.resolve({
+                files: [],
+                filesOmitted: 0,
+                moved: [],
+                absent: [],
+                absentInside: 0,
+                commands: 0,
+              });
             if (payload.method === 'changedSince')
               return Promise.resolve({
                 changes: {

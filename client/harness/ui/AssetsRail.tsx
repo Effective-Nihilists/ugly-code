@@ -12,6 +12,8 @@ import { createLimiter } from '../native/limiter';
 import { useRouter } from '../../router';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
+/** Files (and pictures) listed before "Show all": a long session changes hundreds. */
+const RAIL_MAX = 60;
 export const THUMB_MAX_BYTES = 2 * 1024 * 1024;
 const thumbSlot = createLimiter(2);
 
@@ -206,6 +208,10 @@ export function AssetsList({
 }): React.ReactElement {
   const images = assets.filter((a) => a.kind === 'image' && a.insideRepo);
   const others = assets.filter((a) => !(a.kind === 'image' && a.insideRepo));
+  const [all, setAll] = React.useState(false);
+  const cut = <T,>(xs: T[]): T[] => (all ? xs : xs.slice(0, RAIL_MAX));
+  const hidden =
+    images.length + others.length - cut(images).length - cut(others).length;
   return (
     <div
       style={{
@@ -220,7 +226,7 @@ export function AssetsList({
           data-id="assets-images"
           style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}
         >
-          {images.map((a) => (
+          {cut(images).map((a) => (
             <Thumb
               key={a.path}
               asset={a}
@@ -242,7 +248,7 @@ export function AssetsList({
             fontFamily: MONO,
           }}
         >
-          {others.map((a) => (
+          {cut(others).map((a) => (
             <FileRow
               key={a.path}
               asset={a}
@@ -253,6 +259,17 @@ export function AssetsList({
             />
           ))}
         </div>
+      )}
+      {hidden > 0 && (
+        <Button
+          data-id="assets-show-all"
+          variant="ghost"
+          onClick={() => {
+            setAll(true);
+          }}
+        >
+          {`Show ${hidden} more`}
+        </Button>
       )}
     </div>
   );

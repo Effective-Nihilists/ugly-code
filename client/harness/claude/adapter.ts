@@ -47,6 +47,8 @@ export interface AdapterState {
   messaged?: Map<string, string>;
   /** Clock for live messages (epoch ms); stored records carry their own timestamp. */
   now?: number;
+  /** The API message the last tool call came in: a newer one means its tools are over. */
+  messageId?: string;
   /** Sub-agent adapters only: oldest items dropped to stay under SUB_ITEMS_MAX. */
   dropped?: number;
 }
@@ -65,6 +67,9 @@ const PROMPT_CAP = 4000;
 const ACTIVITY_CAP = 160;
 const AGENT_TOOLS = new Set(['Agent', 'Task']);
 const SEND_MESSAGE = 'SendMessage';
+/** Results of a call that was cut off: Claude Code's own notes, or a command killed by a signal. */
+const INTERRUPTED =
+  /^(?:\[?(?:request|tool call) interrupted\b|exit code (?:130|137|143|144)\b)/i;
 
 // ---------- schemas ----------
 
@@ -156,7 +161,10 @@ const taskNotification = z.object({
     .optional()
     .catch(undefined),
 });
-const messageBody = z.object({ content: z.unknown() });
+const messageBody = z.object({
+  content: z.unknown(),
+  id: z.string().optional().catch(undefined),
+});
 
 const streamEvent = z.object({
   parent_tool_use_id: z.string().nullable().optional().catch(null),
@@ -230,7 +238,7 @@ const AssetResultBody = z.object({ path: z.string().min(1) });
  * The file an asset tool really wrote, from its JSON result: the name may differ from
  * the request (asset folder, -2, .jpg). A refusal or an unreadable result wrote nothing.
  */
-function assetResultPaths(
+export function assetResultPaths(
   text: string,
   isError: boolean,
   cwd: string,
@@ -426,12 +434,25 @@ function updateCards(
   return out;
 }
 
-/** The stream ended: every card still running (main and nested) is stopped. */
-export function stopRunningCards(s: AdapterState, at?: number): Out {
-  return updateCards(
-    s,
-    (c) => c.status === 'running',
-    (c) => settle(c, 'stopped', at),
+/** Tool calls of this chat that never got a result and no longer can. */
+function stopRunningTools(s: AdapterState): Out {
+  const changed: ChatItem[] = [];
+  for (const it of s.items.values())
+    if (it.kind === 'tool' && it.status === 'running')
+      changed.push({ ...it, status: 'error', stopped: true });
+  return changed.length ? withItems(s, changed) : { state: s, events: [] };
+}
+
+/** The process is gone: every tool call and card (main and nested) still running is stopped. */
+export function stopRunning(s: AdapterState, at?: number): Out {
+  const tools = stopRunningTools(s);
+  return merge(
+    tools,
+    updateCards(
+      tools.state,
+      (c) => c.status === 'running',
+      (c) => settle(c, 'stopped', at),
+    ),
   );
 }
 
@@ -563,9 +584,14 @@ function onUser(s: AdapterState, raw: unknown): Out {
                 );
             }
           }
+          const { stopped: _s, ...tool } = prev;
+          void _s;
           changed.push({
-            ...prev,
+            ...tool,
             status: tr.data.is_error ? 'error' : 'done',
+            ...(tr.data.is_error === true && INTERRUPTED.test(resultText)
+              ? { stopped: true }
+              : {}),
             resultText: resultText.slice(0, RESULT_TEXT_CAP),
             ...(prev.name.startsWith(ASSET_TOOL_PREFIX)
               ? {
@@ -649,12 +675,23 @@ function onUser(s: AdapterState, raw: unknown): Out {
   );
 }
 
-function onAssistant(s: AdapterState, raw: unknown): Out {
+function onAssistant(prev: AdapterState, raw: unknown): Out {
   const env = envelope.safeParse(raw);
   if (!env.success || env.data.parent_tool_use_id || env.data.parent_agent_id)
-    return { state: s, events: [] };
+    return { state: prev, events: [] };
   const body = messageBody.safeParse(env.data.message);
-  if (!body.success) return { state: s, events: [] };
+  if (!body.success) return { state: prev, events: [] };
+  // Every call of a message is answered before the next message, so one still open
+  // when a newer message arrives was cut off (its process ended, then it resumed).
+  const { id: messageId } = body.data;
+  const cut =
+    messageId !== undefined &&
+    prev.messageId !== undefined &&
+    messageId !== prev.messageId
+      ? stopRunningTools(prev)
+      : { state: prev, events: [] };
+  const s: AdapterState =
+    messageId === undefined ? cut.state : { ...cut.state, messageId };
 
   const changed: ChatItem[] = [];
   let messaged = s.messaged;
@@ -718,7 +755,7 @@ function onAssistant(s: AdapterState, raw: unknown): Out {
     ...(messaged ? { messaged } : {}),
   });
   if (s.streaming !== '') r.events.push({ type: 'streaming', text: '' });
-  return r;
+  return { state: r.state, events: [...cut.events, ...r.events] };
 }
 
 function onStream(s: AdapterState, raw: unknown): Out {
@@ -731,7 +768,9 @@ function onStream(s: AdapterState, raw: unknown): Out {
   };
 }
 
-function onResult(s: AdapterState, raw: unknown): Out {
+function onResult(before: AdapterState, raw: unknown): Out {
+  const cut = stopRunningTools(before);
+  const s = cut.state;
   const p = resultMsg.safeParse(raw);
   const costUsd = p.success ? p.data.total_cost_usd : undefined;
   const paths = new Set<string>();
@@ -748,7 +787,7 @@ function onResult(s: AdapterState, raw: unknown): Out {
   };
   const r = withItems(s, [end], { streaming: '' });
   if (s.streaming !== '') r.events.push({ type: 'streaming', text: '' });
-  return r;
+  return { state: r.state, events: [...cut.events, ...r.events] };
 }
 
 function onRateLimit(s: AdapterState, raw: unknown): Out {
