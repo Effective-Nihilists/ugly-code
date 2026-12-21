@@ -839,6 +839,59 @@ describe('CodexSessionProxy approvals and questions', () => {
     h.proxy.answer('codex-15', { behavior: 'deny', message: 'no' });
     expect(await b).toEqual({ permissions: {}, scope: 'turn' });
   });
+
+  it('shows 0.179 entries on the card and echoes the request back as received', async () => {
+    const h = await running();
+    const fileSystem = {
+      read: null,
+      write: ['/w/legacy'],
+      globScanMaxDepth: 4,
+      entries: [
+        { path: { type: 'path', path: '/w/out' }, access: 'write' },
+        {
+          path: { type: 'glob_pattern', pattern: '/w/**/*.md' },
+          access: 'read',
+        },
+        {
+          path: {
+            type: 'special',
+            value: { kind: 'project_roots', subpath: 'docs' },
+          },
+          access: 'read',
+        },
+        {
+          path: { type: 'special', value: { kind: 'tmpdir' } },
+          access: 'write',
+        },
+        { path: { type: 'path', path: '/w/.env' }, access: 'deny' },
+        { path: { type: 'future_kind', x: 1 }, access: 'read' },
+      ],
+      somethingNew: { keep: true },
+    };
+    const p = {
+      threadId: THREAD,
+      turnId: 'turn-1',
+      itemId: 'p',
+      environmentId: null,
+      startedAtMs: 1,
+      cwd: '/w',
+      reason: 'write the docs',
+      permissions: { network: null, fileSystem },
+    };
+    const a = h.app.ask('item/permissions/requestApproval', p, 16);
+    await flush();
+    const card = h.proxy.attach().pending[0];
+    expect(card?.input).toMatchObject({
+      write: ['/w/legacy', '/w/out', '<tmpdir>'],
+      read: ['/w/**/*.md', '<project roots>/docs'],
+      deny: ['/w/.env'],
+    });
+    expect(card?.input['other']).toEqual([
+      JSON.stringify(fileSystem.entries[5]),
+    ]);
+    h.proxy.answer('codex-16', { behavior: 'allow' });
+    expect(await a).toEqual({ permissions: { fileSystem }, scope: 'turn' });
+  });
 });
 
 describe('CodexSessionProxy interrupt, choice, models, fork', () => {

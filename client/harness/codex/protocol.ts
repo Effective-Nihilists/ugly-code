@@ -425,12 +425,42 @@ export const FileChangeApprovalParamsSchema = z.object({
   grantRoot: optStr,
 });
 
-export const RequestPermissionProfileSchema = z.object({
-  network: z.object({ enabled: z.boolean().nullish() }).nullish(),
+/**
+ * One `entries` item of a 0.179 file-system request: `{ path, access }` where path
+ * is `{ type: 'path', path }`, `{ type: 'glob_pattern', pattern }` or
+ * `{ type: 'special', value: { kind, ... } }`. Read loosely: an entry we cannot
+ * name is still echoed back on approve.
+ */
+export const FileSystemEntrySchema = z.looseObject({
+  access: z.string(),
+  path: z.union([
+    z.looseObject({ type: z.literal('path'), path: z.string() }),
+    z.looseObject({ type: z.literal('glob_pattern'), pattern: z.string() }),
+    z.looseObject({
+      type: z.literal('special'),
+      value: z.looseObject({
+        kind: z.string(),
+        path: z.string().nullish(),
+        subpath: z.string().nullish(),
+      }),
+    }),
+  ]),
+});
+export type FileSystemEntry = z.infer<typeof FileSystemEntrySchema>;
+
+/**
+ * Loose throughout: approve echoes the request back as received, so a field this
+ * build does not know (globScanMaxDepth, a newer one) is never dropped.
+ * `read` / `write` are deprecated in 0.179 in favour of `entries`.
+ */
+export const RequestPermissionProfileSchema = z.looseObject({
+  network: z.looseObject({ enabled: z.boolean().nullish() }).nullish(),
   fileSystem: z
-    .object({
+    .looseObject({
       read: z.array(z.string()).nullish(),
       write: z.array(z.string()).nullish(),
+      globScanMaxDepth: z.number().nullish(),
+      entries: z.array(z.unknown()).nullish(),
     })
     .nullish(),
 });
@@ -558,10 +588,8 @@ export interface LegacyApprovalResponse {
 }
 
 export interface PermissionsApprovalResponse {
-  permissions: {
-    network?: { enabled: boolean | null };
-    fileSystem?: { read: string[] | null; write: string[] | null };
-  };
+  /** Granted: the requested profile echoed back as received (no null members). */
+  permissions: Record<string, unknown>;
   scope: 'turn' | 'session';
 }
 

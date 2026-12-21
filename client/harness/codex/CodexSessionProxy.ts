@@ -54,6 +54,7 @@ import {
 } from './adapter';
 import type { AppServer } from './appServer';
 import {
+  FileSystemEntrySchema,
   ModelListResultSchema,
   parseNotification,
   parseServerRequest,
@@ -65,9 +66,11 @@ import {
   type CodexNotification,
   type CodexServerRequest,
   type ElicitationResponse,
+  type FileSystemEntry,
   type LegacyApprovalResponse,
   type PermissionsApprovalResponse,
   type RequestId,
+  type RequestPermissionProfile,
   type RequestUserInputResponse,
   type ServerRequestParams,
   type Turn,
@@ -166,6 +169,47 @@ function hasNoFields(schema: unknown): boolean {
     .safeParse(schema);
   if (!r.success) return schema === undefined || schema === null;
   return Object.keys(r.data.properties ?? {}).length === 0;
+}
+
+/** A file-system entry's target in words: its path, glob, or special place. */
+function entryTarget(e: FileSystemEntry): string {
+  const p = e.path;
+  if (p.type === 'path') return p.path;
+  if (p.type === 'glob_pattern') return p.pattern;
+  const v = p.value;
+  const where =
+    v.kind === 'unknown' && v.path ? v.path : `<${v.kind.replace(/_/g, ' ')}>`;
+  return v.subpath ? `${where}/${v.subpath}` : where;
+}
+
+/**
+ * The paths a permissions request names, by access: the 0.179 `entries` plus the
+ * deprecated `read` / `write` lists. An entry that does not parse is shown raw.
+ */
+export function permissionPaths(asked: RequestPermissionProfile): {
+  read: string[];
+  write: string[];
+  deny: string[];
+  other: string[];
+} {
+  const out = {
+    read: [...(asked.fileSystem?.read ?? [])],
+    write: [...(asked.fileSystem?.write ?? [])],
+    deny: [] as string[],
+    other: [] as string[],
+  };
+  for (const raw of asked.fileSystem?.entries ?? []) {
+    const r = FileSystemEntrySchema.safeParse(raw);
+    if (!r.success) {
+      out.other.push(JSON.stringify(raw));
+      continue;
+    }
+    const target = entryTarget(r.data);
+    const a = r.data.access;
+    if (a === 'read' || a === 'write' || a === 'deny') out[a].push(target);
+    else out.other.push(`${a}: ${target}`);
+  }
+  return out;
 }
 
 /** Ids of all the thread's turns, oldest first, without their items. */
@@ -1066,30 +1110,20 @@ export class CodexSessionProxy implements HarnessProxy {
     p: ServerRequestParams<'item/permissions/requestApproval'>,
   ): Promise<PermissionsApprovalResponse> {
     const asked = p.permissions;
-    const granted: PermissionsApprovalResponse['permissions'] = {
-      ...(asked.network
-        ? { network: { enabled: asked.network.enabled ?? null } }
-        : {}),
-      ...(asked.fileSystem
-        ? {
-            fileSystem: {
-              read: asked.fileSystem.read ?? null,
-              write: asked.fileSystem.write ?? null,
-            },
-          }
-        : {}),
-    };
+    // Approve grants exactly what was asked, as received; a null member is left out.
+    const granted: Record<string, unknown> = Object.fromEntries(
+      Object.entries(asked).filter(([, v]) => v !== null && v !== undefined),
+    );
+    const paths = permissionPaths(asked);
     return this.ask<PermissionsApprovalResponse>(id, {
       toolName: 'Permissions',
       input: {
         ...(p.reason ? { description: p.reason, reason: p.reason } : {}),
         ...(asked.network?.enabled === true ? { network: true } : {}),
-        ...(asked.fileSystem?.read?.length
-          ? { read: asked.fileSystem.read }
-          : {}),
-        ...(asked.fileSystem?.write?.length
-          ? { write: asked.fileSystem.write }
-          : {}),
+        ...(paths.read.length > 0 ? { read: paths.read } : {}),
+        ...(paths.write.length > 0 ? { write: paths.write } : {}),
+        ...(paths.deny.length > 0 ? { deny: paths.deny } : {}),
+        ...(paths.other.length > 0 ? { other: paths.other } : {}),
         ...(p.cwd ? { cwd: p.cwd } : {}),
       },
       canAlwaysAllow: true,
