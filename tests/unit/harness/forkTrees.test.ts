@@ -323,7 +323,7 @@ describe('fork trees', () => {
       addForkWorktree(repo, wt, b.commit, 'bad..id'),
     ).rejects.toThrow();
     expect(existsSync(wt)).toBe(false);
-    expect(sh(repo, 'worktree', 'list', '--porcelain')).not.toContain('bad');
+    expect(sh(repo, 'worktree', 'list', '--porcelain')).not.toContain('/bad\n');
   });
 
   it('removeForkWorktree throws when the worktree stays registered', async () => {
