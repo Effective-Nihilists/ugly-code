@@ -2029,3 +2029,26 @@ test('Claude permission menu confirms full access and allows switching back', as
   await page.locator('[data-id="claude-mode-default"]').click();
   await expect(chip).toHaveText('Ask first');
 });
+
+test('explicit artifact links open outside the repo', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await expect(page.locator('[data-id="assistant-a3"]')).toBeVisible();
+  const path = '/Users/admin/Documents/Brick-Volley-Supernova-Mockup.png';
+  await emitFromPage(page, [
+    {
+      type: 'items',
+      items: [
+        {
+          kind: 'assistant',
+          id: 'external',
+          turn: 1,
+          text: `[Open the Supernova design mockup](${path})`,
+        },
+      ],
+    },
+  ]);
+  await page.locator(`[data-id="file-link-open-${path}"]`).click();
+  await expect(page.locator('[data-id="file-preview-popup"]')).toBeVisible();
+  await expect(page.locator('[data-id="file-outside-repo"]')).toBeVisible();
+});

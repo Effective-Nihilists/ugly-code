@@ -1,6 +1,10 @@
 // Page-side client for the harness-index task: ensures the singleton task, then
 // lists sessions (our own live proxies are passed along, so those rows read as running).
 import {
+  SettingsRows,
+  type SettingRow,
+} from '../../../shared/harness/agentSettings';
+import {
   ReviewReply,
   type ReviewQuery,
   type ReviewResult,
@@ -392,6 +396,18 @@ async function callFresh(method: string, payload?: unknown): Promise<unknown> {
     await ensureIndexTask();
     return native.task.call(INDEX_TASK_ID, method, payload);
   }
+}
+
+export async function listAgentFiles(
+  harness: 'codex' | 'claude',
+  cwd: string,
+  skills: boolean,
+): Promise<SettingRow[]> {
+  return parseReply(
+    SettingsRows,
+    await callFresh('agentFiles', { harness, cwd, skills }),
+    'agentFiles',
+  );
 }
 
 export async function thisComputer(): Promise<ComputerInfo> {

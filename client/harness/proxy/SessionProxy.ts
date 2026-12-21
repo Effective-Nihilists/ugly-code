@@ -2,6 +2,10 @@
 // tool approval and choice card. Pure-ish: all side effects (SDK, git snapshots, task
 // publishing) are injected through ProxyDeps. Types only from the SDK.
 import type {
+  SettingRow,
+  SettingsRequest,
+} from '../../../shared/harness/agentSettings';
+import type {
   Options,
   PermissionResult,
   Query,
@@ -68,6 +72,8 @@ export interface QueryLike extends AsyncIterable<SDKMessage> {
   /** Effort and ultracode mid-session; optional so older fakes still type. */
   applyFlagSettings?: Query['applyFlagSettings'];
   supportedModels?: Query['supportedModels'];
+  mcpServerStatus?: Query['mcpServerStatus'];
+  toggleMcpServer?: Query['toggleMcpServer'];
   /** get_settings: sent by the SDK at runtime but not declared on Query. */
   getSettings?: () => Promise<unknown>;
 }
@@ -765,6 +771,32 @@ export class SessionProxy implements HarnessProxy {
     const list = await this.models().catch(() => []);
     const d = list.find((m) => m.value === 'default');
     return d?.resolvedModel ?? '';
+  }
+
+  async agentSettings({
+    section,
+    change,
+  }: SettingsRequest): Promise<SettingRow[]> {
+    const q = this.query;
+    if (section !== 'mcp' || !q?.mcpServerStatus)
+      throw new Error('MCP settings unavailable.');
+    let list = await q.mcpServerStatus();
+    if (change) {
+      if (
+        !q.toggleMcpServer ||
+        !list.some((server) => server.name === change.id)
+      )
+        throw new Error('Server unavailable.');
+      await q.toggleMcpServer(change.id, change.enabled);
+      list = await q.mcpServerStatus();
+    }
+    return list.map(({ name, status }) => ({
+      name,
+      detail: status,
+      ...(q.toggleMcpServer !== undefined
+        ? { enabled: status !== 'disabled' }
+        : {}),
+    }));
   }
 
   /** The models Claude Code offers here, with the effort levels each takes. */

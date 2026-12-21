@@ -1,5 +1,10 @@
 // Page-side client for the harness-proxy task: ensures the per-session task,
 // waits until it is running, and exposes a ProxyHandle over task.call/listen.
+import {
+  SettingsRows,
+  type SettingRow,
+  type SettingsRequest,
+} from '../../../shared/harness/agentSettings';
 import type { CodexPermission } from '../../../shared/harness/codexPermissions';
 import type { ClaudePermission } from '../../../shared/harness/claudePermissions';
 import { native, taskEntryUrl } from 'ugly-app/native';
@@ -91,6 +96,7 @@ export interface ProxyHandle {
   setCodexFullAccess?(enabled: boolean): Promise<void>;
   /** Move the session to this model, effort and ultracode, and keep it. */
   setChoice(c: SessionChoice): Promise<ChoiceResult>;
+  agentSettings?(request: SettingsRequest): Promise<SettingRow[]>;
   /** The models Claude Code offers, with the effort levels each takes. */
   models(): Promise<ModelOption[]>;
   undoTurn(turn: number): Promise<UndoResult>;
@@ -383,6 +389,13 @@ export async function openProxy(o: {
         ChoiceResultSchema,
         await native.task.call(taskId, 'setChoice', c),
         'setChoice',
+      );
+    },
+    async agentSettings(request) {
+      return parseReply(
+        SettingsRows,
+        await native.task.call(taskId, 'agentSettings', request),
+        'agentSettings',
       );
     },
     async models() {

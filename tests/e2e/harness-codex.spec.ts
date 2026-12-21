@@ -239,6 +239,27 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
             }
             if (m === 'attach') return Promise.resolve(snap());
             if (m === 'ping') return Promise.resolve({ ok: true });
+            if (m === 'agentSettings') {
+              const change = payload.payload?.['change'] as
+                { enabled: boolean } | undefined;
+              if (payload.payload?.['section'] === 'skills')
+                return Promise.resolve([
+                  {
+                    name: 'Design',
+                    path: '/skills/design/SKILL.md',
+                    detail: 'user',
+                    enabled: true,
+                  },
+                ]);
+              return Promise.resolve([
+                {
+                  name: 'notes',
+                  detail: 'Personal',
+                  enabled: change?.enabled ?? true,
+                },
+                { name: 'project-tools', detail: 'Managed in configuration' },
+              ]);
+            }
             if (m === 'models') return Promise.resolve(models);
             if (m === 'recoveries') return Promise.resolve([]);
             if (m === 'steerQueued') {
@@ -328,6 +349,14 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
             const m = payload.method;
             if (payload.method === 'codeReview')
               return Promise.resolve({ kind: 'projects', projects: [] });
+            if (m === 'agentFiles')
+              return Promise.resolve([
+                {
+                  name: 'config.toml',
+                  detail: 'Personal',
+                  path: '/home/.codex/config.toml',
+                },
+              ]);
             if (m === 'list') return Promise.resolve(rows);
             if (m === 'listFavorites') return Promise.resolve({ ids: [] });
             if (m === 'listSeen' || m === 'markSeen')
@@ -1078,4 +1107,23 @@ test('a phone opens desktop links with top tabs and a title below the composer u
   ).toBeLessThanOrEqual(await top('remote-session-' + SID));
   await start.click();
   await expect(page.locator('[data-id="new-session-popup"]')).toBeVisible();
+});
+
+test('agent settings show MCP controls, skills and configuration files', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  const byId = (id: string) => page.locator(`[data-id="${id}"]`);
+  await byId('session-menu-open').click();
+  await byId('menu-agent-settings').click();
+  await expect(byId('settings-toggle-notes')).toHaveText('On');
+  await expect(byId('menu-agent-settings')).toBeHidden();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await byId('settings-toggle-notes').click();
+  await expect(byId('settings-toggle-notes')).toHaveText('Off');
+  await byId('settings-skills').click();
+  await expect(byId('settings-toggle-Design')).toBeVisible();
+  await byId('settings-files').click();
+  await expect(byId('settings-open-config.toml')).toBeVisible();
 });

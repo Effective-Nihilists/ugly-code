@@ -334,6 +334,13 @@ function Node({
         if (abs !== null)
           return <FileLink path={abs} cwd={ctx.cwd} label={plainText(n)} />;
       }
+      // An explicit absolute artifact link may point outside the repository.
+      // Never probe it on hover. Only a deliberate click opens the viewer.
+      if (ctx.linkify && n.url.startsWith('/') && !n.url.startsWith('//')) {
+        const abs = resolveMdRef(n.url, ctx.cwd);
+        if (abs && !abs.includes('\0') && !abs.startsWith('//'))
+          return <FileLink path={abs} cwd={ctx.cwd} label={plainText(n)} />;
+      }
       // A link to a file in the repo opens the file preview.
       const m = ctx.linkify ? candidateMatches(n.url, ctx.cwd) : [];
       if (m.length === 1 && m[0].start === 0 && m[0].end === n.url.length) {

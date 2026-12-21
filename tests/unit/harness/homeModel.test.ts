@@ -123,18 +123,21 @@ describe('homeGroups', () => {
     ).toHaveLength(1);
   });
 
-  it('running and largest apply inside each group', () => {
+  it('running and largest ignore favorite grouping', () => {
     expect(
-      homeGroups(rows, { query: '', filter: 'running', favorites }).rest.map(
-        (r) => r.sessionId,
-      ),
-    ).toEqual(['a']);
+      homeGroups([rows[0], rows[1], { ...rows[2], status: 'working' }], {
+        query: '',
+        filter: 'running',
+        favorites,
+      }).rest.map((r) => r.sessionId),
+    ).toEqual(['a', 'c']);
     const big = homeGroups(rows, {
       query: '',
       filter: 'largest',
       favorites: new Set(['a', 'b']),
     });
-    expect(big.favorites.map((r) => r.sessionId)).toEqual(['b', 'a']);
+    expect(big.favorites).toEqual([]);
+    expect(big.rest.map((r) => r.sessionId)).toEqual(['b', 'c', 'a']);
   });
 });
 

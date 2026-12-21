@@ -163,6 +163,7 @@ export function FileLink({
           : { display: 'inline', outlineOffset: 2 }
       }
       onMouseEnter={() => {
+        if (outside) return;
         if (timer.current !== null) clearTimeout(timer.current);
         timer.current = setTimeout(() => {
           timer.current = null;

@@ -1,3 +1,7 @@
+import type {
+  SettingsRequest,
+  SettingRow,
+} from '../../../shared/harness/agentSettings';
 // What the proxy task needs from a session proxy, whichever CLI runs the session:
 // SessionProxy (Claude Code) and the Codex proxy both implement it, so the task and
 // everything above the wire stay harness-neutral. Claude-only hooks (asset tools,
@@ -37,6 +41,7 @@ export interface HarnessProxy {
   setChoice(
     next: SessionChoice,
   ): Promise<{ choice: SessionChoice; refused?: string }>;
+  agentSettings(request: SettingsRequest): Promise<SettingRow[]>;
   models(): Promise<ModelOption[]>;
   undoTurn(turn: number): Promise<UndoResult>;
   undoPreview(turn: number): Promise<UndoPreview>;

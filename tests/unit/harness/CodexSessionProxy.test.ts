@@ -1315,3 +1315,83 @@ describe('CodexSessionProxy exit', () => {
     expect(h.proxy.presence(h.now()).lookingNow).toBe(true);
   });
 });
+
+describe('Codex settings', () => {
+  it('only toggles personal servers and keeps credentials out of the result', async () => {
+    const h = harness();
+    await h.proxy.start();
+    let enabled = true;
+    h.app.results.set('config/read', () => {
+      const personal = { notes: { enabled, env: { KEY: 'secret' } } };
+      const project = { tools: { command: 'project-tool' } };
+      return {
+        config: { mcp_servers: { ...personal, ...project } },
+        layers: [
+          {
+            name: { type: 'user' },
+            version: 'v1',
+            config: { mcp_servers: personal },
+          },
+          {
+            name: { type: 'project' },
+            version: 'v2',
+            config: { mcp_servers: project },
+          },
+        ],
+      };
+    });
+    h.app.results.set('config/value/write', () => {
+      enabled = false;
+      return { status: 'ok' };
+    });
+    await expect(
+      h.proxy.agentSettings({
+        section: 'mcp',
+        change: { id: 'tools', enabled: false },
+      }),
+    ).rejects.toThrow('Invalid server');
+    expect(
+      await h.proxy.agentSettings({
+        section: 'mcp',
+        change: { id: 'notes', enabled: false },
+      }),
+    ).toEqual([
+      { name: 'notes', detail: 'Personal', enabled: false },
+      { name: 'tools', detail: 'Managed in configuration' },
+    ]);
+    expect(h.app.callsOf('config/value/write')).toEqual([
+      {
+        keyPath: 'mcp_servers.notes.enabled',
+        value: false,
+        mergeStrategy: 'replace',
+        expectedVersion: 'v1',
+      },
+    ]);
+  });
+  it('allows changes only to discovered skills by path', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const path = '/skills/foo/SKILL.md';
+    h.app.results.set('skills/list', () => ({
+      data: [{ skills: [{ name: 'foo', scope: 'user', path, enabled: true }] }],
+    }));
+    h.app.results.set('skills/config/write', () => ({
+      effectiveEnabled: false,
+    }));
+    await expect(
+      h.proxy.agentSettings({
+        section: 'skills',
+        change: { id: '/unknown', enabled: false },
+      }),
+    ).rejects.toThrow('Skill');
+    expect(
+      await h.proxy.agentSettings({
+        section: 'skills',
+        change: { id: path, enabled: false },
+      }),
+    ).toEqual([{ name: 'foo', detail: 'user', path, enabled: false }]);
+    expect(h.app.callsOf('skills/config/write')).toEqual([
+      { path, enabled: false },
+    ]);
+  });
+});

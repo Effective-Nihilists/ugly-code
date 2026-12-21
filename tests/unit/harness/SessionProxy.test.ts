@@ -2292,3 +2292,31 @@ describe('SessionProxy model, effort and ultracode', () => {
     ]);
   });
 });
+
+it('toggles a known Claude server and refreshes its status', async () => {
+  const h = harness();
+  let enabled = true;
+  h.query.mcpServerStatus = async () => [
+    {
+      name: 'notes',
+      status: enabled ? 'connected' : 'disabled',
+      config: { command: 'secret' },
+    },
+  ];
+  h.query.toggleMcpServer = async (_name, value) => {
+    enabled = value;
+  };
+  await h.proxy.start();
+  await expect(
+    h.proxy.agentSettings({
+      section: 'mcp',
+      change: { id: 'unknown', enabled: false },
+    }),
+  ).rejects.toThrow('Server unavailable');
+  expect(
+    await h.proxy.agentSettings({
+      section: 'mcp',
+      change: { id: 'notes', enabled: false },
+    }),
+  ).toEqual([{ name: 'notes', detail: 'disabled', enabled: false }]);
+});

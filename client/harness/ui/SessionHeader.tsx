@@ -21,6 +21,7 @@ import { ForksPill } from './ForksPill';
 import { GlassTabs } from './GlassTabs';
 import { SessionFrameContext } from './sessionFrame';
 import { PanelToggleIcon } from './SessionPanel';
+import { AgentSettings } from './AgentSettings';
 import { SessionMenu } from './SessionMenu';
 import type { Restored } from './undoFlow';
 import { MenuItem, openAnchoredMenu } from './AnchoredMenu';
@@ -182,6 +183,25 @@ export function SessionHeader({
               }}
             />
           )}
+          <MenuItem
+            data-id="menu-agent-settings"
+            label="Agent settings"
+            hint="MCP servers, skills and configuration"
+            onPress={() => {
+              close();
+              const popup = router.openPopup(
+                <AgentSettings
+                  handle={handle}
+                  harness={snap.harness}
+                  cwd={snap.cwd}
+                  onClose={() => {
+                    popup.hide();
+                  }}
+                />,
+                { mode: 'transient' },
+              );
+            }}
+          />
           <SessionMenu
             handle={handle}
             harness={snap.harness}

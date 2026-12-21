@@ -170,9 +170,7 @@ export function harnessKinds(rows: SessionRow[]): Record<HarnessKind, boolean> {
 }
 
 /**
- * The table's two groups after search and filter: favorites on top (newest
- * activity first, or largest first), then the rest. The Favorites filter keeps
- * only the first group.
+ * Only All groups favorites first. Running and Largest keep a single ordering.
  */
 export function homeGroups(
   rows: SessionRow[],
@@ -185,7 +183,7 @@ export function homeGroups(
 ): { favorites: SessionRow[]; rest: SessionRow[] } {
   const q = o.query.trim().toLowerCase();
   const h = o.harness ?? 'all';
-  let out = rows.filter(
+  const out = rows.filter(
     (r) =>
       (h === 'all' || r.harness === h) &&
       (q === '' ||
@@ -194,9 +192,15 @@ export function homeGroups(
         rowRepo(r).toLowerCase().includes(q)),
   );
   if (o.filter === 'running')
-    out = out.filter((r) => r.status !== 'not_running');
+    return {
+      favorites: [],
+      rest: out.filter((r) => r.status !== 'not_running'),
+    };
   if (o.filter === 'largest')
-    out = [...out].sort((a, b) => b.diskBytes - a.diskBytes);
+    return {
+      favorites: [],
+      rest: out.sort((a, b) => b.diskBytes - a.diskBytes),
+    };
   const favorites = out.filter((r) => o.favorites.has(r.sessionId));
   const rest =
     o.filter === 'favorites'

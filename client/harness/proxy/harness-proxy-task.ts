@@ -2,6 +2,7 @@
 // session proxy so the CLI outlives the page: SessionProxy for Claude, CodexSessionProxy
 // (one `codex app-server`) for Codex. Params arrive at start via task.ensure({ params });
 // every onCall payload is zod-validated.
+import { SettingsRequest } from '../../../shared/harness/agentSettings';
 import { CodexPermissionSchema } from '../../../shared/harness/codexPermissions';
 import { randomUUID } from 'node:crypto';
 import {
@@ -524,6 +525,12 @@ defineTask({
       const c = parse(SessionChoiceSchema, p, 'setChoice');
       await started;
       return proxy.setChoice(c);
+    },
+    // Settings use the running agent so the project and account match this session.
+    agentSettings: async (p: unknown) => {
+      const request = parse(SettingsRequest, p, 'agentSettings');
+      await started;
+      return proxy.agentSettings(request);
     },
     models: async () => {
       await started;

@@ -2,6 +2,7 @@
 // session with its disk size and last activity, from local files only; of a
 // Claude transcript it reads only the tail, of a Codex rollout only the head.
 // Every payload is safeParsed.
+import { agentFiles } from './agentFiles';
 import { codeReview } from '../git/codeReview';
 import {
   HOST_GOING_AWAY_METHOD,
@@ -614,6 +615,25 @@ defineTask({
       const r = ForkKeepPayloadSchema.safeParse(p);
       if (!r.success) return { ok: false, error: 'Invalid forkKeep request' };
       return keepFork(forkDeps, r.data);
+    },
+    agentFiles: async (p: unknown) => {
+      const { harness, cwd, skills } = z
+        .object({
+          harness: z.enum(['codex', 'claude']),
+          cwd: z.string().min(1),
+          skills: z.boolean(),
+        })
+        .parse(p);
+      const home = homedir();
+      return agentFiles(
+        harness,
+        cwd,
+        home,
+        harness === 'codex'
+          ? codexHomeDir(process.env, home)
+          : (process.env.CLAUDE_CONFIG_DIR ?? join(home, '.claude')),
+        skills,
+      );
     },
     listSeen: async () => readSeen(favFs, deps.home, Date.now()),
     markManySeen: async (p: unknown) =>

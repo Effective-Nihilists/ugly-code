@@ -16,6 +16,11 @@
 // of each n is kept for fork(n) (thread/fork lastTurnId) and interrupt.
 //
 // Inherit Codex permissions until explicitly overridden for this live session.
+import { codexSettings } from './agentSettings';
+import type {
+  SettingRow,
+  SettingsRequest,
+} from '../../../shared/harness/agentSettings';
 import {
   codexOverride,
   type CodexPermission,
@@ -778,6 +783,11 @@ export class CodexSessionProxy implements HarnessProxy {
       );
     }
     return { choice: applied };
+  }
+
+  async agentSettings(request: SettingsRequest): Promise<SettingRow[]> {
+    if (!this.app) throw new Error('Codex is not running.');
+    return codexSettings(this.app, this.p.cwd, request);
   }
 
   /** The models Codex offers, with the efforts each takes (model/list). */
