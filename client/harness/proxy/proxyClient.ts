@@ -240,6 +240,7 @@ export async function openProxy(o: {
         await native.task.call(taskId, 'send', { text }),
         'send',
       );
+      if (!r.ok) throw new Error('The session did not take the message.');
       return { queued: r.queued === true };
     },
     async answer(approvalId, decision) {

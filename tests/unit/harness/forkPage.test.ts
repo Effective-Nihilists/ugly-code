@@ -1,13 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { forkableHarness } from '../../../client/harness/forks/forkers';
-import { forkMark, forksLabel } from '../../../client/harness/ui/ForksPill';
+import {
+  forkMark,
+  forksLabel,
+  pillLabel,
+} from '../../../client/harness/ui/ForksPill';
 import { forkHeading } from '../../../client/harness/ui/ForkPopup';
 import {
   stashSend,
   takeSend,
 } from '../../../client/harness/ui/sessionController';
 import {
-  familyForks,
+  familyOf,
+  memberCwd,
+  sourceSide,
   unseenDoneForks,
 } from '../../../client/harness/ui/useForks';
 import type { ForkRecord } from '../../../shared/harness/forks';
@@ -47,17 +53,71 @@ describe('forks on the session page', () => {
     const all = [
       rec({ forkId: 'f2', createdAt: 2 }),
       rec({ forkId: 'f1', createdAt: 1 }),
-      rec({ forkId: 'f3', sourceSessionId: 'f1', createdAt: 3 }),
+      rec({
+        forkId: 'f3',
+        sourceSessionId: 'f1',
+        sourceCwd: '/w/f1',
+        createdAt: 3,
+      }),
       rec({ forkId: 'x', rootSessionId: 'other' }),
     ];
-    expect(familyForks(all, 'root').map((f) => f.forkId)).toEqual([
-      'f1',
-      'f2',
-      'f3',
-    ]);
-    // From a fork: the rest of its family, not itself.
-    expect(familyForks(all, 'f3').map((f) => f.forkId)).toEqual(['f1', 'f2']);
-    expect(familyForks(all, 'lonely')).toEqual([]);
+    const ids = (fs: ForkRecord[]): string[] => fs.map((f) => f.forkId);
+    // On the root: every fork, no root row.
+    const fromRoot = familyOf(all, 'root');
+    expect(ids(fromRoot.forks)).toEqual(['f1', 'f2', 'f3']);
+    expect(fromRoot.root).toBeNull();
+    // On a fork of a fork: the rest of the family, and the root in its own folder.
+    const fromF3 = familyOf(all, 'f3');
+    expect(ids(fromF3.forks)).toEqual(['f1', 'f2']);
+    expect(fromF3.root).toEqual({ sessionId: 'root', cwd: '/r' });
+    expect(familyOf(all, 'lonely')).toEqual({ forks: [], root: null });
+  });
+
+  it('a fork without a direct sibling still finds the root through the repo', () => {
+    const all = [
+      rec({
+        forkId: 'g',
+        sourceSessionId: 'gone',
+        sourceCwd: '/w/gone',
+        repoRoot: '/repo',
+      }),
+    ];
+    expect(familyOf(all, 'g').root).toEqual({
+      sessionId: 'root',
+      cwd: '/repo',
+    });
+  });
+
+  it('members are located in their worktree while active, the main folder after Keep', () => {
+    const f1 = rec({ forkId: 'f1', cwd: '/w/f1', sourceCwd: '/r' });
+    const kept = rec({
+      forkId: 'f1',
+      status: 'kept',
+      cwd: '/w/f1',
+      sourceCwd: '/r',
+    });
+    expect(memberCwd(f1)).toBe('/w/f1');
+    expect(memberCwd(kept)).toBe('/r');
+    const f3 = rec({ forkId: 'f3', sourceSessionId: 'f1', sourceCwd: '/w/f1' });
+    const here = { sessionId: 'f3', cwd: '/w/f3' };
+    expect(sourceSide(f3, [f1, f3], here)).toEqual({
+      sessionId: 'f1',
+      cwd: '/w/f1',
+    });
+    expect(sourceSide(f3, [kept, f3], here)).toEqual({
+      sessionId: 'f1',
+      cwd: '/r',
+    });
+    // From the source's own page: its own folder.
+    expect(sourceSide(f3, [f1, f3], { sessionId: 'f1', cwd: '/x' })).toEqual({
+      sessionId: 'f1',
+      cwd: '/x',
+    });
+    // A source with no record is the root: the fork's sourceCwd.
+    expect(sourceSide(f1, [f1], here)).toEqual({
+      sessionId: 'root',
+      cwd: '/r',
+    });
   });
 
   it('a fork is unseen when its last turn ended after you looked, and it is not busy', () => {
@@ -96,6 +156,9 @@ describe('forks on the session page', () => {
   it('labels, marks and headings', () => {
     expect(forksLabel(1)).toBe('1 fork');
     expect(forksLabel(3)).toBe('3 forks');
+    expect(pillLabel(0, false)).toBeNull();
+    expect(pillLabel(0, true)).toBe('Original');
+    expect(pillLabel(2, true)).toBe('2 forks');
     expect(forkHeading(0)).toBe('Fork from the start');
     expect(forkHeading(4)).toBe('Fork from turn 4');
     const f = rec({});

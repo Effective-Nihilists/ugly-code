@@ -1,11 +1,13 @@
 // The header's "2 forks" pill: hidden without forks, an accent dot when a fork finished
 // a turn you have not looked at. It opens the family's list: status dot, title, Open,
-// and Compare (the fork against the session it was forked from).
+// and Compare (a fork against the session it was forked from). On a fork's own page the
+// list starts with the family's root, "Original" (Compare: the root against this page).
 import React from 'react';
 import { Button, Modal, Pressable } from 'ugly-app/client';
 import type { ForkRecord } from '../../../shared/harness/forks';
 import { useRouter } from '../../router';
 import type { LiveStatus } from './homeModel';
+import type { FamilySide } from './useForks';
 import { createValueStore, type ValueStore } from './RunningAgents';
 import { SANS, themeVars, useHarnessMode, v } from './theme';
 
@@ -15,6 +17,12 @@ export function forksLabel(n: number): string {
 
 type ForkMark = 'needs_you' | 'working' | 'new' | 'idle' | 'kept' | 'discarded';
 
+/** What the pill says the family's sessions are; `root` when the open session is a fork. */
+export function pillLabel(forks: number, root: boolean): string | null {
+  if (forks > 0) return forksLabel(forks);
+  return root ? 'Original' : null;
+}
+
 export function forkMark(
   f: ForkRecord,
   live: LiveStatus | undefined,
@@ -22,6 +30,10 @@ export function forkMark(
 ): ForkMark {
   if (f.status === 'kept') return 'kept';
   if (f.status === 'discarded') return 'discarded';
+  return liveMark(live, unseen);
+}
+
+function liveMark(live: LiveStatus | undefined, unseen: boolean): ForkMark {
   if (live !== undefined && (live.pending > 0 || live.state === 'needs_you'))
     return 'needs_you';
   if (live?.state === 'running') return 'working';
@@ -44,10 +56,127 @@ function markColor(m: ForkMark): string {
   return v('line');
 }
 
+/** A branch mark for the narrow header, where the pill shows only its count. */
+function ForkGlyph(): React.ReactElement {
+  return (
+    <svg
+      width="13"
+      height="13"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+    >
+      <circle cx="6" cy="5" r="2.2" />
+      <circle cx="18" cy="5" r="2.2" />
+      <circle cx="12" cy="19" r="2.2" />
+      <path d="M6 7.2v2.3a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7.2M12 12.5v4.3" />
+    </svg>
+  );
+}
+
+/** Open or compare this fork, or (`'root'`) the family's root. */
+export type FamilyTarget = ForkRecord | 'root';
+
 interface PillData {
   forks: ForkRecord[];
+  root: FamilySide | null;
   live: LiveStatus[];
   unseenDone: Set<string>;
+}
+
+const small = {
+  height: 32,
+  borderRadius: 16,
+  padding: '0 12px',
+  fontSize: 13,
+  flexShrink: 0,
+} as const;
+
+function Row({
+  id,
+  title,
+  detail,
+  mark,
+  onOpen,
+  onCompare,
+  compareLabel,
+}: {
+  id: string;
+  title: string;
+  detail: string;
+  mark: ForkMark;
+  onOpen: () => void;
+  onCompare: () => void;
+  compareLabel: string;
+}): React.ReactElement {
+  return (
+    <div
+      data-id={`fork-row-${id}`}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        padding: '8px 10px 8px 12px',
+        borderRadius: 12,
+        background: v('raised'),
+      }}
+    >
+      <span
+        role="img"
+        aria-label={MARK_TEXT[mark]}
+        title={MARK_TEXT[mark]}
+        data-id={`fork-status-${id}`}
+        data-mark={mark}
+        style={{
+          width: 8,
+          height: 8,
+          borderRadius: 4,
+          background: markColor(mark),
+          flexShrink: 0,
+        }}
+      />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div
+          data-id={`fork-title-${id}`}
+          style={{
+            fontSize: 14,
+            fontWeight: 500,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {title}
+        </div>
+        <div style={{ fontSize: 12, color: v('muted') }}>{detail}</div>
+      </div>
+      <Button
+        data-id={`fork-compare-${id}`}
+        aria-label={compareLabel}
+        variant="ghost"
+        style={{ ...small, color: v('accent') }}
+        onClick={onCompare}
+      >
+        Compare
+      </Button>
+      <Button
+        data-id={`fork-open-${id}`}
+        aria-label={`Open ${title}`}
+        variant="ghost"
+        style={{
+          ...small,
+          border: `1px solid ${v('line')}`,
+          background: v('surface'),
+          color: v('text'),
+        }}
+        onClick={onOpen}
+      >
+        Open
+      </Button>
+    </div>
+  );
 }
 
 function ForksList({
@@ -57,26 +186,23 @@ function ForksList({
   onClose,
 }: {
   source: ValueStore<PillData>;
-  onOpen: (id: string) => void;
-  onCompare: (a: string, b: string) => void;
+  onOpen: (t: FamilyTarget) => void;
+  onCompare: (t: FamilyTarget) => void;
   onClose: () => void;
 }): React.ReactElement {
   const mode = useHarnessMode();
-  const { forks, live, unseenDone } = React.useSyncExternalStore(
+  const { forks, root, live, unseenDone } = React.useSyncExternalStore(
     source.subscribe,
     source.get,
   );
   const byId = new Map(live.map((l) => [l.sessionId, l]));
-  const small = {
-    height: 32,
-    borderRadius: 16,
-    padding: '0 12px',
-    fontSize: 13,
-    flexShrink: 0,
-  } as const;
+  const go = (fn: () => void) => (): void => {
+    onClose();
+    fn();
+  };
   return (
     <Modal
-      title={forksLabel(forks.length)}
+      title={pillLabel(forks.length, root !== null) ?? 'Forks'}
       onClose={onClose}
       width={440}
       data-id="forks-list"
@@ -91,82 +217,38 @@ function ForksList({
           gap: 6,
         }}
       >
+        {root !== null && (
+          <Row
+            id="root"
+            title="Original"
+            detail={`${MARK_TEXT[liveMark(byId.get(root.sessionId), false)]} · where this fork started`}
+            mark={liveMark(byId.get(root.sessionId), false)}
+            compareLabel="Compare the original with this fork"
+            onOpen={go(() => {
+              onOpen('root');
+            })}
+            onCompare={go(() => {
+              onCompare('root');
+            })}
+          />
+        )}
         {forks.map((f) => {
           const m = forkMark(f, byId.get(f.forkId), unseenDone.has(f.forkId));
           return (
-            <div
+            <Row
               key={f.forkId}
-              data-id={`fork-row-${f.forkId}`}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                padding: '8px 10px 8px 12px',
-                borderRadius: 12,
-                background: v('raised'),
-              }}
-            >
-              <span
-                role="img"
-                aria-label={MARK_TEXT[m]}
-                title={MARK_TEXT[m]}
-                data-id={`fork-status-${f.forkId}`}
-                data-mark={m}
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: 4,
-                  background: markColor(m),
-                  flexShrink: 0,
-                }}
-              />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div
-                  data-id={`fork-title-${f.forkId}`}
-                  style={{
-                    fontSize: 14,
-                    fontWeight: 500,
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {f.title}
-                </div>
-                <div style={{ fontSize: 12, color: v('muted') }}>
-                  {MARK_TEXT[m]} · from turn {f.sourceTurn}
-                </div>
-              </div>
-              <Button
-                data-id={`fork-compare-${f.forkId}`}
-                aria-label={`Compare ${f.title} with the session it came from`}
-                variant="ghost"
-                style={{ ...small, color: v('accent') }}
-                onClick={() => {
-                  onClose();
-                  onCompare(f.sourceSessionId, f.forkId);
-                }}
-              >
-                Compare
-              </Button>
-              <Button
-                data-id={`fork-open-${f.forkId}`}
-                aria-label={`Open ${f.title}`}
-                variant="ghost"
-                style={{
-                  ...small,
-                  border: `1px solid ${v('line')}`,
-                  background: v('surface'),
-                  color: v('text'),
-                }}
-                onClick={() => {
-                  onClose();
-                  onOpen(f.forkId);
-                }}
-              >
-                Open
-              </Button>
-            </div>
+              id={f.forkId}
+              title={f.title}
+              detail={`${MARK_TEXT[m]} · from turn ${f.sourceTurn}`}
+              mark={m}
+              compareLabel={`Compare ${f.title} with the session it came from`}
+              onOpen={go(() => {
+                onOpen(f);
+              })}
+              onCompare={go(() => {
+                onCompare(f);
+              })}
+            />
           );
         })}
       </div>
@@ -176,27 +258,30 @@ function ForksList({
 
 export function ForksPill({
   forks,
+  root = null,
   live,
   unseenDone,
   onOpen,
   onCompare,
 }: {
   forks: ForkRecord[];
+  /** The family's root, when the open session is a fork. */
+  root?: FamilySide | null;
   live: LiveStatus[];
   unseenDone: Set<string>;
-  onOpen: (id: string) => void;
-  onCompare: (a: string, b: string) => void;
+  onOpen: (t: FamilyTarget) => void;
+  onCompare: (t: FamilyTarget) => void;
 }): React.ReactElement | null {
   const router = useRouter();
   const [store] = React.useState(() =>
-    createValueStore<PillData>({ forks, live, unseenDone }),
+    createValueStore<PillData>({ forks, root, live, unseenDone }),
   );
   React.useEffect(() => {
-    store.set({ forks, live, unseenDone });
-  }, [store, forks, live, unseenDone]);
-  if (forks.length === 0) return null;
+    store.set({ forks, root, live, unseenDone });
+  }, [store, forks, root, live, unseenDone]);
+  const label = pillLabel(forks.length, root !== null);
+  if (label === null) return null;
   const dot = unseenDone.size > 0;
-  const label = forksLabel(forks.length);
   return (
     <Pressable
       data-id="forks-pill"
@@ -243,7 +328,19 @@ export function ForksPill({
           }}
         />
       )}
-      {label}
+      {forks.length > 0 ? (
+        <>
+          <span className="h-narrow" aria-hidden="true">
+            <ForkGlyph />
+          </span>
+          {forks.length}
+          <span className="h-wide">
+            {label.slice(String(forks.length).length)}
+          </span>
+        </>
+      ) : (
+        label
+      )}
     </Pressable>
   );
 }

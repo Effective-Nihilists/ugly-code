@@ -80,8 +80,8 @@ export function SessionHeader({
   onOpenAgent?: (toolUseId: string) => void;
   /** The session family's forks for the pill; absent when this harness cannot fork. */
   forks?: React.ComponentProps<typeof ForksPill>;
-  /** The menu's "Fork from the last turn"; absent when this harness cannot fork. */
-  onForkLast?: () => void;
+  /** The menu's "Fork from the last turn", with that turn; absent when this harness cannot fork. */
+  onForkLast?: (turn: number) => void;
 }): React.ReactElement {
   const router = useRouter();
   const frame = React.useContext(SessionFrameContext);
@@ -146,6 +146,10 @@ export function SessionHeader({
   const menuAnchor = React.useRef<HTMLSpanElement>(null);
   const openMenu = (): void => {
     if (handle === null || snap === null) return;
+    const lastEnded = snap.items.reduce(
+      (n, i) => (i.kind === 'turnEnd' ? Math.max(n, i.turn) : n),
+      0,
+    );
     openAnchoredMenu(
       router,
       menuAnchor.current,
@@ -161,14 +165,16 @@ export function SessionHeader({
           {...(onForkLast !== undefined
             ? {
                 fork: {
-                  // Only finished turns fork (ruling 6): the last one, once it ended.
+                  // Only finished turns fork (ruling 6): the last one with a turn end.
                   disabled:
+                    lastEnded < 1 ||
                     snap.state === 'running' ||
                     snap.state === 'needs_you' ||
                     snap.state === 'starting' ||
-                    snap.queued.length > 0 ||
-                    snap.turn < 1,
-                  onFork: onForkLast,
+                    snap.queued.length > 0,
+                  onFork: () => {
+                    onForkLast(lastEnded);
+                  },
                 },
               }
             : {})}
@@ -192,7 +198,9 @@ export function SessionHeader({
         containerType: 'inline-size',
       }}
     >
-      <style>{`@container (max-width: 860px) { .h-usage-text { display: none; } }`}</style>
+      {/* A narrow header keeps the counts and drops the words (usage keeps its ring),
+          so the title, tabs and pills all fit beside the session list and the rail. */}
+      <style>{`.h-narrow { display: none; } @container (max-width: 860px) { .h-usage-text, .h-wide { display: none; } .h-narrow { display: inline-flex; } }`}</style>
       <div
         style={{
           flex: frame?.desktop === true ? '1 1 0' : '1 1 240px',
@@ -325,7 +333,12 @@ export function SessionHeader({
                 background: v('accent'),
               }}
             />
-            {runningAgentsLabel(runningAgents.length)}
+            {runningAgents.length}
+            <span className="h-wide">
+              {runningAgentsLabel(runningAgents.length).slice(
+                String(runningAgents.length).length,
+              )}
+            </span>
           </Pressable>
         )}
         {forks !== undefined && <ForksPill {...forks} />}

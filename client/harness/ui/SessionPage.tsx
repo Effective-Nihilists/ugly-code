@@ -26,7 +26,8 @@ import { useAiComments } from './useAiComments';
 import { noteAiCommentViaTask } from '../index/indexClient';
 import { Composer } from './Composer';
 import { ForkPopup } from './ForkPopup';
-import { useForks } from './useForks';
+import type { FamilyTarget } from './ForksPill';
+import { memberCwd, sourceSide, useForks, type FamilySide } from './useForks';
 import { openInTerminal } from './openInTerminal';
 import { SessionHeader, type SessionTab } from './SessionHeader';
 import {
@@ -615,26 +616,41 @@ function Loaded({
     },
     [router, title, harness, sessionId, cwd, refreshForks],
   );
-  const openForkSession = (id: string): void => {
-    const f = forksView.forks.find((r) => r.forkId === id);
-    if (f === undefined) return;
+  const here = { sessionId, cwd };
+  const openFamily = (side: FamilySide): void => {
+    const rec = forksView.all.find((r) => r.forkId === side.sessionId);
     router.push('s/:sessionId', {
-      sessionId: f.forkId,
-      // After Keep a fork's worktree is gone; its conversation reopens in the main folder.
-      cwd: f.status === 'active' ? f.cwd : f.sourceCwd,
-      ...(f.sourceTurn === 0 ? { new: '1' } : {}),
-      ...harnessQuery(f.harness),
+      sessionId: side.sessionId,
+      cwd: side.cwd,
+      // A turn 0 fork may have no transcript yet: open it as a new session.
+      ...(rec?.sourceTurn === 0 ? { new: '1' } : {}),
+      ...harnessQuery(rec?.harness ?? harness),
     });
   };
-  const compareForks = (a: string, b: string): void => {
-    const f = forksView.forks.find((r) => r.forkId === b);
-    if (f === undefined) return;
-    const other = forksView.forks.find((r) => r.forkId === a);
+  const openForkTarget = (t: FamilyTarget): void => {
+    if (t === 'root') {
+      if (forksView.root !== null) openFamily(forksView.root);
+      return;
+    }
+    openFamily({ sessionId: t.forkId, cwd: memberCwd(t) });
+  };
+  const compareForkTarget = (t: FamilyTarget): void => {
+    let a: FamilySide;
+    let b: FamilySide;
+    if (t === 'root') {
+      // The original against this fork.
+      if (forksView.root === null) return;
+      a = forksView.root;
+      b = here;
+    } else {
+      a = sourceSide(t, forksView.all, here);
+      b = { sessionId: t.forkId, cwd: memberCwd(t) };
+    }
     router.push('compare/:a/:b', {
-      a,
-      b,
-      acwd: a === sessionId ? cwd : (other?.cwd ?? f.sourceCwd),
-      bcwd: f.cwd,
+      a: a.sessionId,
+      b: b.sessionId,
+      acwd: a.cwd,
+      bcwd: b.cwd,
     });
   };
 
@@ -753,14 +769,13 @@ function Loaded({
           ? {
               forks: {
                 forks: forksView.forks,
+                root: forksView.root,
                 live: forksView.live,
                 unseenDone: forksView.unseenDone,
-                onOpen: openForkSession,
-                onCompare: compareForks,
+                onOpen: openForkTarget,
+                onCompare: compareForkTarget,
               },
-              onForkLast: () => {
-                if (snap !== null) openFork(snap.turn);
-              },
+              onForkLast: openFork,
             }
           : {})}
       />

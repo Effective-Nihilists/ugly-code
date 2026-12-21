@@ -477,6 +477,84 @@ for (const [name, size] of [
       expect(errors).toEqual([]);
     });
 
+    test('on a fork, the pill lists the original and compares it with this fork', async ({
+      page,
+    }) => {
+      const errors = errorsOf(page);
+      await install(page, {
+        snap: IDLE,
+        forks: [
+          record(),
+          record({
+            forkId: 'fork-2',
+            title: 'Try Redis',
+            cwd: '/Users/me/.ugly-code/forks/fork-2',
+            createdAt: now - 30_000,
+          }),
+        ],
+      });
+      await page.goto(`/s/${FORK}?cwd=${encodeURIComponent(FORK_CWD)}`);
+      const pill = page.locator('[data-id="forks-pill"]');
+      await expect(pill).toHaveText('1 fork');
+      await expectClean(page);
+      await pill.click();
+      await expect(page.locator('[data-id="fork-row-root"]')).toContainText(
+        'Original',
+      );
+      await expect(page.locator('[data-id="fork-row-fork-2"]')).toBeVisible();
+      await expect(page.locator(`[data-id="fork-row-${FORK}"]`)).toHaveCount(0);
+      await expectCleanPopup(page);
+      await page.locator('[data-id="fork-compare-root"]').click();
+      await expect(page).toHaveURL(
+        new RegExp(
+          `/compare/${SID}/${FORK}\\?.*acwd=${encodeURIComponent(CWD)}.*bcwd=${encodeURIComponent(FORK_CWD)}`,
+        ),
+      );
+      expect(errors).toEqual([]);
+    });
+
+    test('the header fits the forks pill beside usage and running agents', async ({
+      page,
+    }) => {
+      const errors = errorsOf(page);
+      await install(page, {
+        snap: {
+          ...IDLE,
+          state: 'running',
+          usage: { weekPct: 40, contextPct: 20 },
+          items: [
+            ...(IDLE['items'] as unknown[]),
+            {
+              kind: 'subagent',
+              id: 'toolu_run',
+              turn: 2,
+              description: 'Fix the webhook',
+              prompt: 'Normalise phone numbers.',
+              subagentType: 'general-purpose',
+              model: 'opus',
+              background: true,
+              status: 'running',
+              agentId: 'arun',
+              taskId: 'arun',
+              startedAt: now - 42_000,
+              toolUses: 5,
+            },
+          ],
+        },
+        forks: [record()],
+      });
+      await page.goto(SRC_URL);
+      await expect(page.locator('[data-id="forks-pill"]')).toHaveText('1 fork');
+      await expect(
+        page.locator('[data-id="running-agents-badge"]'),
+      ).toBeVisible();
+      await expect(page.locator('[data-id="usage-badge"]')).toBeVisible();
+      await page.waitForTimeout(400);
+      await expectClean(page);
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}-header.png` });
+      expect(errors).toEqual([]);
+    });
+
     test('fork disabled outside a git repo shows the reason', async ({
       page,
     }) => {

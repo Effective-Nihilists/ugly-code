@@ -1,6 +1,7 @@
 // The forks of the open session's family (ruling 9: the root plus every fork made
 // from it or its forks), their live statuses, and which finished a turn unseen.
-// Refreshed on focus and every 10 s while the page is visible.
+// Refreshed on focus, and every 10 s while the page is visible and the family has
+// any fork (a session with none only checks on focus).
 import React from 'react';
 import type { ForkRecord } from '../../../shared/harness/forks';
 import { listForks } from '../index/indexClient';
@@ -10,17 +11,56 @@ import type { SeenState } from './sessionMarks';
 import { useSeen } from './useSeen';
 
 const REFRESH_MS = 10_000;
+/** focus and visibilitychange fire together when you come back: one refresh. */
+const FOCUS_DEDUPE_MS = 1_000;
 
-/** This session's family, without the session itself. */
-export function familyForks(
-  all: ForkRecord[],
-  sessionId: string,
-): ForkRecord[] {
+/** One side of a comparison, or a session to open. */
+export interface FamilySide {
+  sessionId: string;
+  cwd: string;
+}
+
+/** Where a fork's conversation lives: its worktree while active; after Keep the main folder. */
+export function memberCwd(r: ForkRecord): string {
+  return r.status === 'active' ? r.cwd : r.sourceCwd;
+}
+
+export interface Family {
+  /** Every fork of the family but the open session, oldest first. */
+  forks: ForkRecord[];
+  /** The family's root, when the open session is itself a fork. */
+  root: FamilySide | null;
+}
+
+/** This session's family: found through its own record (a fork) or by its id (a root). */
+export function familyOf(all: ForkRecord[], sessionId: string): Family {
   const own = all.find((r) => r.forkId === sessionId);
-  const root = own?.rootSessionId ?? sessionId;
-  return all
-    .filter((r) => r.rootSessionId === root && r.forkId !== sessionId)
+  const rootId = own?.rootSessionId ?? sessionId;
+  const members = all.filter((r) => r.rootSessionId === rootId);
+  const forks = members
+    .filter((r) => r.forkId !== sessionId)
     .sort((a, b) => a.createdAt - b.createdAt);
+  if (own === undefined) return { forks, root: null };
+  // The root is no record: a fork made straight from it knows its folder.
+  const direct = members.find((r) => r.sourceSessionId === rootId);
+  return {
+    forks,
+    root: { sessionId: rootId, cwd: direct?.sourceCwd ?? own.repoRoot },
+  };
+}
+
+/** The session a fork was made from, located like any member (or the open session itself). */
+export function sourceSide(
+  f: ForkRecord,
+  all: ForkRecord[],
+  here: FamilySide,
+): FamilySide {
+  if (f.sourceSessionId === here.sessionId) return here;
+  const src = all.find((r) => r.forkId === f.sourceSessionId);
+  return {
+    sessionId: f.sourceSessionId,
+    cwd: src !== undefined ? memberCwd(src) : f.sourceCwd,
+  };
 }
 
 /** Forks whose live proxy finished a turn after you last looked at them (and is not busy). */
@@ -43,15 +83,16 @@ export function unseenDoneForks(
   return out;
 }
 
-export interface ForksView {
-  forks: ForkRecord[];
+export interface ForksView extends Family {
+  /** Every record seen (for locating sources). */
+  all: ForkRecord[];
   live: LiveStatus[];
   unseenDone: Set<string>;
   refresh: () => void;
 }
 
 export function useForks(sessionId: string, enabled: boolean): ForksView {
-  const [forks, setForks] = React.useState<ForkRecord[]>([]);
+  const [all, setAll] = React.useState<ForkRecord[]>([]);
   const [live, setLive] = React.useState<LiveStatus[]>([]);
   const seen = useSeen();
   const [tick, setTick] = React.useState(0);
@@ -63,9 +104,9 @@ export function useForks(sessionId: string, enabled: boolean): ForksView {
     if (!enabled) return;
     let alive = true;
     void Promise.all([listForks(), liveProxyStatuses()])
-      .then(([all, l]) => {
+      .then(([records, l]) => {
         if (!alive) return;
-        setForks(familyForks(all, sessionId));
+        setAll(records);
         setLive(l);
       })
       .catch((e: unknown) => {
@@ -76,26 +117,39 @@ export function useForks(sessionId: string, enabled: boolean): ForksView {
     };
   }, [sessionId, enabled, tick]);
 
+  const family = React.useMemo(
+    () => familyOf(all, sessionId),
+    [all, sessionId],
+  );
+  const poll = family.forks.length > 0 || family.root !== null;
+
   React.useEffect(() => {
     if (!enabled) return;
-    const onFocus = (): void => {
-      if (document.visibilityState === 'visible') refresh();
+    let last = 0;
+    const onBack = (): void => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - last < FOCUS_DEDUPE_MS) return;
+      last = now;
+      refresh();
     };
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onFocus);
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') refresh();
-    }, REFRESH_MS);
+    window.addEventListener('focus', onBack);
+    document.addEventListener('visibilitychange', onBack);
+    const timer = poll
+      ? setInterval(() => {
+          if (document.visibilityState === 'visible') refresh();
+        }, REFRESH_MS)
+      : null;
     return () => {
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onFocus);
-      clearInterval(timer);
+      window.removeEventListener('focus', onBack);
+      document.removeEventListener('visibilitychange', onBack);
+      if (timer !== null) clearInterval(timer);
     };
-  }, [enabled, refresh]);
+  }, [enabled, poll, refresh]);
 
   const unseenDone = React.useMemo(
-    () => unseenDoneForks(forks, live, seen),
-    [forks, live, seen],
+    () => unseenDoneForks(family.forks, live, seen),
+    [family.forks, live, seen],
   );
-  return { forks, live, unseenDone, refresh };
+  return { ...family, all, live, unseenDone, refresh };
 }
