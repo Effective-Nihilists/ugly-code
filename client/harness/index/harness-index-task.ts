@@ -2,6 +2,7 @@
 // session with its disk size and last activity, from local files only; of a
 // Claude transcript it reads only the tail, of a Codex rollout only the head.
 // Every payload is safeParsed.
+import { queueStore } from '../proxy/queueStore';
 import { SettingsRequest } from '../../../shared/harness/agentSettings';
 import { personalSettings } from './personalSettings';
 import { agentFiles } from './agentFiles';
@@ -283,6 +284,7 @@ const forkDeps: ForkServiceDeps = {
   deleteConversation: async ({ harness, sessionId, cwd }) => {
     if (harness === 'claude') await deleteSession(sessionId, { dir: cwd });
     else await deleteCodexSession(codexDeps, sessionId, []);
+    queueStore(deps.home, harness).write(sessionId, []);
   },
   busy: (ids) => busySessions(proxyTasks, ids),
   sessionExists: async (harness, sessionId) => {
@@ -462,6 +464,11 @@ defineTask({
         });
       }
       if (res.ok) {
+        try {
+          queueStore(deps.home, harness).write(sessionId, []);
+        } catch (e) {
+          console.warn('harness-index: dropping a deleted queue failed', e);
+        }
         try {
           await forgetFavorite(favFs, deps.home, sessionId);
         } catch (e) {

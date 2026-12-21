@@ -89,7 +89,8 @@ export interface ProxyHandle {
   send(text: string): Promise<{ queued: boolean }>;
   answer(approvalId: string, d: ApprovalDecision): Promise<{ ok: boolean }>;
   /** Stops the turn; returns queued messages that were not sent. */
-  interrupt(): Promise<string[]>;
+  /** When recovering an idle queue, reject if another viewer has since started a turn. */
+  interrupt(recoverAt?: ChatCursor): Promise<string[]>;
   setModel(model: string): Promise<void>;
   setClaudePermission?(mode: ClaudePermission): Promise<void>;
   setCodexPermission?(mode: CodexPermission): Promise<void>;
@@ -385,11 +386,11 @@ export async function openProxy(o: {
       const r = ProxyOkSchema.safeParse(raw);
       return { ok: r.success && r.data.ok };
     },
-    async interrupt() {
+    async interrupt(recoverAt) {
       return (
         parseReply(
           InterruptReplySchema,
-          await native.task.call(taskId, 'interrupt'),
+          await native.task.call(taskId, 'interrupt', recoverAt),
           'interrupt',
         ).queued ?? []
       );

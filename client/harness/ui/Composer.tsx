@@ -444,7 +444,7 @@ export function Composer({
   // Stopping hands any queued messages back to the box instead of sending them.
   const stop = (): void => {
     handle
-      ?.interrupt()
+      ?.interrupt(snap.state === 'idle' ? snap.cursor : undefined)
       .then((back) => {
         if (back.length > 0)
           setText((cur) =>
@@ -601,7 +601,15 @@ export function Composer({
           }}
         >
           <div style={{ color: v('muted'), fontWeight: 600, marginBottom: 4 }}>
-            Queued ({snap.queued.length}) · Sends after this turn
+            Queued ({snap.queued.length}) ·{' '}
+            {running
+              ? 'Sends after this turn'
+              : 'Sends before your next message'}
+            {handle && snap.cursor && snap.state === 'idle' && (
+              <Button data-id="queue-restore" variant="ghost" onClick={stop}>
+                Move to composer
+              </Button>
+            )}
           </div>
           <div style={{ overflowY: 'auto', maxHeight: 'min(24vh, 200px)' }}>
             {snap.queued.map((q, i) => {

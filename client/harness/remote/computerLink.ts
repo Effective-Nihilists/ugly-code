@@ -8,6 +8,7 @@
 // While it is on, anyone signed in to that account can use this computer's sessions
 // from a browser: there is no per-phone pairing.
 import { readGeneratedImage } from '../index/readGeneratedImage';
+import { queueStore } from '../proxy/queueStore';
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir, hostname, platform } from 'node:os';
@@ -769,7 +770,7 @@ export function createHostWorkspace(o: {
         usage: {},
         slashCommands: [],
         model: '',
-        queued: [],
+        queued: queueStore(homedir(), harness).read(sessionId),
       };
     },
     async sessionCwd(sessionId) {

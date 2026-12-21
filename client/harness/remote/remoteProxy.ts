@@ -182,8 +182,8 @@ export function openRemoteProxy(o: {
     async answer(approvalId, decision) {
       return call('answer', OkSchema, { approvalId, decision });
     },
-    async interrupt() {
-      return (await call('interrupt', InterruptSchema)).queued ?? [];
+    async interrupt(recoverAt) {
+      return (await call('interrupt', InterruptSchema, recoverAt)).queued ?? [];
     },
     async ping(v) {
       const visible = v?.visible ?? true;

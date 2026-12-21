@@ -2,6 +2,7 @@
 // session proxy so the CLI outlives the page: SessionProxy for Claude, CodexSessionProxy
 // (one `codex app-server`) for Codex. Params arrive at start via task.ensure({ params });
 // every onCall payload is zod-validated.
+import { queueStore } from './queueStore';
 import { SettingsRequest } from '../../../shared/harness/agentSettings';
 import { CodexPermissionSchema } from '../../../shared/harness/codexPermissions';
 import { randomUUID } from 'node:crypto';
@@ -33,6 +34,7 @@ import type { AppLink } from '../assetTools/outcome';
 import { relayOriginAllowed } from '../../../shared/harness/remote';
 import {
   ApprovalDecisionSchema,
+  ChatCursorSchema,
   paramsCliPath,
   ProxyParamsSchema,
 } from '../../../shared/harness/schemas';
@@ -147,6 +149,7 @@ function emitEvent(e: ProxyEvent): void {
 /** Claude: SessionProxy with ugly-code's asset tools. */
 function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
   const deps: ProxyDeps = {
+    queueStore: queueStore(homedir(), 'claude'),
     startQuery: (prompt, options) => query({ prompt, options }),
     loadHistory: (sessionId, cwd) => sessionHistory(sessionId, cwd),
     maxSnapshotTurn: async () =>
@@ -289,6 +292,7 @@ function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
 function startCodex(): { proxy: CodexSessionProxy; started: Promise<void> } {
   const { cwd } = params;
   const codexDeps: CodexProxyDeps = {
+    queueStore: queueStore(homedir(), 'codex'),
     appServer: () =>
       startAppServer({ bin: paramsCliPath(params), cwd, env: process.env }),
     // A fork is told where it lives through the thread's developer instructions
@@ -460,8 +464,19 @@ defineTask({
       await started;
       return proxy.answer(approvalId, decision);
     },
-    interrupt: async () => {
+    interrupt: async (p: unknown) => {
       await started;
+      if (p !== undefined && p !== null) {
+        const expected = parse(ChatCursorSchema, p, 'interrupt');
+        if (
+          expected.run !== run ||
+          expected.seq !== seq ||
+          proxy.status().state !== 'idle'
+        )
+          throw new Error(
+            'The session changed. Check the queue and try again.',
+          );
+      }
       const queued = await proxy.interrupt();
       return { ok: true, queued };
     },

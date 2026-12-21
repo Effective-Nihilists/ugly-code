@@ -16,6 +16,8 @@
 // of each n is kept for fork(n) (thread/fork lastTurnId) and interrupt.
 //
 // Inherit Codex permissions until explicitly overridden for this live session.
+import { PendingQueue } from '../proxy/pendingQueue';
+import type { QueueStore } from '../proxy/queueStore';
 import { codexSettings } from './agentSettings';
 import type {
   SettingRow,
@@ -126,6 +128,7 @@ export interface CodexProxyParams {
 }
 
 export interface CodexProxyDeps {
+  queueStore?: QueueStore;
   /** Spawn `codex app-server` (not yet initialized). */
   appServer(): AppServer;
   /** Developer instructions sent on thread/resume: an active fork's "work only in your folder" note, or a settled one's "you moved" (forks ruling 18). */
@@ -305,7 +308,7 @@ export class CodexSessionProxy implements HarnessProxy {
   private dispatching = false;
   private dispatchingText: string | null = null;
   private stopAfterDispatch = false;
-  private queued: string[] = [];
+  private queued = new PendingQueue();
   private queueRevision = 0;
   private steering: Promise<void> | undefined;
   private stoppingQueue = false;
@@ -425,6 +428,8 @@ export class CodexSessionProxy implements HarnessProxy {
       };
     const threadId = r.thread.id;
     this.threadId = threadId;
+    this.queued = new PendingQueue(this.d.queueStore, threadId);
+    if (this.p.resume) this.queued.restore();
     if (r.thread.cliVersion) this.cliVersion = r.thread.cliVersion;
     if (this.p.resume) await this.loadHistory(app, threadId);
     else this.adapter = initialCodexState({ threadId });
@@ -591,6 +596,8 @@ export class CodexSessionProxy implements HarnessProxy {
     if (this.busy() || this.queued.length > 0) {
       this.queued.push(text);
       this.publishQueued();
+      // A recovered idle queue waits for the next send, never a read.
+      this.drain();
       return { queued: true };
     }
     try {
@@ -605,7 +612,7 @@ export class CodexSessionProxy implements HarnessProxy {
   /** Keep the entry in place until Codex acknowledges it. While waiting,
    * neither normal turn completion nor Stop can take it a second time. */
   async steerQueued(index: number, token: string): Promise<void> {
-    const text = this.queued[index];
+    const text = this.queued.entries[index];
     const turnId = this.runningTurnId;
     if (!this.app || !turnId || !text || this.queueView().steerToken !== token)
       throw new Error(
@@ -625,7 +632,7 @@ export class CodexSessionProxy implements HarnessProxy {
         z.object({ turnId: z.literal(turnId) }),
       )
       .then(() => {
-        this.queued.splice(index, 1);
+        this.queued.steered(index);
       });
     this.steering = request;
     this.publishQueued();
@@ -654,9 +661,9 @@ export class CodexSessionProxy implements HarnessProxy {
       await this.steering.catch(() => undefined);
       this.stoppingQueue = false;
     }
-    const back = this.queued;
-    this.queued = [];
+    const back = this.queued.clear();
     if (back.length > 0) this.publishQueued();
+    if (this.state === 'idle' && back.length) return back;
     this.cancelPending();
     if (this.dispatching) {
       this.stopAfterDispatch = true;
@@ -939,8 +946,8 @@ export class CodexSessionProxy implements HarnessProxy {
   private queueView(): Pick<ProxySnapshot, 'queued' | 'steerToken'> {
     const queued =
       this.dispatchingText !== null
-        ? [this.dispatchingText, ...this.queued]
-        : [...this.queued];
+        ? [this.dispatchingText, ...this.queued.entries]
+        : [...this.queued.entries];
     if (
       !this.runningTurnId ||
       this.dispatching ||
@@ -982,6 +989,7 @@ export class CodexSessionProxy implements HarnessProxy {
             return false;
           });
       if (!ok) this.noSnapshot.add(n);
+      this.queued.commit();
       this.turn = n;
       this.awaitingStart = n;
       this.turnStartedAt = this.d.now();
@@ -1159,9 +1167,16 @@ export class CodexSessionProxy implements HarnessProxy {
 
   private drain(): void {
     if (this.stoppingQueue || this.busy() || this.state === 'error') return;
-    const next = this.queued.shift();
+    const next = this.queued.prepare();
     if (next === undefined) return;
     this.dispatch(next).catch((e: unknown) => {
+      if (this.queued.rollback()) {
+        this.publishQueued();
+        this.setWarning(
+          'Could not prepare the next message. It remains queued.',
+        );
+        return;
+      }
       this.setWarning(
         `A queued message could not be sent (${errText(e)}): ${next}`,
       );

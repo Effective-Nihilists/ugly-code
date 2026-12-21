@@ -1021,11 +1021,16 @@ function Session({
   const edits = React.useRef(0);
   React.useEffect(() => {
     if (!ready) return undefined;
-    const t = setInterval(() => {
+    let disposed = false;
+    let loading = false;
+    const refresh = () => {
+      if (disposed || loading) return;
       if (document.visibilityState !== 'visible') return;
+      loading = true;
       const at = edits.current;
       listRemoteSessions(pageRelay(), computerId)
         .then((r) => {
+          if (disposed) return;
           sessionRows.current = r.sessions;
           const row = r.sessions.find((s) => s.sessionId === sessionId);
           if (row !== undefined && at === edits.current)
@@ -1037,9 +1042,24 @@ function Session({
                 : {}),
             });
         })
-        .catch(() => undefined); // offline: the page says so itself
-    }, ROW_REFRESH_MS);
+        .catch(() => undefined) // offline: the page says so itself
+        .finally(() => {
+          loading = false;
+        });
+    };
+    // A stopped transcript has no live event stream. Recheck on wake so a
+    // desktop turn and its queue become visible without another navigation.
+    const t = setInterval(refresh, stopped ? 5000 : ROW_REFRESH_MS);
+    if (stopped) {
+      document.addEventListener('visibilitychange', refresh);
+      window.addEventListener('focus', refresh);
+      window.addEventListener('online', refresh);
+    }
     return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
       clearInterval(t);
     };
   }, [ready, computerId, sessionId, patchRow, stopped]);

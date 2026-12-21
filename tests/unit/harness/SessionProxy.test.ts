@@ -670,6 +670,17 @@ describe('SessionProxy', () => {
     expect(h.proxy.attach().turn).toBe(1);
   });
 
+  it('restores waiting Claude messages on resume and clears them when returned to the composer', async () => {
+    const store = { read: () => ['first', 'second'], write: vi.fn() };
+    const h = harness({ resume: true });
+    h.deps.queueStore = store;
+    await h.proxy.start();
+    expect(h.proxy.attach().queued).toEqual(['first', 'second']);
+    expect(h.prompts).toHaveLength(0);
+    expect(await h.proxy.interrupt()).toEqual(['first', 'second']);
+    expect(store.write).toHaveBeenCalledWith('sid', []);
+  });
+
   it('interrupt hands queued messages back instead of sending them', async () => {
     const h = harness();
     await h.proxy.start();

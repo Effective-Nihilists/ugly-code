@@ -309,6 +309,28 @@ describe('remote host (computer link)', () => {
     ]);
   });
 
+  it('shares the desktop queue on phone attach and subsequent changes', async () => {
+    const h = setup({ attach: () => snap({ queued: ['one'] }) });
+    await h.call({ method: 'attach', sessionId: 's1' });
+    expect(h.replies()[0]).toMatchObject({
+      result: { snap: { queued: ['one'] } },
+    });
+    h.listeners.get('s1')?.({ type: 'queued', queued: ['one', 'two'] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.events()[0]).toMatchObject({
+      event: { type: 'queued', queued: ['one', 'two'] },
+    });
+  });
+
+  it('forwards a queue recovery cursor so a stale phone cannot interrupt a newer turn', async () => {
+    const h = setup();
+    const payload = { run: 'task-a', seq: 7 };
+    await h.call({ method: 'interrupt', sessionId: 's1', payload });
+    expect(h.calls).toEqual([
+      { method: 'interrupt', sessionId: 's1', payload },
+    ]);
+  });
+
   it('keeps events that cross the snapshot reply visible to the phone', async () => {
     const h = setup();
     vi.mocked(h.tasks.call).mockImplementationOnce(async () => {
@@ -909,13 +931,13 @@ describe('remote host: new session, Changes, Code and undo', () => {
       turn: 1,
     }));
     const history = vi.fn(async () =>
-      snap({ items, pending: [], state: 'idle' }),
+      snap({ items, pending: [], state: 'idle', queued: ['saved'] }),
     );
     const h = setup({ live: [], workspace: { history } });
     await h.call({ method: 'sessionHistory', sessionId: 's1' });
     expect(lastReply(h)).toMatchObject({
       ok: true,
-      result: { before: 1, snap: { items: items.slice(1) } },
+      result: { before: 1, snap: { items: items.slice(1), queued: ['saved'] } },
     });
     await h.call({
       method: 'sessionHistory',

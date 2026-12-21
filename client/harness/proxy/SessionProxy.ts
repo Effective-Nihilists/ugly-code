@@ -1,6 +1,8 @@
 // Owns one Claude Agent SDK query() in streaming-input mode plus every pending
 // tool approval and choice card. Pure-ish: all side effects (SDK, git snapshots, task
 // publishing) are injected through ProxyDeps. Types only from the SDK.
+import { PendingQueue } from './pendingQueue';
+import type { QueueStore } from './queueStore';
 import type {
   SettingRow,
   SettingsRequest,
@@ -98,6 +100,7 @@ export interface ProxyParams {
 }
 
 export interface ProxyDeps {
+  queueStore?: QueueStore;
   startQuery(
     prompt: AsyncIterable<SDKUserMessage>,
     options: Options,
@@ -226,7 +229,7 @@ export class SessionProxy implements HarnessProxy {
   private dispatchingText: string | null = null;
   /** Stop was pressed while a message was being snapshotted: interrupt it once it starts. */
   private stopAfterDispatch = false;
-  private queued: string[] = [];
+  private queued = new PendingQueue();
   private suggestion = '';
   private setSuggestion(text: string): void {
     if (text === this.suggestion) return;
@@ -284,6 +287,8 @@ export class SessionProxy implements HarnessProxy {
         `Claude Code must be started by its full path, not "${this.p.claudePath}"`,
       );
     let historyTurn = 0;
+    this.queued = new PendingQueue(this.d.queueStore, this.p.sessionId);
+    if (this.p.resume) this.queued.restore();
     if (this.p.resume) {
       try {
         const h = itemsFromHistory(
@@ -485,6 +490,8 @@ export class SessionProxy implements HarnessProxy {
     if (this.busy() || this.queued.length > 0) {
       this.queued.push(text);
       this.publishQueued();
+      // A recovered idle queue waits for the next send, never a read.
+      this.drain();
       return { queued: true };
     }
     try {
@@ -621,9 +628,9 @@ export class SessionProxy implements HarnessProxy {
    */
   async interrupt(): Promise<string[]> {
     this.touch();
-    const back = this.queued;
-    this.queued = [];
+    const back = this.queued.clear();
     if (back.length > 0) this.publishQueued();
+    if (this.state === 'idle' && back.length) return back;
     // Nobody waits for a choice once the turn stops; tool approvals are aborted by the SDK.
     this.cancelPending((e) => e.approval.choice !== undefined);
     if (this.dispatching) {
@@ -1020,8 +1027,8 @@ export class SessionProxy implements HarnessProxy {
 
   private queuedView(): string[] {
     return this.dispatchingText !== null
-      ? [this.dispatchingText, ...this.queued]
-      : [...this.queued];
+      ? [this.dispatchingText, ...this.queued.entries]
+      : [...this.queued.entries];
   }
 
   private publishQueued(): void {
@@ -1046,6 +1053,7 @@ export class SessionProxy implements HarnessProxy {
         message: { role: 'user', content: text },
         parent_tool_use_id: null,
       };
+      this.queued.commit();
       this.turnStartedAt = this.d.now();
       this.turnActive = true;
       this.dispatchingText = null;
@@ -1068,10 +1076,17 @@ export class SessionProxy implements HarnessProxy {
   /** Send the next queued message once nothing is running. */
   private drain(): void {
     if (this.busy() || this.state === 'error') return;
-    const next = this.queued.shift();
+    const next = this.queued.prepare();
     if (next === undefined) return;
     // dispatch shows it first in the queue until it is sent.
     this.dispatch(next).catch((e: unknown) => {
+      if (this.queued.rollback()) {
+        this.publishQueued();
+        this.setWarning(
+          'Could not prepare the next message. It remains queued.',
+        );
+        return;
+      }
       const why = e instanceof Error ? e.message : String(e);
       this.setWarning(`A queued message could not be sent (${why}): ${next}`);
       this.drain();

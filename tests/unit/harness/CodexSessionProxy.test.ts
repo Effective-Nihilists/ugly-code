@@ -235,6 +235,7 @@ function harness(
   );
   return {
     app,
+    deps,
     proxy,
     events,
     taskSnaps,
@@ -730,6 +731,38 @@ describe('CodexSessionProxy turns', () => {
     );
     expect(h.proxy.attach().queued).toEqual(['/review', 'other']);
     expect(await h.proxy.interrupt()).toEqual(['/review', 'other']);
+  });
+
+  it('recovers the desktop queue by thread id without sending on attach', async () => {
+    let disk: string[] = [];
+    const store = {
+      write(id: string, pending: readonly string[]) {
+        expect(id).toBe(THREAD);
+        disk = [...pending];
+      },
+      read(id: string) {
+        expect(id).toBe(THREAD);
+        return [...disk];
+      },
+    };
+    const first = harness();
+    first.deps.queueStore = store;
+    await first.proxy.start();
+    await first.proxy.send('running');
+    await first.proxy.send('later');
+    await first.proxy.send('later');
+    expect(disk).toEqual(['later', 'later']);
+    const next = harness({ resume: true });
+    next.deps.queueStore = store;
+    await next.proxy.start();
+    expect(next.proxy.attach().queued).toEqual(['later', 'later']);
+    expect(next.app.callsOf('turn/start')).toHaveLength(0);
+    await next.proxy.send('last');
+    await flush();
+    expect(next.app.callsOf('turn/start')).toHaveLength(1);
+    expect(disk).toEqual(['later', 'last']);
+    expect(await next.proxy.interrupt()).toEqual(['later', 'last']);
+    expect(disk).toEqual([]);
   });
 
   it('queues messages during a turn and sends each after the one before ends', async () => {

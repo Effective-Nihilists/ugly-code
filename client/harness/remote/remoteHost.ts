@@ -984,7 +984,11 @@ export function createRemoteHost(o: {
         });
       }
       case 'interrupt':
-        return o.tasks.call(sessionId, 'interrupt');
+        return o.tasks.call(
+          sessionId,
+          'interrupt',
+          ChatCursorSchema.nullish().parse(f.payload) ?? undefined,
+        );
       case 'ping': {
         const p = PingPayloadSchema.safeParse(f.payload);
         if (!p.success) throw new Error('Bad ping request');
