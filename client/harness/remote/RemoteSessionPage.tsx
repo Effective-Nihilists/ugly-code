@@ -31,6 +31,7 @@ import { AiTray } from '../ui/AiTray';
 import { ChangesView } from '../ui/ChangesView';
 import { ChatList } from '../ui/ChatList';
 import { CodeView } from '../ui/CodeView';
+import { SessionTurnActions } from '../ui/SessionTurnActions';
 import { Composer } from '../ui/Composer';
 import { FavoriteStar } from '../ui/FavoriteStar';
 import { GlassTabs } from '../ui/GlassTabs';
@@ -82,8 +83,6 @@ const ParamsSchema = z.object({
   computerId: ComputerIdSchema,
   sessionId: SessionIdSchema,
 });
-/** Back after this long hidden: the lease may have lapsed and events were not sent. */
-const REATTACH_AFTER_HIDDEN_MS = 20_000;
 /** How often an open session asks its computer for its name and star. */
 const ROW_REFRESH_MS = 15_000;
 
@@ -202,7 +201,7 @@ function useBarHeight(): {
   return { ref, height };
 }
 
-/** Re-attach (a fresh controller) on a sequence gap or after the page was hidden a while. */
+/** Re-attach (a fresh controller) on a sequence gap or returning to the session. */
 function useLiveSession(
   computerId: string,
   sessionId: string,
@@ -215,21 +214,28 @@ function useLiveSession(
   const [epoch, setEpoch] = React.useState(0);
 
   React.useEffect(() => {
-    let hiddenAt: number | null = null;
-    const on = (): void => {
-      if (document.visibilityState === 'hidden') {
-        hiddenAt = Date.now();
-      } else if (hiddenAt !== null) {
-        if (Date.now() - hiddenAt >= REATTACH_AFTER_HIDDEN_MS)
+    if (!enabled) return undefined;
+    // A suspended browser can miss even the last event of a short turn.
+    let timer: number | undefined;
+    const refresh = (): void => {
+      window.clearTimeout(timer);
+      if (document.visibilityState !== 'hidden')
+        timer = window.setTimeout(() => {
           setEpoch((n) => n + 1);
-        hiddenAt = null;
-      }
+        }, 80);
     };
-    document.addEventListener('visibilitychange', on);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('online', refresh);
+    window.addEventListener('pageshow', refresh);
+    window.addEventListener('focus', refresh);
     return () => {
-      document.removeEventListener('visibilitychange', on);
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('online', refresh);
+      window.removeEventListener('pageshow', refresh);
+      window.removeEventListener('focus', refresh);
     };
-  }, []);
+  }, [enabled]);
 
   React.useEffect(() => {
     if (!enabled) return undefined;
@@ -298,14 +304,16 @@ function usePhoneRepos(
   return state;
 }
 
-/** The phone's session menu: restore what an undo replaced (the desktop's list). */
+/** The phone shares turn actions and undo recovery with the desktop. */
 function PhoneSessionMenu({
+  turnActions,
   handle,
   running,
   onRename,
   onClose,
   onRestored,
 }: {
+  turnActions: React.ReactNode;
   handle: ProxyHandle;
   running: boolean;
   /** Absent when that computer cannot rename from a phone yet. */
@@ -341,6 +349,7 @@ function PhoneSessionMenu({
             Rename session
           </Button>
         )}
+        {turnActions}
         <RecoveryList
           handle={handle}
           running={running}
@@ -559,6 +568,17 @@ function LiveTabs({
     if (handle === null) return;
     const popup = router.openPopup(
       <PhoneSessionMenu
+        turnActions={
+          <SessionTurnActions
+            phone
+            snap={snap}
+            onClose={() => {
+              popup.hide();
+            }}
+            onUndo={askUndo}
+            {...(onFork ? { onFork } : {})}
+          />
+        }
         handle={handle}
         running={running}
         {...(onRename !== undefined
@@ -678,7 +698,6 @@ function LiveTabs({
                   setChangesTick((n) => n + 1);
                   setTab('changes');
                 }}
-                onUndo={askUndo}
                 {...(onFork !== undefined ? { onFork } : {})}
               />
             </div>

@@ -53,6 +53,10 @@ export function openRemoteProxy(o: {
       schema,
     );
 
+  const pingSchema = OkSchema.extend({
+    run: z.string().optional(),
+    seq: z.number().optional(),
+  });
   let lastSeq: number | null = null; // null until the first snapshot
   let run: string | null = null; // the link run the snapshot's seq belongs to
   let held: { seq: number; e: ProxyEvent; run: string }[] = [];
@@ -131,7 +135,15 @@ export function openRemoteProxy(o: {
       return (await call('interrupt', InterruptSchema)).queued ?? [];
     },
     async ping(v) {
-      await call('ping', OkSchema, { visible: v?.visible ?? true });
+      const visible = v?.visible ?? true;
+      const reply = await call('ping', pingSchema, { visible });
+      if (
+        visible &&
+        lastSeq !== null &&
+        reply.run !== undefined &&
+        (reply.run !== run || (reply.seq !== undefined && reply.seq > lastSeq))
+      )
+        gap();
     },
     setModel: unsupported,
     // The phone shows the pick; it is changed on the computer.

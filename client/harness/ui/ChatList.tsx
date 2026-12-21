@@ -388,10 +388,7 @@ function ItemRow({
   cwd,
   inFlight,
   epoch,
-  canUndo,
   onReview,
-  onUndo,
-  onFork,
   onOpenSubagent,
   ai,
   plan,
@@ -403,10 +400,7 @@ function ItemRow({
   /** The turn is still running: do not linkify its text yet. */
   inFlight: boolean;
   epoch: number;
-  canUndo: boolean;
   onReview?: (turn: number) => void;
-  onUndo?: (turn: number) => void;
-  onFork?: (turn: number) => void;
   onOpenSubagent?: (toolUseId: string) => void;
 }): React.ReactElement {
   switch (item.kind) {
@@ -475,13 +469,10 @@ function ItemRow({
       return (
         <TurnEndRow
           item={item}
-          canUndo={canUndo}
           {...(ai && plan?.summary.get(item.id)
             ? { aiSummary: plan.summary.get(item.id) }
             : {})}
           {...(onReview ? { onReview } : {})}
-          {...(onUndo ? { onUndo } : {})}
-          {...(onFork ? { onFork } : {})}
         />
       );
     case 'subagent':
@@ -499,7 +490,6 @@ export function ChatList({
   snap,
   onAnswer,
   onReview,
-  onUndo,
   onFork,
   onOpenSubagent,
   ai,
@@ -511,9 +501,8 @@ export function ChatList({
     approvalId: string,
     d: ApprovalDecision,
   ) => Promise<{ ok: boolean }>;
-  /** Without these (the phone), turn rows show only their summary. */
+  /** Offer review on turns that changed files. */
   onReview?: (turn: number) => void;
-  onUndo?: (turn: number) => void;
   /** Fork from a finished turn; with `defaultText` (the plan card) the popup starts with it.
    *  Absent: no Fork buttons (the harness, or the phone's computer, cannot fork). */
   onFork?: (turn: number, defaultText?: string) => void;
@@ -565,12 +554,6 @@ export function ChatList({
   React.useMemo(() => {
     expireMissing();
   }, [epoch]);
-  const canUndo =
-    snap.state !== 'running' &&
-    snap.state !== 'needs_you' &&
-    snap.state !== 'error' &&
-    snap.queued.length === 0;
-
   // Sending a message always jumps to the bottom.
   const lastUserId = [...snap.items]
     .reverse()
@@ -639,10 +622,22 @@ export function ChatList({
   );
 
   // A SendMessage to a sub-agent shows that agent's card: a resumed one runs again there.
+  const canReview = onReview !== undefined;
   const rows = React.useMemo(
     () =>
-      groupToolRuns(snap.items, messagedCards(snap.items, snap.nestedAgents)),
-    [snap.items, snap.nestedAgents],
+      groupToolRuns(
+        snap.items,
+        messagedCards(snap.items, snap.nestedAgents),
+      ).filter(
+        (row) =>
+          row.kind !== 'item' ||
+          row.item.kind !== 'turnEnd' ||
+          (canReview && row.item.paths.length > 0) ||
+          plan?.summary.has(row.item.id) === true ||
+          plan?.before.has(row.item.id) === true ||
+          plan?.after.has(row.item.id),
+      ),
+    [snap.items, snap.nestedAgents, canReview, plan],
   );
   // Opened step groups, kept here so a row scrolled out and back stays open.
   const [openGroups, setOpenGroups] = React.useState<ReadonlySet<string>>(
@@ -672,12 +667,7 @@ export function ChatList({
         cwd={snap.cwd}
         inFlight={item.turn === runningTurn}
         epoch={epoch}
-        canUndo={canUndo}
         {...(onReview ? { onReview } : {})}
-        {...(onUndo ? { onUndo } : {})}
-        {...(onFork && item.turn !== runningTurn && forkFrom(item.turn)
-          ? { onFork }
-          : {})}
         {...(onOpenSubagent ? { onOpenSubagent } : {})}
       />
       {ai &&

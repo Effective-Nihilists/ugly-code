@@ -133,7 +133,11 @@ describe('ai outcome cards', () => {
     expect(out).toContain('The reply had no summary block; read it above');
     expect(out).toContain('Still in the file');
     expect(out).toContain('Removed');
-    expect(out.indexOf('ai-outcome-1')).toBeLessThan(out.indexOf('turn-end-1'));
+    expect(out).toContain('All done.');
+    expect(out.indexOf('ai-outcome-1')).toBeGreaterThan(
+      out.indexOf('All done.'),
+    );
+    expect(out).not.toContain('turn-end-1');
   });
 
   it('bad json shows the fallback and keeps the reply text', () => {

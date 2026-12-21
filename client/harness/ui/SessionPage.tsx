@@ -817,6 +817,7 @@ function Loaded({
       }
     >
       <SessionHeader
+        onUndo={askUndo}
         sessionId={sessionId}
         favorite={favorites.ids.has(sessionId)}
         onToggleFavorite={() => {
@@ -861,7 +862,7 @@ function Loaded({
                 onOpen: openForkTarget,
                 onCompare: compareForkTarget,
               },
-              onForkLast: openFork,
+              onFork: openFork,
             }
           : {})}
       />
@@ -983,7 +984,6 @@ function Loaded({
                     setScopeTurn(turn);
                     setTab('changes');
                   }}
-                  onUndo={askUndo}
                   {...(forkable ? { onFork: openFork } : {})}
                   onOpenSubagent={openAgent}
                   ai={{

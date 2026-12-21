@@ -11,7 +11,7 @@ import {
   runningAgentsLabel,
 } from './RunningAgents';
 import type { ProxyHandle } from '../proxy/proxyClient';
-import { forkBlockedReason } from '../../../shared/harness/forks';
+import { SessionTurnActions } from './SessionTurnActions';
 import { LocalFilesContext } from './localFiles';
 import { useRouter } from '../../router';
 import type { TerminalResult } from './openInTerminal';
@@ -62,7 +62,8 @@ export function SessionHeader({
   runningAgents = [],
   onOpenAgent,
   forks,
-  onForkLast,
+  onFork,
+  onUndo,
 }: {
   sessionId: string;
   favorite: boolean;
@@ -85,8 +86,8 @@ export function SessionHeader({
   onOpenAgent?: (toolUseId: string) => void;
   /** The session family's forks for the pill; absent when this harness cannot fork. */
   forks?: React.ComponentProps<typeof ForksPill>;
-  /** The menu's "Fork from the last turn", with that turn; absent when this harness cannot fork. */
-  onForkLast?: (turn: number) => void;
+  onUndo: (turn: number) => void;
+  onFork?: (turn: number) => void;
 }): React.ReactElement {
   const router = useRouter();
   const frame = React.useContext(SessionFrameContext);
@@ -154,12 +155,6 @@ export function SessionHeader({
   const menuAnchor = React.useRef<HTMLSpanElement>(null);
   const openMenu = (): void => {
     if (handle === null || snap === null) return;
-    const lastEnded = snap.items.reduce(
-      (n, i) => (i.kind === 'turnEnd' ? Math.max(n, i.turn) : n),
-      0,
-    );
-    // A Codex session with no finished turn, or one whose turns are unknown, cannot fork.
-    const blocked = forkBlockedReason(snap.harness, lastEnded, snap.noFork);
     openAnchoredMenu(
       router,
       menuAnchor.current,
@@ -173,24 +168,14 @@ export function SessionHeader({
           onStopped={onStopped}
           onRestored={onRestored}
           onRename={onRename}
-          {...(onForkLast !== undefined
-            ? {
-                fork: {
-                  // Only finished turns fork (ruling 6): the last one with a turn end.
-                  disabled:
-                    lastEnded < 1 ||
-                    blocked !== undefined ||
-                    snap.state === 'running' ||
-                    snap.state === 'needs_you' ||
-                    snap.state === 'starting' ||
-                    snap.queued.length > 0,
-                  ...(blocked !== undefined ? { hint: blocked } : {}),
-                  onFork: () => {
-                    onForkLast(lastEnded);
-                  },
-                },
-              }
-            : {})}
+          turnActions={
+            <SessionTurnActions
+              snap={snap}
+              onClose={close}
+              onUndo={onUndo}
+              {...(onFork ? { onFork } : {})}
+            />
+          }
         />
       ),
       { 'data-id': 'session-menu', 'width': 300 },

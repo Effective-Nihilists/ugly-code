@@ -23,7 +23,7 @@ export function SessionMenu({
   onStopped,
   onRestored,
   onRename,
-  fork,
+  turnActions,
 }: {
   handle: ProxyHandle;
   /** The session's agent; absent: Claude. */
@@ -37,13 +37,7 @@ export function SessionMenu({
   onRestored: (r: Restored) => void;
   /** Open the rename popup. */
   onRename: () => void;
-  /** "Fork from the last turn"; absent when this harness cannot fork. */
-  fork?: {
-    disabled: boolean;
-    /** Why it is disabled; absent: the turn is still running. */
-    hint?: string;
-    onFork: () => void;
-  };
+  turnActions: React.ReactNode;
 }): React.ReactElement {
   const router = useRouter();
   const agent = harnessLabel(harness);
@@ -150,25 +144,7 @@ export function SessionMenu({
           }}
         />
       )}
-      {fork !== undefined && (
-        <MenuItem
-          data-id="menu-fork"
-          label="Fork from the last turn"
-          {...(fork.disabled
-            ? { hint: fork.hint ?? 'Wait for the turn to finish' }
-            : {})}
-          aria-label={
-            fork.disabled
-              ? `Fork from the last turn (${(fork.hint ?? 'Wait for the turn to finish').toLowerCase()})`
-              : 'Fork from the last turn'
-          }
-          disabled={fork.disabled}
-          onPress={() => {
-            onClose();
-            fork.onFork();
-          }}
-        />
-      )}
+      {turnActions}
       <MenuDivider />
       <PhoneAccessMenuItem />
       {/* The added prompt and asset tools are Claude-only (spec ruling 10). */}

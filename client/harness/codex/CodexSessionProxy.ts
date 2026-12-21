@@ -680,9 +680,9 @@ export class CodexSessionProxy implements HarnessProxy {
   setFullAccess(enabled: boolean): void {
     if (!this.defaults)
       throw new Error('Codex did not report its configured permissions.');
-    if (this.state !== 'idle' || this.busy() || this.queued.length)
+    if (enabled && this.queued.length)
       throw new Error(
-        'Finish or stop the current turn before changing permissions.',
+        'Wait for queued messages to start before granting full access.',
       );
     this.fullAccess = enabled;
     this.d.emit({
@@ -914,6 +914,8 @@ export class CodexSessionProxy implements HarnessProxy {
     const app = this.app;
     const threadId = this.threadId;
     if (!app || threadId === undefined) throw new Error('not started');
+    // Lock the policy before snapshotting so later changes only affect future turns.
+    const fullAccess = this.fullAccess;
     this.dispatching = true;
     this.ending = null;
     this.dispatchingText = text;
@@ -934,7 +936,7 @@ export class CodexSessionProxy implements HarnessProxy {
       this.dispatchingText = null;
       this.publishQueued();
       try {
-        const turnId = await this.startTurn(app, threadId, text);
+        const turnId = await this.startTurn(app, threadId, text, fullAccess);
         if (turnId !== undefined) this.recordTurn(n, turnId);
         // /compact's reply names no turn: its turn/started (maybe still coming) is n.
         if (this.codexTurnId(n) !== undefined && this.awaitingStart === n)
@@ -967,12 +969,13 @@ export class CodexSessionProxy implements HarnessProxy {
     app: AppServer,
     threadId: string,
     text: string,
+    fullAccess: boolean,
   ): Promise<string | undefined> {
     const cmd = text.trim();
     // Codex retains turn overrides. Slash commands cannot carry a policy, so
     // never let one inherit full access after the user switched back.
     if (
-      !this.fullAccess &&
+      !fullAccess &&
       this.restorePending &&
       (cmd === '/review' || cmd === '/compact')
     )
@@ -991,12 +994,12 @@ export class CodexSessionProxy implements HarnessProxy {
       );
       return r.turn.id;
     }
-    if (this.fullAccess) this.restorePending = true;
+    if (fullAccess) this.restorePending = true;
     const r = await app.call(
       'turn/start',
       {
         threadId,
-        ...(this.fullAccess
+        ...(fullAccess
           ? {
               approvalPolicy: 'never',
               sandboxPolicy: { type: 'dangerFullAccess' },
@@ -1015,7 +1018,7 @@ export class CodexSessionProxy implements HarnessProxy {
       },
       TurnStartResultSchema,
     );
-    if (!this.fullAccess) this.restorePending = false;
+    if (!fullAccess) this.restorePending = false;
     return r.turn.id;
   }
 

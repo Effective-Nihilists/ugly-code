@@ -560,17 +560,41 @@ describe('CodexSessionProxy turns', () => {
       approvalPolicy: 'never',
       sandboxPolicy: { type: 'dangerFullAccess' },
     });
-    expect(() => h.proxy.setFullAccess(false)).toThrow(/stop/);
+    h.proxy.setFullAccess(false);
+    expect(h.proxy.attach().codexFullAccess).toBe(false);
     runTurn(h, 'turn-1');
     complete(h, 'turn-1');
     await flush();
-    h.proxy.setFullAccess(false);
     await expect(h.proxy.send('/review')).rejects.toThrow(/restore/);
     await h.proxy.send('again');
     expect(h.app.callsOf('turn/start')[1]).toMatchObject({
       approvalPolicy: 'on-request',
       sandboxPolicy: sandbox,
     });
+  });
+
+  it('locks permissions before snapshotting and protects queued messages', async () => {
+    const h = harness();
+    h.app.results.set('thread/start', () => ({
+      thread: { id: THREAD, turns: [] },
+      sandbox: { type: 'readOnly', networkAccess: false },
+      approvalPolicy: 'on-request',
+    }));
+    await h.proxy.start();
+    const sending = h.proxy.send('first');
+    h.proxy.setFullAccess(true);
+    await sending;
+    expect(h.app.callsOf('turn/start')[0]).not.toHaveProperty('sandboxPolicy');
+    runTurn(h, 'turn-1');
+    complete(h, 'turn-1');
+    await flush();
+    await h.proxy.send('second');
+    expect(h.app.callsOf('turn/start')[1]).toMatchObject({
+      sandboxPolicy: { type: 'dangerFullAccess' },
+    });
+    h.proxy.setFullAccess(false);
+    await h.proxy.send('queued');
+    expect(() => h.proxy.setFullAccess(true)).toThrow(/queued/);
   });
 
   it('snapshots, starts the turn, and ends it with a turnEnd row', async () => {

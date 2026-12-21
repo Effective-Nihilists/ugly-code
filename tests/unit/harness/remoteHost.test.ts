@@ -392,6 +392,14 @@ describe('remote host (computer link)', () => {
     await h.host.tick();
     expect(h.unlisten).toHaveBeenCalled();
     expect(h.host.status().watching).toBe(0);
+    await h.call({
+      method: 'ping',
+      sessionId: 's1',
+      payload: { visible: true },
+    });
+    expect(h.replies().at(-1)).toMatchObject({
+      result: { ok: true, seq: 1, run: 'run-0001' },
+    });
   });
 
   it('pushes once when a session has waited with nobody looking', async () => {

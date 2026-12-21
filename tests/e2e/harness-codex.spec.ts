@@ -606,18 +606,12 @@ test('Codex full access requires confirmation and can be switched off', async ({
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
   const chip = page.locator('[data-id="composer-permissions"]');
   await expect(chip).toBeVisible();
-  await page.evaluate(() =>
-    (window as unknown as { __emit: (e: unknown) => void }).__emit({
-      type: 'state',
-      state: 'idle',
-    }),
-  );
   await chip.click();
   await page.locator('[data-id="codex-access-cancel"]').click();
   await expect(chip).toHaveAttribute('aria-pressed', 'false');
   await chip.click();
   await page.locator('[data-id="codex-access-yes"]').click();
-  await expect(chip).toHaveText('Full access');
+  await expect(chip).toHaveText('Next: Full access');
   await chip.click();
   await expect(chip).toHaveAttribute('aria-pressed', 'false');
 });
@@ -681,6 +675,7 @@ test('a phone opens desktop links through the owning computer and keeps chat abo
       },
     });
   });
+  let finished = false;
   await page.route('**/api/remoteCall', async (route) => {
     const { input } = route.request().postDataJSON() as {
       input: { method: string; callId: string; viewerId: string };
@@ -693,7 +688,23 @@ test('a phone opens desktop links through the owning computer and keeps chat abo
           }
         : input.method === 'attach'
           ? {
-              snap: { ...SNAPSHOT, state: 'idle', pending: [] },
+              snap: {
+                ...SNAPSHOT,
+                state: finished ? 'idle' : 'running',
+                pending: [],
+                items: finished
+                  ? [
+                      ...SNAPSHOT.items,
+                      {
+                        kind: 'assistant',
+                        id: 'a2',
+                        turn: 1,
+                        text: 'All payment tests passed.',
+                      },
+                      { kind: 'turnEnd', id: 'end', turn: 1, paths: [] },
+                    ]
+                  : SNAPSHOT.items,
+              },
               seq: 0,
               run: 'run-1',
               trimmed: false,
@@ -721,6 +732,23 @@ test('a phone opens desktop links through the owning computer and keeps chat abo
   await expect(page).toHaveURL(new RegExp('/linked-mac/' + SID));
   const composer = page.locator('[data-id="composer"]');
   await expect(composer).toBeVisible();
+  const input = page.locator('[data-id="composer-input"]');
+  await expect(page.locator('[data-id="composer-stop"]')).toBeVisible();
+  await input.fill('Keep this draft');
+  finished = true;
+  await page.evaluate(() => {
+    for (const value of ['hidden', 'visible']) {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        value,
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+    Reflect.deleteProperty(document, 'visibilityState');
+  });
+  await expect(page.getByText('All payment tests passed.')).toBeVisible();
+  await expect(input).toHaveValue('Keep this draft');
+  await expect(page.locator('[data-id="composer-stop"]')).toHaveCount(0);
   await page.evaluate(() => {
     document.documentElement.style.setProperty(
       '--safe-area-inset-bottom',
@@ -756,4 +784,11 @@ test('a phone opens desktop links through the owning computer and keeps chat abo
     )
     .toBe(802);
   await expect(page.locator('[data-id="session-load-error"]')).toHaveCount(0);
+  await expect(page.locator('[data-id^="turn-menu-open-"]')).toHaveCount(0);
+  await page.locator('[data-id="phone-session-menu"]').click();
+  await page.locator('[data-id="menu-turns"]').click();
+  await expect(page.locator('[data-id="undo-turn-1"]')).toBeEnabled();
+  await expect(page.locator('[data-id="session-turns"]')).toContainText(
+    'Wire the payments API',
+  );
 });

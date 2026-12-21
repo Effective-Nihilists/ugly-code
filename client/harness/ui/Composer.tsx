@@ -524,6 +524,14 @@ export function Composer({
             </Pressable>
           )}
         </div>
+        {error !== null && (
+          <div
+            data-id="composer-error"
+            style={{ color: v('del'), fontSize: 13, overflowWrap: 'anywhere' }}
+          >
+            {error}
+          </div>
+        )}
         <div
           style={{
             display: 'flex',
@@ -614,15 +622,24 @@ export function Composer({
                 }}
                 onPress={() => {
                   setError(null);
-                  if (running || snap.queued.length > 0) {
-                    setError('Finish or stop the turn first.');
+                  if (!snap.codexFullAccess && snap.queued.length > 0) {
+                    setError(
+                      'Wait for queued messages to start before granting full access.',
+                    );
                     return;
                   }
                   const apply = (enabled: boolean): void => {
                     void handle
                       .setCodexFullAccess?.(enabled)
                       .catch((e: unknown) => {
-                        setError(e instanceof Error ? e.message : String(e));
+                        const message =
+                          e instanceof Error ? e.message : String(e);
+                        setError(
+                          message.replace(
+                            /^Error invoking remote method '[^']+': Error: /,
+                            '',
+                          ),
+                        );
                       });
                   };
                   if (snap.codexFullAccess) {
@@ -632,7 +649,7 @@ export function Composer({
                   const pop = router.openPopup(
                     <ConfirmPopup
                       title="Allow dangerously?"
-                      body="Codex can run commands without approval, modify files outside this project and access the network. This applies to everyone using this live session until you switch back or stop the session."
+                      body="Starting with the next regular turn, Codex can run commands without approval, modify files outside this project and access the network. This applies to everyone using this live session until you switch back or stop the session."
                       confirmLabel="Allow dangerously"
                       idPrefix="codex-access"
                       onCancel={() => {
@@ -647,23 +664,10 @@ export function Composer({
                   );
                 }}
               >
+                {running ? 'Next: ' : ''}
                 {snap.codexFullAccess ? 'Full access' : 'Permissions'}
               </Pressable>
             )}
-          {error !== null && (
-            <span
-              data-id="composer-error"
-              style={{
-                color: v('del'),
-                minWidth: 0,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {error}
-            </span>
-          )}
           <span style={{ flexGrow: 1 }} />
           {running && (
             <Button

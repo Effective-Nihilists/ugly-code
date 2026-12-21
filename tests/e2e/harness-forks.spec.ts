@@ -1,3 +1,4 @@
+import { scriptedSocket } from './helpers/scriptedSocket';
 import { expect, test, type Page } from '@playwright/test';
 import { expectClean } from 'ugly-app/playwright';
 
@@ -117,6 +118,7 @@ function harnessOf(s: Script): string {
 }
 
 async function install(page: Page, s: Script): Promise<void> {
+  await scriptedSocket(page);
   await page.addInitScript(
     ([script, sid, h]) => {
       const w = window as unknown as Record<string, unknown>;
@@ -361,10 +363,12 @@ for (const [name, size] of [
         create: { ok: true, record: record() },
       });
       await page.goto(SRC_URL);
-      await expect(page.locator('[data-id="turn-menu-open-2"]')).toBeVisible();
+      await expect(page.locator('[data-id="user-u2"]')).toBeVisible();
+      await expect(page.locator('[data-id^="turn-menu-open-"]')).toHaveCount(0);
       await expectClean(page);
-      // Fork is a rare action: it sits in the turn's "..." menu.
-      await page.locator('[data-id="turn-menu-open-1"]').click();
+      // Select a completed turn from the session menu.
+      await page.locator('[data-id="session-menu-open"]').click();
+      await page.locator('[data-id="menu-turns"]').click();
       await page.locator('[data-id="fork-turn-1"]').click();
       const popup = page.locator('[data-id="fork-popup"]');
       await expect(popup).toContainText('Fork from turn 1');
@@ -414,12 +418,11 @@ for (const [name, size] of [
       const errors = errorsOf(page);
       await install(page, { snap: RUNNING });
       await page.goto(SRC_URL);
-      await page.locator('[data-id="turn-menu-open-1"]').click();
+      await page.locator('[data-id="session-menu-open"]').click();
+      await page.locator('[data-id="menu-turns"]').click();
       await expect(page.locator('[data-id="fork-turn-1"]')).toBeVisible();
-      await page
-        .locator('[data-id="turn-menu-1-backdrop"]')
-        .click({ position: { x: 5, y: 5 } });
-      await expect(page.locator('[data-id="turn-menu-1"]')).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('[data-id="session-turns"]')).toHaveCount(0);
       await expect(page.locator('[data-id="user-u2"]')).toBeVisible();
       await expect(page.locator('[data-id="turn-menu-open-2"]')).toHaveCount(0);
       await expectClean(page);
@@ -498,7 +501,8 @@ for (const [name, size] of [
         create: { ok: true, record: record({ harness: 'codex' }) },
       });
       await page.goto(`${SRC_URL}&h=codex`);
-      await page.locator('[data-id="turn-menu-open-1"]').click();
+      await page.locator('[data-id="session-menu-open"]').click();
+      await page.locator('[data-id="menu-turns"]').click();
       await page.locator('[data-id="fork-turn-1"]').click();
       await expect(page.locator('[data-id="fork-popup"]')).toContainText(
         'Fork from turn 1',
@@ -546,12 +550,11 @@ for (const [name, size] of [
         snap: { ...IDLE, harness: 'codex', noFork: 'turns unknown' },
       });
       await page.goto(`${SRC_URL}&h=codex`);
-      await page.locator('[data-id="turn-menu-open-1"]').click();
+      await page.locator('[data-id="session-menu-open"]').click();
+      await page.locator('[data-id="menu-turns"]').click();
       await expect(page.locator('[data-id="undo-turn-1"]')).toBeVisible();
       await expect(page.locator('[data-id="fork-turn-1"]')).toHaveCount(0);
-      await page
-        .locator('[data-id="turn-menu-1-backdrop"]')
-        .click({ position: { x: 5, y: 5 } });
+      await page.keyboard.press('Escape');
       await page.locator('[data-id="session-menu-open"]').click();
       await expect(page.locator('[data-id="menu-fork"]')).toBeDisabled();
       await expect(page.locator('[data-id="menu-fork"]')).toContainText(
@@ -696,7 +699,8 @@ for (const [name, size] of [
         create: { ok: false, error: 'Forks need a git repo' },
       });
       await page.goto(SRC_URL);
-      await expect(page.locator('[data-id="turn-menu-open-2"]')).toBeVisible();
+      await expect(page.locator('[data-id="user-u2"]')).toBeVisible();
+      await expect(page.locator('[data-id^="turn-menu-open-"]')).toHaveCount(0);
       await page.locator('[data-id="session-menu-open"]').click();
       await page.locator('[data-id="menu-fork"]').click();
       await expect(page.locator('[data-id="fork-popup"]')).toContainText(

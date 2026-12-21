@@ -713,26 +713,28 @@ test('Undo lists the files it will touch, then tells Claude which ones', async (
 }) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
-  // Undo is in the turn row's "..." menu, not on the row.
+  // Undo is in the session menu.
   await expect(page.locator('[data-id="turn-end-1"]')).toBeVisible();
   await expect(page.locator('[data-id="undo-turn-1"]')).toHaveCount(0);
   await expect(page.locator('[data-id="turn-end-1"]')).not.toContainText(
     'Undo',
   );
-  await page.locator('[data-id="turn-menu-open-1"]').click();
+  await page.locator('[data-id="session-menu-open"]').click();
+  await page.locator('[data-id="menu-turns"]').click();
   await expect(page.locator('[data-id="undo-turn-1"]')).toBeDisabled();
-  await expect(page.locator('[data-id="turn-menu-1"]')).toContainText(
+  await expect(page.locator('[data-id="session-turns"]')).toContainText(
     'Wait until the running turn ends',
   );
   await page.keyboard.press('Escape');
-  await expect(page.locator('[data-id="turn-menu-1"]')).toHaveCount(0);
+  await expect(page.locator('[data-id="session-turns"]')).toHaveCount(0);
   await emitFromPage(page, [
     { type: 'pending', pending: [] },
     { type: 'state', state: 'idle' },
   ]);
-  await page.locator('[data-id="turn-menu-open-1"]').click();
+  await page.locator('[data-id="session-menu-open"]').click();
+  await page.locator('[data-id="menu-turns"]').click();
   await page.locator('[data-id="undo-turn-1"]').click();
-  await expect(page.locator('[data-id="turn-menu-1"]')).toHaveCount(0);
+  await expect(page.locator('[data-id="session-turns"]')).toHaveCount(0);
   const modal = page.locator('[data-id="undo-turn-modal"]');
   await expect(modal).toContainText('server/leads/dedupe.ts');
   await expect(modal).toContainText('changed again after the turn');

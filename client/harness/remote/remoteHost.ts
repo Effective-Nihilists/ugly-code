@@ -474,6 +474,9 @@ export function createRemoteHost(o: {
     l.unlisten();
     if (l.streamTimer !== null) clearTimeout(l.streamTimer);
     leases.delete(sessionId);
+    // We stop observing the task. Mark a gap even if the next ping arrives
+    // before another event, so a returning viewer requests a fresh snapshot.
+    seqs.set(sessionId, (seqs.get(sessionId) ?? 0) + 1);
   };
 
   const notRunning = (): string =>
@@ -813,7 +816,7 @@ export function createRemoteHost(o: {
           visible: p.data.visible,
           remote: true,
         });
-        return { ok: true };
+        return { ok: true, run, seq: seqs.get(sessionId) ?? 0 };
       }
       case 'undoTurn':
       case 'undoPreview': {

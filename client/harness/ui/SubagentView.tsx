@@ -350,7 +350,6 @@ export function SubagentView({
             snap={snap}
             onAnswer={noAnswer}
             onReview={noop}
-            onUndo={noop}
             onOpenSubagent={onOpen}
           />
         )}

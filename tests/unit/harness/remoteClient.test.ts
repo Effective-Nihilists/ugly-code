@@ -192,6 +192,29 @@ describe('remote proxy handle', () => {
     expect(onGap).toHaveBeenCalledTimes(1);
   });
 
+  it('detects a missed final event on a visible ping', async () => {
+    const h = setup();
+    const onGap = vi.fn();
+    const handle = openRemoteProxy({
+      relay: h.relay,
+      computerId: C,
+      sessionId: 's1',
+      onGap,
+    });
+    const a = handle.attach();
+    await flush();
+    h.replyTo(0, {
+      ok: true,
+      result: { snap: snap(), seq: 3, run: 'run-0001', trimmed: false },
+    });
+    await a;
+    const ping = handle.ping({ viewerId: 'viewer', visible: true });
+    await flush();
+    h.replyTo(1, { ok: true, result: { ok: true, seq: 4, run: 'run-0001' } });
+    await ping;
+    expect(onGap).toHaveBeenCalledTimes(1);
+  });
+
   it('events from another run of the computer link mean a re-attach, not silence', async () => {
     const h = setup();
     const onGap = vi.fn();

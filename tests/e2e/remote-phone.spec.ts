@@ -1529,7 +1529,7 @@ test.describe('phone access', () => {
 
     // Chat
     await expect(page.locator('[data-id="phone-tab-chat"]')).toBeVisible();
-    await expect(page.locator('[data-id="turn-end-1"]')).toBeVisible();
+    await expect(page.locator('[data-id="phone-session-menu"]')).toBeVisible();
     await page.screenshot({ path: info.outputPath('phone-tab-chat.png') });
     await expectClean(page);
 
@@ -1581,7 +1581,8 @@ test.describe('phone access', () => {
 
     // Undo: the confirm shows the preview, and the proxy gets undoTurn.
     await page.locator('[data-id="phone-tab-chat"]').click();
-    await page.locator('[data-id="turn-menu-open-1"]').click();
+    await page.locator('[data-id="phone-session-menu"]').click();
+    await page.locator('[data-id="menu-turns"]').click();
     await page.locator('[data-id="undo-turn-1"]').click();
     await expect(page.locator('[data-id="undo-turn-modal"]')).toContainText(
       'a.ts',
@@ -2082,11 +2083,12 @@ test.describe('phone access', () => {
     await new Promise((r) => setTimeout(r, 60_000));
     const { ctx, page } = await phonePage(browser, owner);
     await page.goto(`/${COMPUTER.id}/${FORK_SRC}`);
-    await expect(page.locator('[data-id="turn-end-1"]')).toBeVisible();
-    // Fork lives in the row's menu, never on the row.
+    await expect(page.locator('[data-id="phone-session-menu"]')).toBeVisible();
+    // The session menu lists completed turns for forking.
     await expect(page.locator('[data-id="fork-turn-1"]')).toHaveCount(0);
     await expect(page.locator('[data-id="forks-pill"]')).toHaveCount(0);
-    await page.locator('[data-id="turn-menu-open-1"]').click();
+    await page.locator('[data-id="phone-session-menu"]').click();
+    await page.locator('[data-id="menu-turns"]').click();
     await expect(page.locator('[data-id="fork-turn-1"]')).toHaveText(
       'Fork from this turn',
     );
