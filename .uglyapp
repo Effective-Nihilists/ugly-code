@@ -28,7 +28,8 @@
     "coding": "client/studio/agent/coding-task.ts",
     "tool-smoke": "client/studio/agent/tool-smoke-task.ts",
     "harness-proxy": "client/harness/proxy/harness-proxy-task.ts",
-    "harness-index": "client/harness/index/harness-index-task.ts"
+    "harness-index": "client/harness/index/harness-index-task.ts",
+    "harness-lsp": "client/harness/lsp/harness-lsp-task.ts"
   },
   "neon": false,
   "crossOriginIsolation": false,
