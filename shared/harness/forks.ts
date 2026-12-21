@@ -97,8 +97,9 @@ const SideRef = z.object({
 export const ForkComparePayloadSchema = z.object({ a: SideRef, b: SideRef });
 export const ForkDiffPayloadSchema = ForkComparePayloadSchema;
 export const ForkKeepPayloadSchema = z.object({
-  keep: z.string().min(1),
-  other: z.string().min(1),
+  /** The same sides Compare showed, so Keep reads the same trees. */
+  keep: SideRef,
+  other: SideRef,
   /** Session ids that are busy (working or waiting on the user). */
   live: z.array(z.string()),
 });

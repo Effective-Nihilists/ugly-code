@@ -49,6 +49,12 @@ export interface ForkServiceDeps {
     sessionId: string;
     cwd: string;
   }) => Promise<string>;
+  /** Delete a conversation the forker made (cleanup after a failed create). */
+  deleteConversation: (o: {
+    harness: HarnessKind;
+    sessionId: string;
+    cwd: string;
+  }) => Promise<void>;
   /** Stop the session's proxy; fine when it is not running. */
   stopProxy: (harness: HarnessKind, sessionId: string) => Promise<void>;
   now: () => number;
@@ -106,19 +112,21 @@ export async function createFork(
   const tempId = d.newId();
   const worktree = join(d.home, '.ugly-code', 'forks', tempId);
   let added = false;
+  let forkId: string | null = null;
   try {
     const base = await forkBase(sourceTop, p.sessionId, p.turn);
     await addForkWorktree(repoRoot, worktree, base.commit, tempId);
     added = true;
     const cwd = join(worktree, relative(sourceTop, sourceCwd));
     mkdirSync(cwd, { recursive: true });
-    const { sessionId: forkId } = await forker.fork({
+    const made = await forker.fork({
       sourceSessionId: p.sessionId,
       sourceCwd,
       turn: p.turn,
       title: p.title,
       newCwd: cwd,
     });
+    forkId = made.sessionId;
     // Pin the base under the fork's own id, so deleting the session prunes it.
     if (forkId !== tempId) {
       const pin = await git(repoRoot, [
@@ -146,11 +154,30 @@ export async function createFork(
       status: 'active',
     };
     await updateForks(d.fs, d.home, (all) => [
-      ...all.filter((r) => r.forkId !== forkId),
+      ...all.filter((r) => r.forkId !== record.forkId),
       record,
     ]);
     return { ok: true, record };
   } catch (e) {
+    // Leave nothing behind: the copied conversation, its ref, the worktree.
+    if (forkId !== null) {
+      const id = forkId;
+      // Turn 0 made no transcript.
+      if (p.turn > 0) {
+        await d
+          .deleteConversation({
+            harness: p.harness,
+            sessionId: id,
+            cwd: sourceCwd,
+          })
+          .catch((err: unknown) => {
+            console.error('harness-index: deleting a failed fork failed', err);
+          });
+      }
+      await git(repoRoot, ['update-ref', '-d', forkBaseRef(id)]).catch(
+        () => undefined,
+      );
+    }
     if (added) {
       await removeForkWorktree(repoRoot, worktree).catch((err: unknown) => {
         console.error('harness-index: removing a failed fork failed', err);
@@ -254,9 +281,9 @@ export async function compareForks(
           .catch(() => ''));
       const notes = [
         pair.note,
-        rec && !rec.baseIsTurnEnd
-          ? `Files are from when you forked, not from turn ${String(rec.sourceTurn)}`
-          : undefined,
+        pair.baseRec.baseIsTurnEnd
+          ? undefined
+          : `Files are from when you forked, not from turn ${String(pair.baseRec.sourceTurn)}`,
       ].filter((n): n is string => n !== undefined);
       return {
         sessionId: ref.sessionId,
@@ -300,45 +327,33 @@ export async function diffForks(
   }
 }
 
-/** The main-repo folder a non-fork side works in, from the record forked off it. */
-async function sourceTop(
-  records: ForkRecord[],
-  id: string,
-  repo: string,
-): Promise<string> {
-  const child = records.find((r) => r.sourceSessionId === id);
-  return child ? ((await repoRootOf(child.sourceCwd)) ?? repo) : repo;
-}
-
 export async function keepFork(
   d: ForkServiceDeps,
-  p: { keep: string; other: string; live: string[] },
+  p: { keep: SideRef; other: SideRef; live: string[] },
 ): Promise<ForkKeepResult> {
-  if (p.live.includes(p.keep) || p.live.includes(p.other))
+  const keepId = p.keep.sessionId;
+  const otherId = p.other.sessionId;
+  if (p.live.includes(keepId) || p.live.includes(otherId))
     return { ok: false, error: 'Wait for both to finish' };
   try {
-    const records = await readForks(d.fs, d.home);
-    const pair = pairOf(records, p.keep, p.other);
+    const pair = pairOf(await readForks(d.fs, d.home), keepId, otherId);
     if ('error' in pair) return { ok: false, error: pair.error };
-    const keepRec = pair.a;
-    const otherRec = pair.b;
     const repo = pair.baseRec.repoRoot;
-    const forks = [keepRec, otherRec].filter(
+    const forks = [pair.a, pair.b].filter(
       (r): r is ForkRecord => r !== undefined,
     );
     // Nothing may write into the trees while Keep reads them.
     await Promise.all(
       forks.map((r) => d.stopProxy(r.harness, r.forkId).catch(() => undefined)),
     );
-    const topOf = async (id: string, rec: ForkRecord | undefined) =>
-      rec
-        ? inWorktree(rec)
-          ? rec.worktree
-          : rec.repoRoot
-        : await sourceTop(records, id, repo);
+    // The same folders Compare showed.
+    const [dk, dother] = await Promise.all([
+      sideDir(pair.a, p.keep.cwd, repo),
+      sideDir(pair.b, p.other.cwd, repo),
+    ]);
     const [keepTree, otherTree] = await Promise.all([
-      topOf(p.keep, keepRec).then(treeOf),
-      topOf(p.other, otherRec).then(treeOf),
+      treeOf(dk.top),
+      treeOf(dother.top),
     ]);
     const r = await keepSide({
       repo,
@@ -346,7 +361,7 @@ export async function keepFork(
       keepTree,
       otherTree,
       mainDir: repo,
-      sessionId: p.keep,
+      sessionId: keepId,
     });
     if (!r.ok) return r;
     for (const f of forks) {
@@ -357,9 +372,9 @@ export async function keepFork(
     const at = d.now();
     await updateForks(d.fs, d.home, (all) =>
       all.map((rec): ForkRecord => {
-        if (rec.forkId === p.keep)
+        if (rec.forkId === keepId)
           return { ...rec, status: 'kept', endedAt: at };
-        if (rec.forkId === p.other)
+        if (rec.forkId === otherId)
           return { ...rec, status: 'discarded', endedAt: at };
         return rec;
       }),
@@ -368,4 +383,30 @@ export async function keepFork(
   } catch (e) {
     return { ok: false, error: `Keep failed: ${errText(e)}` };
   }
+}
+
+/** A fork's record, if the session is one. */
+export async function forkRecordOf(
+  d: Pick<ForkServiceDeps, 'fs' | 'home'>,
+  sessionId: string,
+): Promise<ForkRecord | undefined> {
+  return (await readForks(d.fs, d.home)).find((r) => r.forkId === sessionId);
+}
+
+/**
+ * The fork's session was deleted: its worktree goes (when still there) and
+ * its record is dropped, so the family no longer lists a session that is gone.
+ */
+export async function forgetFork(
+  d: Pick<ForkServiceDeps, 'fs' | 'home'>,
+  rec: ForkRecord,
+): Promise<void> {
+  if (rec.status === 'active') {
+    await removeForkWorktree(rec.repoRoot, rec.worktree).catch((e: unknown) => {
+      console.error('harness-index: removing a deleted fork failed', e);
+    });
+  }
+  await updateForks(d.fs, d.home, (all) =>
+    all.filter((r) => r.forkId !== rec.forkId),
+  );
 }

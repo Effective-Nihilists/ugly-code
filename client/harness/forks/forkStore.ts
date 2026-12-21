@@ -50,7 +50,12 @@ export async function readForks(
   console.error(
     `harness-index: ${path} is not a forks file; moved it to forks.json.bak`,
   );
-  await fs.rename(path, `${path}.bak`);
+  try {
+    await fs.rename(path, `${path}.bak`);
+  } catch (e) {
+    // Another reader moved it first.
+    if (!isMissing(e)) throw e;
+  }
   return [];
 }
 

@@ -92,6 +92,8 @@ import {
   compareForks,
   createFork,
   diffForks,
+  forgetFork,
+  forkRecordOf,
   keepFork,
   listForks,
   type ForkServiceDeps,
@@ -195,18 +197,23 @@ const forkDeps: ForkServiceDeps = {
   home: deps.home,
   fs: favFs,
   forkerFor,
-  // Codex has no transcript reader here yet: its summary stays empty.
-  readSummary: async ({ harness, sessionId, cwd, afterTurn }) =>
+  // Ids are UUIDs: search every project, so a removed worktree cannot hide a
+  // transcript. Codex has no transcript reader here yet: its summary stays empty.
+  readSummary: async ({ harness, sessionId, afterTurn }) =>
     harness === 'claude'
       ? lastAssistantTextAfterTurn(
-          await getSessionMessages(sessionId, { dir: cwd }),
+          await getSessionMessages(sessionId),
           afterTurn,
         )
       : '',
-  titleOf: async ({ harness, sessionId, cwd }) => {
+  titleOf: async ({ harness, sessionId }) => {
     if (harness !== 'claude') return '';
-    const info = await getSessionInfo(sessionId, { dir: cwd });
+    const info = await getSessionInfo(sessionId);
     return info ? rowTitle(info) : '';
+  },
+  deleteConversation: async ({ harness, sessionId, cwd }) => {
+    if (harness === 'claude') await deleteSession(sessionId, { dir: cwd });
+    else await deleteCodexSession(codexDeps, sessionId, []);
   },
   stopProxy: async (harness, sessionId) => {
     await native.task.stop(proxyTaskId(harness, sessionId));
@@ -322,10 +329,33 @@ defineTask({
         return { ok: false };
       }
       const { sessionId, cwd, live, harness } = r.data;
+      // A fork row's cwd is its worktree; its files sit under the main repo's
+      // project folder (or the source's), so delete from those.
+      const fork = await forkRecordOf(forkDeps, sessionId).catch(
+        (e: unknown) => {
+          console.error('harness-index: reading fork records failed', e);
+          return undefined;
+        },
+      );
       const res =
         harness === 'codex'
           ? await deleteCodexSession(codexDeps, sessionId, live ?? [])
-          : await deleteSessionGuarded(deps, sessionId, cwd, live ?? []);
+          : fork
+            ? await deleteSessionGuarded(
+                deps,
+                sessionId,
+                fork.repoRoot,
+                live ?? [],
+                [fork.sourceCwd],
+              )
+            : await deleteSessionGuarded(deps, sessionId, cwd, live ?? []);
+      if (res.ok && fork) {
+        try {
+          await forgetFork(forkDeps, fork);
+        } catch (e) {
+          console.error('harness-index: forgetting a deleted fork failed', e);
+        }
+      }
       if (res.ok) {
         try {
           await forgetFavorite(favFs, deps.home, sessionId);

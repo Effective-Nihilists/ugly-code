@@ -227,14 +227,19 @@ export async function deleteSessionGuarded(
   sessionId: string,
   cwd: string,
   live: string[],
+  /** More project folders the session's files may sit under (a fork's source folder). */
+  alsoDirs: string[] = [],
 ): Promise<{ ok: boolean }> {
   if (!SESSION_ID_RE.test(sessionId)) return { ok: false };
   if (live.includes(sessionId)) return { ok: false };
-  const paths = claudeSessionPaths(d.home, cwd, sessionId);
   await d.deleteSdkSession(sessionId, cwd);
   // paths[0] (the jsonl) is removed by the SDK; the folders are ours to clear.
-  for (const p of paths.slice(1))
-    await d.rm(p, { recursive: true, force: true });
+  const folders = new Set(
+    [cwd, ...alsoDirs].flatMap((dir) =>
+      claudeSessionPaths(d.home, dir, sessionId).slice(1),
+    ),
+  );
+  for (const p of folders) await d.rm(p, { recursive: true, force: true });
   try {
     await d.pruneRefs(cwd, sessionId);
   } catch (e) {

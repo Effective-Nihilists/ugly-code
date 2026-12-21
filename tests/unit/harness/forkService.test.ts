@@ -28,6 +28,8 @@ import type {
 import {
   compareForks,
   createFork,
+  forgetFork,
+  forkRecordOf,
   keepFork,
   listForks,
   type ForkServiceDeps,
@@ -38,7 +40,11 @@ import {
   updateForks,
   type ForkStoreFs,
 } from '../../../client/harness/forks/forkStore';
-import { listSessionRows } from '../../../client/harness/index/sessionIndex';
+import { claudeSessionPaths } from '../../../client/harness/index/sessionDisk';
+import {
+  deleteSessionGuarded,
+  listSessionRows,
+} from '../../../client/harness/index/sessionIndex';
 
 const dirs: string[] = [];
 
@@ -107,6 +113,7 @@ function makeDeps(
     readSummary: async () => 'a summary',
     titleOf: async () => 'Source',
     stopProxy: vi.fn(async () => {}),
+    deleteConversation: vi.fn(async () => {}),
     now: () => 1000,
     newId: () => crypto.randomUUID(),
     ...over,
@@ -114,6 +121,29 @@ function makeDeps(
 }
 
 const SRC = '11111111-1111-1111-1111-111111111111';
+
+/** A repo with two sibling forks of SRC at turn 1. */
+async function twoForks() {
+  const repo = mkRepo();
+  const home = tmp('ugly-code-home-');
+  let n = 0;
+  const forker = fakeForker(async () => ({ sessionId: `f${String(++n)}` }));
+  const d = makeDeps(home, { forkerFor: () => forker, now: () => 777 });
+  const mk = async () => {
+    const r = await createFork(d, {
+      harness: 'claude',
+      sessionId: SRC,
+      cwd: repo,
+      turn: 1,
+      title: 'side',
+    });
+    if (!r.ok) throw new Error(r.error);
+    return r.record;
+  };
+  const a = await mk();
+  const b = await mk();
+  return { repo, home, d, a, b };
+}
 
 describe('fork service', () => {
   it('forkCreate keeps the subfolder', async () => {
@@ -205,7 +235,10 @@ describe('fork service', () => {
   it('keep refuses while a side is busy', async () => {
     const home = tmp('ugly-code-home-');
     const d = makeDeps(home);
-    expect(await keepFork(d, { keep: 'a', other: 'b', live: ['b'] })).toEqual({
+    const side = (id: string) => ({ sessionId: id, cwd: '/r' });
+    expect(
+      await keepFork(d, { keep: side('a'), other: side('b'), live: ['b'] }),
+    ).toEqual({
       ok: false,
       error: 'Wait for both to finish',
     });
@@ -213,24 +246,7 @@ describe('fork service', () => {
   });
 
   it('keep marks kept and discarded and removes worktrees', async () => {
-    const repo = mkRepo();
-    const home = tmp('ugly-code-home-');
-    let n = 0;
-    const forker = fakeForker(async () => ({ sessionId: `f${String(++n)}` }));
-    const d = makeDeps(home, { forkerFor: () => forker, now: () => 777 });
-    const mk = async () => {
-      const r = await createFork(d, {
-        harness: 'claude',
-        sessionId: SRC,
-        cwd: repo,
-        turn: 1,
-        title: 'side',
-      });
-      if (!r.ok) throw new Error(r.error);
-      return r.record;
-    };
-    const a = await mk();
-    const b = await mk();
+    const { repo, home, d, a, b } = await twoForks();
     writeFileSync(join(a.worktree, 'a.txt'), 'from A\n');
     writeFileSync(join(b.worktree, 'a.txt'), 'from B\n');
     writeFileSync(join(b.worktree, 'new.txt'), 'only B\n');
@@ -242,11 +258,15 @@ describe('fork service', () => {
     if ('error' in cmp) throw new Error(cmp.error);
     expect(cmp.a.files.map((f) => f.path)).toEqual(['a.txt']);
     expect(cmp.b.files.map((f) => f.path).sort()).toEqual(['a.txt', 'new.txt']);
-    expect(cmp.a.baseNote).toBe(
-      'Files are from when you forked, not from turn 1',
-    );
+    const note = 'Files are from when you forked, not from turn 1';
+    expect(cmp.a.baseNote).toBe(note);
+    expect(cmp.b.baseNote).toBe(note);
 
-    const r = await keepFork(d, { keep: a.forkId, other: b.forkId, live: [] });
+    const r = await keepFork(d, {
+      keep: { sessionId: a.forkId, cwd: a.cwd },
+      other: { sessionId: b.forkId, cwd: b.cwd },
+      live: [],
+    });
     if (!r.ok) throw new Error(r.error);
     expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('from A\n');
     // B's new file is a path either side changed: A's version is "absent".
@@ -260,6 +280,108 @@ describe('fork service', () => {
       recs.find((x) => x.forkId === id);
     expect(by(a.forkId)).toMatchObject({ status: 'kept', endedAt: 777 });
     expect(by(b.forkId)).toMatchObject({ status: 'discarded', endedAt: 777 });
+  });
+
+  it('forkCreate deletes the copied conversation when the store write fails', async () => {
+    const repo = mkRepo();
+    const home = tmp('ugly-code-home-');
+    let wt = '';
+    const forker = fakeForker(async (req) => {
+      wt = req.newCwd;
+      return { sessionId: 'fork-x' };
+    });
+    const failingFs: ForkStoreFs = {
+      ...fs,
+      writeFile: async () => {
+        throw new Error('disk full');
+      },
+    };
+    const d = makeDeps(home, { fs: failingFs, forkerFor: () => forker });
+    const r = await createFork(d, {
+      harness: 'claude',
+      sessionId: SRC,
+      cwd: repo,
+      turn: 2,
+      title: 'x',
+    });
+    expect(r).toEqual({ ok: false, error: 'Could not fork: disk full' });
+    expect(d.deleteConversation).toHaveBeenCalledWith({
+      harness: 'claude',
+      sessionId: 'fork-x',
+      cwd: repo,
+    });
+    expect(existsSync(wt)).toBe(false);
+    expect(sh(repo, 'for-each-ref', 'refs/ugly-code')).toBe('');
+
+    // Turn 0 copied no transcript: nothing to delete.
+    const d0 = makeDeps(home, { fs: failingFs, forkerFor: () => forker });
+    await createFork(d0, {
+      harness: 'claude',
+      sessionId: SRC,
+      cwd: repo,
+      turn: 0,
+      title: 'x',
+    });
+    expect(d0.deleteConversation).not.toHaveBeenCalled();
+  });
+
+  it('a failed keep leaves records and worktrees alone', async () => {
+    const { repo, home, d, a, b } = await twoForks();
+    writeFileSync(join(a.worktree, 'a.txt'), 'from A\n');
+    // A fork point git cannot read makes keepSide fail.
+    await updateForks(fs, home, (all) =>
+      all.map((r) => ({ ...r, baseCommit: 'f'.repeat(40) })),
+    );
+    const before = await readForks(fs, home);
+    const r = await keepFork(d, {
+      keep: { sessionId: a.forkId, cwd: a.cwd },
+      other: { sessionId: b.forkId, cwd: b.cwd },
+      live: [],
+    });
+    expect(r.ok).toBe(false);
+    expect(await readForks(fs, home)).toEqual(before);
+    expect(existsSync(a.worktree)).toBe(true);
+    expect(existsSync(b.worktree)).toBe(true);
+    expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('one\n');
+  });
+
+  it('deleting a fork session removes its worktree and drops its record', async () => {
+    const { repo, home, d, a, b } = await twoForks();
+    const rec = await forkRecordOf(d, a.forkId);
+    if (!rec) throw new Error('no record');
+    // The transcript folders are cleared under both possible project folders.
+    const rm = vi.fn(async () => {});
+    const deleteSdkSession = vi.fn(async () => {});
+    const id = '0a1b2c3d-1111-2222-3333-444455556666';
+    expect(
+      await deleteSessionGuarded(
+        {
+          home: '/h',
+          listSessions: async () => [],
+          stat: async () => null,
+          readdir: async () => [],
+          deleteSdkSession,
+          rm,
+          pruneRefs: async () => {},
+          readRange: async () => '',
+        },
+        id,
+        rec.repoRoot,
+        [],
+        ['/r/pkg'],
+      ),
+    ).toEqual({ ok: true });
+    expect(deleteSdkSession).toHaveBeenCalledWith(id, rec.repoRoot);
+    const cleared = rm.mock.calls.map((c: unknown[]) => String(c[0]));
+    expect(cleared).toContain(claudeSessionPaths('/h', '/r/pkg', id)[1]);
+    expect(cleared).toContain(claudeSessionPaths('/h', rec.repoRoot, id)[1]);
+
+    await forgetFork(d, rec);
+    expect(existsSync(a.worktree)).toBe(false);
+    expect(sh(repo, 'worktree', 'list')).not.toContain(a.worktree);
+    expect((await readForks(fs, home)).map((r) => r.forkId)).toEqual([
+      b.forkId,
+    ]);
   });
 
   it('missing worktree falls back to repo cwd', async () => {
@@ -329,5 +451,17 @@ describe('fork service', () => {
     expect(err).toHaveBeenCalled();
     err.mockRestore();
     expect(existsSync(`${forksPath(home)}.bak`)).toBe(true);
+
+    // Another reader moved it first: still empty, no throw.
+    writeFileSync(forksPath(home), '{ not json');
+    const gone: ForkStoreFs = {
+      ...fs,
+      rename: async () => {
+        throw Object.assign(new Error('gone'), { code: 'ENOENT' });
+      },
+    };
+    const err2 = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await readForks(gone, home)).toEqual([]);
+    err2.mockRestore();
   });
 });
