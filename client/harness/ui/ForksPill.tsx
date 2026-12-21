@@ -84,6 +84,7 @@ interface PillData {
   root: FamilySide | null;
   live: LiveStatus[];
   unseenDone: Set<string>;
+  omitted: number;
 }
 
 const compact = {
@@ -198,7 +199,7 @@ function ForksList({
   onClose: () => void;
 }): React.ReactElement {
   const mode = useHarnessMode();
-  const { forks, root, live, unseenDone } = React.useSyncExternalStore(
+  const { forks, root, live, unseenDone, omitted } = React.useSyncExternalStore(
     source.subscribe,
     source.get,
   );
@@ -260,6 +261,14 @@ function ForksList({
             />
           );
         })}
+        {omitted > 0 && (
+          <div
+            data-id="forks-omitted"
+            style={{ fontSize: 12.5, color: v('muted'), padding: '4px 2px' }}
+          >
+            {`${omitted} older not listed here`}
+          </div>
+        )}
       </div>
     </Modal>
   );
@@ -272,6 +281,7 @@ export function ForksPill({
   unseenDone,
   onOpen,
   onCompare,
+  omitted = 0,
   touch = false,
 }: {
   forks: ForkRecord[];
@@ -281,16 +291,18 @@ export function ForksPill({
   unseenDone: Set<string>;
   onOpen: (t: FamilyTarget) => void;
   onCompare: (t: FamilyTarget) => void;
+  /** Older forks that are not listed. */
+  omitted?: number;
   /** Phone: finger-sized buttons. */
   touch?: boolean;
 }): React.ReactElement | null {
   const router = useRouter();
   const [store] = React.useState(() =>
-    createValueStore<PillData>({ forks, root, live, unseenDone }),
+    createValueStore<PillData>({ forks, root, live, unseenDone, omitted }),
   );
   React.useEffect(() => {
-    store.set({ forks, root, live, unseenDone });
-  }, [store, forks, root, live, unseenDone]);
+    store.set({ forks, root, live, unseenDone, omitted });
+  }, [store, forks, root, live, unseenDone, omitted]);
   const label = pillLabel(forks.length, root !== null);
   if (label === null) return null;
   const dot = unseenDone.size > 0;

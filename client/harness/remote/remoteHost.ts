@@ -457,6 +457,7 @@ export function createRemoteHost(o: {
           tasks: o.tasks,
           sessionCwd: (id) => ws.sessionCwd(id),
           sessionRunning: (id) => ws.sessionRunning(id),
+          readable: async (path, cwd) => (await inside(path, cwd)) !== null,
           now: () => o.now(),
         })
       : null;

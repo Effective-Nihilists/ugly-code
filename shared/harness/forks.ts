@@ -148,6 +148,8 @@ export interface ForkFile {
   added: number;
   removed: number;
   kind: 'added' | 'modified' | 'deleted';
+  /** Phone: outside the folder its session may read, so it cannot be opened there. */
+  outside?: boolean;
 }
 export interface ForkSide {
   sessionId: string;
@@ -199,6 +201,7 @@ export const ForkFileSchema = z.object({
   added: z.number(),
   removed: z.number(),
   kind: z.enum(['added', 'modified', 'deleted']),
+  outside: z.boolean().optional(),
 });
 export const ForkSideSchema = z.object({
   sessionId: z.string(),

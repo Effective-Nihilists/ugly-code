@@ -468,6 +468,15 @@ describe('fork service', () => {
     await updateForks(fs, home, () => [
       { ...base, forkId: 'live-fork', worktree: '/wt/1', cwd: '/wt/1/pkg' },
       { ...base, forkId: 'gone-fork', worktree: '/wt/2', cwd: '/wt/2/pkg' },
+      // Forked from another fork whose worktree is gone too: back to the main checkout.
+      {
+        ...base,
+        forkId: 'orphan',
+        sourceSessionId: 'gone-fork',
+        sourceCwd: '/wt/2/pkg',
+        worktree: '/wt/3',
+        cwd: '/wt/3/pkg/sub',
+      },
     ]);
     const session = (sessionId: string, summary: string) => ({
       sessionId,
@@ -482,6 +491,7 @@ describe('fork service', () => {
           session(SRC, 'Source title'),
           session('live-fork', 'L'),
           session('gone-fork', 'G'),
+          session('orphan', 'O'),
         ],
         stat: async () => null,
         readdir: async () => [],
@@ -491,7 +501,7 @@ describe('fork service', () => {
         readRange: async () => '',
         forks: {
           records: () => readForks(fs, home),
-          exists: async (p) => p === '/wt/1',
+          exists: async (p) => p === '/wt/1' || p === '/r/pkg',
         },
       },
       [],
@@ -508,6 +518,7 @@ describe('fork service', () => {
       repoRoot: '/r',
     });
     expect(by('gone-fork')?.cwd).toBe('/r/pkg');
+    expect(by('orphan')?.cwd).toBe('/r/pkg/sub');
   });
 
   it('forkStore survives a corrupt file', async () => {

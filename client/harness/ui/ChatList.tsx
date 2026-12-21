@@ -383,7 +383,7 @@ export function ChatList({
   onReview?: (turn: number) => void;
   onUndo?: (turn: number) => void;
   /** Fork from a finished turn; with `defaultText` (the plan card) the popup starts with it.
-   *  Absent: no Fork buttons (the harness cannot fork, or the phone). */
+   *  Absent: no Fork buttons (the harness, or the phone's computer, cannot fork). */
   onFork?: (turn: number, defaultText?: string) => void;
   /** Open a sub-agent card's read-only history. Without it (the phone) cards are not tappable. */
   onOpenSubagent?: (toolUseId: string) => void;

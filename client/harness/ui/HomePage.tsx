@@ -1,7 +1,6 @@
 // The Home screen: "Waiting on you" inbox, search + filters, and a table of
 // every local Claude and Codex session with status, last active and disk size.
 import React from 'react';
-import { repoName } from '../../../shared/harness/paths';
 import { Button, Input, Modal, Pressable, ScrollView } from 'ugly-app/client';
 import type { SessionRow } from '../../../shared/harness/types';
 import { harnessQuery } from '../../../shared/harness/harnessRoute';
@@ -11,6 +10,8 @@ import { deleteSessionViaTask, listForks } from '../index/indexClient';
 import { sessionIdFromNew } from '../proxy/proxyClient';
 import {
   forkDoneRows,
+  forkOfText,
+  rowRepo,
   formatActive,
   formatBytes,
   GB,
@@ -448,6 +449,23 @@ export default function HarnessHome(): React.ReactElement {
             )}
             {r.title}
           </div>
+          {r.fork !== undefined && (
+            <div
+              data-id={`fork-of-${r.sessionId}`}
+              style={{
+                color: v('muted'),
+                fontSize: 13,
+                marginTop: 3,
+                // Two lines: on a phone's width one shows little of the title.
+                display: '-webkit-box',
+                WebkitBoxOrient: 'vertical',
+                WebkitLineClamp: 2,
+                overflow: 'hidden',
+              }}
+            >
+              {forkOfText(r.fork)}
+            </div>
+          )}
           <div
             style={{
               color: v('muted'),
@@ -734,7 +752,7 @@ export default function HarnessHome(): React.ReactElement {
                     >
                       <b style={{ fontWeight: 600 }}>{r.title}</b>{' '}
                       <span style={{ color: v('muted') }}>
-                        {repoName(r.cwd)} · {formatActive(r.lastActive)}
+                        {rowRepo(r)} · {formatActive(r.lastActive)}
                       </span>
                     </span>
                     <span

@@ -417,7 +417,10 @@ function makeForkDesk(): ForkDesk {
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 'e2e@example.com');
   git('config', 'user.name', 'E2E');
-  writeFileSync(join(repo, 'greet.ts'), "export const greet = 'hello';\n");
+  // The session works in a folder of the repo, not at its root.
+  const app = join(repo, 'app');
+  mkdirSync(app);
+  writeFileSync(join(app, 'greet.ts'), "export const greet = 'hello';\n");
   git('add', '.');
   git('commit', '-q', '-m', 'Initial');
   const fs: SeenFs = {
@@ -493,7 +496,7 @@ function makeForkDesk(): ForkDesk {
       },
     },
     async cwdOf(sid) {
-      if (sid === FORK_SRC) return repo;
+      if (sid === FORK_SRC) return app;
       const r = (await listForks(d)).find((x) => x.forkId === sid);
       if (r === undefined) return null;
       return r.status === 'active' ? r.cwd : r.sourceCwd;
@@ -506,7 +509,7 @@ function makeForkDesk(): ForkDesk {
           return {
             ...base,
             sessionId: sid,
-            cwd: repo,
+            cwd: app,
             state: 'idle',
             pending: [],
             queued: [],
@@ -544,11 +547,13 @@ function makeForkDesk(): ForkDesk {
           ] as ChatItem[];
           items.set(sid, [...mine, ...added]);
           void this.cwdOf(sid).then((cwd) => {
-            if (cwd !== null)
+            if (cwd !== null) {
               writeFileSync(
                 join(cwd, 'greet.ts'),
                 "export const greet = 'good evening';\n",
               );
+              writeFileSync(join(cwd, '..', 'NOTES.md'), 'Evening.\n');
+            }
             ended.set(sid, Date.now());
             emit(sid, { type: 'items', items: added });
             emit(sid, { type: 'state', state: 'idle' });
@@ -1668,9 +1673,33 @@ test.describe('phone access', () => {
     await page.screenshot({ path: info.outputPath('phone-fork.png') });
     await expectClean(page);
     // The fork wrote in its own worktree: the main folder is untouched.
-    expect(readFileSync(join(forkDesk.repo, 'greet.ts'), 'utf8')).toContain(
-      'hello',
+    expect(
+      readFileSync(join(forkDesk.repo, 'app', 'greet.ts'), 'utf8'),
+    ).toContain('hello');
+    await ctx.close();
+  });
+
+  test('a fork prompt whose reply is lost comes back with a note', async ({
+    browser,
+  }, info) => {
+    const { ctx, page } = await phonePage(browser, owner);
+    await page.route('**/api/remoteCall', async (r) => {
+      if ((r.request().postData() ?? '').includes('"method":"send"'))
+        await r.abort();
+      else await r.fallback();
+    });
+    await page.addInitScript((sid) => {
+      sessionStorage.setItem(`ugly-code:send:${sid}`, 'Try a haiku.');
+    }, FORK_SRC);
+    await page.goto(`/${COMPUTER.id}/${FORK_SRC}`);
+    await expect(page.locator('[data-id="phone-send-note"]')).toHaveText(
+      'No answer from your computer. This message may already have been sent.',
     );
+    await expect(page.locator('[data-id="composer-input"]')).toHaveValue(
+      'Try a haiku.',
+    );
+    await page.screenshot({ path: info.outputPath('phone-send-note.png') });
+    await expectClean(page);
     await ctx.close();
   });
 
@@ -1729,7 +1758,7 @@ test.describe('phone access', () => {
       'It says good evening now.',
     );
     await expect(page.locator('[data-id="compare-stats-b"]')).toHaveText(
-      '1 file, +1 -1 since the fork point',
+      '2 files, +2 -1 since the fork point',
     );
     // The tab keeps both of its faces mounted while it fades.
     await expect(page.locator('[role="tab"]')).toHaveCount(2);
@@ -1737,7 +1766,14 @@ test.describe('phone access', () => {
     await expectClean(page);
 
     // A changed file opens in the phone's file view, read from the fork's worktree.
-    await page.locator('[data-id="compare-file-b-greet.ts"]').click();
+    await expect(
+      page.locator('[data-id="compare-file-text-b-NOTES.md"]'),
+    ).toBeVisible();
+    // Outside the session's folder: named, not a button.
+    await expect(
+      page.locator('[data-id="compare-file-b-NOTES.md"]'),
+    ).toHaveCount(0);
+    await page.locator('[data-id="compare-file-b-app/greet.ts"]').click();
     const view = page.locator('[data-id="phone-file-view"]');
     await expect(view).toContainText('good evening');
     await shootPopup(page, info.outputPath('phone-file.png'));
@@ -1747,7 +1783,7 @@ test.describe('phone access', () => {
     await page.locator('[data-id="compare-diff-open"]').click();
     const diff = page.locator('[data-id="compare-diff"]');
     await expect(
-      diff.locator('[data-id="compare-diff-file-greet.ts"]'),
+      diff.locator('[data-id="compare-diff-file-app/greet.ts"]'),
     ).toContainText('good evening');
     await shootPopup(page, info.outputPath('phone-diff.png'));
     await page.keyboard.press('Escape');
@@ -1755,14 +1791,14 @@ test.describe('phone access', () => {
 
     await page.locator('[data-id="compare-keep-b"]').click();
     await expect(page.locator('[data-id="compare-keep-body"]')).toContainText(
-      "The main folder gets B's version of 1 file.",
+      "The main folder gets B's version of 2 files.",
     );
     await shootPopup(page, info.outputPath('phone-keep.png'));
     await page.locator('[data-id="compare-keep-yes"]').click();
     await expect(page).toHaveURL(new RegExp(`/${COMPUTER.id}/e2e-fork-1$`));
-    expect(readFileSync(join(forkDesk.repo, 'greet.ts'), 'utf8')).toContain(
-      'good evening',
-    );
+    expect(
+      readFileSync(join(forkDesk.repo, 'app', 'greet.ts'), 'utf8'),
+    ).toContain('good evening');
     expect((await forkDesk.backend.records())[0]?.status).toBe('kept');
     // Its proxy was stopped by Keep: the page offers to resume it.
     await expect(

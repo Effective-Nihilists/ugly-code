@@ -14,7 +14,7 @@ import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
 import { native } from 'ugly-app/native';
 import { buildId as bundleBuildId } from '../../../shared/Build';
 import type { ForkRecord } from '../../../shared/harness/forks';
-import { repoName, resolveInCwd } from '../../../shared/harness/paths';
+import { resolveInCwd } from '../../../shared/harness/paths';
 import { turnWritePaths } from '../../../shared/harness/turnWrites';
 import {
   relayOriginAllowed,
@@ -58,7 +58,7 @@ import {
 import { scanAiComments } from '../index/aiCommentScan';
 import { insertedRecord } from '../index/aiInserted';
 import { mainFolderOf } from '../ui/compareModel';
-import { forkDoneRows } from '../ui/homeModel';
+import { forkDoneRows, rowRepo } from '../ui/homeModel';
 import type { SeenState } from '../ui/sessionMarks';
 import { listTree } from '../native/listTree';
 import {
@@ -72,6 +72,7 @@ import {
   proxyTaskId,
   sessionIdFromNew,
 } from '../proxy/proxyClient';
+import { STATUS_TIMEOUT_MS, withTimeout } from '../proxy/withTimeout';
 import { z } from 'zod';
 import {
   loadOrCreateComputer,
@@ -348,7 +349,7 @@ export function remoteRows(
     return {
       sessionId: r.sessionId,
       title: r.title,
-      repo: repoName(r.fork?.repoRoot ?? r.cwd),
+      repo: rowRepo(r),
       lastActive: r.lastActive,
       status: r.status,
       pending: s?.pending ?? 0,
@@ -376,21 +377,6 @@ export const CODEX_NOT_FOUND_NEW =
 /** How long a phone's new Codex session waits for Codex to name its thread. */
 export const CODEX_THREAD_WAIT_MS = 20_000;
 const THREAD_POLL_MS = 250;
-
-/** A proxy task's status answers within this, or the task is skipped this round. */
-const STATUS_TIMEOUT_MS = 1500;
-
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      reject(new Error(`timed out after ${ms} ms`));
-    }, ms);
-  });
-  return Promise.race([p, timeout]).finally(() => {
-    clearTimeout(timer);
-  });
-}
 
 /** The task calls the host's session routing needs (UglyNative's by default). */
 export interface TaskApi {

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   ForkCompare,
   ForkFile,
@@ -14,6 +14,7 @@ import {
   createHostForks,
   fitCompare,
   fitDiff,
+  fitFamily,
   fitKeep,
   NOT_FAMILY,
   TURN_RUNNING,
@@ -127,17 +128,26 @@ function setup(
             ...o.snap,
           };
         const s = o.status?.[id];
-        if (s === 'hang') throw new Error('timed out');
+        // Hung, not failed: the task never answers.
+        if (s === 'hang') return new Promise<never>(() => undefined);
         return s ?? { state: 'idle', pending: 0 };
       },
       harnessOf: () => o.harness,
     },
     sessionCwd: async (id) => cwds[id] ?? null,
-    sessionRunning: async (id) => (o.running ?? []).includes(id),
+    sessionRunning: async (id) =>
+      o.status?.[id] === 'hang'
+        ? new Promise<never>(() => undefined)
+        : (o.running ?? []).includes(id),
+    readable: async (path, cwd) => path.startsWith(`${cwd}/`),
     now: () => 1000,
   });
   return { run, forks };
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('host forks: a phone names sessions, never folders', () => {
   it('refuses a pair from different families, an unknown session and a session against itself', async () => {
@@ -210,7 +220,10 @@ describe('host forks: a phone names sessions, never folders', () => {
         status: { f1: { state: 'idle', pending: 0, agents: 1 } },
       }),
     ).toEqual(['f1']);
-    expect(await busyOf({ status: { root: 'hang' } })).toEqual(['root']);
+    vi.useFakeTimers();
+    const hung = busyOf({ status: { root: 'hang' } });
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(await hung).toEqual(['root']);
   });
 
   it('create refuses the running turn, uncounted turns, Codex turn 0 and an unknown session', async () => {
@@ -255,6 +268,46 @@ describe('host forks: a phone names sessions, never folders', () => {
       records: [],
       live: [],
     });
+  });
+
+  it('one hung session does not hold up the list: it is busy, never missing', async () => {
+    vi.useFakeTimers();
+    const { run } = setup({
+      live: ['root', 'f1'],
+      status: { root: 'hang' },
+    });
+    const listed = run('forkList', 'f1', undefined);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(await listed).toMatchObject({
+      live: [
+        { sessionId: 'root', state: 'running', pending: 0 },
+        { sessionId: 'f1', state: 'idle', pending: 0 },
+      ],
+    });
+  });
+
+  it('compare marks files outside a side’s own folder', async () => {
+    const { run, forks } = setup({ cwds: { root: '/r/pkg', f1: '/w/f1/pkg' } });
+    const cmp = compared();
+    forks.compare.mockResolvedValue({
+      ...cmp,
+      a: {
+        ...cmp.a,
+        files: [
+          file('pkg/in.ts'),
+          file('pkgs/out.ts'),
+          { ...file('gone.ts'), kind: 'deleted' },
+        ],
+      },
+    });
+    const r = (await run('forkCompare', 'root', {
+      other: 'f1',
+    })) as ForkCompare;
+    expect(r.a.files.map((f) => f.outside)).toEqual([
+      undefined,
+      true,
+      undefined,
+    ]);
   });
 
   it('seen is written at the computer’s time, for forks only', async () => {
@@ -321,6 +374,43 @@ describe('host forks: replies fit a frame and say what was cut', () => {
     expect(r.a.files.length).toBeLessThan(3000);
     expect(r.a.fileCount).toBe(3000);
     expect(r.changedPaths).toBe(6000);
+  });
+
+  it('a huge family loses its oldest settled forks first, never the one asked about', () => {
+    const records = Array.from({ length: 400 }, (_, i) =>
+      rec({
+        forkId: `f${i}`,
+        createdAt: i,
+        title: 'x'.repeat(i === 399 ? 5000 : 180),
+        status: i % 2 === 0 ? 'kept' : 'active',
+      }),
+    );
+    const all = {
+      records,
+      live: [{ sessionId: 'f2', state: 'idle' as const, pending: 0 }],
+      seen: { since: 0, seen: { f2: 1, f399: 2 } },
+      now: 1,
+    };
+    const r = fitFamily(all, 'f0');
+    expect(jsonBytes(r)).toBeLessThan(MAX_FRAME_BYTES);
+    expect(r.omitted).toBe(400 - r.records.length);
+    const left = r.records.map((x) => x.forkId);
+    // Asked about, though the oldest and settled.
+    expect(left).toContain('f0');
+    expect(left).not.toContain('f2');
+    expect(left).toContain('f399');
+    expect(r.live).toEqual([]);
+    expect(r.seen.seen).toEqual({ f399: 2 });
+    // With room for every active fork, only settled ones go.
+    const mostlySettled = records.map((x) => ({
+      ...x,
+      status: x.createdAt % 4 === 1 ? ('active' as const) : ('kept' as const),
+    }));
+    const few = fitFamily({ ...all, records: mostlySettled }, 'f0');
+    expect(few.omitted).toBeGreaterThan(0);
+    expect(few.records.filter((x) => x.status === 'active')).toHaveLength(100);
+    const small = { ...all, records: records.slice(0, 3) };
+    expect(fitFamily(small, 'f0')).toEqual(small);
   });
 
   it('a Keep that wrote thousands of files still answers', () => {

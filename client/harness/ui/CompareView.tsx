@@ -397,6 +397,22 @@ function FileRow({
           >
             {f.path}
           </span>
+        ) : f.outside === true ? (
+          // The phone may read only the session's own folder.
+          <span
+            data-id={`compare-file-text-${label.toLowerCase()}-${f.path}`}
+            title={f.path}
+            style={{
+              display: 'block',
+              fontFamily: MONO,
+              fontSize: '0.92em',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {f.path}
+          </span>
         ) : onOpenFile !== undefined ? (
           <Pressable
             data-id={`compare-file-${label.toLowerCase()}-${f.path}`}

@@ -13,12 +13,25 @@ import {
   ForkFamilyResultSchema,
 } from '../../../shared/harness/remote';
 import { turnEndsOf, type ForksApi, type ForksState } from '../ui/forksApi';
-import type { PageRelay } from './remoteClient';
+import { LostReply, type PageRelay } from './remoteClient';
 import { callParsed } from './remoteSources';
 
 /** Git over a big repo (a new worktree, two trees read and written) takes a while. */
 const FORK_WORK_TIMEOUT_MS = 90_000;
 const COMPARE_TIMEOUT_MS = 45_000;
+
+export const KEEP_LOST = 'Keep may have finished. Check before trying again.';
+export const CREATE_LOST =
+  'The fork may already exist. Check the forks list before trying again.';
+
+/** Say what a lost reply leaves open, instead of that nothing answered. */
+async function lostAs<T>(p: Promise<T>, text: string): Promise<T> {
+  try {
+    return await p;
+  } catch (e) {
+    throw e instanceof LostReply ? new Error(text) : e;
+  }
+}
 
 const OkSchema = z.object({ ok: z.boolean() });
 
@@ -48,6 +61,7 @@ export function phoneForksApi(relay: PageRelay, computerId: string): ForksApi {
     const skew = Date.now() - r.now;
     return {
       records: r.records,
+      ...(r.omitted !== undefined ? { omitted: r.omitted } : {}),
       live: r.live.map((l) =>
         l.lastTurnEndedAt !== undefined
           ? { ...l, lastTurnEndedAt: l.lastTurnEndedAt + skew }
@@ -66,12 +80,15 @@ export function phoneForksApi(relay: PageRelay, computerId: string): ForksApi {
     resolvesFolders: true,
     list,
     create: (p) =>
-      call(
-        'forkCreate',
-        p.sessionId,
-        ForkCreateResultSchema,
-        { turn: p.turn, title: p.title.slice(0, FORK_TITLE_MAX) },
-        FORK_WORK_TIMEOUT_MS,
+      lostAs(
+        call(
+          'forkCreate',
+          p.sessionId,
+          ForkCreateResultSchema,
+          { turn: p.turn, title: p.title.slice(0, FORK_TITLE_MAX) },
+          FORK_WORK_TIMEOUT_MS,
+        ),
+        CREATE_LOST,
       ),
     compare: ({ a, b }) =>
       call(
@@ -90,12 +107,15 @@ export function phoneForksApi(relay: PageRelay, computerId: string): ForksApi {
         COMPARE_TIMEOUT_MS,
       ),
     keep: ({ keep, other }) =>
-      call(
-        'forkKeep',
-        keep.sessionId,
-        ForkKeepResultSchema,
-        { other: other.sessionId },
-        FORK_WORK_TIMEOUT_MS,
+      lostAs(
+        call(
+          'forkKeep',
+          keep.sessionId,
+          ForkKeepResultSchema,
+          { other: other.sessionId },
+          FORK_WORK_TIMEOUT_MS,
+        ),
+        KEEP_LOST,
       ),
     turnEnds: async (sessionId) => turnEndsOf((await list(sessionId)).live),
     markSeen(sessionId) {

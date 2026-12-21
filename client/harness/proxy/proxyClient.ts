@@ -34,6 +34,7 @@ import {
   type SessionChoice,
 } from '../../../shared/harness/sessionChoice';
 import { waitForTaskRunning } from '../../studio/hooks/taskReady';
+import { STATUS_TIMEOUT_MS, withTimeout } from './withTimeout';
 
 const ProxyOkSchema = z.object({ ok: z.boolean() });
 const SendReplySchema = z.object({
@@ -378,8 +379,6 @@ export async function openProxy(o: {
   };
 }
 
-const STATUS_TIMEOUT_MS = 1500;
-
 export interface LiveProxyStatus {
   /** The session the task runs: for Codex the thread id it reports, else the id in the task id. */
   sessionId: string;
@@ -391,18 +390,6 @@ export interface LiveProxyStatus {
   agents?: number;
   /** The account's 5-hour and weekly windows as this proxy last heard them. */
   limits?: UsageLimits;
-}
-
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      reject(new Error(`timed out after ${ms} ms`));
-    }, ms);
-  });
-  return Promise.race([p, timeout]).finally(() => {
-    clearTimeout(timer);
-  });
 }
 
 /** Status of every running harness proxy task; one that errors or does not

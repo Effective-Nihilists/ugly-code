@@ -31,6 +31,8 @@ export interface SideRef {
 export interface ForksState {
   records: ForkRecord[];
   live: LiveStatus[];
+  /** Older forks a phone's reply had no room for. */
+  omitted?: number;
   /** When sessions were last looked at; absent on the desktop, which has its own store. */
   seen?: SeenState;
 }

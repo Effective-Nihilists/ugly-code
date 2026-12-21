@@ -443,16 +443,24 @@ function LiveTabs({
 
   // A fork's "What should the fork try?" (ruling 8), sent once its proxy attaches. Taken
   // before sending, so a reload or a second attach never sends it again; a failed send
-  // lands in the composer instead.
+  // lands in the composer instead (after anything typed there meanwhile), with why.
+  const [unsent, setUnsent] = React.useState<string | null>(null);
+  const [sendNote, setSendNote] = React.useState<string | null>(null);
   React.useEffect(() => {
     if (handle === null) return;
     const t = takeSend(sessionId);
     if (t === null || t.trim() === '') return;
     handle.send(t).catch((e: unknown) => {
       console.warn('remote: sending the fork prompt failed', e);
-      setPendingPrefill(t);
+      setUnsent(t);
+      setSendNote(e instanceof Error ? e.message : String(e));
     });
   }, [handle, sessionId]);
+  React.useEffect(() => {
+    if (unsent === null || tab !== 'chat' || handle === null) return;
+    setUnsent(null);
+    appendComposer(sessionId, unsent);
+  }, [unsent, tab, handle, sessionId]);
 
   const select = (k: PhoneTab): void => {
     if (k === 'code') setCodeOpened(true);
@@ -579,12 +587,22 @@ function LiveTabs({
               aiComments.refresh();
             }}
           />
+          {sendNote !== null && (
+            <div style={{ padding: '0 14px 8px' }}>
+              <Note id="phone-send-note" tone="del">
+                {sendNote}
+              </Note>
+            </div>
+          )}
           {handle !== null && (
             <Composer
               sessionId={sessionId}
               snap={snap}
               handle={handle}
               inset={14}
+              onSent={() => {
+                setSendNote(null);
+              }}
             />
           )}
         </>
@@ -804,6 +822,7 @@ function Session({
       root={forksView.root}
       live={forksView.live}
       unseenDone={forksView.unseenDone}
+      omitted={forksView.omitted}
       onOpen={openForkTarget}
       onCompare={compareForkTarget}
       touch
@@ -820,13 +839,10 @@ function Session({
           pop.hide();
         }}
         onFork={async (text, title) => {
-          const r = await forksApi.create({
-            harness,
-            sessionId,
-            cwd: '',
-            turn,
-            title,
-          });
+          const r = await forksApi
+            .create({ harness, sessionId, cwd: '', turn, title })
+            // Also after a lost reply: the fork may be there.
+            .finally(refreshForks);
           if (!r.ok) throw new Error(r.error);
           const { forkId } = r.record;
           if (text !== '') stashSend(forkId, text);
@@ -838,7 +854,6 @@ function Session({
             },
           );
           pop.hide();
-          refreshForks();
           openSession(forkId);
         }}
       />,

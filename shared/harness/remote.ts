@@ -236,6 +236,8 @@ export const ForkPhonePairSchema = z.object({ other: SessionIdSchema });
  *  Every time is on the computer's clock; `now` is its reading of it. */
 export const ForkFamilyResultSchema = z.object({
   records: z.array(ForkRecordSchema),
+  /** How many older forks were left out to fit the reply. */
+  omitted: z.number().optional(),
   live: z.array(
     z.object({
       sessionId: z.string(),

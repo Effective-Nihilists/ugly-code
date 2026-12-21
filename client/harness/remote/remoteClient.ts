@@ -16,6 +16,9 @@ export const NOT_CONNECTED =
 export const NO_ANSWER =
   'Your computer did not answer. Check that it is awake and Ugly Studio is running.';
 
+/** The call may have run: it was sent, and no reply came back. */
+export class LostReply extends Error {}
+
 export interface RelayIo {
   post(name: string, input: unknown): Promise<unknown>;
   /** Raw pushNotification payloads for this user. */
@@ -83,7 +86,7 @@ export function createPageRelay(io: RelayIo): PageRelay {
       const answer = new Promise<unknown>((resolve, reject) => {
         const timer = setTimeout(() => {
           pending.delete(callId);
-          reject(new Error(NO_ANSWER));
+          reject(new LostReply(NO_ANSWER));
         }, o.timeoutMs ?? CALL_TIMEOUT_MS);
         pending.set(callId, {
           resolve: (v) => {
@@ -149,6 +152,9 @@ export function browserRelayIo(): RelayIo {
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({ input }),
+      }).catch((e: unknown) => {
+        // The connection dropped, before or after the server had it.
+        throw new LostReply(e instanceof Error ? e.message : String(e));
       });
       const parsed = ApiReplySchema.safeParse(
         await res.json().catch(() => ({})),

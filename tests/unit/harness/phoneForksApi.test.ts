@@ -1,7 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
-import { phoneForksApi } from '../../../client/harness/remote/phoneForksApi';
-import type { PageRelay } from '../../../client/harness/remote/remoteClient';
+import {
+  CREATE_LOST,
+  KEEP_LOST,
+  phoneForksApi,
+} from '../../../client/harness/remote/phoneForksApi';
+import {
+  LostReply,
+  NO_ANSWER,
+  type PageRelay,
+} from '../../../client/harness/remote/remoteClient';
+import {
+  openRemoteProxy,
+  SEND_LOST,
+} from '../../../client/harness/remote/remoteProxy';
 import { MALFORMED_REPLY } from '../../../client/harness/remote/remoteSources';
 import type { ForkCompare } from '../../../shared/harness/forks';
 
@@ -112,6 +124,43 @@ describe('phoneForksApi', () => {
         payload: { turn: 2, title: 'x'.repeat(200) },
       },
     ]);
+  });
+
+  it('a lost reply says the work may have been done; a refusal says itself', async () => {
+    const failing = (e: Error): PageRelay => ({
+      viewerId: 'v',
+      call: () => Promise.reject(e),
+      onEvent: () => () => undefined,
+    });
+    const make = {
+      harness: 'claude' as const,
+      sessionId: 'root',
+      cwd: '',
+      turn: 1,
+      title: 'x',
+    };
+    const keep = { keep: B, other: A, live: [] };
+    const send = (relay: PageRelay): Promise<unknown> =>
+      openRemoteProxy({
+        relay,
+        computerId: C,
+        sessionId: 'f1',
+        onGap: () => undefined,
+      }).send('hi');
+    const lost = failing(new LostReply(NO_ANSWER));
+    await expect(phoneForksApi(lost, C).keep(keep)).rejects.toThrow(KEEP_LOST);
+    await expect(phoneForksApi(lost, C).create(make)).rejects.toThrow(
+      CREATE_LOST,
+    );
+    await expect(send(lost)).rejects.toThrow(SEND_LOST);
+    const refused = failing(new Error('Too many requests.'));
+    await expect(phoneForksApi(refused, C).keep(keep)).rejects.toThrow(
+      'Too many requests.',
+    );
+    await expect(phoneForksApi(refused, C).create(make)).rejects.toThrow(
+      'Too many requests.',
+    );
+    await expect(send(refused)).rejects.toThrow('Too many requests.');
   });
 
   it('times from the computer are moved to the phone’s clock', async () => {

@@ -3,6 +3,7 @@ import {
   buildHomeModel,
   harnessKinds,
   homeGroups,
+  forkOfText,
   rowSubtitle,
 } from '../../../client/harness/ui/homeModel';
 import type { SessionRow } from '../../../shared/harness/types';
@@ -183,5 +184,22 @@ describe('row subtitle', () => {
     expect(rowSubtitle(c, true)).toBe('app · Claude · main');
     expect(rowSubtitle(x, false)).toBe('app · Codex · dev');
     expect(rowSubtitle({ ...x, branch: undefined }, true)).toBe('app · Codex');
+  });
+
+  it('a fork names its repo, not its worktree, and the session it came from', () => {
+    const fork = {
+      sourceSessionId: 's',
+      rootSessionId: 's',
+      status: 'active' as const,
+      sourceTitle: 'Login page',
+      repoRoot: '/w/app',
+    };
+    const f = row('f', { cwd: '/h/.ugly-code/forks/7715ca53', fork });
+    expect(rowSubtitle(f, false)).toBe('app');
+    expect(forkOfText(fork)).toBe('Fork of Login page');
+    expect(forkOfText({ status: 'kept' })).toBe('Fork');
+    expect(forkOfText({ ...fork, status: 'discarded' })).toBe(
+      'Discarded fork of Login page',
+    );
   });
 });

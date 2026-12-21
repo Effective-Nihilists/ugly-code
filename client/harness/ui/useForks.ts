@@ -83,6 +83,8 @@ export interface ForksView extends Family {
   /** Every record seen (for locating sources). */
   all: ForkRecord[];
   live: LiveStatus[];
+  /** Older forks that are not listed (a phone's reply is limited). */
+  omitted: number;
   unseenDone: Set<string>;
   refresh: () => void;
   /** The list has been read once (a phone's computer may be too old to answer it). */
@@ -105,6 +107,7 @@ export function useForksFrom(
   const [all, setAll] = React.useState<ForkRecord[]>([]);
   const [live, setLive] = React.useState<LiveStatus[]>([]);
   const [listedSeen, setListedSeen] = React.useState<SeenState | null>(null);
+  const [omitted, setOmitted] = React.useState(0);
   const [loaded, setLoaded] = React.useState(false);
   const seen = localSeen ?? listedSeen;
   const [tick, setTick] = React.useState(0);
@@ -121,6 +124,7 @@ export function useForksFrom(
         if (!alive) return;
         setAll(s.records);
         setLive(s.live);
+        setOmitted(s.omitted ?? 0);
         setListedSeen(s.seen ?? null);
         setLoaded(true);
       })
@@ -166,5 +170,5 @@ export function useForksFrom(
     () => unseenDoneForks(family.forks, live, seen),
     [family.forks, live, seen],
   );
-  return { ...family, all, live, unseenDone, refresh, loaded };
+  return { ...family, all, live, omitted, unseenDone, refresh, loaded };
 }

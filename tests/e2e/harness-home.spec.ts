@@ -408,7 +408,7 @@ test('starring a session moves it into Favorites, and it stays there after a rel
 });
 
 // A fork whose live proxy finished a turn nobody has looked at yet.
-const FORK_CWD = '/Users/me/.ugly-code/forks/fork-7/app';
+const FORK_CWD = '/Users/me/.ugly-code/forks/7715ca53-dab6-4b2f';
 const FORK_ROWS = [
   {
     sessionId: 'src-1',
@@ -432,6 +432,23 @@ const FORK_ROWS = [
       rootSessionId: 'src-1',
       status: 'active',
       sourceTitle: 'Add a login page',
+      repoRoot: '/w/app',
+    },
+  },
+  {
+    sessionId: 'fork-8',
+    harness: 'claude',
+    title: 'Login with a passkey instead of a password (fork)',
+    cwd: '/w/app',
+    lastActive: NOW - 20 * 60_000,
+    diskBytes: MB,
+    status: 'not_running',
+    fork: {
+      sourceSessionId: 'src-1',
+      rootSessionId: 'src-1',
+      status: 'discarded',
+      sourceTitle: 'Add a login page',
+      repoRoot: '/w/app',
     },
   },
 ];
@@ -609,3 +626,35 @@ test('home shows Fork finished and opens compare', async ({ page }, info) => {
   await expect(page.locator('[data-id="inbox-fork-fork-7"]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+for (const [name, viewport] of [
+  ['desktop', { width: 1280, height: 800 }],
+  ['390 px', { width: 390, height: 844 }],
+] as const)
+  test(`home names what a fork came from and its repo (${name})`, async ({
+    page,
+  }, info) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.setViewportSize(viewport);
+    await installForkNative(page);
+    await page.goto('/');
+    const fork = page.locator('[data-id="session-row-fork-7"]');
+    await expect(fork.locator('[data-id="fork-of-fork-7"]')).toHaveText(
+      'Fork of Add a login page',
+    );
+    // The repo's folder, not the worktree's id: in the row and under "Waiting on you".
+    await expect(fork).toContainText('app');
+    await expect(fork).not.toContainText('7715ca53');
+    const inbox = page.locator('[data-id="inbox-fork-fork-7"]');
+    await expect(inbox).toContainText('app ·');
+    await expect(inbox).not.toContainText('7715ca53');
+    await expect(page.locator('[data-id="fork-of-fork-8"]')).toHaveText(
+      'Discarded fork of Add a login page',
+    );
+    // A session that is no fork has no such line.
+    await expect(page.locator('[data-id="fork-of-src-1"]')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('home-forks.png') });
+    await expectClean(page);
+    expect(errors).toEqual([]);
+  });

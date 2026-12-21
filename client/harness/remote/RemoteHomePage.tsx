@@ -11,7 +11,7 @@ import {
 } from '../../../shared/harness/remote';
 import { useRouter } from '../../router';
 import { initPush, requestPushPermission } from '../../push';
-import { formatActive } from '../ui/homeModel';
+import { formatActive, forkOfText } from '../ui/homeModel';
 import { ConfirmPopup } from '../ui/ConfirmPopup';
 import { NewSessionPopup } from '../ui/NewSessionPopup';
 import { v } from '../ui/theme';
@@ -128,12 +128,6 @@ function NotifyButton(): React.ReactElement | null {
       {msg !== null && <Note id="notify-error">{msg}</Note>}
     </div>
   );
-}
-
-/** "Fork of <title>", as on the desktop's Home. */
-function forkOfText(f: NonNullable<RemoteSessionRow['fork']>): string {
-  const of = f.sourceTitle !== undefined ? ` of ${f.sourceTitle}` : '';
-  return f.status === 'discarded' ? `Discarded fork${of}` : `Fork${of}`;
 }
 
 /** A fork that finished a turn nobody has looked at: it opens compare. */

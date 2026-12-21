@@ -5,6 +5,7 @@ import type {
   ProxyState,
   SessionRow,
 } from '../../../shared/harness/types';
+import type { ForkStatus } from '../../../shared/harness/forks';
 import { harnessLabel } from '../../../shared/harness/harnessRoute';
 import { repoName } from '../../../shared/harness/paths';
 import type { UsageLimits } from '../../../shared/harness/usageLimits';
@@ -175,7 +176,8 @@ export function homeGroups(
       (h === 'all' || r.harness === h) &&
       (q === '' ||
         r.title.toLowerCase().includes(q) ||
-        r.cwd.toLowerCase().includes(q)),
+        r.cwd.toLowerCase().includes(q) ||
+        rowRepo(r).toLowerCase().includes(q)),
   );
   if (o.filter === 'running')
     out = out.filter((r) => r.status !== 'not_running');
@@ -189,6 +191,20 @@ export function homeGroups(
   return { favorites, rest };
 }
 
+/** The repo a row names: a fork's own folder is a worktree named by an id. */
+export function rowRepo(r: Pick<SessionRow, 'cwd' | 'fork'>): string {
+  return repoName(r.fork?.repoRoot ?? r.cwd);
+}
+
+/** The line under a fork's title: "Fork of <title>". */
+export function forkOfText(f: {
+  status: ForkStatus;
+  sourceTitle?: string;
+}): string {
+  const of = f.sourceTitle !== undefined ? ` of ${f.sourceTitle}` : '';
+  return f.status === 'discarded' ? `Discarded fork${of}` : `Fork${of}`;
+}
+
 /**
  * A row's second line: repo, agent, branch. The agent comes before the branch so a
  * narrow row's ellipsis keeps it; Claude is named only when Codex sessions are listed too.
@@ -196,5 +212,5 @@ export function homeGroups(
 export function rowSubtitle(r: SessionRow, bothKinds: boolean): string {
   const agent =
     r.harness === 'codex' || bothKinds ? ` · ${harnessLabel(r.harness)}` : '';
-  return `${repoName(r.cwd)}${agent}${r.branch !== undefined ? ` · ${r.branch}` : ''}`;
+  return `${rowRepo(r)}${agent}${r.branch !== undefined ? ` · ${r.branch}` : ''}`;
 }

@@ -14,9 +14,11 @@ import {
 } from '../../../shared/harness/schemas';
 import type { ProxyEvent, ProxySnapshot } from '../../../shared/harness/types';
 import type { ProxyHandle } from '../proxy/proxyClient';
-import type { PageRelay } from './remoteClient';
+import { LostReply, type PageRelay } from './remoteClient';
 import { callParsed } from './remoteSources';
 
+export const SEND_LOST =
+  'No answer from your computer. This message may already have been sent.';
 export const PHONE_ONLY =
   'Not available from the phone. Use the desktop for this.';
 
@@ -114,7 +116,11 @@ export function openRemoteProxy(o: {
       };
     },
     async send(text) {
-      const r = await call('send', SendReplySchema, { text });
+      const r = await call('send', SendReplySchema, { text }).catch(
+        (e: unknown) => {
+          throw e instanceof LostReply ? new Error(SEND_LOST) : e;
+        },
+      );
       return { queued: r.queued === true };
     },
     async answer(approvalId, decision) {
