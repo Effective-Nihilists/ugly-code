@@ -171,6 +171,8 @@ export function CodeView({
   const mtimeRef = React.useRef<number | null>(null);
   mtimeRef.current = loaded.kind === 'text' ? loaded.mtime : null;
   const [diskChanged, setDiskChanged] = React.useState(false);
+  // The disk mtime the user chose to keep their edits over; a newer change flags again.
+  const keptMtimeRef = React.useRef<number | null>(null);
 
   const aiCounts = React.useMemo(() => {
     const m = new Map<string, number>();
@@ -194,7 +196,10 @@ export function CodeView({
       try {
         const known = mtimeRef.current;
         const st = await native.fs.stat(path);
-        const changedOnDisk = known !== null && st.mtimeMs !== known;
+        const changedOnDisk =
+          known !== null &&
+          st.mtimeMs !== known &&
+          st.mtimeMs !== keptMtimeRef.current;
         const first = shouldApplyReload({
           dirtyNow: hasDirtyRef.current,
           selectedNow: selectedRef.current,
@@ -226,6 +231,29 @@ export function CodeView({
     [cwd, files],
   );
 
+  const reloadFromDisk = (): void => {
+    const path = selectedRef.current;
+    if (path === null) return;
+    void files.read(path, cwd).then((r) => {
+      if (selectedRef.current !== path) return;
+      keptMtimeRef.current = null;
+      setLoaded(r);
+      setDirty(null);
+      setDiskChanged(false);
+    });
+  };
+  const keepMine = (): void => {
+    const path = selectedRef.current;
+    if (path === null) return;
+    setDiskChanged(false);
+    void native.fs.stat(path).then(
+      (st) => {
+        keptMtimeRef.current = st.mtimeMs;
+      },
+      () => undefined,
+    );
+  };
+
   React.useEffect(() => {
     if (selected === null) return;
     let alive = true;
@@ -234,6 +262,7 @@ export function CodeView({
     setSel(null);
     setSaveError(null);
     setDiskChanged(false);
+    keptMtimeRef.current = null;
     setCompose(null);
     setSaveNote(false);
     pendingNote.current = null;
@@ -828,8 +857,23 @@ export function CodeView({
             fontSize: 13,
           }}
         >
-          This file changed on disk. Your edits are kept; saving asks before it
-          replaces the new version.
+          <span style={{ marginRight: 8 }}>This file changed on disk.</span>
+          <Button
+            data-id="code-disk-reload"
+            aria-label="Reload from disk"
+            variant="ghost"
+            onClick={reloadFromDisk}
+          >
+            Reload
+          </Button>
+          <Button
+            data-id="code-disk-keep"
+            aria-label="Keep my edits"
+            variant="ghost"
+            onClick={keepMine}
+          >
+            Keep mine
+          </Button>
         </div>
       )}
       {selected !== null &&

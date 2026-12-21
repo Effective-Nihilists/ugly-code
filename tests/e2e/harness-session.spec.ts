@@ -1259,6 +1259,47 @@ test('Code view: a file changed on disk never replaces unsaved edits; a notice s
   expect(
     (await callsOf(page)).filter((c) => c.channel === 'fs.writeFile'),
   ).toHaveLength(0);
+
+  // Keep mine: the notice goes, the edit stays, and it does not come back on the next poll.
+  await page.locator('[data-id="code-disk-keep"]').click();
+  await expect(page.locator('[data-id="code-disk-changed"]')).toHaveCount(0);
+  await page.waitForTimeout(2500);
+  await expect(page.locator('[data-id="code-disk-changed"]')).toHaveCount(0);
+  await expect(
+    page.locator('[data-id="code-editor"] .cm-content'),
+  ).toContainText('// mine');
+  await page.locator('[data-id="code-save"]').click();
+  await expect(page.getByText('This file changed on disk')).toBeVisible();
+});
+
+test('Code view: Reload drops the edits and shows the disk text', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await page.getByText('Code', { exact: true }).first().click();
+  await page
+    .locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`)
+    .click();
+  await expect(
+    page.locator('[data-id="code-editor"] .cm-content'),
+  ).toContainText('const seen');
+  await page.locator('[data-id="code-editor"] .cm-content').click();
+  await page.keyboard.type('// mine\n');
+  await expect(page.locator('[data-id="code-dirty"]')).toBeVisible();
+  await page.getByText('Chat', { exact: true }).first().click();
+  await page.evaluate(() => sessionStorage.setItem('mtime', '9'));
+  await page.getByText('Code', { exact: true }).first().click();
+  await expect(page.locator('[data-id="code-disk-changed"]')).toBeVisible();
+  await page.locator('[data-id="code-disk-reload"]').click();
+  await expect(page.locator('[data-id="code-disk-changed"]')).toHaveCount(0);
+  await expect(page.locator('[data-id="code-dirty"]')).toHaveCount(0);
+  await expect(
+    page.locator('[data-id="code-editor"] .cm-content'),
+  ).not.toContainText('// mine');
+  await expect(
+    page.locator('[data-id="code-editor"] .cm-content'),
+  ).toContainText('const seen');
 });
 
 const MARKDOWN = [

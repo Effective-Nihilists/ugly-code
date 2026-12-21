@@ -53,6 +53,7 @@ function useEditableFile(path: string, cwd: string) {
   const [dirty, setDirty] = React.useState<string | null>(null);
   const [saveError, setSaveError] = React.useState<string | null>(null);
   const [diskChanged, setDiskChanged] = React.useState(false);
+  const keptMtimeRef = React.useRef<number | null>(null);
   const hasDirty =
     dirty !== null && loaded?.kind === 'text' && dirty !== loaded.text;
   const hasDirtyRef = React.useRef(hasDirty);
@@ -82,7 +83,8 @@ function useEditableFile(path: string, cwd: string) {
             dirtyNow: hasDirtyRef.current,
             selectedNow: path,
             requestedPath: path,
-            diskChanged: st.mtimeMs !== known,
+            diskChanged:
+              st.mtimeMs !== known && st.mtimeMs !== keptMtimeRef.current,
           });
           if (d === 'flag') setDiskChanged(true);
           if (d !== 'apply') return;
@@ -107,6 +109,24 @@ function useEditableFile(path: string, cwd: string) {
       clearInterval(id);
     };
   }, [path, cwd]);
+
+  const reload = (): void => {
+    void loadEditableFile(path, cwd).then((r) => {
+      keptMtimeRef.current = null;
+      setLoaded(r);
+      setDirty(null);
+      setDiskChanged(false);
+    });
+  };
+  const keepMine = (): void => {
+    setDiskChanged(false);
+    void native.fs.stat(path).then(
+      (st) => {
+        keptMtimeRef.current = st.mtimeMs;
+      },
+      () => undefined,
+    );
+  };
 
   const write = async (text: string): Promise<void> => {
     try {
@@ -156,7 +176,17 @@ function useEditableFile(path: string, cwd: string) {
     await write(text);
   };
 
-  return { loaded, dirty, setDirty, hasDirty, saveError, diskChanged, save };
+  return {
+    loaded,
+    dirty,
+    setDirty,
+    hasDirty,
+    saveError,
+    diskChanged,
+    save,
+    reload,
+    keepMine,
+  };
 }
 
 function Note({
@@ -316,8 +346,23 @@ function TextFile({
       )}
       {f.diskChanged && f.hasDirty && (
         <Note id="file-editor-disk-changed" tone="notice">
-          This file changed on disk. Your edits are kept; saving asks before it
-          replaces the new version.
+          <span style={{ marginRight: 8 }}>This file changed on disk.</span>
+          <Button
+            data-id="file-editor-disk-reload"
+            aria-label="Reload from disk"
+            variant="ghost"
+            onClick={f.reload}
+          >
+            Reload
+          </Button>
+          <Button
+            data-id="file-editor-disk-keep"
+            aria-label="Keep my edits"
+            variant="ghost"
+            onClick={f.keepMine}
+          >
+            Keep mine
+          </Button>
         </Note>
       )}
       <div
