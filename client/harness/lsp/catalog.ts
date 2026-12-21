@@ -1,6 +1,7 @@
 // Which language server handles a file, where its project root is, and URI
 // helpers. Pure: used by the editor page and by the harness-lsp task.
 import type { LspServerId } from '../../../shared/harness/lspSchemas';
+import { isInside } from '../../../shared/harness/paths';
 
 const SERVER_BY_EXT: Record<string, LspServerId> = {
   ts: 'typescript',
@@ -185,4 +186,15 @@ export function uriToPath(uri: string): string {
   }
   if (/^\/[A-Za-z]:/.test(path)) return path.slice(1).replace(/\//g, '\\');
   return path;
+}
+
+/**
+ * A jump target that opens read-only (spec ruling 9): outside the session folder, or
+ * a dependency's own code under node_modules.
+ */
+export function opensReadOnly(path: string, sessionRoot: string): boolean {
+  return (
+    !isInside(path.replace(/\\/g, '/'), sessionRoot.replace(/\\/g, '/')) ||
+    /[\\/]node_modules[\\/]/.test(path)
+  );
 }

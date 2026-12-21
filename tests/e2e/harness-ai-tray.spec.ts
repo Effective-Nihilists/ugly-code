@@ -39,6 +39,9 @@ async function install(page: Page): Promise<void> {
         channel: string,
         payload: { id?: string; method?: string; payload?: unknown },
       ) => {
+        // No harness-lsp task in this canned host: its calls fail, as on an older Studio.
+        if (channel === 'task.call' && payload.id === 'harness-lsp')
+          return Promise.reject(new Error('unknown task: harness-lsp'));
         if (channel === 'permissions.query')
           return Promise.resolve({
             granted: { fs: 'granted', process: 'granted', terminal: 'granted' },

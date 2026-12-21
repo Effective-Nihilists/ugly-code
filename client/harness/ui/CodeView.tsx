@@ -4,6 +4,7 @@
 import React from 'react';
 import { Button, Input, Pressable } from 'ugly-app/client';
 import { native } from 'ugly-app/native';
+import type { EditorView } from '@codemirror/view';
 import type {
   CmEditorHandle,
   CmSelection,
@@ -11,11 +12,17 @@ import type {
 import type { AiOpener } from '../../../shared/harness/aiComments';
 import type { AiScan } from '../../../shared/harness/aiCommentSchemas';
 import { isInside, type Asset } from '../assets/sessionAssets';
+import { opensReadOnly } from '../lsp/catalog';
+import { useEditorLsp } from '../lsp/useEditorLsp';
 import { resolveInside } from '../native/containment';
 import { mediaKindForPath } from '../native/mediaKind';
 import { openInStudioTab } from '../native/openInStudio';
 import { shouldApplyReload } from '../native/reloadDecision';
-import type { CodeFileResult } from '../native/readCodeFile';
+import {
+  nativeCodeFs,
+  readViewOnlyFile,
+  type CodeFileResult,
+} from '../native/readCodeFile';
 import { LOCKED_NOTE } from '../native/textDecode';
 import { useRouter } from '../../router';
 import { AiCommentInput } from './AiCommentInput';
@@ -28,6 +35,7 @@ import { ConfirmPopup } from './ConfirmPopup';
 import { useOpenFilePopup } from './FileLink';
 import { isMarkdownPath } from './fileViewMode';
 import { LazyFileEditor } from './LazyFileEditor';
+import { LspStatusChip } from './LspStatusChip';
 import { MediaViewer } from './MediaViewer';
 import { Markdown } from './Markdown';
 import { localFileSource, type FileSource } from './sources';
@@ -122,7 +130,15 @@ export function CodeView({
   const popupFor = useOpenFilePopup(cwd);
   const [scope, setScope] = React.useState<'changed' | 'all'>('changed');
   const [selected, setSelected] = React.useState<string | null>(null);
+  const selectedRef = React.useRef(selected);
+  selectedRef.current = selected;
+  /** The open file is a jump target outside the folder (or in node_modules): view only. */
+  const [external, setExternal] = React.useState(false);
+  const externalRef = React.useRef(external);
+  externalRef.current = external;
   const [loaded, setLoaded] = React.useState<Loaded>({ kind: 'loading' });
+  /** The file `loaded` belongs to; null while a new file loads. */
+  const loadedPathRef = React.useRef<string | null>(null);
   /** The user picked Read for this file. Edit is the default when the file can be edited. */
   const [readChosen, setReadChosen] = React.useState(false);
   const edit = !readChosen && canEditFile(readOnly, loaded);
@@ -146,10 +162,13 @@ export function CodeView({
   const aiRef = React.useRef(ai);
   aiRef.current = ai;
   const editorRef = React.useRef<CmEditorHandle | null>(null);
+  /** The file the mounted editor was built for. */
+  const editorPathRef = React.useRef<string | null>(null);
   /** Bumps when the editor mounts: it loads on demand, so it can arrive after the text. */
   const [editorEpoch, setEditorEpoch] = React.useState(0);
   const setEditor = React.useCallback((h: CmEditorHandle | null) => {
     editorRef.current = h;
+    editorPathRef.current = h === null ? null : selectedRef.current;
     if (h !== null) setEditorEpoch((n) => n + 1);
   }, []);
   const paneRef = React.useRef<HTMLDivElement>(null);
@@ -166,13 +185,20 @@ export function CodeView({
   // Latest values for async callbacks: a disk check resolves after the user may have typed.
   const hasDirtyRef = React.useRef(hasDirty);
   hasDirtyRef.current = hasDirty;
-  const selectedRef = React.useRef(selected);
-  selectedRef.current = selected;
   const mtimeRef = React.useRef<number | null>(null);
   mtimeRef.current = loaded.kind === 'text' ? loaded.mtime : null;
   const [diskChanged, setDiskChanged] = React.useState(false);
   // The disk mtime the user chose to keep their edits over; a newer change flags again.
   const keptMtimeRef = React.useRef<number | null>(null);
+
+  /** A jump target outside the folder is read without the folder check, and never edited. */
+  const readSelected = React.useCallback(
+    (path: string): Promise<CodeFileResult> =>
+      externalRef.current
+        ? readViewOnlyFile(nativeCodeFs, path)
+        : files.read(path, cwd),
+    [files, cwd],
+  );
 
   const aiCounts = React.useMemo(() => {
     const m = new Map<string, number>();
@@ -211,7 +237,7 @@ export function CodeView({
           return;
         }
         if (first !== 'apply') return;
-        const r = await files.read(path, cwd);
+        const r = await readSelected(path);
         // The read took time too: decide again with the state of now.
         const second = shouldApplyReload({
           dirtyNow: hasDirtyRef.current,
@@ -228,14 +254,13 @@ export function CodeView({
         /* file gone or unreadable: leave the buffer alone */
       }
     },
-    [cwd, files],
+    [readSelected],
   );
 
   const reloadFromDisk = (): void => {
     const path = selectedRef.current;
     if (path === null) return;
-    files
-      .read(path, cwd)
+    readSelected(path)
       .then((r) => {
         if (selectedRef.current !== path) return;
         keptMtimeRef.current = null;
@@ -264,6 +289,7 @@ export function CodeView({
   React.useEffect(() => {
     if (selected === null) return;
     let alive = true;
+    loadedPathRef.current = null;
     setLoaded({ kind: 'loading' });
     setDirty(null);
     setSel(null);
@@ -276,13 +302,15 @@ export function CodeView({
     // Images, video and audio are shown by the media viewer, not read as text (svg keeps a Source view).
     const m = mediaKindForPath(selected);
     if (m !== null && !selected.toLowerCase().endsWith('.svg')) return;
-    void files.read(selected, cwd).then((r) => {
-      if (alive) setLoaded(r);
+    void readSelected(selected).then((r) => {
+      if (!alive) return;
+      loadedPathRef.current = selected;
+      setLoaded(r);
     });
     return () => {
       alive = false;
     };
-  }, [selected, cwd, files]);
+  }, [selected, external, readSelected]);
 
   // Resync once when the tab comes back: Claude may have edited the file meanwhile.
   React.useEffect(() => {
@@ -324,38 +352,148 @@ export function CodeView({
     };
   }, [selected, loaded, openAt?.nonce, editorEpoch]);
 
+  /**
+   * Show `abs`, asking first when the buffer has edits. Resolves false when the user
+   * kept the current file. `readOnly` (a jump target outside the folder) opens it view only.
+   */
+  const openFile = (
+    abs: string,
+    o: { readOnly?: boolean } = {},
+  ): Promise<boolean> => {
+    const viewOnly = o.readOnly === true;
+    if (abs === selected && viewOnly === external) {
+      if (compact) setListOpen(false);
+      return Promise.resolve(true);
+    }
+    return new Promise((resolve) => {
+      const go = (): void => {
+        setExternal(viewOnly);
+        setReadChosen(false);
+        setPreview(abs.toLowerCase().endsWith('.svg'));
+        setSelected(abs);
+        if (compact) setListOpen(false);
+        resolve(true);
+      };
+      if (!hasDirty) {
+        go();
+        return;
+      }
+      const popup = router.openPopup(
+        <ConfirmPopup
+          title="Discard your changes?"
+          body="This file has changes you have not saved. Opening another file drops them."
+          confirmLabel="Discard"
+          onCancel={() => {
+            popup.hide();
+            resolve(false);
+          }}
+          onConfirm={() => {
+            popup.hide();
+            go();
+          }}
+        />,
+        { mode: 'transient' },
+      );
+    });
+  };
+
   const choose = (abs: string): void => {
-    if (!isInside(abs, cwd) || abs === selected) {
+    if (!isInside(abs, cwd)) {
       if (compact) setListOpen(false);
       return;
     }
-    const go = (): void => {
-      setReadChosen(false);
-      setPreview(abs.toLowerCase().endsWith('.svg'));
-      setSelected(abs);
-      if (compact) setListOpen(false);
-    };
-    if (!hasDirty) {
-      go();
-      return;
-    }
-    const popup = router.openPopup(
-      <ConfirmPopup
-        title="Discard your changes?"
-        body="This file has changes you have not saved. Opening another file drops them."
-        confirmLabel="Discard"
-        onCancel={() => {
-          popup.hide();
-        }}
-        onConfirm={() => {
-          popup.hide();
-          go();
-        }}
-      />,
-      { mode: 'transient' },
-    );
+    void openFile(abs);
   };
   chooseRef.current = choose;
+
+  // Go to definition and references: open the target, then hand its view back once mounted.
+  const pendingView = React.useRef<{
+    path: string;
+    resolve: (v: EditorView | null) => void;
+  } | null>(null);
+  const settleView = (v: EditorView | null): void => {
+    const p = pendingView.current;
+    pendingView.current = null;
+    p?.resolve(v);
+  };
+  React.useEffect(() => {
+    const p = pendingView.current;
+    if (p?.path !== selected || loadedPathRef.current !== selected) return;
+    if (loaded.kind !== 'text') {
+      settleView(null);
+      return;
+    }
+    const view =
+      editorPathRef.current === selected
+        ? (editorRef.current?.view() ?? null)
+        : null;
+    if (view !== null) settleView(view);
+  }, [selected, loaded, editorEpoch]);
+
+  const openPath = (
+    path: string,
+    o: { readOnly: boolean },
+  ): Promise<EditorView | null> => {
+    if (path === selected)
+      return Promise.resolve(editorRef.current?.view() ?? null);
+    if (mediaKindForPath(path) !== null) return Promise.resolve(null);
+    settleView(null);
+    const readOnlyTarget = o.readOnly || opensReadOnly(path, cwd);
+    return new Promise((resolve) => {
+      pendingView.current = { path, resolve };
+      void openFile(path, { readOnly: readOnlyTarget }).then((opened) => {
+        if (!opened && pendingView.current?.path === path) settleView(null);
+      });
+    });
+  };
+
+  // Rename across files: the other files are written through the same containment check as Save.
+  const renameDeps = {
+    readFile: async (path: string): Promise<string | null> => {
+      const r = await files.read(path, cwd);
+      return r.kind === 'text' && r.editable ? r.text : null;
+    },
+    writeFile: async (path: string, text: string): Promise<void> => {
+      if ((await resolveInside(path, cwd)) === null)
+        throw new Error('It is outside the project, so it was not written.');
+      await native.fs.writeFile(path, text);
+    },
+    confirm: (n: number): Promise<boolean> =>
+      new Promise<boolean>((resolve) => {
+        const popup = router.openPopup(
+          <ConfirmPopup
+            title={`Rename in ${n} files?`}
+            body="The other files are saved right away."
+            confirmLabel="Rename"
+            confirmVariant="primary"
+            idPrefix="code-rename"
+            onCancel={() => {
+              popup.hide();
+              resolve(false);
+            }}
+            onConfirm={() => {
+              popup.hide();
+              resolve(true);
+            }}
+          />,
+          { mode: 'transient' },
+        );
+      }),
+  };
+
+  // Language servers: only for this computer's files in a view that can edit (not the phone).
+  const lspEnabled = files === localFileSource && !readOnly;
+  const lsp = useEditorLsp({
+    path: selected !== null && loaded.kind === 'text' ? selected : '',
+    sessionRoot: cwd,
+    enabled: lspEnabled,
+    openPath,
+    readFile: async (p) => {
+      const r = await readViewOnlyFile(nativeCodeFs, p);
+      return r.kind === 'text' ? r.text : null;
+    },
+    rename: renameDeps,
+  });
 
   const write = async (path: string, text: string): Promise<void> => {
     try {
@@ -369,6 +507,7 @@ export function CodeView({
       setDirty(null);
       setDiskChanged(false);
       setSaveError(null);
+      lsp.didSave(text);
       const note = pendingNote.current;
       if (note !== null && note.path === path) {
         pendingNote.current = null;
@@ -779,6 +918,12 @@ export function CodeView({
             </span>
           )}
         </span>
+        {lspEnabled &&
+          selected !== null &&
+          !showMedia &&
+          loaded.kind === 'text' && (
+            <LspStatusChip status={lsp.status} onRetry={lsp.retry} />
+          )}
         {selected !== null && (canEdit || md || svg) && (
           <div style={{ display: 'flex', gap: 4 }}>
             {(md || svg) && (
@@ -891,7 +1036,9 @@ export function CodeView({
             data-id="code-locked-note"
             style={{ padding: '6px 12px', color: v('muted'), fontSize: 13 }}
           >
-            {LOCKED_NOTE}
+            {external
+              ? 'This file is outside the session folder, so it opens read-only.'
+              : LOCKED_NOTE}
           </div>
         )}
       {selected === null && (
@@ -1003,10 +1150,7 @@ export function CodeView({
               onSave={() => {
                 void save();
               }}
-              onDefinition={() => undefined}
-              onImplementation={() => undefined}
-              onReferences={() => undefined}
-              hoverAt={() => Promise.resolve(null)}
+              extraExtensions={lsp.extensions}
               markLines={markLines}
               onAddAiComment={ai === undefined ? undefined : addAt}
               onSelectionChange={(next) => {

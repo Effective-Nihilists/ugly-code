@@ -1,0 +1,168 @@
+// @vitest-environment happy-dom
+// Rename across files: the open file changes in its buffer, every other file is
+// edited bottom-up and written, after a confirm when more than one file changes.
+import { LSPClient } from '@codemirror/lsp-client';
+import { EditorState } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  applyTextEdits,
+  crossFileRename,
+  type RenameDeps,
+} from '../../../../client/harness/lsp/crossFileRename';
+import { HarnessWorkspace } from '../../../../client/harness/lsp/harnessWorkspace';
+import { fakeServer, flush } from './fakeLsp';
+
+const A = 'file:///s/a.ts';
+const B = 'file:///s/b.ts';
+const C = 'file:///s/c%20d.ts';
+
+async function setup(doc: string, rename: unknown) {
+  const server = fakeServer({ renameProvider: true, textDocumentSync: 1 });
+  server.answers['textDocument/rename'] = rename;
+  const client = new LSPClient({
+    workspace: (c) =>
+      new HarnessWorkspace(c, {
+        sessionRoot: '/s',
+        readFile: () => Promise.resolve(null),
+        openPath: () => Promise.resolve(null),
+      }),
+  });
+  client.connect(server.transport);
+  const view = new EditorView({
+    state: EditorState.create({
+      doc,
+      selection: { anchor: doc.indexOf('foo') + 1 },
+      extensions: client.plugin(A, 'typescript'),
+    }),
+    parent: document.body,
+  });
+  await client.initializing;
+  await flush();
+  return { server, view };
+}
+
+function deps(files: Record<string, string>, confirm = true) {
+  const written: Record<string, string> = {};
+  const d: RenameDeps = {
+    readFile: vi.fn((p: string) => Promise.resolve(files[p] ?? null)),
+    writeFile: vi.fn((p: string, t: string) => {
+      written[p] = t;
+      return Promise.resolve();
+    }),
+    confirm: vi.fn(() => Promise.resolve(confirm)),
+  };
+  return { d, written };
+}
+
+const edit = (
+  line: number,
+  start: number,
+  end: number,
+  newText: string,
+): {
+  range: {
+    start: { line: number; character: number };
+    end: { line: number; character: number };
+  };
+  newText: string;
+} => ({
+  range: {
+    start: { line, character: start },
+    end: { line, character: end },
+  },
+  newText,
+});
+
+describe('applyTextEdits', () => {
+  it('applies edits bottom-up so earlier offsets stay right', () => {
+    const text = 'foo();\nconst x = foo;\nfoo';
+    expect(
+      applyTextEdits(text, [
+        edit(0, 0, 3, 'barbaz'),
+        edit(1, 10, 13, 'barbaz'),
+        edit(2, 0, 3, 'barbaz'),
+      ]),
+    ).toBe('barbaz();\nconst x = barbaz;\nbarbaz');
+  });
+
+  it('keeps CRLF line endings', () => {
+    expect(applyTextEdits('a\r\nfoo\r\n', [edit(1, 0, 3, 'b')])).toBe(
+      'a\r\nb\r\n',
+    );
+  });
+});
+
+describe('crossFileRename', () => {
+  it('applies documentChanges across two files and confirms with 2', async () => {
+    const { view } = await setup('export const foo = 1;\nfoo;\n', {
+      documentChanges: [
+        {
+          textDocument: { uri: A, version: 0 },
+          edits: [edit(0, 13, 16, 'bar'), edit(1, 0, 3, 'bar')],
+        },
+        {
+          textDocument: { uri: C, version: null },
+          edits: [edit(0, 9, 12, 'bar'), edit(1, 0, 3, 'bar')],
+        },
+        { kind: 'create', uri: 'file:///s/new.ts' },
+      ],
+    });
+    const { d, written } = deps({
+      '/s/c d.ts': "import { foo } from './a';\nfoo();\n",
+    });
+    const r = await crossFileRename(view, 'bar', d);
+    expect(r).toEqual({ files: 2, written: ['/s/c d.ts'] });
+    expect(d.confirm).toHaveBeenCalledWith(2);
+    expect(view.state.doc.toString()).toBe('export const bar = 1;\nbar;\n');
+    expect(written['/s/c d.ts']).toBe("import { bar } from './a';\nbar();\n");
+  });
+
+  it('accepts a plain changes map', async () => {
+    const { view } = await setup('const foo = 1;\n', {
+      changes: {
+        [A]: [edit(0, 6, 9, 'bar')],
+        [B]: [edit(0, 0, 3, 'bar')],
+      },
+    });
+    const { d, written } = deps({ '/s/b.ts': 'foo;\n' });
+    await crossFileRename(view, 'bar', d);
+    expect(view.state.doc.toString()).toBe('const bar = 1;\n');
+    expect(written['/s/b.ts']).toBe('bar;\n');
+  });
+
+  it('a rename only in the open file does not confirm and writes nothing', async () => {
+    const { view } = await setup('let foo = 1;\nfoo++;\n', {
+      changes: { [A]: [edit(0, 4, 7, 'n'), edit(1, 0, 3, 'n')] },
+    });
+    const { d } = deps({});
+    const r = await crossFileRename(view, 'n', d);
+    expect(r).toEqual({ files: 1, written: [] });
+    expect(d.confirm).not.toHaveBeenCalled();
+    expect(d.writeFile).not.toHaveBeenCalled();
+    expect(view.state.doc.toString()).toBe('let n = 1;\nn++;\n');
+  });
+
+  it('a cancelled confirm changes nothing', async () => {
+    const { view } = await setup('const foo = 1;\n', {
+      changes: { [A]: [edit(0, 6, 9, 'bar')], [B]: [edit(0, 0, 3, 'bar')] },
+    });
+    const { d } = deps({ '/s/b.ts': 'foo;\n' }, false);
+    const r = await crossFileRename(view, 'bar', d);
+    expect(r).toBeNull();
+    expect(d.writeFile).not.toHaveBeenCalled();
+    expect(view.state.doc.toString()).toBe('const foo = 1;\n');
+  });
+
+  it('a file that cannot be read stops the rename before any change', async () => {
+    const { view } = await setup('const foo = 1;\n', {
+      changes: { [A]: [edit(0, 6, 9, 'bar')], [B]: [edit(0, 0, 3, 'bar')] },
+    });
+    const { d } = deps({});
+    await expect(crossFileRename(view, 'bar', d)).rejects.toThrow(
+      /could not be read/,
+    );
+    expect(d.confirm).not.toHaveBeenCalled();
+    expect(view.state.doc.toString()).toBe('const foo = 1;\n');
+  });
+});

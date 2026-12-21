@@ -172,6 +172,9 @@ async function install(page: Page, comments: unknown[]): Promise<void> {
           payload: { id?: string; method?: string; path?: string },
         ) => {
           calls.push({ channel, payload });
+          // No harness-lsp task in this canned host: its calls fail, as on an older Studio.
+          if (channel === 'task.call' && payload.id === 'harness-lsp')
+            return Promise.reject(new Error('unknown task: harness-lsp'));
           if (
             channel === 'cli.status' &&
             (payload as { cli?: string }).cli === 'codex'

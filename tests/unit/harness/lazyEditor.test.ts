@@ -60,6 +60,31 @@ describe('the session page does not bundle CodeMirror', () => {
     ).toEqual([]);
   });
 
+  // The language server glue (lsp-client, lint) loads with the editor, not the page.
+  const LSP_GLUE =
+    /@codemirror\/|CodeMirrorFileEditor|editorLspSession|harnessWorkspace|crossFileRename/;
+  for (const file of [
+    'client/harness/ui/CodeView.tsx',
+    'client/harness/ui/FileEditorPopup.tsx',
+    'client/harness/ui/LspStatusChip.tsx',
+    'client/harness/lsp/lspTaskClient.ts',
+  ])
+    it(`${file} imports no language server glue`, () => {
+      const src = readFileSync(join(root, file), 'utf8');
+      expect(valueImports(src, LSP_GLUE)).toEqual([]);
+    });
+
+  it('useEditorLsp loads the LSP session with a dynamic import only', () => {
+    const src = readFileSync(
+      join(root, 'client/harness/lsp/useEditorLsp.ts'),
+      'utf8',
+    );
+    expect(src).toMatch(/import\(\s*['"]\.\/editorLspSession['"]\s*\)/);
+    expect(valueImports(src.replace(/import\(/g, 'load('), LSP_GLUE)).toEqual(
+      [],
+    );
+  });
+
   it('LazyFileEditor loads the editor with a dynamic import', () => {
     const src = readFileSync(
       join(root, 'client/harness/ui/LazyFileEditor.tsx'),

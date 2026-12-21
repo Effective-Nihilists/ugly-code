@@ -6,13 +6,16 @@
 import React from 'react';
 import { Button, Modal, Pressable } from 'ugly-app/client';
 import { native } from 'ugly-app/native';
+import type { CmEditorHandle } from '../../studio/components/CodeMirrorFileEditor';
 import { assetKind } from '../assets/sessionAssets';
+import { useEditorLsp } from '../lsp/useEditorLsp';
 import {
   loadEditableFile,
   saveEditableFile,
   type EditorLoad,
 } from '../native/editableFile';
 import { openInStudioTab } from '../native/openInStudio';
+import { nativeCodeFs, readViewOnlyFile } from '../native/readCodeFile';
 import { shouldApplyReload } from '../native/reloadDecision';
 import { useRouter } from '../../router';
 import { ConfirmPopup } from './ConfirmPopup';
@@ -28,6 +31,7 @@ import {
 import { HtmlPreview } from './HtmlPreview';
 import { JsonTree, jsonTreeVars } from './JsonTree';
 import { LazyFileEditor } from './LazyFileEditor';
+import { LspStatusChip } from './LspStatusChip';
 import { Markdown } from './Markdown';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
@@ -47,7 +51,11 @@ const pill = (on: boolean): React.CSSProperties => ({
   whiteSpace: 'nowrap',
 });
 
-function useEditableFile(path: string, cwd: string) {
+function useEditableFile(
+  path: string,
+  cwd: string,
+  onSaved: (text: string) => void,
+) {
   const router = useRouter();
   const [loaded, setLoaded] = React.useState<EditorLoad | null>(null);
   const [dirty, setDirty] = React.useState<string | null>(null);
@@ -142,6 +150,7 @@ function useEditableFile(path: string, cwd: string) {
       setDirty(null);
       setDiskChanged(false);
       setSaveError(null);
+      onSaved(text);
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e));
     }
@@ -230,16 +239,66 @@ function Note({
 function TextFile({
   abs,
   cwd,
+  outside,
   onDirtyChange,
 }: {
   abs: string;
   cwd: string;
+  outside: boolean;
   onDirtyChange: (dirty: boolean) => void;
 }): React.ReactElement {
   const mode = useHarnessMode();
-  const f = useEditableFile(abs, cwd);
+  const router = useRouter();
+  const saved = React.useRef<(text: string) => void>(() => undefined);
+  const f = useEditableFile(abs, cwd, (text) => {
+    saved.current(text);
+  });
   const [views, setViews] = React.useState<FileViews | null>(null);
   const [view, setView] = React.useState<FileView>('source');
+  const editorRef = React.useRef<CmEditorHandle | null>(null);
+  // Completion, hover and diagnostics; a jump only lands inside this file (spec ruling 16).
+  const lsp = useEditorLsp({
+    path: f.loaded?.kind === 'text' && view === 'source' ? abs : '',
+    sessionRoot: cwd,
+    enabled: !outside,
+    openPath: (p) =>
+      Promise.resolve(p === abs ? (editorRef.current?.view() ?? null) : null),
+    readFile: async (p) => {
+      const r = await readViewOnlyFile(nativeCodeFs, p);
+      return r.kind === 'text' ? r.text : null;
+    },
+    rename: {
+      readFile: async (p) => {
+        const r = await loadEditableFile(p, cwd);
+        return r.kind === 'text' && r.editable ? r.text : null;
+      },
+      writeFile: async (p, text) => {
+        await saveEditableFile(p, cwd, text);
+      },
+      confirm: (n) =>
+        new Promise<boolean>((resolve) => {
+          const popup = router.openPopup(
+            <ConfirmPopup
+              title={`Rename in ${n} files?`}
+              body="The other files are saved right away."
+              confirmLabel="Rename"
+              confirmVariant="primary"
+              idPrefix="code-rename"
+              onCancel={() => {
+                popup.hide();
+                resolve(false);
+              }}
+              onConfirm={() => {
+                popup.hide();
+                resolve(true);
+              }}
+            />,
+            { mode: 'transient' },
+          );
+        }),
+    },
+  });
+  saved.current = lsp.didSave;
   React.useEffect(() => {
     onDirtyChange(f.hasDirty);
   }, [f.hasDirty, onDirtyChange]);
@@ -320,6 +379,9 @@ function TextFile({
           </div>
         )}
         <span style={{ flex: 1 }} />
+        {!outside && view === 'source' && (
+          <LspStatusChip status={lsp.status} onRetry={lsp.retry} />
+        )}
         {f.hasDirty && (
           <span
             data-id="file-editor-dirty"
@@ -422,6 +484,7 @@ function TextFile({
         )}
         {view === 'source' && (
           <LazyFileEditor
+            ref={editorRef}
             path={abs}
             value={text}
             readOnly={!f.loaded.editable}
@@ -431,10 +494,7 @@ function TextFile({
             onSave={() => {
               void f.save();
             }}
-            onDefinition={() => undefined}
-            onImplementation={() => undefined}
-            onReferences={() => undefined}
-            hoverAt={() => Promise.resolve(null)}
+            extraExtensions={lsp.extensions}
           />
         )}
       </div>
@@ -533,7 +593,12 @@ export function FileEditorPopup({
         {media ? (
           <FilePreview path={abs} kind={kind} />
         ) : (
-          <TextFile abs={abs} cwd={cwd} onDirtyChange={onDirtyChange} />
+          <TextFile
+            abs={abs}
+            cwd={cwd}
+            outside={outside}
+            onDirtyChange={onDirtyChange}
+          />
         )}
       </div>
     </Modal>

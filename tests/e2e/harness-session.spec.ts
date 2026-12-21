@@ -149,6 +149,9 @@ async function installScriptedNative(page: Page): Promise<void> {
           },
         ) => {
           calls.push({ channel, payload });
+          // No harness-lsp task in this canned host: its calls fail, as on an older Studio.
+          if (channel === 'task.call' && payload.id === 'harness-lsp')
+            return Promise.reject(new Error('unknown task: harness-lsp'));
           if (channel === 'permissions.query')
             return Promise.resolve({
               granted: {
@@ -415,6 +418,7 @@ function callsOf(page: Page): Promise<
   {
     channel: string;
     payload: {
+      id?: string;
       method?: string;
       payload?: { approvalId?: string; decision?: unknown };
     };
@@ -1286,11 +1290,12 @@ test('Code view: a file changed on disk never replaces unsaved edits; a notice s
     (await callsOf(page)).filter((c) => c.channel === 'fs.readFileBytes')
       .length;
   const readsBefore = await reads();
-  // This editor has no undo history: delete the text typed at the top by hand.
+  // Undo takes the typed text back out.
   await page.locator('[data-id="code-editor"] .cm-content').click();
-  await page.keyboard.press('ControlOrMeta+ArrowUp');
-  for (let i = 0; i < '// mine\n'.length; i++)
-    await page.keyboard.press('Delete');
+  for (let i = 0; i < 4; i++) {
+    if ((await page.locator('[data-id="code-dirty"]').count()) === 0) break;
+    await page.keyboard.press('ControlOrMeta+z');
+  }
   await expect(page.locator('[data-id="code-dirty"]')).toHaveCount(0);
   await expect.poll(reads, { timeout: 8000 }).toBeGreaterThan(readsBefore);
 });
@@ -1323,6 +1328,56 @@ test('Code view: Reload drops the edits and shows the disk text', async ({
   await expect(
     page.locator('[data-id="code-editor"] .cm-content'),
   ).toContainText('const seen');
+});
+
+test('Code view: without a harness-lsp task the chip offers Retry, and the file still edits and undoes', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (
+      m.type() === 'error' &&
+      !/\[socket\]|fetching the script/.test(m.text())
+    )
+      errors.push(m.text());
+  });
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await page.getByText('Code', { exact: true }).first().click();
+  await page
+    .locator(`[data-id="code-file-${CWD}/server/leads/dedupe.ts"]`)
+    .click();
+  const chip = page.locator('[data-id="code-lsp-status"]');
+  await expect(chip).toHaveAttribute('data-state', 'error');
+  await expect(chip).toContainText('TypeScript stopped');
+  await expect(page.locator('[data-id="code-lsp-retry"]')).toBeVisible();
+
+  await page.locator('[data-id="code-editor"] .cm-content').click();
+  await page.keyboard.press('ControlOrMeta+ArrowUp');
+  await page.keyboard.type('// mine\n');
+  await expect(page.locator('[data-id="code-dirty"]')).toBeVisible();
+  await expect(page.locator('[data-id="code-save"]')).toBeVisible();
+  for (let i = 0; i < 4; i++) {
+    if ((await page.locator('[data-id="code-dirty"]').count()) === 0) break;
+    await page.keyboard.press('ControlOrMeta+z');
+  }
+  await expect(page.locator('[data-id="code-dirty"]')).toHaveCount(0);
+  await expect(
+    page.locator('[data-id="code-editor"] .cm-content'),
+  ).not.toContainText('// mine');
+
+  // Retry asks the task again and lands in the same quiet state.
+  const lspCalls = async (): Promise<number> =>
+    (await callsOf(page)).filter(
+      (c) => c.channel === 'task.call' && c.payload.id === 'harness-lsp',
+    ).length;
+  const before = await lspCalls();
+  expect(before).toBeGreaterThanOrEqual(1);
+  await page.locator('[data-id="code-lsp-retry"]').click();
+  await expect.poll(lspCalls).toBeGreaterThan(before);
+  await expect(chip).toHaveAttribute('data-state', 'error');
+  expect(errors).toEqual([]);
 });
 
 const MARKDOWN = [

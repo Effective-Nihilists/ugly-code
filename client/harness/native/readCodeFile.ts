@@ -58,3 +58,30 @@ export async function readCodeFile(
     return { kind: 'blocked', reason: 'unreadable' };
   }
 }
+
+/**
+ * Reads a file for viewing only, wherever it is: a go-to-definition target outside the
+ * session folder (a TypeScript lib, a dependency) or the references list. Same size and
+ * binary rules; never editable.
+ */
+export async function readViewOnlyFile(
+  fs: CodeFs,
+  path: string,
+): Promise<CodeFileResult> {
+  try {
+    const st = await fs.stat(path);
+    if (!st.isFile) return { kind: 'blocked', reason: 'unreadable' };
+    if (st.size > MAX_CODE_FILE_BYTES)
+      return { kind: 'blocked', reason: 'large' };
+    const bytes = await fs.readFileBytes(path);
+    if (bytes.includes(0)) return { kind: 'blocked', reason: 'binary' };
+    return {
+      kind: 'text',
+      text: decodeFile(bytes).text,
+      mtime: st.mtimeMs,
+      editable: false,
+    };
+  } catch {
+    return { kind: 'blocked', reason: 'unreadable' };
+  }
+}

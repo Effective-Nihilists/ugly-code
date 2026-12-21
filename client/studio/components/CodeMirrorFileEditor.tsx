@@ -45,6 +45,8 @@ export interface CmEditorHandle {
   insertBefore(line1: number, text: string): void;
   /** Viewport box of a line (null when it is not laid out): where to anchor UI at it. */
   lineBox(line1: number): { top: number; bottom: number; left: number } | null;
+  /** The live view (null before mount): where a language server jump lands. */
+  view(): EditorView | null;
 }
 
 /** A non-empty selection: its 1-indexed inclusive line range, its text, and where it sits
@@ -63,10 +65,12 @@ export interface CmEditorProps {
   value: string;
   onChange(next: string): void;
   onSave(): void;
-  onDefinition(pos: EditorPos): void;
-  onImplementation(pos: EditorPos): void;
-  onReferences(pos: EditorPos): void;
-  hoverAt(pos: EditorPos): Promise<string | null>;
+  /** Studio's own LSP hooks (FilePanel). The harness leaves them out: its language server
+   *  comes in `extraExtensions` and binds F12 / Shift-F12 / F2 / Cmd-click itself. */
+  onDefinition?: (pos: EditorPos) => void;
+  onImplementation?: (pos: EditorPos) => void;
+  onReferences?: (pos: EditorPos) => void;
+  hoverAt?: (pos: EditorPos) => Promise<string | null>;
   readOnly?: boolean;
   /** Called with the selection when it changes, scrolls or resizes; null when empty. */
   onSelectionChange?: (sel: CmSelection | null) => void;
@@ -207,6 +211,7 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, CmEditorProps>(
           const c = v.coordsAtPos(line.from);
           return c ? { top: c.top, bottom: c.bottom, left: c.left } : null;
         },
+        view: () => viewRef.current,
         insertBefore(line1: number, text: string) {
           const v = viewRef.current;
           if (!v) return;
@@ -316,7 +321,9 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, CmEditorProps>(
               key: 'F12',
               preventDefault: true,
               run: (v) => {
-                cb.current.onDefinition(posOf(v));
+                const f = cb.current.onDefinition;
+                if (f === undefined) return false;
+                f(posOf(v));
                 return true;
               },
             },
@@ -324,7 +331,9 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, CmEditorProps>(
               key: 'Mod-F12',
               preventDefault: true,
               run: (v) => {
-                cb.current.onImplementation(posOf(v));
+                const f = cb.current.onImplementation;
+                if (f === undefined) return false;
+                f(posOf(v));
                 return true;
               },
             },
@@ -332,7 +341,9 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, CmEditorProps>(
               key: 'Shift-F12',
               preventDefault: true,
               run: (v) => {
-                cb.current.onReferences(posOf(v));
+                const f = cb.current.onReferences;
+                if (f === undefined) return false;
+                f(posOf(v));
                 return true;
               },
             },
@@ -343,7 +354,9 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, CmEditorProps>(
           language.current.of(fast),
           extra.current.of(extraApplied.current),
           hoverTooltip(async (v, pos) => {
-            const text = await cb.current.hoverAt(posAt(v, pos));
+            const hoverAt = cb.current.hoverAt;
+            if (hoverAt === undefined) return null;
+            const text = await hoverAt(posAt(v, pos));
             if (!text) return null;
             return {
               pos,
