@@ -184,6 +184,15 @@ async function install(page: Page, comments: unknown[]): Promise<void> {
             return Promise.resolve({ data: fileText });
           if (channel === 'fs.realpath')
             return Promise.resolve({ path: payload.path });
+          // Studio's view of Claude Code, in the shape claudeCliDetect.ts checks.
+          if (channel === 'cli.status')
+            return Promise.resolve({
+              home: '/Users/u',
+              platform: 'darwin',
+              path: '/Users/u/.local/bin/claude',
+              version: '2.1.0',
+              managed: false,
+            });
           if (channel === 'fs.stat')
             return Promise.resolve({
               size: 1,

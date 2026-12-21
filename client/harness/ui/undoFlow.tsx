@@ -9,6 +9,7 @@ import type { ProxyHandle } from '../proxy/proxyClient';
 import type { useRouter } from '../../router';
 import { prefillComposer } from './sessionController';
 import { UndoConfirm } from './UndoConfirm';
+import { MenuDivider, MenuItem } from './AnchoredMenu';
 import { v } from './theme';
 
 type Router = ReturnType<typeof useRouter>;
@@ -65,6 +66,7 @@ export function RecoveryList({
   onError,
   empty = null,
   buttonHeight,
+  compact = false,
 }: {
   handle: ProxyHandle;
   running: boolean;
@@ -74,6 +76,8 @@ export function RecoveryList({
   empty?: React.ReactNode;
   /** Touch targets on the phone. */
   buttonHeight?: number;
+  /** Rows of the desktop's anchored "..." menu. */
+  compact?: boolean;
 }): React.ReactElement | null {
   const [recoveries, setRecoveries] = React.useState<RecoveryPoint[] | null>(
     null,
@@ -114,6 +118,82 @@ export function RecoveryList({
 
   if (recoveries === null) return null;
   if (recoveries.length === 0) return <>{empty}</>;
+  const label = (r: RecoveryPoint): string =>
+    r.kind === 'undo'
+      ? `Before undo of turn ${r.turn ?? '?'}`
+      : 'Before a restore';
+  const files = (r: RecoveryPoint): string =>
+    `${r.paths.length} ${r.paths.length === 1 ? 'file' : 'files'}`;
+  if (compact)
+    return (
+      <div data-id="menu-recoveries">
+        <MenuDivider />
+        <div
+          style={{ fontSize: 12, color: v('muted'), padding: '4px 10px 2px' }}
+        >
+          Restore what Undo replaced
+        </div>
+        {recoveries.slice(0, 5).map((r) =>
+          confirmRestore === r.ref ? (
+            <div
+              key={r.ref}
+              data-id="restore-confirm"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+                padding: '8px 10px',
+                borderRadius: 9,
+                background: v('raised'),
+              }}
+            >
+              <div
+                style={{
+                  fontSize: 13,
+                  lineHeight: 1.45,
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                {`Put these files back as they were then? Their current version is saved first. ${r.paths.join(', ')}`}
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <Button
+                  data-id="restore-confirm-yes"
+                  variant="primary"
+                  style={{ height: 30, fontSize: 13 }}
+                  onClick={() => {
+                    restore(r);
+                  }}
+                >
+                  Restore files
+                </Button>
+                <Button
+                  data-id="restore-confirm-cancel"
+                  variant="ghost"
+                  style={{ height: 30, fontSize: 13 }}
+                  onClick={() => {
+                    setConfirmRestore(null);
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <MenuItem
+              key={r.ref}
+              data-id={`menu-restore-${r.at}`}
+              label={label(r)}
+              hint={`${new Date(r.at).toLocaleTimeString()}, ${files(r)}`}
+              disabled={running}
+              onPress={() => {
+                setConfirmRestore(r.ref);
+              }}
+            />
+          ),
+        )}
+      </div>
+    );
   return (
     <div
       data-id="menu-recoveries"

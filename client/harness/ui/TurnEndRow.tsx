@@ -1,9 +1,12 @@
-// End-of-turn row with Review (to the Changes view for that turn), Undo and Fork.
+// End-of-turn row with Review (to the Changes view for that turn), Fork, and a
+// small "..." menu holding Undo.
 // The file count is the turn's own diff (turn-n to turn-n-end) once the proxy has it,
 // so files made by Bash count too.
 import React from 'react';
-import { Button } from 'ugly-app/client';
+import { Button, Pressable } from 'ugly-app/client';
+import { useRouter } from '../../router';
 import type { ChatItem } from '../../../shared/harness/types';
+import { MenuItem, openAnchoredMenu } from './AnchoredMenu';
 import { v } from './theme';
 
 type TurnEnd = Extract<ChatItem, { kind: 'turnEnd' }>;
@@ -26,8 +29,39 @@ export function TurnEndRow({
   /** Absent when this harness cannot fork or the turn is still running. */
   onFork?: (turn: number) => void;
 }): React.ReactElement {
+  const router = useRouter();
+  const anchor = React.useRef<HTMLSpanElement>(null);
   const n = item.paths.length;
   const undoable = item.undoable !== false;
+  const hasSummary = aiSummary !== undefined && aiSummary !== '';
+  const hasReview = n > 0 && onReview !== undefined;
+  const hasFork = onFork !== undefined;
+  // Undo is rare: it lives in a small "..." menu, with the reason when it cannot run.
+  const undoHint = !undoable
+    ? 'No snapshot for this turn'
+    : !canUndo
+      ? 'Wait until Claude is done'
+      : undefined;
+  const openMenu = (): void => {
+    if (!onUndo) return;
+    openAnchoredMenu(
+      router,
+      anchor.current,
+      (close) => (
+        <MenuItem
+          data-id={`undo-turn-${item.turn}`}
+          label="Undo this turn"
+          {...(undoHint !== undefined ? { hint: undoHint } : {})}
+          disabled={!canUndo || !undoable}
+          onPress={() => {
+            close();
+            onUndo(item.turn);
+          }}
+        />
+      ),
+      { 'data-id': `turn-menu-${item.turn}`, 'width': 240 },
+    );
+  };
   return (
     <div
       data-id={`turn-end-${item.turn}`}
@@ -36,14 +70,18 @@ export function TurnEndRow({
         flexWrap: 'wrap',
         alignItems: 'center',
         gap: '10px 14px',
-        padding: '14px 18px',
-        borderRadius: 16,
-        background: v('raised'),
         fontSize: 14,
         lineHeight: 1.5,
+        ...(hasSummary || hasReview || hasFork
+          ? {
+              padding: '10px 10px 10px 18px',
+              borderRadius: 16,
+              background: v('raised'),
+            }
+          : {}),
       }}
     >
-      {aiSummary !== undefined && aiSummary !== '' && (
+      {hasSummary && (
         <span
           data-id={`turn-ai-summary-${item.turn}`}
           style={{ flex: '999 1 240px', minWidth: 0 }}
@@ -51,7 +89,7 @@ export function TurnEndRow({
           {aiSummary}
         </span>
       )}
-      {n > 0 && onReview && (
+      {hasReview && (
         <Button
           data-id={`review-turn-${item.turn}`}
           variant="ghost"
@@ -61,32 +99,6 @@ export function TurnEndRow({
           style={{ fontWeight: 500, color: v('accent'), padding: 0 }}
         >
           Review {n} {n === 1 ? 'file' : 'files'}
-        </Button>
-      )}
-      {onUndo && (
-        <Button
-          data-id={`undo-turn-${item.turn}`}
-          variant="ghost"
-          disabled={!canUndo || !undoable}
-          aria-label={
-            undoable
-              ? 'Undo this turn'
-              : 'This turn has no snapshot, so it cannot be undone'
-          }
-          style={{
-            height: 34,
-            padding: '0 14px',
-            borderRadius: 17,
-            border: `1px solid ${v('line')}`,
-            background: v('surface'),
-            color: v('text'),
-            fontSize: 13,
-          }}
-          onClick={() => {
-            onUndo(item.turn);
-          }}
-        >
-          Undo this turn
         </Button>
       )}
       {onFork && (
@@ -102,12 +114,37 @@ export function TurnEndRow({
           Fork
         </Button>
       )}
-      {onUndo && !undoable && (
+      {onUndo && (
         <span
-          data-id={`turn-no-snapshot-${item.turn}`}
-          style={{ fontSize: 12.5, color: v('muted') }}
+          ref={anchor}
+          style={{ marginLeft: 'auto', display: 'flex', flexShrink: 0 }}
         >
-          No snapshot for this turn
+          <Pressable
+            data-id={`turn-menu-open-${item.turn}`}
+            aria-label={`More for turn ${item.turn}`}
+            onPress={openMenu}
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: 15,
+              color: v('muted'),
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              aria-hidden="true"
+            >
+              <circle cx="5" cy="12" r="1.8" />
+              <circle cx="12" cy="12" r="1.8" />
+              <circle cx="19" cy="12" r="1.8" />
+            </svg>
+          </Pressable>
         </span>
       )}
     </div>

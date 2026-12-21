@@ -742,6 +742,7 @@ test.describe('phone access', () => {
 
     // Undo: the confirm shows the preview, and the proxy gets undoTurn.
     await page.locator('[data-id="phone-tab-chat"]').click();
+    await page.locator('[data-id="turn-menu-open-1"]').click();
     await page.locator('[data-id="undo-turn-1"]').click();
     await expect(page.locator('[data-id="undo-turn-modal"]')).toContainText(
       'a.ts',

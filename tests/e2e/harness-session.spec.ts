@@ -680,12 +680,26 @@ test('Undo lists the files it will touch, then tells Claude which ones', async (
 }) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  // Undo is in the turn row's "..." menu, not on the row.
+  await expect(page.locator('[data-id="turn-end-1"]')).toBeVisible();
+  await expect(page.locator('[data-id="undo-turn-1"]')).toHaveCount(0);
+  await expect(page.locator('[data-id="turn-end-1"]')).not.toContainText(
+    'Undo',
+  );
+  await page.locator('[data-id="turn-menu-open-1"]').click();
   await expect(page.locator('[data-id="undo-turn-1"]')).toBeDisabled();
+  await expect(page.locator('[data-id="turn-menu-1"]')).toContainText(
+    'Wait until Claude is done',
+  );
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-id="turn-menu-1"]')).toHaveCount(0);
   await emitFromPage(page, [
     { type: 'pending', pending: [] },
     { type: 'state', state: 'idle' },
   ]);
+  await page.locator('[data-id="turn-menu-open-1"]').click();
   await page.locator('[data-id="undo-turn-1"]').click();
+  await expect(page.locator('[data-id="turn-menu-1"]')).toHaveCount(0);
   const modal = page.locator('[data-id="undo-turn-modal"]');
   await expect(modal).toContainText('server/leads/dedupe.ts');
   await expect(modal).toContainText('changed again after the turn');
@@ -766,6 +780,43 @@ test('Open in terminal confirms, stops the task, and Open here again starts the 
   await expect
     .poll(async () => proxyStarts(await callsOf(page), SID).length)
     .toBe(startsBefore + 1);
+});
+
+test('the session menu opens under its button, in the harness look', async ({
+  page,
+}) => {
+  for (const size of [
+    { width: 1280, height: 800 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(size);
+    await installScriptedNative(page);
+    await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+    await expect(page.locator('[data-id="approval-card-ap1"]')).toBeVisible();
+    const button = page.locator('[data-id="session-menu-open"]');
+    await button.click();
+    const menu = page.locator('[data-id="session-menu"]');
+    await expect(menu).toBeVisible();
+    await expect(menu.locator('[data-id="menu-phone-access"]')).toBeVisible();
+    const b = await button.boundingBox();
+    const m = await menu.boundingBox();
+    if (b === null || m === null) throw new Error('missing box');
+    // Under the button, inside the window, rows aligned left.
+    expect(m.y).toBeGreaterThanOrEqual(b.y + b.height);
+    expect(m.x).toBeGreaterThanOrEqual(0);
+    expect(m.x + m.width).toBeLessThanOrEqual(size.width);
+    expect(
+      await menu
+        .locator('[data-id="menu-open-terminal"]')
+        .evaluate((e) => getComputedStyle(e).textAlign),
+    ).toBe('left');
+    await page.screenshot({
+      path: `test-results/harness-session-menu-${size.width}.png`,
+    });
+    // A click outside closes it.
+    await page.mouse.click(5, size.height - 5);
+    await expect(menu).toHaveCount(0);
+  }
 });
 
 test('a link without a cwd shows a clear error and a Back button', async ({

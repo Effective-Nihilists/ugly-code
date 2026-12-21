@@ -19,6 +19,7 @@ import { GlassTabs } from './GlassTabs';
 import { SessionFrameContext } from './sessionFrame';
 import { PanelToggleIcon } from './SessionPanel';
 import { SessionMenu } from './SessionMenu';
+import { openAnchoredMenu } from './AnchoredMenu';
 import { UsageDetails, type UsageView } from './UsageDetails';
 import { usageBadgeText } from './usageModel';
 import { v } from './theme';
@@ -142,34 +143,37 @@ export function SessionHeader({
     );
   };
 
+  const menuAnchor = React.useRef<HTMLSpanElement>(null);
   const openMenu = (): void => {
     if (handle === null || snap === null) return;
-    const menu = router.openPopup(
-      <SessionMenu
-        handle={handle}
-        running={snap.state === 'running' || snap.state === 'needs_you'}
-        onClose={() => {
-          menu.hide();
-        }}
-        onOpenTerminal={onOpenTerminal}
-        onStopped={onStopped}
-        onRestored={onRestored}
-        {...(onForkLast !== undefined
-          ? {
-              fork: {
-                // Only finished turns fork (ruling 6): the last one, once it ended.
-                disabled:
-                  snap.state === 'running' ||
-                  snap.state === 'needs_you' ||
-                  snap.state === 'starting' ||
-                  snap.queued.length > 0 ||
-                  snap.turn < 1,
-                onFork: onForkLast,
-              },
-            }
-          : {})}
-      />,
-      { mode: 'transient' },
+    openAnchoredMenu(
+      router,
+      menuAnchor.current,
+      (close) => (
+        <SessionMenu
+          handle={handle}
+          running={snap.state === 'running' || snap.state === 'needs_you'}
+          onClose={close}
+          onOpenTerminal={onOpenTerminal}
+          onStopped={onStopped}
+          onRestored={onRestored}
+          {...(onForkLast !== undefined
+            ? {
+                fork: {
+                  // Only finished turns fork (ruling 6): the last one, once it ended.
+                  disabled:
+                    snap.state === 'running' ||
+                    snap.state === 'needs_you' ||
+                    snap.state === 'starting' ||
+                    snap.queued.length > 0 ||
+                    snap.turn < 1,
+                  onFork: onForkLast,
+                },
+              }
+            : {})}
+        />
+      ),
+      { 'data-id': 'session-menu', 'width': 300 },
     );
   };
 
@@ -373,24 +377,26 @@ export function SessionHeader({
           </Pressable>
         )}
         {handle !== null && (
-          <Pressable
-            data-id="session-menu-open"
-            aria-label="More: model, interrupt, open in terminal, stop"
-            onPress={openMenu}
-            style={round}
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              aria-hidden="true"
+          <span ref={menuAnchor} style={{ display: 'flex', flexShrink: 0 }}>
+            <Pressable
+              data-id="session-menu-open"
+              aria-label="More: model, interrupt, open in terminal, stop"
+              onPress={openMenu}
+              style={round}
             >
-              <circle cx="5" cy="12" r="1.8" />
-              <circle cx="12" cy="12" r="1.8" />
-              <circle cx="19" cy="12" r="1.8" />
-            </svg>
-          </Pressable>
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <circle cx="5" cy="12" r="1.8" />
+                <circle cx="12" cy="12" r="1.8" />
+                <circle cx="19" cy="12" r="1.8" />
+              </svg>
+            </Pressable>
+          </span>
         )}
       </div>
     </header>

@@ -14,6 +14,7 @@ import {
   type RemoteLinkStatus,
 } from '../index/indexClient';
 import { ConfirmPopup } from '../ui/ConfirmPopup';
+import { MenuItem, MenuSwitch } from '../ui/AnchoredMenu';
 import { SANS, themeVars, useHarnessMode, v } from '../ui/theme';
 import { AlwaysAvailablePopup } from './AlwaysAvailablePopup';
 import { ASK_ALWAYS_ON } from './alwaysAvailableModel';
@@ -165,7 +166,7 @@ function statusText(s: RemoteLinkStatus | null): string {
  * turn Phone access on, only "Turn on" with `alwaysOn: true`. The checklist opens
  * right after, and after turning off while Studio was set to stay on.
  */
-function usePhoneAccessFlow(
+export function usePhoneAccessFlow(
   status: RemoteLinkStatus | null,
   onChange: (s: RemoteLinkStatus) => void,
 ): {
@@ -299,22 +300,27 @@ export function PhoneAccessSwitch({
   );
 }
 
-/** For the session menu: loads its own state. */
+/** For the session menu: a row with a switch; loads its own state. */
 export function PhoneAccessMenuItem(): React.ReactElement {
   const { status, setStatus } = usePhoneAccess();
+  const { toggle, busy, error } = usePhoneAccessFlow(status, setStatus);
+  const on = status?.enabled === true;
   return (
     <>
-      <PhoneAccessSwitch
-        status={status}
-        onChange={setStatus}
-        id="menu-phone-access"
+      <MenuItem
+        data-id="menu-phone-access"
+        label="Phone access"
+        hint={error ?? PHONE_ACCESS_NOTE}
+        aria-label={
+          on
+            ? 'Phone access is on. Turn it off'
+            : 'Phone access is off. Turn it on'
+        }
+        aria-pressed={on}
+        disabled={busy || status === null}
+        trailing={<MenuSwitch on={on} />}
+        onPress={toggle}
       />
-      <span
-        data-id="menu-phone-access-note"
-        style={{ fontSize: 12.5, lineHeight: 1.45, color: v('muted') }}
-      >
-        {PHONE_ACCESS_NOTE}
-      </span>
     </>
   );
 }
