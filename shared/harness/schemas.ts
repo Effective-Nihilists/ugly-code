@@ -390,7 +390,10 @@ export const SubagentHistoryPayloadSchema = z.object({
   cwd: z.string().min(1),
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
   toolUseId: PlainId,
+  /** Codex: the sub-agent's thread id (its rollout ends with -<agentId>.jsonl). */
   agentId: PlainId.optional(),
+  /** Absent: Claude (older pages). */
+  harness: z.enum(['claude', 'codex']).optional(),
 });
 export const SubagentMetaSchema = z.object({
   agentId: z.string(),

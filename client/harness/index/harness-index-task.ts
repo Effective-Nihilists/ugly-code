@@ -45,6 +45,11 @@ import {
   readSubagentItems,
 } from './subagentHistory';
 import {
+  codexForkSummary,
+  codexSubagentHistory,
+  codexTitle,
+} from './codexSubagents';
+import {
   FindReposPayloadSchema,
   PathPayloadSchema,
   SetLastFolderPayloadSchema,
@@ -197,16 +202,16 @@ const forkDeps: ForkServiceDeps = {
   fs: favFs,
   forkerFor,
   // Ids are UUIDs: search every project, so a removed worktree cannot hide a
-  // transcript. Codex has no transcript reader here yet: its summary stays empty.
+  // transcript. Codex reads its rollout (found by the Home scan).
   readSummary: async ({ harness, sessionId, afterTurn }) =>
     harness === 'claude'
       ? lastAssistantTextAfterTurn(
           await getSessionMessages(sessionId),
           afterTurn,
         )
-      : '',
+      : codexForkSummary(codexDeps, sessionId, afterTurn),
   titleOf: async ({ harness, sessionId }) => {
-    if (harness !== 'claude') return '';
+    if (harness !== 'claude') return codexTitle(codexDeps, sessionId);
     const info = await getSessionInfo(sessionId);
     return info ? rowTitle(info) : '';
   },
@@ -358,8 +363,15 @@ defineTask({
     subagentHistory: async (p: unknown) => {
       const r = SubagentHistoryPayloadSchema.safeParse(p);
       if (!r.success) return { error: 'Invalid subagentHistory request' };
-      const { cwd, sessionId, toolUseId, agentId } = r.data;
+      const { cwd, sessionId, toolUseId, agentId, harness } = r.data;
       try {
+        if (harness === 'codex')
+          return await codexSubagentHistory(
+            codexDeps,
+            sessionId,
+            toolUseId,
+            agentId,
+          );
         const custom = process.env.CLAUDE_CONFIG_DIR?.trim();
         const configRoot =
           custom !== undefined && custom !== ''

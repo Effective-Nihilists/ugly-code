@@ -198,6 +198,22 @@ interface Cached {
   offset: number;
   state: AdapterState;
 }
+
+/** How one transcript format is read: which lines to parse and how each folds in. */
+export interface TranscriptFormat {
+  /** From a line's first HEAD_BYTES bytes: parse it at all? */
+  wanted: (head: string) => boolean;
+  fold: (s: AdapterState, rec: unknown) => AdapterState;
+}
+
+const HEAD_BYTES = 160;
+
+/** Claude Code sub-agent transcripts (the default). */
+export const CLAUDE_TRANSCRIPT: TranscriptFormat = {
+  wanted: (head) =>
+    head.startsWith('{') && !SKIP_PREFIXES.some((p) => head.startsWith(p)),
+  fold: reduceTranscriptRecord,
+};
 const cache = new Map<string, Cached>();
 let linesParsed = 0;
 
@@ -228,10 +244,12 @@ function remember(path: string, c: Cached): void {
   }
 }
 
-function foldLine(s: AdapterState, line: Buffer): AdapterState {
-  const head = line.subarray(0, 40).toString('utf8');
-  if (!head.startsWith('{') || SKIP_PREFIXES.some((p) => head.startsWith(p)))
-    return s;
+function foldLine(
+  f: TranscriptFormat,
+  s: AdapterState,
+  line: Buffer,
+): AdapterState {
+  if (!f.wanted(line.subarray(0, HEAD_BYTES).toString('utf8'))) return s;
   let rec: unknown;
   try {
     rec = JSON.parse(line.toString('utf8'));
@@ -239,7 +257,7 @@ function foldLine(s: AdapterState, line: Buffer): AdapterState {
     return s;
   }
   linesParsed++;
-  return reduceTranscriptRecord(s, rec);
+  return f.fold(s, rec);
 }
 
 /** Keep the cached state small: items trimmed, at most MAX_ITEMS, the rest counted as dropped. */
@@ -257,16 +275,24 @@ function compact(st: AdapterState): AdapterState {
 
 /**
  * Chat items of one sub-agent transcript: the last MAX_ITEMS, long fields cut.
- * Reads only bytes appended since the previous call for the same file.
+ * Reads only bytes appended since the previous call for the same file. `format`
+ * defaults to Claude Code's; a Codex rollout passes CODEX_ROLLOUT.
  */
 export async function readSubagentItems(
   path: string,
-): Promise<{ items: ChatItem[]; omitted: number; bytes: number }> {
+  format: TranscriptFormat = CLAUDE_TRANSCRIPT,
+): Promise<{
+  items: ChatItem[];
+  omitted: number;
+  bytes: number;
+  /** The folded state, for format-specific fields (Codex: still running). */
+  state: AdapterState;
+}> {
   let fh;
   try {
     fh = await open(path, 'r');
   } catch {
-    return { items: [], omitted: 0, bytes: 0 };
+    return { items: [], omitted: 0, bytes: 0, state: initialAdapterState() };
   }
   try {
     const size = (await fh.stat()).size;
@@ -289,7 +315,7 @@ export async function readSubagentItems(
         const head = data.subarray(0, nl);
         const line = pending.length ? Buffer.concat([...pending, head]) : head;
         pending = [];
-        state = foldLine(state, line);
+        state = foldLine(format, state, line);
         offset += line.length + 1;
         data = data.subarray(nl + 1);
         nl = data.indexOf(10);
@@ -304,6 +330,7 @@ export async function readSubagentItems(
       items: [...state.items.values()],
       omitted: state.dropped ?? 0,
       bytes: size,
+      state,
     };
   } finally {
     await fh.close();

@@ -234,7 +234,7 @@ describe('readSubagentItems', () => {
 
   it('a missing file reads as empty', async () => {
     const r = await readSubagentItems(join(tmpdir(), 'nope-agent.jsonl'));
-    expect(r).toEqual({ items: [], omitted: 0, bytes: 0 });
+    expect(r).toMatchObject({ items: [], omitted: 0, bytes: 0 });
   });
 });
 

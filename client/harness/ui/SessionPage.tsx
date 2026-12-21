@@ -833,6 +833,7 @@ function Loaded({
                 key={agent}
                 sessionId={sessionId}
                 cwd={cwd}
+                harness={harness}
                 toolUseId={agent}
                 card={agentCard}
                 handle={handle}

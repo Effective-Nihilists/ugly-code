@@ -138,12 +138,13 @@ export interface SubagentHistory {
   bytes: number;
 }
 
-/** A sub-agent's messages from its transcript (last 300, long fields cut); meta null when not on disk yet. */
+/** A sub-agent's messages from its transcript or (Codex) its rollout (last 300, long fields cut); meta null when not on disk yet. */
 export async function readSubagentHistory(
   cwd: string,
   sessionId: string,
   toolUseId: string,
   agentId?: string,
+  harness: HarnessKind = 'claude',
 ): Promise<SubagentHistory> {
   await ensureIndexTask();
   const raw = await native.task.call(INDEX_TASK_ID, 'subagentHistory', {
@@ -151,6 +152,7 @@ export async function readSubagentHistory(
     sessionId,
     toolUseId,
     ...(agentId !== undefined ? { agentId } : {}),
+    ...(harness === 'codex' ? { harness } : {}),
   });
   const r = parseReply(SubagentHistoryReplySchema, raw, 'subagentHistory');
   if ('error' in r) throw new Error(r.error);

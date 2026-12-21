@@ -6,6 +6,7 @@ import React from 'react';
 import { Button, Pressable } from 'ugly-app/client';
 import type {
   ChatItem,
+  HarnessKind,
   ProxySnapshot,
   SubagentItem,
 } from '../../../shared/harness/types';
@@ -56,6 +57,7 @@ const noop = (): void => undefined;
 export function SubagentView({
   sessionId,
   cwd,
+  harness = 'claude',
   toolUseId,
   card,
   handle,
@@ -65,6 +67,8 @@ export function SubagentView({
 }: {
   sessionId: string;
   cwd: string;
+  /** Codex reads the sub-agent's own rollout (its card's agentId is the thread id). */
+  harness?: HarnessKind;
   toolUseId: string;
   /** Its card in the parent chat, when the parent is the main session. */
   card: SubagentItem | undefined;
@@ -119,7 +123,7 @@ export function SubagentView({
     let bytes = -1;
     let grewAt = Date.now();
     const load = (): void => {
-      readSubagentHistory(cwd, sessionId, toolUseId, agentId)
+      readSubagentHistory(cwd, sessionId, toolUseId, agentId, harness)
         .then((h) => {
           if (!alive) return;
           setHist(h);
@@ -142,13 +146,13 @@ export function SubagentView({
       alive = false;
       if (t !== null) clearInterval(t);
     };
-  }, [cwd, sessionId, toolUseId, agentId, running]);
+  }, [cwd, sessionId, toolUseId, agentId, harness, running]);
 
   const items = viewItems(merged, shown);
   const snap: ProxySnapshot = {
     sessionId,
     cwd,
-    harness: 'claude',
+    harness,
     state: running ? 'running' : 'idle',
     items,
     pending: [],
