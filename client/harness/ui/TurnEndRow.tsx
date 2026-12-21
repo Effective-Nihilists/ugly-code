@@ -29,39 +29,11 @@ export function TurnEndRow({
   /** Absent when this harness cannot fork or the turn is still running. */
   onFork?: (turn: number) => void;
 }): React.ReactElement {
-  const router = useRouter();
-  const anchor = React.useRef<HTMLSpanElement>(null);
   const n = item.paths.length;
   const undoable = item.undoable !== false;
   const hasSummary = aiSummary !== undefined && aiSummary !== '';
   const hasReview = n > 0 && onReview !== undefined;
   const hasFork = onFork !== undefined;
-  // Undo is rare: it lives in a small "..." menu, with the reason when it cannot run.
-  const undoHint = !undoable
-    ? 'No snapshot for this turn'
-    : !canUndo
-      ? 'Wait until Claude is done'
-      : undefined;
-  const openMenu = (): void => {
-    if (!onUndo) return;
-    openAnchoredMenu(
-      router,
-      anchor.current,
-      (close) => (
-        <MenuItem
-          data-id={`undo-turn-${item.turn}`}
-          label="Undo this turn"
-          {...(undoHint !== undefined ? { hint: undoHint } : {})}
-          disabled={!canUndo || !undoable}
-          onPress={() => {
-            close();
-            onUndo(item.turn);
-          }}
-        />
-      ),
-      { 'data-id': `turn-menu-${item.turn}`, 'width': 240 },
-    );
-  };
   return (
     <div
       data-id={`turn-end-${item.turn}`}
@@ -115,38 +87,86 @@ export function TurnEndRow({
         </Button>
       )}
       {onUndo && (
-        <span
-          ref={anchor}
-          style={{ marginLeft: 'auto', display: 'flex', flexShrink: 0 }}
-        >
-          <Pressable
-            data-id={`turn-menu-open-${item.turn}`}
-            aria-label={`More for turn ${item.turn}`}
-            onPress={openMenu}
-            style={{
-              width: 30,
-              height: 30,
-              borderRadius: 15,
-              color: v('muted'),
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              aria-hidden="true"
-            >
-              <circle cx="5" cy="12" r="1.8" />
-              <circle cx="12" cy="12" r="1.8" />
-              <circle cx="19" cy="12" r="1.8" />
-            </svg>
-          </Pressable>
-        </span>
+        <TurnMenu
+          item={item}
+          canUndo={canUndo}
+          undoable={undoable}
+          onUndo={onUndo}
+        />
       )}
     </div>
+  );
+}
+
+/** The row's "...": Undo is rare, so it lives here, with the reason when it cannot run. */
+function TurnMenu({
+  item,
+  canUndo,
+  undoable,
+  onUndo,
+}: {
+  item: TurnEnd;
+  canUndo: boolean;
+  undoable: boolean;
+  onUndo: (turn: number) => void;
+}): React.ReactElement {
+  const router = useRouter();
+  const anchor = React.useRef<HTMLSpanElement>(null);
+  const hint = !undoable
+    ? 'No snapshot for this turn'
+    : !canUndo
+      ? 'Wait until Claude is done'
+      : undefined;
+  const open = (): void => {
+    openAnchoredMenu(
+      router,
+      anchor.current,
+      (close) => (
+        <MenuItem
+          data-id={`undo-turn-${item.turn}`}
+          label="Undo this turn"
+          {...(hint !== undefined ? { hint } : {})}
+          disabled={hint !== undefined}
+          onPress={() => {
+            close();
+            onUndo(item.turn);
+          }}
+        />
+      ),
+      { 'data-id': `turn-menu-${item.turn}`, 'width': 240 },
+    );
+  };
+  return (
+    <span
+      ref={anchor}
+      style={{ marginLeft: 'auto', display: 'flex', flexShrink: 0 }}
+    >
+      <Pressable
+        data-id={`turn-menu-open-${item.turn}`}
+        aria-label={`More for turn ${item.turn}`}
+        onPress={open}
+        style={{
+          width: 30,
+          height: 30,
+          borderRadius: 15,
+          color: v('muted'),
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <svg
+          width="15"
+          height="15"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          <circle cx="5" cy="12" r="1.8" />
+          <circle cx="12" cy="12" r="1.8" />
+          <circle cx="19" cy="12" r="1.8" />
+        </svg>
+      </Pressable>
+    </span>
   );
 }
