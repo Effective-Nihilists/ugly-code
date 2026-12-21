@@ -62,7 +62,7 @@ describe('the session page does not bundle CodeMirror', () => {
 
   // The language server glue (lsp-client, lint) loads with the editor, not the page.
   const LSP_GLUE =
-    /@codemirror\/|CodeMirrorFileEditor|editorLspSession|harnessWorkspace|crossFileRename/;
+    /@codemirror\/|CodeMirrorFileEditor|editorLspSession|harnessWorkspace|crossFileRename|sanitizeDocs|dompurify/;
   for (const file of [
     'client/harness/ui/CodeView.tsx',
     'client/harness/ui/FileEditorPopup.tsx',

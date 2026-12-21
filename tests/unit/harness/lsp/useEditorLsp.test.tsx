@@ -1,4 +1,4 @@
-// @vitest-environment happy-dom
+// @vitest-environment jsdom
 // The page hook: disabled views make no task calls, files without a server say so,
 // editors on one server share its client through Retry and idle stops, and
 // a page without the harness-lsp task fails quietly into a Retry state.
@@ -27,6 +27,8 @@ vi.mock('ugly-app/native', () => ({
 }));
 vi.mock('../../../../shared/Build', () => ({ buildId: 'b1' }));
 
+import { startCompletion } from '@codemirror/autocomplete';
+import { showSignatureHelp } from '@codemirror/lsp-client';
 import { EditorState } from '@codemirror/state';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { native } from 'ugly-app/native';
@@ -41,6 +43,9 @@ declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+// jsdom has no layout; CodeMirror asks for text positions.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect = () => new DOMRect();
 
 const task = native.task as unknown as Record<
   'ensure' | 'enum' | 'call',
@@ -151,7 +156,7 @@ describe('editors sharing a server', () => {
       .filter((m) => m.method === method);
 
   // A harness-lsp task whose servers answer initialize; definition jumps to other.ts.
-  function serve(): void {
+  function serve(answers: Record<string, unknown> = {}): void {
     task.call.mockImplementation((_id: string, method: string, p: unknown) => {
       const req = p as Record<string, string>;
       if (method === 'open')
@@ -164,7 +169,13 @@ describe('editors sharing a server', () => {
         const result =
           m.method === 'initialize'
             ? {
-                capabilities: { definitionProvider: true, textDocumentSync: 1 },
+                capabilities: {
+                  definitionProvider: true,
+                  textDocumentSync: 1,
+                  hoverProvider: true,
+                  completionProvider: {},
+                  signatureHelpProvider: {},
+                },
               }
             : m.method === 'textDocument/definition'
               ? {
@@ -174,7 +185,7 @@ describe('editors sharing a server', () => {
                     end: { line: 0, character: 1 },
                   },
                 }
-              : null;
+              : (answers[m.method ?? ''] ?? null);
         if (m.id !== undefined && m.method !== undefined)
           queueMicrotask(() => {
             emit('lsp', {
@@ -373,6 +384,80 @@ describe('editors sharing a server', () => {
     await settle();
     expect(calls('close').map((c) => c.key)).toContain(p.key);
     expect(p.states()).toEqual(['stopped', 'stopped']);
+    p.done();
+  });
+
+  // Servers quote comments of the open repo unescaped.
+  const HOSTILE =
+    'Docs <img src=x onerror="alert(1)"><script>alert(1)</script>' +
+    '<svg onload="alert(1)"></svg> [go](javascript:alert(1)) end';
+  const expectInert = (el: Element | null): void => {
+    expect(el?.textContent).toContain('Docs');
+    expect(el!.querySelector('img,script,svg,[href]')).toBeNull();
+    for (const e of el!.querySelectorAll('*'))
+      for (const name of e.getAttributeNames()) expect(name).not.toMatch(/^on/);
+  };
+  const markdown = { kind: 'markdown', value: HOSTILE };
+
+  it.each([
+    ['markdown', markdown],
+    ['a plain string', HOSTILE],
+    ['plain text', { kind: 'plaintext', value: HOSTILE }],
+    ['a code value', { language: 'none', value: HOSTILE }],
+    ['a list', [{ language: 'none', value: HOSTILE }, HOSTILE]],
+  ])('hover: a hostile comment as %s stays inert', async (name, contents) => {
+    serve({ 'textDocument/hover': { contents } });
+    const p = await pair(`/hover-${name.replaceAll(' ', '-')}`);
+    const v = p.view('a');
+    // No layout here: say where the mouse is.
+    vi.spyOn(v, 'posAtCoords').mockReturnValue(3);
+    vi.spyOn(v, 'coordsAtPos').mockReturnValue({
+      left: 0,
+      right: 10,
+      top: 0,
+      bottom: 10,
+    });
+    v.contentDOM
+      .querySelector('.cm-line')!
+      .dispatchEvent(
+        new MouseEvent('mousemove', { bubbles: true, clientX: 5, clientY: 5 }),
+      );
+    await vi.waitFor(() => {
+      expect(document.querySelector('.cm-lsp-hover-tooltip')).not.toBeNull();
+    }, 3000);
+    expectInert(document.querySelector('.cm-lsp-hover-tooltip'));
+    p.done();
+  });
+
+  it('signature help and completion docs: a hostile comment stays inert', async () => {
+    serve({
+      'textDocument/signatureHelp': {
+        signatures: [{ label: 'f(a)', documentation: markdown }],
+        activeSignature: 0,
+      },
+      'textDocument/completion': {
+        isIncomplete: false,
+        items: [{ label: 'constant', documentation: markdown }],
+      },
+    });
+    const p = await pair('/docs');
+    const v = p.view('a');
+    showSignatureHelp(v);
+    await vi.waitFor(() => {
+      expect(
+        document.querySelector('.cm-lsp-signature-documentation'),
+      ).not.toBeNull();
+    }, 3000);
+    expectInert(document.querySelector('.cm-lsp-signature-documentation'));
+    v.focus();
+    v.dispatch({ selection: { anchor: 5 } });
+    startCompletion(v);
+    await vi.waitFor(() => {
+      expect(
+        document.querySelector('.cm-lsp-completion-documentation'),
+      ).not.toBeNull();
+    }, 3000);
+    expectInert(document.querySelector('.cm-lsp-completion-documentation'));
     p.done();
   });
 });

@@ -524,3 +524,39 @@ test('a narrow desktop window (390 wide) still completes from the server', async
   await expectClean(page);
   expect(errors).toEqual([]);
 });
+
+test('hover: HTML in a doc comment of the repo never runs', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const dir = makeProject();
+  const main = join(dir, 'src', 'main.ts');
+  fs.writeFileSync(
+    main,
+    '/** Docs <img src=x onerror="window.__xss=1"> <svg onload="window.__xss=2"></svg> **end** */\nexport const hostile = 1;\n',
+  );
+  const errors = watchErrors(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await installHost(page, dir);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(dir)}`);
+  await page.getByText('Code', { exact: true }).first().click();
+  await openCodeFile(page, main);
+  await expect(content(page)).toContainText('hostile');
+  await waitReady(page);
+  const hover = page.locator('.cm-lsp-hover-tooltip');
+  await expect(async () => {
+    const at = await wordPoint(page, 2, 'hostile');
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.move(at.x + 1, at.y);
+    await expect(hover).toContainText('Docs', { timeout: 4000 });
+  }).toPass({ timeout: 60_000 });
+  // The markdown rendered (so the comment did arrive as HTML), without the hostile part.
+  await expect(hover.locator('strong')).toHaveText('end');
+  await expect(hover.locator('img, svg, script')).toHaveCount(0);
+  // Code in the docs keeps its colors.
+  await expect(hover.locator('pre code span[class]').first()).toBeVisible();
+  // Long enough for a failed image load to have fired its handler.
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => '__xss' in window)).toBe(false);
+  expect(errors).toEqual([]);
+});

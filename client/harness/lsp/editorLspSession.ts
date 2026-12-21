@@ -34,6 +34,7 @@ import {
   resetLspTask,
   taskTransport,
 } from './lspTaskClient';
+import { sanitizeDocs } from './sanitizeDocs';
 
 /** What one editor (the Code tab's, the popup's) gives the shared clients. */
 export interface EditorHost extends WorkspaceDeps {
@@ -150,6 +151,7 @@ function startClient(entry: Entry, root: string): void {
     workspace: (c) => new HarnessWorkspace(c, routed),
     extensions: clientExtensions(),
     timeout: REQUEST_TIMEOUT_MS,
+    sanitizeHTML: sanitizeDocs,
   });
   client.connect(taskTransport(entry.key));
   // A failed initialize would reject every queued notification unhandled: park them
