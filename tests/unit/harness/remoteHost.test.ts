@@ -895,6 +895,26 @@ describe('remote host: new session, Changes, Code and undo', () => {
     expect(h.calls).toEqual([]);
   });
 
+  it('serves a generated image by session and leaf name without a workspace read or starting a session', async () => {
+    const generatedImage = vi.fn(async () => ({ data: 'aQ==', size: 1 }));
+    const h = setup({ live: [], workspace: { generatedImage } });
+    const request = { method: 'generatedImage', sessionId: 's1' } as const;
+    await h.call({
+      ...request,
+      payload: { name: '../private.png', offset: 0 },
+    });
+    expect(lastReply(h)).toMatchObject({ ok: false });
+    await h.call({ ...request, payload: { name: 'exec-img.png', offset: 0 } });
+    expect(lastReply(h)).toMatchObject({
+      ok: true,
+      result: { data: 'aQ==', size: 1 },
+    });
+    expect(generatedImage).toHaveBeenCalledTimes(1);
+    expect(generatedImage).toHaveBeenCalledWith('s1', 'exec-img.png', 0);
+    expect(h.tasks.start).not.toHaveBeenCalled();
+    expect(h.workspace.readFile).not.toHaveBeenCalled();
+  });
+
   it('repos drops phone paths outside the session before any git command', async () => {
     const h = setup({ links: { '/w/link': '/etc/hosts' } });
     await h.call({

@@ -2,6 +2,7 @@
 // session with its disk size and last activity, from local files only; of a
 // Claude transcript it reads only the tail, of a Codex rollout only the head.
 // Every payload is safeParsed.
+import { withTimeout } from '../proxy/withTimeout';
 import { queueStore } from '../proxy/queueStore';
 import { SettingsRequest } from '../../../shared/harness/agentSettings';
 import { personalSettings } from './personalSettings';
@@ -217,7 +218,8 @@ async function scanRows(): Promise<SessionRow[]> {
 // the in-progress filesystem scan only, then apply each caller's live ids.
 let scanning: Promise<SessionRow[]> | undefined;
 async function allRows(live: string[]): Promise<SessionRow[]> {
-  scanning ??= scanRows().finally(() => {
+  // A hung provider must not permanently pin all future refreshes.
+  scanning ??= withTimeout(scanRows(), 15000).finally(() => {
     scanning = undefined;
   });
   const rows = await scanning;

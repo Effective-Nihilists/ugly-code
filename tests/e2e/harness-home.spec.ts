@@ -828,3 +828,80 @@ test('Proof appearance persists across reloads and keeps session actions visible
   await toggle.click();
   await expect(home).toHaveCSS('color-scheme', 'light');
 });
+
+test('phone keeps the last list during a failed refresh and retries on reconnect', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    (window as unknown as Record<string, unknown>)['__AUTH_TOKEN__'] =
+      'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
+  });
+  const computerId = 'desktop-123';
+  await page.route('**/api/remoteComputers', (route) =>
+    route.fulfill({
+      json: {
+        result: {
+          computers: [
+            {
+              computerId,
+              name: 'Desktop',
+              lastSeen: Date.now(),
+              status: 'online',
+            },
+          ],
+        },
+      },
+    }),
+  );
+  let calls = 0;
+  await page.route('**/api/remoteCall', async (route) => {
+    const { input } = route.request().postDataJSON() as {
+      input: { callId: string; viewerId: string; method: string };
+    };
+    if (input.method !== 'list')
+      return route.fulfill({ json: { result: { delivered: 0 } } });
+    calls++;
+    if (calls === 2)
+      return route.fulfill({ json: { result: { delivered: 0 } } });
+    await route.fulfill({ json: { result: { delivered: 1 } } });
+    const reply = {
+      r: 'ugly-code/1',
+      kind: 'reply',
+      computerId,
+      callId: input.callId,
+      viewerId: input.viewerId,
+      ok: true,
+      result: {
+        computer: { id: computerId, name: 'Desktop' },
+        sessions: [
+          {
+            sessionId: 'abc',
+            title: calls === 1 ? 'Original' : 'Updated',
+            repo: 'project',
+            lastActive: Date.now(),
+            status: 'idle',
+            pending: 0,
+          },
+        ],
+      },
+    };
+    await page.evaluate((detail) => {
+      window.dispatchEvent(
+        new CustomEvent('push-notification-received', { detail }),
+      );
+    }, reply);
+  });
+  await page.goto('/remote');
+  const row = page.locator('[data-id=remote-session-abc]');
+  await expect(row).toContainText('Original');
+  await page.locator('[data-id=remote-refresh]').click();
+  await expect(page.locator('[data-id=remote-computer-state]')).toContainText(
+    'Reconnecting',
+  );
+  await expect(row).toContainText('Original');
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('online'));
+  });
+  await expect(row).toContainText('Updated');
+});

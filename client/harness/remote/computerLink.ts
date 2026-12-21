@@ -470,7 +470,7 @@ export function createHostTasks(o: {
   const rowHarness = new Map<string, HarnessKind>();
 
   const scan = async (): Promise<Map<string, LiveTask>> => {
-    const running = (await task.enum()).filter(
+    const running = (await withTimeout(task.enum(), 5000)).filter(
       (t) => t.status === 'running' && t.id.startsWith('harness:'),
     );
     const direct = new Map<string, LiveTask>();
