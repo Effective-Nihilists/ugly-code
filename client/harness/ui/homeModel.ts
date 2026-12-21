@@ -8,6 +8,7 @@ import type {
 import { harnessLabel } from '../../../shared/harness/harnessRoute';
 import { repoName } from '../../../shared/harness/paths';
 import type { UsageLimits } from '../../../shared/harness/usageLimits';
+import { isNew, type SeenState } from './sessionMarks';
 
 export interface LiveStatus {
   sessionId: string;
@@ -25,6 +26,8 @@ export interface LiveStatus {
 
 export interface HomeModel {
   inbox: SessionRow[];
+  /** Active forks that finished a turn since you last looked (empty without seen state). */
+  forkDone: SessionRow[];
   rows: SessionRow[];
   totalBytes: number;
   over50MB: number;
@@ -46,6 +49,7 @@ function applyLive(row: SessionRow, live: LiveStatus | undefined): SessionRow {
 export function buildHomeModel(
   rows: SessionRow[],
   live: LiveStatus[],
+  seen: SeenState | null = null,
 ): HomeModel {
   const byId = new Map(live.map((l) => [l.sessionId, l]));
   const merged = rows
@@ -53,10 +57,62 @@ export function buildHomeModel(
     .sort((a, b) => b.lastActive - a.lastActive);
   return {
     inbox: merged.filter((r) => r.status === 'needs_you'),
+    forkDone: forkDoneRows(merged, live, seen),
     rows: merged,
     totalBytes: merged.reduce((n, r) => n + r.diskBytes, 0),
     over50MB: merged.filter((r) => r.diskBytes > 50 * MB).length,
   };
+}
+
+/**
+ * Active forks whose live proxy is idle after a turn you have not looked at yet:
+ * Home lists them under "Waiting on you" as "Fork finished". `rows` carry live
+ * status already (buildHomeModel's rows).
+ */
+export function forkDoneRows(
+  rows: SessionRow[],
+  live: LiveStatus[],
+  seen: SeenState | null,
+): SessionRow[] {
+  const byId = new Map(live.map((l) => [l.sessionId, l]));
+  return rows.filter(
+    (r) =>
+      r.fork?.status === 'active' &&
+      r.status === 'idle' &&
+      isNew(r, byId.get(r.sessionId), seen),
+  );
+}
+
+export type InboxKind = 'needs_you' | 'fork_done';
+
+export interface InboxEntry {
+  kind: InboxKind;
+  row: SessionRow;
+  /** Theme colour of the row's dot: amber only for a question. */
+  tone: 'warn' | 'accent';
+  /** The row's label. */
+  label: string;
+}
+
+/** The "Waiting on you" list: questions first, then finished forks. */
+export function inboxEntries(
+  inbox: SessionRow[],
+  forkDone: SessionRow[],
+): InboxEntry[] {
+  return [
+    ...inbox.map((row) => ({
+      kind: 'needs_you' as const,
+      row,
+      tone: 'warn' as const,
+      label: 'Answer',
+    })),
+    ...forkDone.map((row) => ({
+      kind: 'fork_done' as const,
+      row,
+      tone: 'accent' as const,
+      label: 'Fork finished',
+    })),
+  ];
 }
 
 export function formatBytes(n: number): string {

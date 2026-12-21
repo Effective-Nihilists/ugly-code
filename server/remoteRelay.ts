@@ -52,6 +52,10 @@ export const COMPUTER_TTL_MS = 30 * 24 * 3600_000;
 /** At most this many computers per user; a new one replaces the least recently seen. */
 export const MAX_COMPUTERS = 20;
 
+/** A fork's turn ended (design ruling 14): fixed words, no session content. */
+export const FORK_DONE_TITLE = 'A fork finished';
+export const FORK_DONE_BODY = 'Open it to compare.';
+
 export interface RelayDeps {
   getComputer(id: string): Promise<ComputerRow | null>;
   putComputer(row: ComputerRow): Promise<void>;
@@ -236,10 +240,20 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
         computerId: string;
         sessionId: string;
         harness?: 'claude' | 'codex';
+        kind?: 'needs_you' | 'fork_done';
       },
     ): Promise<{ sent: boolean }> {
       const row = await owned(userId, input.computerId);
       // No session content: the push provider and the short link keep what they are given.
+      if (input.kind === 'fork_done')
+        return {
+          sent: await d.push(userId, {
+            title: FORK_DONE_TITLE,
+            body: FORK_DONE_BODY,
+            computerId: input.computerId,
+            sessionId: input.sessionId,
+          }),
+        };
       const sent = await d.push(userId, {
         title: `${input.harness === 'codex' ? 'Codex' : 'Claude'} is waiting for you`,
         body: `A session on ${row.name} needs your answer.`,

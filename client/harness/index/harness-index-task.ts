@@ -255,6 +255,13 @@ const link = startComputerLink({
   // Claude and Codex rows: the link starts each with its own harness.
   listSessionRows: (live) => allRows(live),
   folders,
+  // Active forks get one "A fork finished" push per turn end.
+  forkIds: async () =>
+    new Set(
+      (await readForks(favFs, deps.home))
+        .filter((r) => r.status === 'active')
+        .map((r) => r.forkId),
+    ),
 });
 const writeFs = nodeWriteFs();
 

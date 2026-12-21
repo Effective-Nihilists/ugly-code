@@ -7,14 +7,16 @@ import type { SessionRow } from '../../../shared/harness/types';
 import { harnessQuery } from '../../../shared/harness/harnessRoute';
 import { useRouter } from '../../router';
 import { PhoneAccessRow } from '../remote/PhoneAccessRow';
-import { deleteSessionViaTask } from '../index/indexClient';
+import { deleteSessionViaTask, listForks } from '../index/indexClient';
 import { sessionIdFromNew } from '../proxy/proxyClient';
 import {
+  forkDoneRows,
   formatActive,
   formatBytes,
   GB,
   harnessKinds,
   homeGroups,
+  inboxEntries,
   rowSubtitle,
   type HarnessFilter,
   type HomeFilter,
@@ -255,6 +257,10 @@ export default function HarnessHome(): React.ReactElement {
     () => newSessionIds(model.rows, live, seen),
     [model.rows, live, seen],
   );
+  const inbox = React.useMemo(
+    () => inboxEntries(model.inbox, forkDoneRows(model.rows, live, seen)),
+    [model.inbox, model.rows, live, seen],
+  );
   const liveIds = React.useMemo(
     () => new Set(live.map((l) => l.sessionId)),
     [live],
@@ -284,6 +290,30 @@ export default function HarnessHome(): React.ReactElement {
   const listKey = `${filter}\u0000${harnessShown}\u0000${query}`;
   const favRows = useHeldOrder(groups.favorites, held, `fav${listKey}`);
   const restRows = useHeldOrder(groups.rest, held, `rest${listKey}`);
+
+  /** A finished fork opens compare: its source on the left, the fork on the right. */
+  const openForkCompare = async (r: SessionRow): Promise<void> => {
+    const sourceId = r.fork?.sourceSessionId;
+    if (sourceId === undefined) {
+      openSession(r);
+      return;
+    }
+    let sourceCwd = model.rows.find((x) => x.sessionId === sourceId)?.cwd;
+    if (sourceCwd === undefined)
+      try {
+        sourceCwd = (await listForks()).find(
+          (f) => f.forkId === r.sessionId,
+        )?.sourceCwd;
+      } catch (e) {
+        console.warn('harness: listing forks failed', e);
+      }
+    router.push('compare/:a/:b', {
+      a: sourceId,
+      b: r.sessionId,
+      ...(sourceCwd !== undefined ? { acwd: sourceCwd } : {}),
+      bcwd: r.cwd,
+    });
+  };
 
   const rowMod = React.useRef(false);
   const openSession = (r: SessionRow, newTab = false): void => {
@@ -645,7 +675,7 @@ export default function HarnessHome(): React.ReactElement {
               </div>
             )}
 
-            {model.inbox.length > 0 && (
+            {inbox.length > 0 && (
               <section
                 aria-label="Waiting on you"
                 data-id="inbox"
@@ -654,13 +684,22 @@ export default function HarnessHome(): React.ReactElement {
                 <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>
                   Waiting on you
                 </h2>
-                {model.inbox.map((r, i) => (
+                {inbox.map(({ kind, row: r, tone, label }, i) => (
                   <Pressable
-                    key={r.sessionId}
-                    data-id={`inbox-row-${r.sessionId}`}
-                    aria-label={`Answer ${r.title}`}
+                    key={`${kind}:${r.sessionId}`}
+                    data-id={
+                      kind === 'fork_done'
+                        ? `inbox-fork-${r.sessionId}`
+                        : `inbox-row-${r.sessionId}`
+                    }
+                    aria-label={
+                      kind === 'fork_done'
+                        ? `Compare ${r.title}`
+                        : `Answer ${r.title}`
+                    }
                     onPress={() => {
-                      openSession(r);
+                      if (kind === 'fork_done') void openForkCompare(r);
+                      else openSession(r);
                     }}
                     style={{
                       display: 'flex',
@@ -669,7 +708,10 @@ export default function HarnessHome(): React.ReactElement {
                       gap: 14,
                       padding: '14px 16px 14px 20px',
                       borderRadius: 18,
-                      background: i === 0 ? v('warnSoft') : v('surface'),
+                      background:
+                        i === 0
+                          ? v(tone === 'warn' ? 'warnSoft' : 'accentSoft')
+                          : v('surface'),
                       boxShadow: i === 0 ? 'none' : 'var(--h-shadow)',
                     }}
                   >
@@ -679,7 +721,7 @@ export default function HarnessHome(): React.ReactElement {
                         width: 9,
                         height: 9,
                         borderRadius: 5,
-                        background: v('warn'),
+                        background: v(tone),
                       }}
                     />
                     <span
@@ -700,15 +742,15 @@ export default function HarnessHome(): React.ReactElement {
                         height: 36,
                         padding: '0 16px',
                         borderRadius: 18,
-                        background: v('text'),
-                        color: v('bg'),
+                        background: tone === 'warn' ? v('text') : v('accent'),
+                        color: tone === 'warn' ? v('bg') : v('accentText'),
                         fontWeight: 600,
                         fontSize: 13,
                         display: 'flex',
                         alignItems: 'center',
                       }}
                     >
-                      Answer
+                      {label}
                     </span>
                   </Pressable>
                 ))}

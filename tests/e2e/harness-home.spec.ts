@@ -406,3 +406,185 @@ test('starring a session moves it into Favorites, and it stays there after a rel
   await expectClean(page);
   expect(errors).toEqual([]);
 });
+
+// A fork whose live proxy finished a turn nobody has looked at yet.
+const FORK_CWD = '/Users/me/.ugly-code/forks/fork-7/app';
+const FORK_ROWS = [
+  {
+    sessionId: 'src-1',
+    harness: 'claude',
+    title: 'Add a login page',
+    cwd: '/w/app',
+    lastActive: NOW - 10 * 60_000,
+    diskBytes: MB,
+    status: 'not_running',
+  },
+  {
+    sessionId: 'fork-7',
+    harness: 'claude',
+    title: 'Add a login page (fork)',
+    cwd: FORK_CWD,
+    lastActive: NOW - 60_000,
+    diskBytes: MB,
+    status: 'not_running',
+    fork: {
+      sourceSessionId: 'src-1',
+      rootSessionId: 'src-1',
+      status: 'active',
+      sourceTitle: 'Add a login page',
+    },
+  },
+];
+
+async function installForkNative(page: Page): Promise<void> {
+  await page.addInitScript(
+    ([rows, now, forkCwd]) => {
+      const w = window as unknown as Record<string, unknown>;
+      w['__AUTH_TOKEN__'] =
+        'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
+      const calls: { channel: string; payload: unknown }[] = JSON.parse(
+        sessionStorage.getItem('calls') ?? '[]',
+      );
+      w['__nativeCalls'] = calls;
+      const seen = (): Record<string, number> =>
+        JSON.parse(sessionStorage.getItem('seen') ?? '{}') as Record<
+          string,
+          number
+        >;
+      const forkTask = {
+        id: 'harness:claude:fork-7',
+        status: 'running',
+        entry: 'x',
+        kind: 'harness-proxy',
+      };
+      w['UglyNative'] = {
+        platform: 'desktop',
+        subscribe: () => () => undefined,
+        invoke: (
+          channel: string,
+          payload: { id?: string; method?: string; payload?: unknown },
+        ) => {
+          calls.push({ channel, payload });
+          sessionStorage.setItem('calls', JSON.stringify(calls));
+          // Tasks this page started (the index task) stay listed across reloads.
+          const started = JSON.parse(
+            sessionStorage.getItem('started') ?? '[]',
+          ) as { id: string; status: string; entry: string; kind: string }[];
+          if (channel === 'task.enum')
+            return Promise.resolve({ tasks: [forkTask, ...started] });
+          if (channel === 'task.start') {
+            const p = payload as unknown as {
+              id: string;
+              entry: string;
+              kind: string;
+            };
+            started.push({
+              id: p.id,
+              status: 'running',
+              entry: p.entry,
+              kind: p.kind,
+            });
+            sessionStorage.setItem('started', JSON.stringify(started));
+            return Promise.resolve({ id: p.id });
+          }
+          if (channel === 'task.stop') return Promise.resolve(undefined);
+          if (channel !== 'task.call') return Promise.resolve(undefined);
+          if (payload.id === forkTask.id)
+            return Promise.resolve({
+              state: 'idle',
+              pending: 0,
+              lastTurnEndedAt: now - 30_000,
+            });
+          if (payload.method === 'list') return Promise.resolve(rows);
+          if (payload.method === 'listFavorites')
+            return Promise.resolve({ ids: [] });
+          if (payload.method === 'listSeen')
+            return Promise.resolve({ since: now - 3_600_000, seen: seen() });
+          if (payload.method === 'markSeen') {
+            const p = payload.payload as { sessionId: string; at: number };
+            const next = { ...seen(), [p.sessionId]: p.at };
+            sessionStorage.setItem('seen', JSON.stringify(next));
+            return Promise.resolve({ since: now - 3_600_000, seen: next });
+          }
+          if (payload.method === 'forkList')
+            return Promise.resolve([
+              {
+                forkId: 'fork-7',
+                harness: 'claude',
+                sourceSessionId: 'src-1',
+                rootSessionId: 'src-1',
+                sourceTurn: 1,
+                repoRoot: '/w/app',
+                sourceCwd: '/w/app',
+                cwd: forkCwd,
+                worktree: forkCwd,
+                baseCommit: 'abc123',
+                baseIsTurnEnd: true,
+                title: 'Add a login page (fork)',
+                createdAt: now - 120_000,
+                status: 'active',
+              },
+            ]);
+          if (payload.method === 'forkCompare')
+            return Promise.resolve({ error: 'Not in this test' });
+          if (payload.method === 'computer')
+            return Promise.resolve({ id: 'e2e-mac-abcd2345', name: 'E2E Mac' });
+          if (payload.method === 'remoteStatus')
+            return Promise.resolve({
+              enabled: false,
+              connected: false,
+              registered: false,
+              watching: 0,
+            });
+          return Promise.resolve(undefined);
+        },
+      };
+    },
+    [FORK_ROWS, NOW, FORK_CWD] as const,
+  );
+}
+
+test('home shows Fork finished and opens compare', async ({ page }, info) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await installForkNative(page);
+  await page.goto('/');
+
+  const item = page.locator('[data-id="inbox-fork-fork-7"]');
+  await expect(item).toBeVisible();
+  await expect(item).toContainText('Fork finished');
+  await expect(item).toContainText('Add a login page (fork)');
+  // Accent, never the amber of a question.
+  const dot = item.locator('span[aria-hidden="true"]').first();
+  await expect(dot).toHaveAttribute('style', /--h-accent\)/);
+  await expect(dot).not.toHaveAttribute('style', /--h-warn/);
+  await expect(page.locator('[data-id^="inbox-row-"]')).toHaveCount(0);
+  await page
+    .locator('[data-id="inbox"]')
+    .screenshot({ path: info.outputPath('home-fork-finished.png') });
+
+  await item.click();
+  await expect(page).toHaveURL(
+    new RegExp(
+      `/compare/src-1/fork-7\\?.*acwd=${encodeURIComponent('/w/app')}.*bcwd=${encodeURIComponent(FORK_CWD)}`,
+    ),
+  );
+  // Opening compare marks the fork seen, so Home no longer lists it.
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        () =>
+          (
+            JSON.parse(sessionStorage.getItem('seen') ?? '{}') as Record<
+              string,
+              number
+            >
+          )['fork-7'] !== undefined,
+      ),
+    )
+    .toBe(true);
+  await page.goto('/');
+  await expect(page.locator('[data-id="session-row-fork-7"]')).toBeVisible();
+  await expect(page.locator('[data-id="inbox-fork-fork-7"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

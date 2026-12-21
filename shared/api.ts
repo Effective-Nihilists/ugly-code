@@ -441,6 +441,8 @@ export const requests = defineRequests({
       sessionId: SessionIdSchema,
       /** Names the agent in the push; absent means Claude. */
       harness: z.enum(['claude', 'codex']).optional(),
+      /** What happened; absent (an older desktop) means needs_you. */
+      kind: z.enum(['needs_you', 'fork_done']).optional(),
     }),
     output: z.object({ sent: z.boolean() }),
     rateLimit: { max: 10, window: 60 },

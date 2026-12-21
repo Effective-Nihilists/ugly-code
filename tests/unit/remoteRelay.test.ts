@@ -230,6 +230,52 @@ describe('remote relay', () => {
     expect(pushes[0]?.text.title).toBe('Codex is waiting for you');
   });
 
+  it('relay fork_done push carries no session text', async () => {
+    const { h, pushes } = setup();
+    await h.remoteRegisterComputer('alice', {
+      computerId: 'mbp-abcd1234',
+      name: 'MacBook',
+    });
+    expect(
+      await h.remoteNotify('alice', {
+        computerId: 'mbp-abcd1234',
+        sessionId: 's1',
+        harness: 'codex',
+        kind: 'fork_done',
+      }),
+    ).toEqual({ sent: true });
+    expect(pushes).toEqual([
+      {
+        userId: 'alice',
+        text: {
+          title: 'A fork finished',
+          body: 'Open it to compare.',
+          computerId: 'mbp-abcd1234',
+          sessionId: 's1',
+        },
+      },
+    ]);
+  });
+
+  it('notify with kind needs_you is the same push as without a kind', async () => {
+    const { h, pushes } = setup();
+    await h.remoteRegisterComputer('alice', {
+      computerId: 'mbp-abcd1234',
+      name: 'MacBook',
+    });
+    await h.remoteNotify('alice', {
+      computerId: 'mbp-abcd1234',
+      sessionId: 's1',
+      kind: 'needs_you',
+    });
+    expect(pushes[0]?.text).toEqual({
+      title: 'Claude is waiting for you',
+      body: 'A session on MacBook needs your answer.',
+      computerId: 'mbp-abcd1234',
+      sessionId: 's1',
+    });
+  });
+
   it('forget deletes the caller’s computer', async () => {
     const { h, rows } = setup();
     await h.remoteRegisterComputer('alice', {

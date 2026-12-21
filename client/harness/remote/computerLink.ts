@@ -793,6 +793,8 @@ export function startComputerLink(o: {
   boot?: BootNative;
   /** The build this task bundle came from. */
   bundleBuildId?: string;
+  /** Ids of the active forks, for "A fork finished" pushes. */
+  forkIds?: () => Promise<Set<string>>;
 }): ComputerLinkHandle {
   const home = homedir();
   const boot = o.boot ?? nativeBoot();
@@ -915,6 +917,7 @@ export function startComputerLink(o: {
             );
           },
           health: () => healthCache.get(),
+          ...(o.forkIds !== undefined ? { forkIds: o.forkIds } : {}),
           now: () => Date.now(),
         });
       }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createNotifyPolicy,
+  type ForkPresence,
   type LivePresence,
 } from '../../../client/harness/remote/notifyPolicy';
 
@@ -66,5 +67,88 @@ describe('notify policy', () => {
     });
     expect(p.decide(15_999, [codex])).toEqual([]);
     expect(p.decide(16_000, [codex])).toEqual([codex.sessionId]);
+  });
+});
+
+const fork = (over: Partial<ForkPresence> = {}): ForkPresence => ({
+  sessionId: 'f1',
+  pending: 0,
+  state: 'idle',
+  forkOf: 'f1',
+  lastTurnEndedAt: 10_000,
+  ...over,
+});
+
+describe('fork finished pushes', () => {
+  it('fork done pushes once per turn end', () => {
+    const p = createNotifyPolicy();
+    expect(p.decideForkDone(5_000, [fork({ state: 'running' })])).toEqual([]);
+    expect(p.decideForkDone(24_999, [fork()])).toEqual([]);
+    expect(p.decideForkDone(25_000, [fork()])).toEqual(['f1']);
+    expect(p.decideForkDone(200_000, [fork()])).toEqual([]);
+    // The next turn end pushes again (past the cooldown).
+    expect(
+      p.decideForkDone(300_000, [fork({ lastTurnEndedAt: 280_000 })]),
+    ).toEqual(['f1']);
+  });
+
+  it('fork done does not push again after a missed status poll', () => {
+    const p = createNotifyPolicy();
+    expect(p.decideForkDone(1_000, [])).toEqual([]);
+    expect(p.decideForkDone(25_000, [fork()])).toEqual(['f1']);
+    expect(p.decideForkDone(30_000, [])).toEqual([]);
+    expect(p.decideForkDone(200_000, [fork()])).toEqual([]);
+  });
+
+  it('fork done waits out the cooldown', () => {
+    const p = createNotifyPolicy();
+    expect(p.decideForkDone(1_000, [])).toEqual([]);
+    expect(p.decideForkDone(25_000, [fork()])).toEqual(['f1']);
+    const again = fork({ lastTurnEndedAt: 30_000 });
+    expect(p.decideForkDone(50_000, [again])).toEqual([]);
+    expect(p.decideForkDone(85_000, [again])).toEqual(['f1']);
+  });
+
+  it('fork done does not push while looking', () => {
+    const p = createNotifyPolicy();
+    expect(
+      p.decideForkDone(5_000, [fork({ state: 'running', lastTurnEndedAt: 1 })]),
+    ).toEqual([]);
+    expect(p.decideForkDone(100_000, [fork({ lookingNow: true })])).toEqual([]);
+    // Looked at after it finished: seen, so no push later either.
+    expect(p.decideForkDone(200_000, [fork({ lastLookedAt: 12_000 })])).toEqual(
+      [],
+    );
+    expect(p.decideForkDone(300_000, [fork()])).toEqual([]);
+  });
+
+  it('only forks that finished: not sessions, not running or waiting forks', () => {
+    const p = createNotifyPolicy();
+    expect(p.decideForkDone(1_000, [])).toEqual([]);
+    expect(
+      p.decideForkDone(100_000, [
+        fork({ sessionId: 'plain', forkOf: undefined }),
+        fork({ sessionId: 'busy', state: 'running' }),
+        fork({ sessionId: 'asks', state: 'needs_you', pending: 1 }),
+        fork({ sessionId: 'never', lastTurnEndedAt: undefined }),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('a turn end from before the first check does not push', () => {
+    const p = createNotifyPolicy();
+    expect(p.decideForkDone(100_000, [fork()])).toEqual([]);
+    expect(p.decideForkDone(200_000, [fork()])).toEqual([]);
+  });
+
+  it('needs-you push is unchanged by fork pushes', () => {
+    const p = createNotifyPolicy();
+    const f = fork({ sessionId: 's1', forkOf: 's1' });
+    expect(p.decideForkDone(1_000, [f])).toEqual([]);
+    expect(p.decideForkDone(25_000, [f])).toEqual(['s1']);
+    // A question right after: its own push, not held back by the fork's cooldown.
+    expect(p.decide(25_000, [waiting({ needsYouSince: 10_000 })])).toEqual([
+      's1',
+    ]);
   });
 });

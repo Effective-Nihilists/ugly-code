@@ -61,6 +61,7 @@ import type { LiveStatus } from './homeModel';
 import { HtmlPreview } from './HtmlPreview';
 import { useMediaQuery } from './sessionFrame';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
+import { markSeenIfLooking } from './useSeen';
 
 const REFRESH_MS = 10_000;
 const FOCUS_DEDUPE_MS = 1_000;
@@ -123,6 +124,9 @@ function useCompare(
           listForks(),
           liveProxyStatuses(),
         ]);
+        // A fork shown here counts as looked at: Home's "Fork finished" row goes.
+        for (const id of [a, b])
+          if (records.some((r) => r.forkId === id)) markSeenIfLooking(id);
         const ac = acwd ?? cwdFor(a, records);
         const bc = bcwd ?? cwdFor(b, records);
         if (ac === null || bc === null) {

@@ -74,6 +74,7 @@ function setup(
     links?: Record<string, string>;
     health?: () => Promise<ComputerHealth>;
     harnessOf?: (sessionId: string) => 'claude' | 'codex' | undefined;
+    forkIds?: () => Promise<Set<string>>;
   } = {},
 ) {
   let clock = 1_000_000;
@@ -188,6 +189,7 @@ function setup(
           ]) as never,
     run: 'run-0001',
     health: opts.health ?? (async () => HEALTH),
+    ...(opts.forkIds ? { forkIds: opts.forkIds } : {}),
     now: () => clock,
     log: () => undefined,
   });
@@ -433,6 +435,80 @@ describe('remote host (computer link)', () => {
     expect(h.calls.filter((c) => c.method === 'status')[0]?.sessionId).toBe(
       thread,
     );
+  });
+
+  it('pushes once when a fork finishes with nobody looking, as fork_done', async () => {
+    const h = setup({
+      forkIds: async () => new Set(['s1']),
+      status: { state: 'idle', pending: 0, lastTurnEndedAt: 1_000_000 },
+    });
+    await h.host.tick();
+    expect(h.posts.filter((p) => p.name === 'remoteNotify')).toEqual([]);
+    h.advance(15_000);
+    await h.host.tick();
+    h.advance(120_000);
+    await h.host.tick();
+    expect(h.posts.filter((p) => p.name === 'remoteNotify')).toEqual([
+      {
+        name: 'remoteNotify',
+        input: { computerId: ME, sessionId: 's1', kind: 'fork_done' },
+      },
+    ]);
+  });
+
+  it('a Codex fork is matched by its thread id and named Codex', async () => {
+    const h = setup({
+      live: ['task-7'],
+      harnessOf: (id) => (id === 'task-7' ? 'codex' : undefined),
+      forkIds: async () => new Set(['thread-7']),
+      status: {
+        state: 'idle',
+        pending: 0,
+        lastTurnEndedAt: 1_000_000,
+        sessionId: 'thread-7',
+      },
+    });
+    await h.host.tick();
+    h.advance(15_000);
+    await h.host.tick();
+    expect(h.posts.filter((p) => p.name === 'remoteNotify')).toEqual([
+      {
+        name: 'remoteNotify',
+        input: {
+          computerId: ME,
+          sessionId: 'task-7',
+          kind: 'fork_done',
+          harness: 'codex',
+        },
+      },
+    ]);
+  });
+
+  it('a fork with sub-agents still running has not finished', async () => {
+    const h = setup({
+      forkIds: async () => new Set(['s1']),
+      status: {
+        state: 'idle',
+        pending: 0,
+        agents: 1,
+        lastTurnEndedAt: 1_000_000,
+      },
+    });
+    await h.host.tick();
+    h.advance(30_000);
+    await h.host.tick();
+    expect(h.posts.filter((p) => p.name === 'remoteNotify')).toEqual([]);
+  });
+
+  it('a finished session that is not a fork does not push', async () => {
+    const h = setup({
+      forkIds: async () => new Set(['other']),
+      status: { state: 'idle', pending: 0, lastTurnEndedAt: 1_000_000 },
+    });
+    await h.host.tick();
+    h.advance(30_000);
+    await h.host.tick();
+    expect(h.posts.filter((p) => p.name === 'remoteNotify')).toEqual([]);
   });
 
   it('start resumes a session that is not running and replies', async () => {

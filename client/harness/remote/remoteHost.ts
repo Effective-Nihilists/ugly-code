@@ -68,7 +68,11 @@ import type { SessionReposInfo } from '../index/indexClient';
 import { resolveInside, type Realpath } from '../native/containment';
 import type { TreeEntry } from '../native/listTree';
 import type { CodeFileResult } from '../native/readCodeFile';
-import { createNotifyPolicy, type LivePresence } from './notifyPolicy';
+import {
+  createNotifyPolicy,
+  type ForkPresence,
+  type LivePresence,
+} from './notifyPolicy';
 import { timeZone, unknownHealth } from './machineChecks';
 import type { LinkTransport } from './relayLink';
 import type { Computer } from './computerIdentity';
@@ -259,6 +263,11 @@ export function createRemoteHost(o: {
   listRows(): Promise<RemoteSessionRow[]>;
   /** This computer's health for the heartbeat (the link caches the checks). */
   health(): Promise<ComputerHealth>;
+  /**
+   * Ids of the active forks (the index task's fork records), for "A fork
+   * finished" pushes. Absent: no fork pushes.
+   */
+  forkIds?: () => Promise<Set<string>>;
   /** Real paths for the containment checks (UglyNative's by default). */
   realpath?: Realpath;
   /** This run's id (sequence numbers restart with each run). */
@@ -810,7 +819,15 @@ export function createRemoteHost(o: {
         log(`remote: listing live sessions failed: ${errText(e)}`);
         return;
       }
+      let forks = new Set<string>();
+      if (o.forkIds !== undefined)
+        try {
+          forks = await o.forkIds();
+        } catch (e) {
+          log(`remote: listing forks failed: ${errText(e)}`);
+        }
       const presence: LivePresence[] = [];
+      const forkPresence: ForkPresence[] = [];
       for (const sessionId of live) {
         try {
           const r = StatusSchema.safeParse(
@@ -829,6 +846,29 @@ export function createRemoteHost(o: {
               : {}),
             ...(s.lookingNow !== undefined ? { lookingNow: s.lookingNow } : {}),
           });
+          // A Codex fork is recorded under its thread id, which the task id may not be.
+          const forkId = forks.has(sessionId)
+            ? sessionId
+            : s.sessionId !== undefined && forks.has(s.sessionId)
+              ? s.sessionId
+              : undefined;
+          if (forkId !== undefined)
+            forkPresence.push({
+              sessionId,
+              pending: s.pending,
+              // Background sub-agents keep a fork working after its turn, as on Home.
+              state: (s.agents ?? 0) > 0 ? 'running' : s.state,
+              forkOf: forkId,
+              ...(s.lastTurnEndedAt !== undefined
+                ? { lastTurnEndedAt: s.lastTurnEndedAt }
+                : {}),
+              ...(s.lastLookedAt !== undefined
+                ? { lastLookedAt: s.lastLookedAt }
+                : {}),
+              ...(s.lookingNow !== undefined
+                ? { lookingNow: s.lookingNow }
+                : {}),
+            });
         } catch {
           /* a busy proxy answers next tick */
         }
@@ -843,6 +883,19 @@ export function createRemoteHost(o: {
           });
         } catch (e) {
           log(`remote: push for ${sessionId} failed: ${errText(e)}`);
+        }
+      }
+      for (const sessionId of policy.decideForkDone(now, forkPresence)) {
+        try {
+          const harness = o.tasks.harnessOf?.(sessionId);
+          await o.link.post('remoteNotify', {
+            computerId: o.computer().id,
+            sessionId,
+            kind: 'fork_done',
+            ...(harness === 'codex' ? { harness } : {}),
+          });
+        } catch (e) {
+          log(`remote: fork push for ${sessionId} failed: ${errText(e)}`);
         }
       }
     },
