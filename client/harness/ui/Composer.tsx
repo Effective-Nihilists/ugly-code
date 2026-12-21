@@ -70,6 +70,29 @@ function nextPrompt(snap: ProxySnapshot): string {
   return snap.promptSuggestion ?? '';
 }
 
+function codexPermissions(snap: ProxySnapshot): string {
+  if (snap.codexFullAccess) return 'Full access';
+  const policy = snap.codexPermissions;
+  if (!policy) return 'Codex default';
+  const sandbox: Record<string, string> = {
+    readOnly: 'Read only',
+    workspaceWrite: 'Workspace write',
+    dangerFullAccess: 'Full access',
+    externalSandbox: 'External sandbox',
+  };
+  const approval: Record<string, string> = {
+    'on-request': 'Ask on request',
+    'on-failure': 'Ask on failure',
+    'never': 'Never ask',
+    'untrusted': 'Ask unless trusted',
+    'granular': 'Custom approvals',
+  };
+  return [
+    sandbox[policy.sandbox] ?? policy.sandbox,
+    approval[policy.approval] ?? policy.approval,
+  ].join(' · ');
+}
+
 const permissionLabels: Record<ClaudePermission, string> = {
   default: 'Ask first',
   acceptEdits: 'Accept edits',
@@ -95,7 +118,7 @@ function ClaudePermissions({
   const current = ClaudePermissionSchema.safeParse(mode);
   const label = current.success
     ? permissionLabels[current.data]
-    : 'Permissions';
+    : mode || 'Unknown mode';
   const apply = (next: ClaudePermission): void => {
     void handle.setClaudePermission?.(next).catch((e: unknown) => {
       onError(e instanceof Error ? e.message : String(e));
@@ -200,6 +223,17 @@ export function Composer({
   const [active, setActive] = React.useState(0);
   const [menuOpen, setMenuOpen] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+  const [steering, setSteering] = React.useState<number | null>(null);
+  const [receipt, setReceipt] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!receipt) return;
+    const timer = window.setTimeout(() => {
+      setReceipt(null);
+    }, 4000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [receipt]);
   const ref = React.useRef<HTMLTextAreaElement>(null);
   const running = snap.state === 'running' || snap.state === 'needs_you';
   const placeholder = React.useMemo(
@@ -381,6 +415,20 @@ export function Composer({
           ))}
         </div>
       )}
+      {receipt && (
+        <div
+          role="status"
+          data-id="queue-receipt"
+          style={{
+            color: v('muted'),
+            fontSize: 13,
+            textAlign: 'right',
+            marginBottom: 6,
+          }}
+        >
+          {receipt}
+        </div>
+      )}
       {snap.queued.length > 0 && (
         <div
           data-id="composer-queued"
@@ -422,7 +470,13 @@ export function Composer({
                   >
                     {q}
                   </span>
-                  {handle.steerQueued &&
+                  {steering === i ? (
+                    <span role="status" style={{ color: v('muted') }}>
+                      Sending…
+                    </span>
+                  ) : (
+                    steering === null &&
+                    handle.steerQueued &&
                     token &&
                     !['/review', '/compact'].includes(q.trim()) && (
                       <Button
@@ -432,18 +486,27 @@ export function Composer({
                         style={{ flexShrink: 0, color: v('accent') }}
                         onClick={() => {
                           setError(null);
+                          setReceipt(null);
+                          setSteering(i);
                           void handle
                             .steerQueued?.(i, token)
+                            .then(() => {
+                              setReceipt('Sent to the current turn');
+                            })
                             .catch((e: unknown) => {
                               setError(
                                 e instanceof Error ? e.message : String(e),
                               );
+                            })
+                            .finally(() => {
+                              setSteering(null);
                             });
                         }}
                       >
                         Send now
                       </Button>
-                    )}
+                    )
+                  )}
                 </div>
               );
             })}
@@ -593,18 +656,15 @@ export function Composer({
             handle.setCodexFullAccess && (
               <Pressable
                 data-id="composer-permissions"
-                aria-label={
-                  snap.codexFullAccess
-                    ? 'Restore configured permissions'
-                    : 'Allow dangerously'
-                }
+                aria-label={`${codexPermissions(snap)}. ${snap.codexFullAccess ? 'Restore configured permissions' : 'Allow dangerously'}`}
                 aria-pressed={snap.codexFullAccess}
                 style={{
                   padding: '5px 10px',
                   borderRadius: 16,
                   background: v('raised'),
                   color: snap.codexFullAccess ? v('del') : v('muted'),
-                  whiteSpace: 'nowrap',
+                  minWidth: 0,
+                  textAlign: 'center',
                 }}
                 onPress={() => {
                   setError(null);
@@ -655,7 +715,7 @@ export function Composer({
                 snap.codexTurnFullAccess !== snap.codexFullAccess
                   ? 'Next: '
                   : ''}
-                {snap.codexFullAccess ? 'Full access' : 'Permissions'}
+                {codexPermissions(snap)}
               </Pressable>
             )}
           <span style={{ flexGrow: 1 }} />

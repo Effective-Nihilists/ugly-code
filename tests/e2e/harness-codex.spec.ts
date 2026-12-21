@@ -76,6 +76,7 @@ const SNAPSHOT = {
   usage: { contextPct: 12 },
   slashCommands: [],
   codexFullAccess: false,
+  codexPermissions: { sandbox: 'workspaceWrite', approval: 'on-request' },
   codexTurnFullAccess: false,
   model: 'gpt-5.5-codex',
   turn: 1,
@@ -243,6 +244,28 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
                 payload.payload?.['token'] !== 'turn1/1'
               )
                 throw new Error('Wrong queue entry');
+              sessionStorage.setItem(
+                'agentUpdate',
+                JSON.stringify({
+                  queued: ['later'],
+                  steerToken: 'turn1/2',
+                  items: [
+                    ...(snapshot as { items: unknown[] }).items,
+                    {
+                      kind: 'user',
+                      id: 'steered',
+                      turn: 1,
+                      text: 'now\nsecond line',
+                    },
+                  ],
+                }),
+              );
+              if (sessionStorage.getItem('dropQueueEvent'))
+                return new Promise((resolve) => {
+                  w['__confirmSteer'] = () => {
+                    resolve({ ok: true });
+                  };
+                });
               emit({
                 type: 'queued',
                 queued: ['later'],
@@ -299,6 +322,8 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
           }
           if (channel === 'task.call' && payload.id === 'harness-index') {
             const m = payload.method;
+            if (payload.method === 'codeReview')
+              return Promise.resolve({ kind: 'projects', projects: [] });
             if (m === 'list') return Promise.resolve(rows);
             if (m === 'listFavorites') return Promise.resolve({ ids: [] });
             if (m === 'listSeen' || m === 'markSeen')
@@ -612,7 +637,7 @@ test('Codex full access requires confirmation and can be switched off', async ({
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
   const chip = page.locator('[data-id="composer-permissions"]');
-  await expect(chip).toHaveText('Permissions');
+  await expect(chip).toHaveText('Workspace write · Ask on request');
   await chip.click();
   await page.locator('[data-id="codex-access-cancel"]').click();
   await expect(chip).toHaveAttribute('aria-pressed', 'false');
@@ -694,7 +719,19 @@ test('the queue shows multiline messages and sends a selected message now', asyn
   });
   const queue = page.locator('[data-id="composer-queued"]');
   await expect(queue).toContainText('second line');
+  await page.evaluate(() => sessionStorage.setItem('dropQueueEvent', 'true'));
   await page.locator('[data-id="queue-send-1"]').click();
+  await expect(queue).toContainText('Sending…');
+  await expect(queue.getByText('Send now')).toHaveCount(0);
+  await page.evaluate(() => {
+    (window as unknown as { __confirmSteer: () => void }).__confirmSteer();
+  });
+  await expect(page.locator('[data-id="queue-receipt"]')).toHaveText(
+    'Sent to the current turn',
+  );
+  await expect(page.locator('[data-id="user-steered"]')).toContainText(
+    'second line',
+  );
   await expect(queue).toContainText('Queued (1)');
   await expect(queue).toContainText('later');
   await expect(queue).not.toContainText('second line');
@@ -741,6 +778,14 @@ test('a phone opens desktop links with top tabs and a title below the composer u
       },
     });
   });
+  let releaseList!: () => void;
+  let releaseAttach!: () => void;
+  const listGate = new Promise<void>((resolve) => {
+    releaseList = resolve;
+  });
+  const attachGate = new Promise<void>((resolve) => {
+    releaseAttach = resolve;
+  });
   let finished = false;
   let sends = 0;
   let releaseSend!: () => void;
@@ -751,6 +796,8 @@ test('a phone opens desktop links with top tabs and a title below the composer u
     const { input } = route.request().postDataJSON() as {
       input: { method: string; callId: string; viewerId: string };
     };
+    if (input.method === 'list') await listGate;
+    if (input.method === 'attach') await attachGate;
     if (input.method === 'send') {
       sends++;
       await sendGate;
@@ -759,7 +806,10 @@ test('a phone opens desktop links with top tabs and a title below the composer u
       input.method === 'list'
         ? {
             computer: { id: computerId, name: 'Mac' },
-            sessions: [{ ...CODEX_ROW, repo: 'payments', pending: 0 }],
+            sessions: [
+              { ...CODEX_ROW, repo: 'payments', pending: 0 },
+              { ...CLAUDE_ROW, repo: 'overhaul', pending: 0 },
+            ],
           }
         : input.method === 'attach'
           ? {
@@ -814,11 +864,28 @@ test('a phone opens desktop links with top tabs and a title below the composer u
     await route.fulfill({ json: { result: { delivered: 1 } } });
   });
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  const loading = page.locator('[data-id="phone-composer-placeholder"]');
+  const bar = page.locator('[data-id="phone-glass-bar"]');
+  const footer = page.locator('[data-id="remote-session-title"]');
+  await expect(loading).toBeVisible();
+  const headerY = (await bar.boundingBox())!.y;
+  const footerY = (await footer.boundingBox())!.y;
+  const box = (await loading.boundingBox())!;
+  releaseList();
   await expect(page).toHaveURL(new RegExp('/linked-mac/' + SID));
+  await expect(page.locator('[data-id="remote-home-loading"]')).toHaveCount(0);
+  await expect(footer).toHaveText(CODEX_ROW.title);
+  expect((await bar.boundingBox())!.y).toBe(headerY);
+  expect((await footer.boundingBox())!.y).toBe(footerY);
+  releaseAttach();
   const composer = page.locator('[data-id="composer"]');
   await expect(composer).toBeVisible();
   const input = page.locator('[data-id="composer-input"]');
   await expect(page.locator('[data-id="composer-stop"]')).toBeVisible();
+  expect((await bar.boundingBox())!.y).toBe(headerY);
+  expect((await footer.boundingBox())!.y).toBe(footerY);
+  const activeBox = (await composer.boundingBox())!;
+  expect(Math.abs(activeBox.y + 16 - box.y)).toBeLessThan(3);
   await input.fill('Keep this draft');
   finished = true;
   await page.evaluate(() => {
@@ -917,6 +984,13 @@ test('a phone opens desktop links with top tabs and a title below the composer u
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     320,
   );
+  expect(
+    await tabs
+      .locator('.gt-label')
+      .evaluateAll((els) =>
+        els.every((el) => el.scrollWidth <= el.clientWidth),
+      ),
+  ).toBe(true);
   await expect(page.locator('[data-id="session-load-error"]')).toHaveCount(0);
   await expect(page.locator('[data-id^="turn-menu-open-"]')).toHaveCount(0);
   await page.locator('[data-id="phone-session-menu"]').click();
@@ -925,7 +999,24 @@ test('a phone opens desktop links with top tabs and a title below the composer u
   await expect(page.locator('[data-id="session-turns"]')).toContainText(
     'Wire the payments API',
   );
-  await page.goto('/remote');
+  await page.keyboard.press('Escape');
+  await expect(
+    page.locator('[data-id="phone-session-menu-popup"]'),
+  ).toHaveCount(0);
+  await page.locator('[data-id="phone-sessions"]').click();
+  const picker = page.locator('[data-id="phone-session-picker"]');
+  await expect(picker).toBeVisible();
+  await expect(
+    picker.locator(`[data-id="phone-switch-${SID}"]`),
+  ).toHaveAttribute('aria-current', 'page');
+  await picker.locator('[data-id="phone-switch-claude-2"]').click();
+  await expect(page).toHaveURL(/linked-mac\/claude-2/);
+  await expect(
+    page.locator('[data-id="remote-session-stopped"]'),
+  ).toBeVisible();
+  await expect(footer).toHaveCount(1);
+  await expect(footer).toHaveText(CLAUDE_ROW.title);
+  await page.locator('[data-id="remote-back"]').click();
   const start = page.locator('[data-id="phone-new-session-linked-mac"]');
   await expect(start).toBeVisible();
   expect(

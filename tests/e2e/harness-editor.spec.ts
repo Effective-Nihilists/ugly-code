@@ -263,6 +263,8 @@ async function installHost(page: Page, cwd: string): Promise<void> {
             if (payload.method === 'recoveries') return Promise.resolve([]);
           }
           if (channel === 'task.call' && payload.id === 'harness-index') {
+            if (payload.method === 'codeReview')
+              return Promise.resolve({ kind: 'projects', projects: [] });
             if (payload.method === 'sessionWork')
               return Promise.resolve({
                 files: [],

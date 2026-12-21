@@ -314,7 +314,10 @@ export class CodexSessionProxy implements HarnessProxy {
   private model = '';
   private fullAccess = false;
   private turnFullAccess = false;
-  private defaults?: { approvalPolicy: unknown; sandboxPolicy: unknown };
+  private defaults?: {
+    approvalPolicy: unknown;
+    sandboxPolicy: { type: string };
+  };
   private restorePending = false;
   private choice: SessionChoice = {};
   private choiceChain: Promise<unknown> = Promise.resolve();
@@ -529,6 +532,13 @@ export class CodexSessionProxy implements HarnessProxy {
         ? {
             codexFullAccess: this.fullAccess,
             codexTurnFullAccess: this.turnFullAccess,
+            codexPermissions: {
+              sandbox: this.defaults.sandboxPolicy.type,
+              approval:
+                typeof this.defaults.approvalPolicy === 'string'
+                  ? this.defaults.approvalPolicy
+                  : 'granular',
+            },
           }
         : {}),
       ...(this.cliVersion !== undefined ? { cliVersion: this.cliVersion } : {}),

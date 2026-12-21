@@ -48,7 +48,7 @@ export function useOutgoing(view: SessionView, refresh: () => void) {
   }, [missing, refresh]);
   const tracked = React.useMemo(() => {
     if (!handle || !snap) return handle;
-    const send: ProxyHandle['send'] = async (text) => {
+    const track = async <T>(text: string, transmit: () => Promise<T>) => {
       const id = crypto.randomUUID();
       const previous = new Set(
         snap.items.filter((i) => i.kind === 'user').map((i) => i.id),
@@ -59,7 +59,7 @@ export function useOutgoing(view: SessionView, refresh: () => void) {
         { id, text, previous, queuedBefore, accepted: false },
       ]);
       try {
-        const reply = await handle.send(text);
+        const reply = await transmit();
         // Slash commands may produce no user row at all.
         setOutgoing((prev) =>
           text.startsWith('/')
@@ -72,8 +72,27 @@ export function useOutgoing(view: SessionView, refresh: () => void) {
         throw e;
       }
     };
-    return { ...handle, send };
-  }, [handle, snap]);
+    const send: ProxyHandle['send'] = (text) =>
+      track(text, () => handle.send(text));
+    const steer = handle.steerQueued?.bind(handle);
+    if (!steer) return { ...handle, send };
+    const steerQueued: NonNullable<ProxyHandle['steerQueued']> = async (
+      index,
+      token,
+    ) => {
+      const text = snap.queued[index];
+      if (!text || snap.steerToken !== token)
+        throw new Error('The queue changed. Check it and try again.');
+      try {
+        await track(text, () => steer(index, token));
+      } finally {
+        // Acknowledgement and queue events travel separately. Reconcile a
+        // stale queue even when the user message already appeared.
+        refresh();
+      }
+    };
+    return { ...handle, send, steerQueued };
+  }, [handle, snap, refresh]);
   return {
     ...view,
     handle: tracked,

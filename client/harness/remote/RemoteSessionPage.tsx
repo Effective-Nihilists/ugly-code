@@ -4,7 +4,7 @@
 // the desktop. Opened inside Studio on that same computer, the link goes to the
 // local session page instead.
 import React from 'react';
-import { Button, Modal, useSafeAreaInsets } from 'ugly-app/client';
+import { Button, Modal, Pressable, useSafeAreaInsets } from 'ugly-app/client';
 import { nativePlatform } from 'ugly-app/native';
 import { isDesktopShell } from '../../lib/homeView';
 import { z } from 'zod';
@@ -35,7 +35,12 @@ import { SessionTurnActions } from '../ui/SessionTurnActions';
 import { useOutgoing, type Outgoing } from '../ui/useOutgoing';
 import { Composer } from '../ui/Composer';
 import { FavoriteStar } from '../ui/FavoriteStar';
-import { glassBand, GlassTabs } from '../ui/GlassTabs';
+import {
+  OpeningSession,
+  PhoneBar,
+  SessionInfo,
+  type PhoneTab,
+} from './phoneSessionFrame';
 import { openRename } from '../ui/RenamePopup';
 import {
   appendComposer,
@@ -103,98 +108,6 @@ function statusOf(
   return 'idle';
 }
 
-function BackButton(): React.ReactElement {
-  const router = useRouter();
-  return (
-    <Button
-      data-id="remote-back"
-      aria-label="Back to your computers"
-      variant="ghost"
-      style={{ minHeight: 44, minWidth: 44, fontSize: 20 }}
-      onClick={() => {
-        router.push('remote', {});
-      }}
-    >
-      ‹
-    </Button>
-  );
-}
-
-function SessionInfo({
-  title,
-  sub,
-  status,
-  children,
-  star,
-  footer = false,
-}: {
-  title: string;
-  sub: string;
-  status?: RemoteSessionRow['status'];
-  /** The forks pill. */
-  children?: React.ReactNode;
-  star?: React.ReactNode;
-  /** Live sessions show these details below the composer. */
-  footer?: boolean;
-}): React.ReactElement {
-  return (
-    <div
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        gap: 8,
-        flexShrink: 0,
-        ...(footer
-          ? {
-              // Share the home indicator inset with the title, leaving the bottom edge clear.
-              minHeight: 44,
-              padding:
-                '0 14px max(4px, calc(var(--h-pad-bottom, 0px) - 24px)) 24px',
-            }
-          : {
-              padding: 'calc(8px + var(--safe-area-inset-top)) 12px 8px',
-              borderBottom: `1px solid ${v('line')}`,
-            }),
-      }}
-    >
-      {!footer && <BackButton />}
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div
-          data-id="remote-session-title"
-          style={{
-            fontSize: footer ? 14 : 16,
-            fontWeight: 650,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {title}
-        </div>
-        <div
-          data-id="remote-session-sub"
-          style={{
-            fontSize: footer ? 12 : 13,
-            color: v('muted'),
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {sub}
-        </div>
-      </div>
-      {/* The pill shows its mark and count here; the words need a wider header. */}
-      <style>{`[data-id="remote-session"] .h-wide { display: none; }`}</style>
-      {children}
-      {star}
-      {status !== undefined && (
-        <StatusPill status={status} id="remote-session-status" />
-      )}
-    </div>
-  );
-}
-
 /** A bar over the page and its height, so what scrolls under it can start below it. */
 function useBarHeight(): {
   ref: React.RefObject<HTMLDivElement | null>;
@@ -223,7 +136,7 @@ function useLiveSession(
   computerId: string,
   sessionId: string,
   enabled: boolean,
-): SessionView & { outgoing: Outgoing[] } {
+): SessionView & { outgoing: Outgoing[]; retry: () => void } {
   const [view, setView] = React.useState<SessionView>({
     snap: null,
     handle: null,
@@ -272,7 +185,13 @@ function useLiveSession(
             }),
           ),
       },
-      setView,
+      (next) => {
+        setView((previous) =>
+          previous.snap && !next.snap && next.error
+            ? { ...previous, error: next.error }
+            : next,
+        );
+      },
     );
     c.start();
     return () => {
@@ -282,10 +201,8 @@ function useLiveSession(
   const refresh = React.useCallback(() => {
     setEpoch((n) => n + 1);
   }, []);
-  return useOutgoing(view, refresh);
+  return { ...useOutgoing(view, refresh), retry: refresh };
 }
-
-type PhoneTab = 'chat' | 'changes' | 'code';
 
 /** The repos the session works in, asked of the computer once Changes is opened. */
 function usePhoneRepos(
@@ -393,8 +310,127 @@ function PhoneSessionMenu({
   );
 }
 
+function SessionPicker({
+  computerId,
+  sessionId,
+  initial,
+  onClose,
+  onOpen,
+}: {
+  computerId: string;
+  sessionId: string;
+  initial: RemoteSessionRow[];
+  onClose: () => void;
+  onOpen: (id: string) => void;
+}): React.ReactElement {
+  const [rows, setRows] = React.useState(initial);
+  const [error, setError] = React.useState(false);
+  const mode = useHarnessMode();
+  React.useEffect(() => {
+    let alive = true;
+    listRemoteSessions(pageRelay(), computerId, { include: sessionId }).then(
+      (r) => {
+        if (alive) setRows(r.sessions);
+      },
+      () => {
+        if (alive) setError(true);
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [computerId, sessionId]);
+  return (
+    <Modal
+      title="Sessions"
+      data-id="phone-session-picker"
+      onClose={onClose}
+      width={420}
+    >
+      <div
+        style={{
+          ...themeVars(mode),
+          color: v('text'),
+          maxHeight: '65dvh',
+          overflowY: 'auto',
+        }}
+      >
+        {error && (
+          <Note id="picker-error" tone="del">
+            {rows.length
+              ? 'Showing the last session list.'
+              : 'Could not reach your computer.'}
+          </Note>
+        )}
+        {!rows.length && !error && (
+          <Note id="picker-loading">Loading sessions…</Note>
+        )}
+        {[...rows]
+          .sort(
+            (a, b) =>
+              Number(!!b.favorite) - Number(!!a.favorite) ||
+              b.lastActive - a.lastActive,
+          )
+          .map((r) => (
+            <Pressable
+              key={r.sessionId}
+              as="button"
+              data-id={`phone-switch-${r.sessionId}`}
+              aria-label={`${r.title}, ${r.repo}`}
+              aria-current={r.sessionId === sessionId ? 'page' : undefined}
+              onPress={() => {
+                onClose();
+                if (r.sessionId !== sessionId) onOpen(r.sessionId);
+              }}
+              style={{
+                display: 'flex',
+                width: '100%',
+                alignItems: 'center',
+                gap: 8,
+                minHeight: 58,
+                textAlign: 'left',
+                padding: '8px 10px',
+                color: v('text'),
+                background:
+                  r.sessionId === sessionId ? v('accentSoft') : 'transparent',
+                borderRadius: 12,
+              }}
+            >
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span
+                  style={{
+                    display: 'block',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    fontWeight: 600,
+                  }}
+                >
+                  {r.favorite ? '★ ' : ''}
+                  {r.title}
+                </span>
+                <span
+                  style={{
+                    display: 'block',
+                    fontSize: 13,
+                    color: v('muted'),
+                    overflowWrap: 'anywhere',
+                  }}
+                >
+                  {r.repo} · {harnessLabel(r.harness ?? 'claude')}
+                </span>
+              </span>
+              <StatusPill status={r.status} />
+            </Pressable>
+          ))}
+      </div>
+    </Modal>
+  );
+}
+
 /** Chat, Changes and Code of a live session (the session runs on the computer). */
 function LiveTabs({
+  openSessions,
   outgoing,
   computerId,
   sessionId,
@@ -408,6 +444,7 @@ function LiveTabs({
   sessionId: string;
   snap: ProxySnapshot;
   handle: ProxyHandle | null;
+  openSessions: () => void;
   outgoing: Outgoing[];
   /** Absent when this session, or its computer, cannot fork. */
   onFork?: (turn: number, defaultText?: string) => void;
@@ -415,9 +452,8 @@ function LiveTabs({
   onRename?: () => void;
 }): React.ReactElement {
   const router = useRouter();
-  const mode = useHarnessMode();
   const bar = useBarHeight();
-  const { keyboard, top } = useSafeAreaInsets();
+  const { keyboard } = useSafeAreaInsets();
   // The footer takes care of the bottom inset until the keyboard replaces it.
   const pads: PhoneVars = {
     '--h-pad-top': `${bar.height}px`,
@@ -640,61 +676,14 @@ function LiveTabs({
         flexDirection: 'column',
       }}
     >
-      {/* Glass over the page: the chat scrolls under it, up to the top edge. */}
-      <div
-        ref={bar.ref}
-        data-id="phone-header-bar"
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          zIndex: 10,
-          padding: `calc(6px + max(${top}px, var(--safe-area-inset-top, 0px))) 10px 6px`,
-          pointerEvents: 'none',
-        }}
-      >
-        <div
-          data-id="phone-glass-bar"
-          style={{
-            ...glassBand(mode),
-            display: 'flex',
-            alignItems: 'center',
-            borderRadius: 26,
-            pointerEvents: 'auto',
-            padding: '2px',
-          }}
-        >
-          <BackButton />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <GlassTabs
-              embedded
-              data-id="phone-tabs"
-              ariaLabel="Session views"
-              idPrefix="phone-tab-"
-              height={44}
-              tabs={[
-                { key: 'chat', label: 'Chat' },
-                { key: 'changes', label: 'Changes' },
-                { key: 'code', label: 'Code' },
-              ]}
-              selected={tab}
-              onSelect={select}
-            />
-          </div>
-          <Button
-            data-id="phone-session-menu"
-            aria-label="Session menu"
-            variant="ghost"
-            disabled={handle === null}
-            style={{ minHeight: 44, minWidth: 44, fontSize: 20 }}
-            onClick={openMenu}
-          >
-            ⋯
-          </Button>
-        </div>
-        {error}
-      </div>
+      <PhoneBar
+        barRef={bar.ref}
+        tab={tab}
+        select={select}
+        openSessions={openSessions}
+        {...(handle ? { openMenu } : {})}
+        error={error}
+      />
       {/* Changes and Code have controls of their own on top: they start below the bar. */}
       {tab !== 'chat' && (
         <div style={{ flex: 'none', height: 'var(--h-pad-top, 0px)' }} />
@@ -856,12 +845,14 @@ function Session({
   const routerRef = useRouterRef();
   const { keyboard } = useSafeAreaInsets();
   const [info, setInfo] = React.useState<Info>({ kind: 'loading' });
+  const sessionRows = React.useRef<RemoteSessionRow[]>([]);
   const [starting, setStarting] = React.useState(false);
   const [startError, setStartError] = React.useState<string | null>(null);
 
   const load = React.useCallback(() => {
     listRemoteSessions(pageRelay(), computerId, { include: sessionId })
       .then((r) => {
+        sessionRows.current = r.sessions;
         const row = r.sessions.find((s) => s.sessionId === sessionId);
         setInfo(
           row === undefined
@@ -929,6 +920,7 @@ function Session({
       const at = edits.current;
       listRemoteSessions(pageRelay(), computerId)
         .then((r) => {
+          sessionRows.current = r.sessions;
           const row = r.sessions.find((s) => s.sessionId === sessionId);
           if (row !== undefined && at === edits.current)
             patchRow({ title: row.title, favorite: row.favorite });
@@ -1057,56 +1049,79 @@ function Session({
     );
   };
 
-  if (info.kind === 'loading') {
-    return (
-      <>
-        <SessionInfo title="Opening session" sub="Asking your computer..." />
-        <div style={{ padding: 16 }}>
-          <Note id="remote-session-loading">
-            Asking your computer for this session...
-          </Note>
-        </div>
-      </>
+  const openSessions = () => {
+    const pop = router.openPopup(
+      <SessionPicker
+        computerId={computerId}
+        sessionId={sessionId}
+        initial={sessionRows.current}
+        onClose={() => {
+          pop.hide();
+        }}
+        onOpen={openSession}
+      />,
+      { mode: 'transient' },
     );
-  }
-  if (info.kind === 'error') {
+  };
+  if (info.kind === 'loading' || info.kind === 'error') {
     return (
-      <>
-        <SessionInfo title="Session" sub={computerId} />
-        <div
-          style={{
-            padding: 16,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 12,
-          }}
-        >
-          <Note id="remote-session-error" tone="del">
-            {info.message}
-          </Note>
-          <Button
-            data-id="remote-session-retry"
-            variant="secondary"
-            style={{ minHeight: 44, borderRadius: 22, alignSelf: 'flex-start' }}
-            onClick={load}
-          >
-            Try again
-          </Button>
-        </div>
-      </>
+      <OpeningSession
+        openSessions={openSessions}
+        details={
+          <SessionInfo
+            footer
+            title={
+              info.kind === 'loading'
+                ? 'Opening session…'
+                : 'Session unavailable'
+            }
+            sub={computerId}
+          />
+        }
+      >
+        {info.kind === 'loading' ? (
+          <Note id="remote-session-loading">Connecting to your computer…</Note>
+        ) : (
+          <>
+            <Note id="remote-session-error" tone="del">
+              {info.message}
+            </Note>
+            <Button
+              data-id="remote-session-retry"
+              variant="secondary"
+              style={{ minHeight: 44, borderRadius: 22 }}
+              onClick={() => {
+                setInfo({ kind: 'loading' });
+                load();
+              }}
+            >
+              Try again
+            </Button>
+          </>
+        )}
+      </OpeningSession>
     );
   }
   if (info.kind === 'missing') {
     return (
-      <>
-        <SessionInfo title="Session not found" sub={info.computerName} />
+      <OpeningSession
+        openSessions={openSessions}
+        loading={false}
+        details={
+          <SessionInfo
+            footer
+            title="Session not found"
+            sub={info.computerName}
+          />
+        }
+      >
         <div style={{ padding: 16 }}>
           <Note id="remote-session-missing">
             This session is not on {info.computerName}. It may have been
             deleted.
           </Note>
         </div>
-      </>
+      </OpeningSession>
     );
   }
 
@@ -1153,17 +1168,24 @@ function Session({
       patchRow({ title });
     });
   };
+  const details = (
+    <SessionInfo
+      title={row.title}
+      sub={sub}
+      star={star}
+      status={statusOf(snap, row)}
+      footer
+    >
+      {forksPill}
+    </SessionInfo>
+  );
   if (!live) {
     return (
-      <>
-        <SessionInfo
-          title={row.title}
-          sub={sub}
-          star={star}
-          status="not_running"
-        >
-          {forksPill}
-        </SessionInfo>
+      <OpeningSession
+        openSessions={openSessions}
+        loading={starting}
+        details={details}
+      >
         <div
           style={{
             padding: 16,
@@ -1214,21 +1236,9 @@ function Session({
             </Note>
           )}
         </div>
-      </>
+      </OpeningSession>
     );
   }
-
-  const details = (
-    <SessionInfo
-      title={row.title}
-      sub={sub}
-      star={star}
-      status={statusOf(snap, row)}
-      footer={snap !== null}
-    >
-      {forksPill}
-    </SessionInfo>
-  );
   const error = view.error !== undefined && (
     <div
       style={{
@@ -1240,37 +1250,43 @@ function Session({
       <Note id="remote-session-error" tone="del">
         {view.error}
       </Note>
+      <Button
+        data-id="remote-session-retry"
+        variant="secondary"
+        style={{ minHeight: 44 }}
+        onClick={view.retry}
+      >
+        Reconnect
+      </Button>
     </div>
   );
+  if (!snap)
+    return (
+      <OpeningSession openSessions={openSessions} details={details}>
+        {view.error === undefined ? (
+          <Note id="remote-session-loading">
+            {view.notice ?? 'Opening session…'}
+          </Note>
+        ) : (
+          error
+        )}
+      </OpeningSession>
+    );
   return (
     <>
-      {snap === null && (
-        <>
-          {details}
-          {error}
-        </>
-      )}
-      {snap === null && view.error === undefined && (
-        <div style={{ padding: 16 }}>
-          <Note id="remote-session-loading">
-            {view.notice ?? 'Opening session...'}
-          </Note>
-        </div>
-      )}
-      {snap !== null && (
-        <LiveTabs
-          outgoing={view.outgoing}
-          computerId={computerId}
-          sessionId={sessionId}
-          snap={snap}
-          handle={handle}
-          // A computer too old for forks never answers the list: no Fork there.
-          {...(forksView.loaded ? { onFork: openFork } : {})}
-          error={error}
-          {...(favorite !== undefined ? { onRename: rename } : {})}
-        />
-      )}
-      {snap !== null && !keyboard.showing && details}
+      <LiveTabs
+        openSessions={openSessions}
+        outgoing={view.outgoing}
+        computerId={computerId}
+        sessionId={sessionId}
+        snap={snap}
+        handle={handle}
+        // A computer too old for forks never answers the list: no Fork there.
+        {...(forksView.loaded ? { onFork: openFork } : {})}
+        error={error}
+        {...(favorite !== undefined ? { onRename: rename } : {})}
+      />
+      {!keyboard.showing && details}
     </>
   );
 }

@@ -187,6 +187,8 @@ export interface ProxySnapshot {
   nestedAgents?: SubagentItem[];
   /** The session's model, effort and ultracode as picked (unset: Claude Code's defaults). */
   choice?: SessionChoice;
+  /** Configured sandbox and approval policy before a full-access override. */
+  codexPermissions?: { sandbox: string; approval: string };
   codexTurnFullAccess?: boolean;
   codexFullAccess?: boolean;
   claudePermission?: string;

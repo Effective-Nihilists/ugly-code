@@ -63,6 +63,7 @@ export function GlassTabs<K extends string>({
   ariaLabel,
   height = 40,
   embedded = false,
+  disabled = false,
   'data-id': dataId,
 }: {
   'tabs': readonly GlassTab<K>[];
@@ -73,6 +74,7 @@ export function GlassTabs<K extends string>({
   'ariaLabel': string;
   'height'?: number;
   'embedded'?: boolean;
+  'disabled'?: boolean;
   'data-id'?: string;
 }): React.ReactElement {
   const mode = useHarnessMode();
@@ -162,12 +164,14 @@ export function GlassTabs<K extends string>({
             {...(t.ariaLabel !== undefined
               ? { 'aria-label': t.ariaLabel }
               : {})}
-            tabIndex={on ? 0 : -1}
+            aria-disabled={disabled}
+            tabIndex={on && !disabled ? 0 : -1}
             data-id={`${idPrefix}${t.key}`}
             onClick={() => {
-              onSelect(t.key);
+              if (!disabled) onSelect(t.key);
             }}
             onKeyDown={(e) => {
+              if (disabled) return;
               if (e.key === 'ArrowRight') move(i + 1);
               else if (e.key === 'ArrowLeft') move(i - 1);
               else if (e.key === 'Home') move(0);
@@ -183,8 +187,8 @@ export function GlassTabs<K extends string>({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              padding: embedded ? '0 2px' : '0 14px',
-              fontSize: 13.5,
+              padding: embedded ? 0 : '0 14px',
+              fontSize: embedded ? 'clamp(11px, 3.5vw, 13.5px)' : 13.5,
               fontWeight: on ? 600 : 500,
               color: on ? v('text') : v('muted'),
               cursor: 'pointer',

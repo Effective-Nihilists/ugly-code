@@ -552,6 +552,10 @@ describe('CodexSessionProxy turns', () => {
       approvalPolicy: 'on-request',
     }));
     await h.proxy.start();
+    expect(h.proxy.attach().codexPermissions).toEqual({
+      sandbox: 'readOnly',
+      approval: 'on-request',
+    });
     expect(h.proxy.attach().codexFullAccess).toBe(false);
     h.proxy.setFullAccess(true);
     expect(metas(h).at(-1)?.codexFullAccess).toBe(true);

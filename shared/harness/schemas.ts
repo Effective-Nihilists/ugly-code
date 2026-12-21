@@ -206,6 +206,9 @@ export const ProxySnapshotSchema = z.object({
   warning: z.string().optional(),
   nestedAgents: z.array(SubagentItemSchema).optional(),
   choice: SessionChoiceSchema.optional(),
+  codexPermissions: z
+    .object({ sandbox: z.string(), approval: z.string() })
+    .optional(),
   codexTurnFullAccess: z.boolean().optional(),
   codexFullAccess: z.boolean().optional(),
   claudePermission: z.string().optional(),

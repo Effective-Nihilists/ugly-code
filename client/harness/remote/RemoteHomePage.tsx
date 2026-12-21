@@ -1,6 +1,7 @@
 // Phone Home: the user's computers and the sessions on each. Sessions always run
 // on the desktop; tapping one opens it at /<computer>/<session>, and New session
 // starts one in a folder picked from that computer. Touch-first.
+import { OpeningSession, SessionInfo } from './phoneSessionFrame';
 import { TaskTime } from '../ui/TaskTime';
 import React from 'react';
 import { Button, Pressable, ScrollView } from 'ugly-app/client';
@@ -608,6 +609,26 @@ export default function RemoteHomePage({
     };
   }, [refresh]);
 
+  if (target && !error && (computers === null || owners?.length === 1)) {
+    return (
+      <PhoneShell id="remote-home">
+        <OpeningSession
+          openSessions={() => {
+            router.push('remote', {});
+          }}
+          details={
+            <SessionInfo
+              footer
+              title="Opening session…"
+              sub="Finding your computer…"
+            />
+          }
+        >
+          <Note id="remote-home-loading">Looking for your session…</Note>
+        </OpeningSession>
+      </PhoneShell>
+    );
+  }
   return (
     <PhoneShell id="remote-home">
       <div
