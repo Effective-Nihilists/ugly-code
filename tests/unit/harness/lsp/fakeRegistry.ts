@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { create } from 'tar';
+import { create, Header } from 'tar';
 import type { RegistryDeps } from '../../../../client/harness/lsp/registryInstall';
 
 export interface FakeVersion {
@@ -13,6 +13,8 @@ export interface FakeVersion {
   peerDependencies?: Record<string, string>;
   /** Extra files inside the package, path relative to the package root. */
   files?: Record<string, string>;
+  /** Use these tarball bytes as published (for hostile-archive tests). */
+  raw?: Uint8Array;
 }
 
 export interface FakeRegistry {
@@ -64,7 +66,7 @@ export async function fakeRegistry(
     const out: Record<string, unknown> = {};
     for (const [version, v] of Object.entries(versions)) {
       const url = `${REG}/${name}/-/${name}-${version}.tgz`;
-      const b = await tarball(name, version, v);
+      const b = v.raw ?? (await tarball(name, version, v));
       bytes.set(url, b);
       out[version] = {
         name,
@@ -105,4 +107,35 @@ export async function fakeRegistry(
       },
     },
   };
+}
+
+export interface RawEntry {
+  path: string;
+  type: 'File' | 'Directory' | 'SymbolicLink' | 'Link';
+  body?: string;
+  linkpath?: string;
+}
+
+/** A plain (ungzipped) tar written header by header, so paths are unchecked. */
+export function rawTar(entries: RawEntry[]): Uint8Array {
+  const blocks: Buffer[] = [];
+  for (const e of entries) {
+    const body = Buffer.from(e.body ?? '');
+    const h = new Header({
+      path: e.path,
+      type: e.type,
+      linkpath: e.linkpath,
+      mode: e.type === 'Directory' ? 0o755 : 0o644,
+      size: e.type === 'File' ? body.length : 0,
+      mtime: new Date(0),
+    });
+    const hb = Buffer.alloc(512);
+    h.encode(hb);
+    blocks.push(hb);
+    if (e.type === 'File' && body.length > 0) {
+      blocks.push(body, Buffer.alloc((512 - (body.length % 512)) % 512));
+    }
+  }
+  blocks.push(Buffer.alloc(1024));
+  return new Uint8Array(Buffer.concat(blocks));
 }

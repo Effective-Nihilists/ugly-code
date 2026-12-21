@@ -11,7 +11,6 @@ import {
   readdir,
   readFile,
   realpath,
-  rename,
   rm,
   writeFile,
 } from 'node:fs/promises';
@@ -24,6 +23,7 @@ import {
   installTree,
   realRegistryDeps,
   type RegistryDeps,
+  renameWithRetry,
   resolveTree,
   tmpPathFor,
 } from './registryInstall';
@@ -110,7 +110,8 @@ export interface InstallIo {
 
 export type EnsureResult = ServerLaunch | { unavailable: string };
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 
 export const lspRoot = (home: string): string =>
   join(home, '.ugly-code', 'lsp');
@@ -293,7 +294,7 @@ async function ensureCsharp(
       );
     }
     await rm(toolDir, { recursive: true, force: true });
-    await rename(tmp, toolDir);
+    await renameWithRetry(tmp, toolDir);
   } catch (e) {
     await rm(tmp, { recursive: true, force: true });
     throw e;
@@ -306,12 +307,14 @@ async function ensureCsharp(
 /**
  * At most once per 24 h per server: installs a newer version inside the pinned
  * range side by side (the next start uses it) and deletes version dirs older
- * than the newest two. A failed update keeps the old version and is retried
- * at the next call.
+ * than the newest two, except the version folders in `inUse` (what running
+ * servers were launched from). A failed update keeps the old version and is
+ * retried after an hour.
  */
 export function maybeUpdate(
   id: LspServerId,
   io: InstallIo,
+  inUse: string[] = [],
 ): Promise<'none' | 'updated' | 'failed'> {
   const npm = NPM_SERVERS[id];
   if (!npm) return Promise.resolve('none');
@@ -328,11 +331,18 @@ export function maybeUpdate(
       result = fresh ? 'updated' : 'none';
     } catch (e) {
       console.error(`[lsp] update of ${id} failed`, e);
+      // Back off an hour: stamp as if the last check was 23 h ago.
+      await writeFile(stamp, String(io.now() - DAY_MS + HOUR_MS)).catch(
+        () => undefined,
+      );
       return 'failed';
     }
     await writeFile(stamp, String(io.now()));
     await cleanStaleTmps(dir);
-    const old = (await installedVersions(dir)).slice(2);
+    const keep = new Set(inUse);
+    const old = (await installedVersions(dir))
+      .slice(2)
+      .filter((v) => !keep.has(v));
     await Promise.all(
       old.map((v) => rm(join(dir, v), { recursive: true, force: true })),
     );
@@ -342,8 +352,9 @@ export function maybeUpdate(
 
 /**
  * Finds `exe` on PATH and returns an absolute path, or null. Relative PATH
- * entries are skipped. On win32 the PATH key is case-insensitive and PATHEXT
- * extensions are tried.
+ * entries are skipped. On win32 the PATH key is case-insensitive, quoted
+ * entries are unquoted, and only real executables (.exe/.com from PATHEXT)
+ * are tried: a .cmd/.bat shim would need a shell to launch.
  */
 export function whichAbsolute(
   exe: string,
@@ -358,9 +369,10 @@ export function whichAbsolute(
     const k = Object.keys(env).find((x) => x.toUpperCase() === key);
     return k === undefined ? undefined : env[k];
   };
-  const exts = win
-    ? (get('PATHEXT') ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)
-    : [];
+  const launchable = (e: string): boolean =>
+    ['.EXE', '.COM'].includes(e.toUpperCase());
+  const fromEnv = (get('PATHEXT') ?? '').split(';').filter(launchable);
+  const exts = win ? (fromEnv.length > 0 ? fromEnv : ['.COM', '.EXE']) : [];
   const names = win
     ? [
         ...(exts.some((e) => exe.toUpperCase().endsWith(e.toUpperCase()))
@@ -372,7 +384,8 @@ export function whichAbsolute(
   if (p.isAbsolute(exe)) {
     return names.find((n) => exists(n)) ?? null;
   }
-  for (const d of (get('PATH') ?? '').split(win ? ';' : ':')) {
+  for (const raw of (get('PATH') ?? '').split(win ? ';' : ':')) {
+    const d = win ? raw.trim().replace(/^"(.*)"$/, '$1') : raw;
     if (!d || !p.isAbsolute(d)) continue;
     for (const n of names) {
       const full = p.join(d, n);

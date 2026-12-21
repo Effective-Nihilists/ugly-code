@@ -6,7 +6,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative, resolve, isAbsolute } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import semver from 'semver';
@@ -44,6 +44,20 @@ const PackumentSchema = z.object({
 });
 type Packument = z.infer<typeof PackumentSchema>;
 type Version = z.infer<typeof VersionSchema>;
+
+// npm's package-name rules (lowercase, optional scope). Anything else, such as
+// a name with `..` or a path separator, is rejected before it becomes a dir.
+const PACKAGE_NAME = /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
+
+export function isValidPackageName(name: string): boolean {
+  return PACKAGE_NAME.test(name) && !name.split('/').some((s) => s === '..');
+}
+
+function assertPackageName(name: string): void {
+  if (!isValidPackageName(name)) {
+    throw new Error(`Invalid package name ${JSON.stringify(name)}.`);
+  }
+}
 
 function packumentUrl(registry: string, name: string): string {
   return `${registry.replace(/\/+$/, '')}/${encodeURIComponent(name)}`;
@@ -107,7 +121,10 @@ export async function resolveTree(
   const queue: { name: string; range: string; parent: string }[] = roots.map(
     (r) => ({ ...r, parent: '' }),
   );
-  for (const r of roots) void load(r.name);
+  for (const r of roots) {
+    assertPackageName(r.name);
+    void load(r.name);
+  }
 
   while (queue.length > 0) {
     const next = queue.shift();
@@ -139,6 +156,7 @@ export async function resolveTree(
     const optional = new Set(Object.keys(meta.optionalDependencies ?? {}));
     for (const [dep, depRange] of Object.entries(meta.dependencies ?? {})) {
       if (optional.has(dep)) continue;
+      assertPackageName(dep);
       void load(dep);
       queue.push({ name: dep, range: depRange, parent: dir });
     }
@@ -175,6 +193,33 @@ export function tmpPathFor(target: string): string {
   return `${target}.${process.pid}-${randomBytes(4).toString('hex')}.tmp`;
 }
 
+const RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+
+/**
+ * rename() that retries with backoff on EPERM/EBUSY/EACCES: on Windows an
+ * antivirus or indexer briefly holding a fresh file makes the first rename
+ * fail.
+ */
+export async function renameWithRetry(
+  from: string,
+  to: string,
+  doRename: (a: string, b: string) => Promise<void> = rename,
+  sleep: (ms: number) => Promise<void> = (ms) =>
+    new Promise((r) => setTimeout(r, ms)),
+): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await doRename(from, to);
+      return;
+    } catch (e) {
+      const code =
+        e && typeof e === 'object' && 'code' in e ? String(e.code) : '';
+      if (attempt >= 5 || !RETRY_CODES.has(code)) throw e;
+      await sleep(50 * 2 ** attempt);
+    }
+  }
+}
+
 /** Temp folders being written by this process right now; cleanup skips them. */
 export const activeTmps = new Set<string>();
 
@@ -201,7 +246,11 @@ export async function installTree(
         const pkg = plan[i++];
         const bytes = await deps.fetchBytes(pkg.tarball);
         verifyIntegrity(bytes, pkg.integrity);
-        const cwd = join(tmp, ...pkg.dir.split('/'));
+        const cwd = resolve(tmp, ...pkg.dir.split('/'));
+        const rel = relative(resolve(tmp), cwd);
+        if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
+          throw new Error(`Package dir ${pkg.dir} is outside the install.`);
+        }
         await mkdir(cwd, { recursive: true });
         await pipeline(
           Readable.from([Buffer.from(bytes)]),
@@ -241,7 +290,7 @@ export async function installTree(
       return;
     }
     await rm(target, { recursive: true, force: true });
-    await rename(tmp, target);
+    await renameWithRetry(tmp, target);
   } catch (e) {
     await rm(tmp, { recursive: true, force: true });
     throw e;

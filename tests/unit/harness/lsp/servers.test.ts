@@ -300,6 +300,36 @@ describe('maybeUpdate', () => {
     expect(dirs).toEqual(['5.3.0']);
   });
 
+  it('never prunes a version a running server uses', async () => {
+    const reg = await tsRegistry(['5.1.0', '5.2.0', '5.3.0']);
+    await fakeInstalled('typescript', '5.0.0');
+    await fakeInstalled('typescript', '5.1.0');
+    await fakeInstalled('typescript', '5.2.0');
+    expect(await maybeUpdate('typescript', makeIo(reg), ['5.0.0'])).toBe(
+      'updated',
+    );
+    const dirs = (await readdir(lspDir('typescript')))
+      .filter((d) => !d.startsWith('.'))
+      .sort();
+    expect(dirs).toEqual(['5.0.0', '5.2.0', '5.3.0']);
+  });
+
+  it('backs off an hour after a failed check', async () => {
+    const reg = await tsRegistry(['5.3.0', '5.4.0']);
+    reg.corrupt('typescript-language-server', '5.4.0');
+    await fakeInstalled('typescript', '5.3.0');
+    let now = 1_000 * DAY;
+    const io = makeIo(reg, { now: () => now });
+    expect(await maybeUpdate('typescript', io)).toBe('failed');
+    const n = reg.fetches.length;
+    now += 59 * 60_000;
+    expect(await maybeUpdate('typescript', io)).toBe('none');
+    expect(reg.fetches.length).toBe(n);
+    now += 2 * 60_000;
+    expect(await maybeUpdate('typescript', io)).toBe('failed');
+    expect(reg.fetches.length).toBeGreaterThan(n);
+  });
+
   it('is none for servers it does not install', async () => {
     const reg = await tsRegistry();
     expect(await maybeUpdate('gopls', makeIo(reg))).toBe('none');
@@ -331,5 +361,29 @@ describe('whichAbsolute', () => {
         (p) => p === 'C:\\t\\gopls.EXE',
       ),
     ).toBe('C:\\t\\gopls.EXE');
+  });
+
+  it('never returns a .cmd or .bat shim on win32', () => {
+    const env = { PATH: 'C:\\t', PATHEXT: '.COM;.EXE;.BAT;.CMD' };
+    expect(
+      whichAbsolute('gopls', env, 'win32', (p) => p === 'C:\\t\\gopls.CMD'),
+    ).toBe(null);
+    expect(
+      whichAbsolute('gopls', env, 'win32', (p) => p === 'C:\\t\\gopls.BAT'),
+    ).toBe(null);
+    expect(
+      whichAbsolute('gopls.cmd', env, 'win32', (p) => p === 'C:\\t\\gopls.cmd'),
+    ).toBe(null);
+  });
+
+  it('unquotes quoted PATH entries on win32', () => {
+    expect(
+      whichAbsolute(
+        'clangd',
+        { PATH: '"C:\\Program Files\\LLVM\\bin";C:\\x', PATHEXT: '.EXE' },
+        'win32',
+        (p) => p === 'C:\\Program Files\\LLVM\\bin\\clangd.EXE',
+      ),
+    ).toBe('C:\\Program Files\\LLVM\\bin\\clangd.EXE');
   });
 });
