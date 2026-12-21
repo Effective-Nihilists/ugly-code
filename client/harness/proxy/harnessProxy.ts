@@ -15,7 +15,7 @@ import type {
   ModelOption,
   SessionChoice,
 } from '../../../shared/harness/sessionChoice';
-import type { Presence, ViewerReport } from './SessionProxy';
+import type { Presence, ViewerReport } from './presence';
 
 export interface HarnessProxy {
   start(): Promise<void>;

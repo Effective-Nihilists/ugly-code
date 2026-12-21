@@ -270,6 +270,12 @@ export type ThreadReadResult = z.infer<typeof ThreadReadResultSchema>;
 export const TurnStartResultSchema = z.object({ turn: TurnSchema });
 export type TurnStartResult = z.infer<typeof TurnStartResultSchema>;
 
+/** review/start: the review runs as a turn on the same thread (inline delivery). */
+export const ReviewStartResultSchema = z.object({
+  turn: TurnSchema,
+  reviewThreadId: z.string().optional(),
+});
+
 export const ReasoningEffortOptionSchema = z.object({
   reasoningEffort: str,
   description: z.string().optional(),

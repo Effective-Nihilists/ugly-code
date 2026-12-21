@@ -1,0 +1,1268 @@
+// Owns one `codex app-server` (one thread) plus every pending approval and
+// question: the Codex twin of proxy/SessionProxy.ts, publishing the same
+// ProxySnapshot / ProxyEvent wire. All side effects (the app-server, git
+// snapshots, task publishing, the choice store) are injected through
+// CodexProxyDeps.
+//
+// Session id. Codex picks a thread's id at thread/start, so a new session is
+// opened with a page-chosen id (the task id) and the proxy reports the real
+// thread id once it exists: attach's snapshot.sessionId, status's sessionId and
+// a meta event. Everything keyed by session from then on (git snapshots, the
+// model pick) uses the thread id, so a later resume by thread id finds it.
+//
+// Turn numbers. Our turn n is the Codex turn at index n-1 of the thread's turn
+// list: history turns from thread/resume, then every main-thread turn/started
+// (ours, /compact, /review, or one Codex starts by itself). The Codex turn id
+// of each n is kept for fork(n) (thread/fork lastTurnId) and interrupt.
+//
+// Ruling 3: no approval policy or sandbox is ever passed; config.toml decides.
+import type {
+  ApprovalDecision,
+  ChatItem,
+  PendingApproval,
+  ProxyEvent,
+  ProxySnapshot,
+  ProxyState,
+  RecoveryPoint,
+  SubagentItem,
+  UndoPreview,
+  UndoResult,
+  UsageInfo,
+} from '../../../shared/harness/types';
+import { isAbsoluteCliPath } from '../../../shared/harness/cliPath';
+import {
+  EFFORT_LEVELS,
+  fitChoice,
+  type EffortLevel,
+  type ModelOption,
+  type SessionChoice,
+} from '../../../shared/harness/sessionChoice';
+import type { HarnessProxy } from '../proxy/harnessProxy';
+import {
+  PresenceTracker,
+  type Presence,
+  type ViewerReport,
+} from '../proxy/presence';
+import {
+  initialCodexState,
+  itemsFromTurns,
+  reduceCodexNotification,
+  turnEndItem,
+  turnPaths,
+  unwrapShell,
+  type CodexState,
+} from './adapter';
+import type { AppServer } from './appServer';
+import {
+  ModelListResultSchema,
+  parseNotification,
+  parseServerRequest,
+  ReviewStartResultSchema,
+  ThreadSessionResultSchema,
+  TurnStartResultSchema,
+  type ApprovalResponse,
+  type CodexNotification,
+  type CodexServerRequest,
+  type ElicitationResponse,
+  type LegacyApprovalResponse,
+  type PermissionsApprovalResponse,
+  type RequestId,
+  type RequestUserInputResponse,
+  type ServerRequestParams,
+} from './protocol';
+import { z } from 'zod';
+
+/** Stop the proxy after this long with nothing running, nothing pending and no viewer pinging. */
+export const IDLE_STOP_MS = 15 * 60_000;
+/** While a sub-agent still runs, stop only after this long with nothing heard at all. */
+export const SUBAGENT_IDLE_CEILING_MS = 2 * 60 * 60_000;
+/** After the session ends, stay up this long so attached viewers see why. */
+export const ERROR_EXIT_MS = 3000;
+/** The slash commands the composer offers for Codex (ruling 13). */
+export const CODEX_SLASH_COMMANDS = ['compact', 'review'];
+/** Lines of the app-server's stderr shown when it dies. */
+const STDERR_LINES = 6;
+/** model/list pages read at most. */
+const MODEL_PAGES = 5;
+
+export interface CodexProxyParams {
+  /** The thread id (resume), or the page's placeholder id (new session). */
+  sessionId: string;
+  cwd: string;
+  resume: boolean;
+  /** The codex binary by its full path. */
+  cliPath: string;
+}
+
+export interface CodexProxyDeps {
+  /** Spawn `codex app-server` (not yet initialized). */
+  appServer(): AppServer;
+  /** Turn numbers with a turn-<n> start snapshot for this session; history turns without one cannot be undone. */
+  snapshotTurns?(sessionId: string): Promise<number[]>;
+  /** Turns with a turn-<n>-end snapshot and the paths each changed; fills history turn rows. */
+  historyTurnEnds?(
+    sessionId: string,
+  ): Promise<{ turn: number; paths: string[] }[]>;
+  /** Snapshot before turn n. false: no snapshot, so the turn cannot be undone. */
+  snapshot(sessionId: string, turn: number): Promise<boolean>;
+  /** Snapshot at the end of turn n; the absolute paths it changed, or null when unknown. */
+  snapshotEnd(sessionId: string, turn: number): Promise<string[] | null>;
+  restore(sessionId: string, turn: number): Promise<UndoResult>;
+  undoPreview(sessionId: string, turn: number): Promise<UndoPreview>;
+  listRecoveries(sessionId: string): Promise<RecoveryPoint[]>;
+  restoreRecovery(sessionId: string, ref: string): Promise<UndoResult>;
+  emit(e: ProxyEvent): void;
+  setTaskSnapshot(s: { state: ProxyState; pending: number }): void;
+  now(): number;
+  /** The stored pick of this session (read once the thread id is known). */
+  loadChoice?(sessionId: string): Promise<SessionChoice>;
+  /** Keep the session's pick (and make it the default for new Codex sessions). */
+  saveChoice?(sessionId: string, c: SessionChoice): Promise<void>;
+}
+
+/** An approval or question card; answered once, through settle or cancel. */
+interface PendingEntry {
+  approval: PendingApproval;
+  /** The JSON-RPC id of the server request it answers. */
+  requestId: RequestId;
+  /** Resolve with the user's answer; false when the answer does not fit (the card stays). */
+  settle(dec: ApprovalDecision): boolean;
+  /** Answer as cancelled because nobody waits anymore (Stop, session end, resolved elsewhere). */
+  cancel(): void;
+}
+
+const EmptyResultSchema = z.unknown();
+
+function errText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+function isEffort(e: string): e is EffortLevel {
+  return (EFFORT_LEVELS as readonly string[]).includes(e);
+}
+
+/** The approval response for the item-scoped command and file approvals. */
+function itemDecision(dec: ApprovalDecision): ApprovalResponse {
+  if (dec.behavior === 'deny') return { decision: 'decline' };
+  return { decision: dec.always === true ? 'acceptForSession' : 'accept' };
+}
+
+/** An elicitation form with no fields (an MCP server asking only "allow this?"). */
+function hasNoFields(schema: unknown): boolean {
+  const r = z
+    .looseObject({ properties: z.record(z.string(), z.unknown()).optional() })
+    .safeParse(schema);
+  if (!r.success) return schema === undefined || schema === null;
+  return Object.keys(r.data.properties ?? {}).length === 0;
+}
+
+export class CodexSessionProxy implements HarnessProxy {
+  private app: AppServer | undefined;
+  private threadId: string | undefined;
+  private adapter: CodexState = initialCodexState();
+  private pending = new Map<string, PendingEntry>();
+  /** Codex turn id of each of our turn numbers (index n-1). */
+  private turnIds: string[] = [];
+  private turnOf = new Map<string, number>();
+  /** Last turn number given out. */
+  private turn = 0;
+  /** The main thread's running Codex turn. */
+  private runningTurnId: string | undefined;
+  /** Running turn of each sub-agent thread, for stopSubagent. */
+  private subTurns = new Map<string, string>();
+  /** Turn number of a start request in flight, whose turn/started is ours. */
+  private awaitingStart: number | undefined;
+  /** A prompt is in flight, or its turn end is still being recorded. */
+  private turnActive = false;
+  private dispatching = false;
+  private dispatchingText: string | null = null;
+  private stopAfterDispatch = false;
+  private queued: string[] = [];
+  private noSnapshot = new Set<number>();
+  /** Start snapshots of turns Codex began by itself; their end waits for them. */
+  private ownTurnSnapshots = new Map<number, Promise<void>>();
+  private ending: Promise<void> | null = null;
+  private errorText: string | undefined;
+  private errorAt: number | undefined;
+  private warning: string | undefined;
+  private state: ProxyState = 'starting';
+  private usage: UsageInfo = {};
+  private model = '';
+  private choice: SessionChoice = {};
+  private choiceChain: Promise<unknown> = Promise.resolve();
+  private modelList: Promise<ModelOption[]> | undefined;
+  private lastTask = '';
+  private lastTouch: number;
+  private turnEndedAt: number | undefined;
+  private cliVersion: string | undefined;
+  private viewers = new PresenceTracker();
+  private startPromise: Promise<void> | undefined;
+
+  constructor(
+    private readonly p: CodexProxyParams,
+    private readonly d: CodexProxyDeps,
+  ) {
+    this.lastTouch = d.now();
+  }
+
+  /** The thread id once Codex started or resumed it; until then the page's id. */
+  sessionId(): string {
+    return this.threadId ?? this.p.sessionId;
+  }
+
+  /** The Codex turn id of our turn n; undefined when unknown. */
+  codexTurnId(n: number): string | undefined {
+    return this.turnIds[n - 1];
+  }
+
+  start(): Promise<void> {
+    this.startPromise ??= this.doStart();
+    return this.startPromise;
+  }
+
+  private async doStart(): Promise<void> {
+    if (!isAbsoluteCliPath(this.p.cliPath))
+      throw new Error(
+        `Codex must be started by its full path, not "${this.p.cliPath}"`,
+      );
+    const app = this.d.appServer();
+    this.app = app;
+    app.onExit((code, tail) => {
+      this.onExit(code, tail);
+    });
+    app.onNotification((method, params) => {
+      this.onNotification(method, params);
+    });
+    this.registerServerRequests(app);
+    await app.initialize();
+    const r = this.p.resume
+      ? await app.call(
+          'thread/resume',
+          { threadId: this.p.sessionId, cwd: this.p.cwd },
+          ThreadSessionResultSchema,
+          { timeoutMs: 120_000 },
+        )
+      : await app.call(
+          'thread/start',
+          { cwd: this.p.cwd },
+          ThreadSessionResultSchema,
+        );
+    const threadId = r.thread.id;
+    this.threadId = threadId;
+    if (r.thread.cliVersion) this.cliVersion = r.thread.cliVersion;
+    if (this.p.resume) await this.loadHistory(r.thread.turns);
+    else this.adapter = initialCodexState({ threadId });
+    if (this.d.loadChoice) {
+      try {
+        this.choice = await this.d.loadChoice(threadId);
+      } catch (e) {
+        console.warn('CodexSessionProxy: reading the model pick failed', e);
+      }
+    }
+    this.model = this.choice.model ?? r.model ?? '';
+    if (this.state === 'error') return; // it died while starting
+    this.state = 'idle';
+    this.publishState();
+    this.d.emit({
+      type: 'meta',
+      slashCommands: [...CODEX_SLASH_COMMANDS],
+      model: this.model,
+      choice: { ...this.choice },
+      sessionId: threadId,
+      ...(this.cliVersion !== undefined ? { cliVersion: this.cliVersion } : {}),
+    });
+  }
+
+  private async loadHistory(
+    turns: Parameters<typeof itemsFromTurns>[0],
+  ): Promise<void> {
+    const threadId = this.sessionId();
+    const h = itemsFromTurns(turns, this.p.cwd, threadId);
+    const state = { ...h.state, threadId };
+    this.turnIds = [...h.turnIds];
+    this.turnIds.forEach((id, i) => this.turnOf.set(id, i + 1));
+    this.turn = this.turnIds.length;
+    try {
+      const ends = (await this.d.historyTurnEnds?.(threadId)) ?? [];
+      const snaps = this.d.snapshotTurns
+        ? new Set(await this.d.snapshotTurns(threadId))
+        : undefined;
+      const items = new Map(state.items);
+      const endPaths = new Map(ends.map((e) => [e.turn, e.paths]));
+      for (const [id, it] of items) {
+        if (it.kind !== 'turnEnd') continue;
+        const paths = endPaths.get(it.turn);
+        const undoable = snaps === undefined || snaps.has(it.turn);
+        items.set(id, {
+          ...it,
+          ...(paths !== undefined ? { paths } : {}),
+          ...(undoable ? {} : { undoable: false }),
+        });
+      }
+      state.items = items;
+    } catch (e) {
+      console.warn('CodexSessionProxy: rebuilding turn rows failed', e);
+    }
+    this.adapter = state;
+    // The last history turn may still run (a reattach to a live thread).
+    const last = turns.at(-1);
+    if (last?.status === 'inProgress') {
+      this.runningTurnId = last.id;
+      this.turnActive = true;
+    }
+  }
+
+  status(): { state: ProxyState; pending: number; sessionId: string } {
+    return {
+      state: this.state,
+      pending: this.pending.size,
+      sessionId: this.sessionId(),
+    };
+  }
+
+  attach(): ProxySnapshot {
+    this.touch();
+    return {
+      sessionId: this.sessionId(),
+      cwd: this.p.cwd,
+      harness: 'codex',
+      state: this.state,
+      items: structuredClone([...this.adapter.items.values()]),
+      pending: structuredClone(
+        [...this.pending.values()].map((e) => e.approval),
+      ),
+      streamingText: this.adapter.streaming,
+      usage: { ...this.usage },
+      slashCommands: [...CODEX_SLASH_COMMANDS],
+      model: this.model,
+      turn: this.turn,
+      queued: this.queuedView(),
+      ...(this.errorText !== undefined ? { error: this.errorText } : {}),
+      ...(this.warning !== undefined ? { warning: this.warning } : {}),
+      choice: { ...this.choice },
+      ...(this.cliVersion !== undefined ? { cliVersion: this.cliVersion } : {}),
+    };
+  }
+
+  lastTurnEndedAt(): number | undefined {
+    return this.turnEndedAt;
+  }
+
+  ping(v?: ViewerReport): void {
+    this.touch();
+    if (v !== undefined) this.viewers.report(v, this.d.now());
+  }
+
+  presence(now: number): Presence {
+    return this.viewers.presence(now);
+  }
+
+  /** Send a message (or /compact, /review); queued while a turn runs. */
+  async send(text: string): Promise<{ queued: boolean }> {
+    this.touch();
+    if (!this.app || this.threadId === undefined)
+      throw new Error('CodexSessionProxy not started');
+    if (this.state === 'error')
+      throw new Error(
+        `Session is in an error state: ${this.errorText ?? 'unknown'}`,
+      );
+    if (this.busy() || this.queued.length > 0) {
+      this.queued.push(text);
+      this.publishQueued();
+      return { queued: true };
+    }
+    try {
+      await this.dispatch(text);
+    } catch (e) {
+      this.drain();
+      throw e;
+    }
+    return { queued: false };
+  }
+
+  answer(approvalId: string, dec: ApprovalDecision): { ok: boolean } {
+    this.touch();
+    const e = this.pending.get(approvalId);
+    if (!e?.settle(dec)) return { ok: false };
+    this.removePending(approvalId);
+    return { ok: true };
+  }
+
+  /** Stop the running turn; pending cards are cancelled and queued messages handed back. */
+  async interrupt(): Promise<string[]> {
+    this.touch();
+    const back = this.queued;
+    this.queued = [];
+    if (back.length > 0) this.publishQueued();
+    this.cancelPending();
+    if (this.dispatching) {
+      this.stopAfterDispatch = true;
+      return back;
+    }
+    await this.interruptRunning();
+    return back;
+  }
+
+  private async interruptRunning(): Promise<void> {
+    const turnId = this.runningTurnId;
+    if (!this.app || this.threadId === undefined || turnId === undefined)
+      return;
+    await this.app.call(
+      'turn/interrupt',
+      { threadId: this.threadId, turnId },
+      EmptyResultSchema,
+    );
+  }
+
+  subagent(toolUseId: string): { items: ChatItem[] } {
+    this.touch();
+    const sub = this.adapter.sub.get(toolUseId);
+    return { items: sub ? structuredClone([...sub.items.values()]) : [] };
+  }
+
+  /** Interrupt one sub-agent thread's running turn; ok false when it is not running here. */
+  async stopSubagent(toolUseId: string): Promise<{ ok: boolean }> {
+    this.touch();
+    const card = this.findCard(toolUseId);
+    const thread = card?.agentId;
+    const turnId = thread !== undefined ? this.subTurns.get(thread) : undefined;
+    if (
+      card?.status !== 'running' ||
+      thread === undefined ||
+      turnId === undefined ||
+      !this.app
+    )
+      return { ok: false };
+    await this.app.call(
+      'turn/interrupt',
+      { threadId: thread, turnId },
+      EmptyResultSchema,
+    );
+    return { ok: true };
+  }
+
+  private findCard(id: string): SubagentItem | undefined {
+    const main = this.adapter.items.get(id);
+    if (main?.kind === 'subagent') return main;
+    for (const sub of this.adapter.sub.values()) {
+      const it = sub.items.get(id);
+      if (it?.kind === 'subagent') return it;
+    }
+    return undefined;
+  }
+
+  async setModel(model: string): Promise<void> {
+    await this.setChoice({ ...this.choice, model });
+  }
+
+  /** Keep a pick; it goes on the next turn/start (no restart, nothing pending). */
+  setChoice(
+    next: SessionChoice,
+  ): Promise<{ choice: SessionChoice; refused?: string }> {
+    const run = this.choiceChain.then(() => this.applyChoice(next));
+    this.choiceChain = run.catch(() => undefined);
+    return run;
+  }
+
+  private async applyChoice(
+    next: SessionChoice,
+  ): Promise<{ choice: SessionChoice; refused?: string }> {
+    this.touch();
+    // Ultracode is Claude-only (ruling 6).
+    const { ultracode: _u, ...rest } = next;
+    void _u;
+    const options = await this.models().catch(() => []);
+    const option =
+      rest.model !== undefined
+        ? options.find((o) => o.value === rest.model)
+        : options.find((o) => o.value === this.model);
+    const applied = fitChoice(rest, option);
+    this.choice = applied;
+    if (applied.model !== undefined) this.model = applied.model;
+    this.d.emit({
+      type: 'meta',
+      slashCommands: [...CODEX_SLASH_COMMANDS],
+      model: this.model,
+      choice: { ...applied },
+      modelPending: null,
+    });
+    try {
+      await this.d.saveChoice?.(this.sessionId(), applied);
+    } catch (e) {
+      console.error('CodexSessionProxy: saving the model pick failed', e);
+      this.setWarning(
+        'The model pick applies to this session now but could not be saved, so it will not survive a restart.',
+      );
+    }
+    return { choice: applied };
+  }
+
+  /** The models Codex offers, with the efforts each takes (model/list). */
+  models(): Promise<ModelOption[]> {
+    if (this.modelList) return this.modelList;
+    const run = this.loadModels();
+    this.modelList = run;
+    run.catch(() => {
+      if (this.modelList === run) this.modelList = undefined;
+    });
+    return run;
+  }
+
+  private async loadModels(): Promise<ModelOption[]> {
+    const app = this.app;
+    if (!app) return [];
+    const out: ModelOption[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < MODEL_PAGES; page++) {
+      const r = await app.call(
+        'model/list',
+        cursor !== undefined ? { cursor } : {},
+        ModelListResultSchema,
+      );
+      for (const m of r.data) {
+        if (m.hidden === true) continue;
+        out.push({
+          value: m.id,
+          displayName: m.displayName ?? m.id,
+          ...(m.description ? { description: m.description } : {}),
+          ...(m.model !== undefined && m.model !== m.id
+            ? { resolvedModel: m.model }
+            : {}),
+          effortLevels: m.supportedReasoningEfforts
+            .map((e) => e.reasoningEffort)
+            .filter(isEffort),
+        });
+      }
+      if (!r.nextCursor) break;
+      cursor = r.nextCursor;
+    }
+    return out;
+  }
+
+  /** A new thread with this one's history through our turn `turn` (inclusive). */
+  async fork(turn: number): Promise<{ sessionId: string }> {
+    this.touch();
+    if (!this.app || this.threadId === undefined)
+      throw new Error('CodexSessionProxy not started');
+    const lastTurnId = this.codexTurnId(turn);
+    if (lastTurnId === undefined)
+      throw new Error(`Turn ${String(turn)} is not part of this session`);
+    if (lastTurnId === this.runningTurnId)
+      throw new Error('Cannot fork from a turn that is still running');
+    const r = await this.app.call(
+      'thread/fork',
+      { threadId: this.threadId, lastTurnId, excludeTurns: true },
+      ThreadSessionResultSchema,
+    );
+    return { sessionId: r.thread.id };
+  }
+
+  private assertIdle(what: string): void {
+    if (
+      this.busy() ||
+      this.queued.length > 0 ||
+      this.state === 'running' ||
+      this.state === 'needs_you'
+    )
+      throw new Error(`Cannot ${what} while a turn is in progress`);
+  }
+
+  async undoTurn(turn: number): Promise<UndoResult> {
+    this.touch();
+    this.assertIdle('undo');
+    return this.d.restore(this.sessionId(), turn);
+  }
+
+  undoPreview(turn: number): Promise<UndoPreview> {
+    return this.d.undoPreview(this.sessionId(), turn);
+  }
+
+  listRecoveries(): Promise<RecoveryPoint[]> {
+    return this.d.listRecoveries(this.sessionId());
+  }
+
+  async restoreRecovery(ref: string): Promise<UndoResult> {
+    this.touch();
+    this.assertIdle('restore files');
+    return this.d.restoreRecovery(this.sessionId(), ref);
+  }
+
+  shouldExit(now: number): boolean {
+    if (this.state === 'error')
+      return this.errorAt !== undefined && now - this.errorAt >= ERROR_EXIT_MS;
+    if (
+      this.state !== 'idle' ||
+      this.busy() ||
+      this.queued.length > 0 ||
+      this.pending.size > 0
+    )
+      return false;
+    const limit = this.hasRunningSubagent()
+      ? SUBAGENT_IDLE_CEILING_MS
+      : IDLE_STOP_MS;
+    return now - this.lastTouch >= limit;
+  }
+
+  /** Close the app-server (the task exits right after). */
+  async close(): Promise<void> {
+    await this.app?.close();
+  }
+
+  setWarning(text: string): void {
+    this.warning = text;
+    this.d.emit({ type: 'warning', text });
+  }
+
+  // ---------- internals: turns ----------
+
+  private hasRunningSubagent(): boolean {
+    const running = (items: Map<string, ChatItem>): boolean =>
+      [...items.values()].some(
+        (i) => i.kind === 'subagent' && i.status === 'running',
+      );
+    if (running(this.adapter.items)) return true;
+    for (const sub of this.adapter.sub.values())
+      if (running(sub.items)) return true;
+    return false;
+  }
+
+  private busy(): boolean {
+    return this.turnActive || this.dispatching || this.pending.size > 0;
+  }
+
+  private touch(): void {
+    this.lastTouch = this.d.now();
+  }
+
+  private queuedView(): string[] {
+    return this.dispatchingText !== null
+      ? [this.dispatchingText, ...this.queued]
+      : [...this.queued];
+  }
+
+  private publishQueued(): void {
+    this.d.emit({ type: 'queued', queued: this.queuedView() });
+  }
+
+  /** Snapshot turn n+1, then start it in Codex (a message, /compact or /review). */
+  private async dispatch(text: string): Promise<void> {
+    const app = this.app;
+    const threadId = this.threadId;
+    if (!app || threadId === undefined) throw new Error('not started');
+    this.dispatching = true;
+    this.ending = null;
+    this.dispatchingText = text;
+    this.publishState();
+    const n = this.turn + 1;
+    try {
+      const ok = await this.d.snapshot(threadId, n).catch((e: unknown) => {
+        console.warn('CodexSessionProxy: snapshot failed', e);
+        return false;
+      });
+      if (!ok) this.noSnapshot.add(n);
+      this.turn = n;
+      this.awaitingStart = n;
+      this.turnActive = true;
+      this.dispatchingText = null;
+      this.publishQueued();
+      try {
+        const turnId = await this.startTurn(app, threadId, text);
+        if (turnId !== undefined) this.recordTurn(n, turnId);
+        // /compact's reply names no turn: its turn/started (maybe still coming) is n.
+        if (this.codexTurnId(n) !== undefined && this.awaitingStart === n)
+          this.awaitingStart = undefined;
+      } catch (e) {
+        if (this.awaitingStart === n) this.awaitingStart = undefined;
+        // No Codex turn exists for n: give the number back so n stays index + 1.
+        if (this.codexTurnId(n) === undefined) {
+          this.turn = n - 1;
+          this.turnActive = false;
+        }
+        throw e;
+      }
+      if (this.stopAfterDispatch)
+        void this.interruptRunning().catch(() => undefined);
+    } finally {
+      this.dispatching = false;
+      this.stopAfterDispatch = false;
+      if (this.dispatchingText !== null) {
+        this.dispatchingText = null;
+        this.publishQueued();
+      }
+      this.publishState();
+    }
+  }
+
+  /** The Codex request that starts the turn; its turn id when the reply names one. */
+  private async startTurn(
+    app: AppServer,
+    threadId: string,
+    text: string,
+  ): Promise<string | undefined> {
+    const cmd = text.trim();
+    if (cmd === '/compact') {
+      await app.call('thread/compact/start', { threadId }, EmptyResultSchema);
+      return undefined; // the id arrives with turn/started
+    }
+    if (cmd === '/review') {
+      const r = await app.call(
+        'review/start',
+        { threadId, target: { type: 'uncommittedChanges' } },
+        ReviewStartResultSchema,
+      );
+      return r.turn.id;
+    }
+    const r = await app.call(
+      'turn/start',
+      {
+        threadId,
+        input: [{ type: 'text', text, text_elements: [] }],
+        // The pick goes on every turn, so a change applies with no restart (ruling 6).
+        ...(this.choice.model !== undefined
+          ? { model: this.choice.model }
+          : {}),
+        ...(this.choice.effort !== undefined
+          ? { effort: this.choice.effort }
+          : {}),
+      },
+      TurnStartResultSchema,
+    );
+    return r.turn.id;
+  }
+
+  private recordTurn(n: number, turnId: string): void {
+    if (this.turnOf.has(turnId)) return;
+    this.turnIds[n - 1] = turnId;
+    this.turnOf.set(turnId, n);
+    this.runningTurnId = turnId;
+  }
+
+  /** A main-thread turn started: ours (awaited) or one Codex began by itself. */
+  private onTurnStarted(turnId: string): void {
+    if (this.turnOf.has(turnId)) {
+      this.runningTurnId = turnId;
+      return;
+    }
+    if (this.awaitingStart !== undefined) {
+      this.recordTurn(this.awaitingStart, turnId);
+      this.awaitingStart = undefined;
+      return;
+    }
+    // Codex started a turn by itself: number it n+1 and snapshot it like a sent one.
+    const n = this.turn + 1;
+    this.turn = n;
+    this.recordTurn(n, turnId);
+    this.turnActive = true;
+    const after = this.ending ?? Promise.resolve();
+    this.ending = null;
+    const threadId = this.sessionId();
+    this.ownTurnSnapshots.set(
+      n,
+      after
+        .then(() => this.d.snapshot(threadId, n))
+        .then(
+          (ok) => {
+            if (!ok) this.noSnapshot.add(n);
+          },
+          (e: unknown) => {
+            console.warn('CodexSessionProxy: snapshot failed', e);
+            this.noSnapshot.add(n);
+          },
+        ),
+    );
+    this.publishState();
+  }
+
+  /** Record the end of turn n, add its turn-end row, then let the next message go. */
+  private async finishTurn(n: number): Promise<void> {
+    try {
+      const own = this.ownTurnSnapshots.get(n);
+      if (own !== undefined) {
+        this.ownTurnSnapshots.delete(n);
+        await own;
+      }
+      const paths = this.noSnapshot.has(n)
+        ? null
+        : await this.d.snapshotEnd(this.sessionId(), n).catch((e: unknown) => {
+            console.warn('CodexSessionProxy: end snapshot failed', e);
+            return null;
+          });
+      const row: ChatItem = {
+        ...turnEndItem(n, paths ?? turnPaths(this.adapter, n)),
+        ...(this.noSnapshot.has(n) ? { undoable: false } : {}),
+      };
+      const items = new Map(this.adapter.items);
+      items.set(row.id, row);
+      this.adapter = { ...this.adapter, items };
+      this.d.emit({ type: 'items', items: [row] });
+    } catch (e) {
+      console.warn('CodexSessionProxy: recording the turn end failed', e);
+    } finally {
+      if (this.turn === n) this.turnActive = false;
+      this.turnEndedAt = this.d.now();
+      this.touch();
+      this.publishState();
+      this.drain();
+    }
+  }
+
+  private drain(): void {
+    if (this.busy() || this.state === 'error') return;
+    const next = this.queued.shift();
+    if (next === undefined) return;
+    this.dispatch(next).catch((e: unknown) => {
+      this.setWarning(
+        `A queued message could not be sent (${errText(e)}): ${next}`,
+      );
+      this.drain();
+    });
+  }
+
+  // ---------- internals: notifications ----------
+
+  private onNotification(method: string, params: unknown): void {
+    this.touch();
+    const note = parseNotification(method, params);
+    if (note === null) return;
+    const main = noteThread(note) === this.threadId;
+    if (note.method === 'serverRequest/resolved') {
+      this.resolvedElsewhere(note.params.requestId);
+      return;
+    }
+    if (note.method === 'turn/started') {
+      if (main) this.onTurnStarted(note.params.turn.id);
+      else this.subTurns.set(note.params.threadId, note.params.turn.id);
+    }
+    if (note.method === 'turn/completed' && !main) {
+      if (this.subTurns.get(note.params.threadId) === note.params.turn.id)
+        this.subTurns.delete(note.params.threadId);
+    }
+    this.reduce(note);
+    if (note.method === 'turn/completed' && main) {
+      const n = this.turnOf.get(note.params.turn.id) ?? this.turn;
+      if (this.runningTurnId === note.params.turn.id)
+        this.runningTurnId = undefined;
+      const ending = this.finishTurn(n);
+      this.ending = ending;
+      void ending.finally(() => {
+        if (this.ending === ending) this.ending = null;
+      });
+    }
+  }
+
+  private reduce(note: CodexNotification): void {
+    const turnId = noteTurn(note);
+    const turn =
+      (turnId !== undefined ? this.turnOf.get(turnId) : undefined) ?? this.turn;
+    const r = reduceCodexNotification(this.adapter, note, {
+      turn,
+      now: this.d.now(),
+      cwd: this.p.cwd,
+    });
+    this.adapter = r.state;
+    for (const e of r.events) {
+      if (e.type === 'usage') this.usage = { ...this.usage, ...e.usage };
+      else if (e.type === 'warning') this.warning = e.text;
+      this.d.emit(e);
+    }
+  }
+
+  // ---------- internals: server requests ----------
+
+  private registerServerRequests(app: AppServer): void {
+    const methods: CodexServerRequest['method'][] = [
+      'item/commandExecution/requestApproval',
+      'item/fileChange/requestApproval',
+      'item/permissions/requestApproval',
+      'item/tool/requestUserInput',
+      'mcpServer/elicitation/request',
+      'execCommandApproval',
+      'applyPatchApproval',
+    ];
+    for (const method of methods)
+      app.onServerRequest(method, (params, id) =>
+        this.onServerRequest(method, params, id),
+      );
+  }
+
+  private onServerRequest(
+    method: string,
+    params: unknown,
+    id: RequestId,
+  ): Promise<unknown> {
+    this.touch();
+    const req = parseServerRequest(method, params);
+    if (req === null) {
+      console.error('CodexSessionProxy: unreadable server request', method);
+      return Promise.reject(new Error(`unreadable ${method} request`));
+    }
+    switch (req.method) {
+      case 'item/commandExecution/requestApproval': {
+        const p = req.params;
+        return this.ask<ApprovalResponse>(id, {
+          toolName: 'Bash',
+          input: {
+            command: unwrapShell(p.command ?? ''),
+            ...(p.cwd ? { cwd: p.cwd } : {}),
+            ...(p.reason ? { description: p.reason, reason: p.reason } : {}),
+          },
+          canAlwaysAllow: true,
+          answer: itemDecision,
+          cancelled: { decision: 'cancel' },
+        });
+      }
+      case 'item/fileChange/requestApproval':
+        return this.ask<ApprovalResponse>(id, {
+          ...this.fileApproval(req.params),
+          canAlwaysAllow: true,
+          answer: itemDecision,
+          cancelled: { decision: 'cancel' },
+        });
+      case 'item/permissions/requestApproval':
+        return this.askPermissions(id, req.params);
+      case 'item/tool/requestUserInput':
+        return this.askQuestions(id, req.params);
+      case 'mcpServer/elicitation/request':
+        return this.askElicitation(id, req.params);
+      case 'execCommandApproval': {
+        const p = req.params;
+        return this.ask<LegacyApprovalResponse>(id, {
+          toolName: 'Bash',
+          input: {
+            command: unwrapShell(p.command.join(' ')),
+            ...(p.cwd ? { cwd: p.cwd } : {}),
+            ...(p.reason ? { description: p.reason, reason: p.reason } : {}),
+          },
+          canAlwaysAllow: true,
+          answer: legacyDecision,
+          cancelled: { decision: 'abort' },
+        });
+      }
+      case 'applyPatchApproval': {
+        const p = req.params;
+        const files = Object.keys(p.fileChanges);
+        return this.ask<LegacyApprovalResponse>(id, {
+          toolName: 'Edit',
+          input: {
+            file_path: files[0] ?? '',
+            paths: files,
+            ...(p.reason ? { reason: p.reason } : {}),
+          },
+          canAlwaysAllow: true,
+          answer: legacyDecision,
+          cancelled: { decision: 'abort' },
+        });
+      }
+    }
+  }
+
+  /** The Edit card of a file approval: the paths come from the fileChange item already shown. */
+  private fileApproval(
+    p: ServerRequestParams<'item/fileChange/requestApproval'>,
+  ): {
+    toolName: string;
+    input: Record<string, unknown>;
+  } {
+    let item: ChatItem | undefined = this.adapter.items.get(p.itemId);
+    if (item === undefined)
+      for (const sub of this.adapter.sub.values()) {
+        item = sub.items.get(p.itemId);
+        if (item !== undefined) break;
+      }
+    const extra = {
+      ...(p.reason ? { reason: p.reason } : {}),
+      ...(p.grantRoot ? { grantRoot: p.grantRoot } : {}),
+    };
+    if (item?.kind === 'tool')
+      return {
+        toolName: item.name,
+        input: { ...item.input, paths: item.paths, ...extra },
+      };
+    return {
+      toolName: 'Edit',
+      input: { file_path: p.grantRoot ?? '', ...extra },
+    };
+  }
+
+  private askPermissions(
+    id: RequestId,
+    p: ServerRequestParams<'item/permissions/requestApproval'>,
+  ): Promise<PermissionsApprovalResponse> {
+    const asked = p.permissions;
+    const granted: PermissionsApprovalResponse['permissions'] = {
+      ...(asked.network
+        ? { network: { enabled: asked.network.enabled ?? null } }
+        : {}),
+      ...(asked.fileSystem
+        ? {
+            fileSystem: {
+              read: asked.fileSystem.read ?? null,
+              write: asked.fileSystem.write ?? null,
+            },
+          }
+        : {}),
+    };
+    return this.ask<PermissionsApprovalResponse>(id, {
+      toolName: 'Permissions',
+      input: {
+        ...(p.reason ? { description: p.reason, reason: p.reason } : {}),
+        ...(asked.network?.enabled === true ? { network: true } : {}),
+        ...(asked.fileSystem?.read?.length
+          ? { read: asked.fileSystem.read }
+          : {}),
+        ...(asked.fileSystem?.write?.length
+          ? { write: asked.fileSystem.write }
+          : {}),
+        ...(p.cwd ? { cwd: p.cwd } : {}),
+      },
+      canAlwaysAllow: true,
+      answer: (dec) =>
+        dec.behavior === 'deny'
+          ? { permissions: {}, scope: 'turn' }
+          : {
+              permissions: granted,
+              scope: dec.always === true ? 'session' : 'turn',
+            },
+      cancelled: { permissions: {}, scope: 'turn' },
+    });
+  }
+
+  /**
+   * requestUserInput as the AskUserQuestion card. The card answers by question
+   * text; we map back to Codex's question ids. A secret question is flagged
+   * for a password field and its answer only ever goes to Codex.
+   */
+  private askQuestions(
+    id: RequestId,
+    p: ServerRequestParams<'item/tool/requestUserInput'>,
+  ): Promise<RequestUserInputResponse> {
+    const questions = p.questions.map((q) => ({
+      question: q.question || q.header || q.id,
+      ...(q.header ? { header: q.header } : {}),
+      options: (q.options ?? []).map((o) => ({
+        label: o.label,
+        ...(o.description ? { description: o.description } : {}),
+      })),
+      multiSelect: false,
+      ...(q.isSecret ? { secret: true } : {}),
+    }));
+    return this.ask<RequestUserInputResponse>(id, {
+      toolName: 'AskUserQuestion',
+      input: { questions },
+      canAlwaysAllow: false,
+      answer: (dec) => {
+        if (dec.behavior === 'deny') return { answers: {} };
+        const given = dec.answers ?? {};
+        const out: RequestUserInputResponse['answers'] = {};
+        p.questions.forEach((q, i) => {
+          const text = questions[i]?.question ?? q.id;
+          const a = Object.hasOwn(given, text) ? given[text] : undefined;
+          if (a !== undefined && a !== '') out[q.id] = { answers: [a] };
+        });
+        return { answers: out };
+      },
+      // Every question needs an answer, else the card stays.
+      accepts: (dec) =>
+        dec.behavior === 'deny' ||
+        questions.every((q) => {
+          const a = dec.answers?.[q.question];
+          return a !== undefined && a !== '';
+        }),
+      cancelled: { answers: {} },
+    });
+  }
+
+  /** Ruling 5: an MCP elicitation asking no fields is an Allow / Deny card; one with fields is declined. */
+  private askElicitation(
+    id: RequestId,
+    p: ServerRequestParams<'mcpServer/elicitation/request'>,
+  ): Promise<ElicitationResponse> {
+    const decline: ElicitationResponse = {
+      action: 'decline',
+      content: null,
+      _meta: null,
+    };
+    const isUrl = p.mode === 'url';
+    if (!isUrl && !hasNoFields(p.requestedSchema)) {
+      this.setWarning(
+        `${p.serverName} asked for details ugly-code cannot show yet, so it was declined. Answer it in the Codex terminal.`,
+      );
+      return Promise.resolve(decline);
+    }
+    return this.ask<ElicitationResponse>(id, {
+      toolName: `mcp__${p.serverName}`,
+      input: {
+        description: p.message,
+        ...(isUrl && p.url !== undefined ? { url: p.url } : {}),
+      },
+      canAlwaysAllow: false,
+      answer: (dec) =>
+        dec.behavior === 'deny'
+          ? decline
+          : { action: 'accept', content: isUrl ? null : {}, _meta: null },
+      cancelled: { action: 'cancel', content: null, _meta: null },
+    });
+  }
+
+  /** Show a card and wait for its answer (or a cancel). */
+  private ask<R>(
+    requestId: RequestId,
+    o: {
+      toolName: string;
+      input: Record<string, unknown>;
+      canAlwaysAllow: boolean;
+      cancelled: R;
+      answer: (dec: ApprovalDecision) => R;
+      accepts?: (dec: ApprovalDecision) => boolean;
+    },
+  ): Promise<R> {
+    const id = `codex-${String(requestId)}`;
+    return new Promise<R>((resolve) => {
+      if (this.state === 'error') {
+        resolve(o.cancelled);
+        return;
+      }
+      const entry: PendingEntry = {
+        requestId,
+        approval: {
+          id,
+          toolName: o.toolName,
+          input: o.input,
+          askedAt: this.d.now(),
+          canAlwaysAllow: o.canAlwaysAllow,
+        },
+        settle: (dec) => {
+          if (o.accepts && !o.accepts(dec)) return false;
+          resolve(o.answer(dec));
+          return true;
+        },
+        cancel: () => {
+          resolve(o.cancelled);
+        },
+      };
+      this.pending.set(id, entry);
+      this.publishPending();
+      this.publishState();
+    });
+  }
+
+  /** Codex says a request was answered (another client, a timeout, the turn ending). */
+  private resolvedElsewhere(requestId: RequestId): void {
+    for (const [id, e] of this.pending)
+      if (e.requestId === requestId) {
+        this.pending.delete(id);
+        e.cancel();
+        this.publishPending();
+        this.publishState();
+        this.drain();
+        return;
+      }
+  }
+
+  private removePending(id: string): void {
+    this.pending.delete(id);
+    this.publishPending();
+    this.publishState();
+    this.drain();
+  }
+
+  private cancelPending(): void {
+    if (this.pending.size === 0) return;
+    const gone = [...this.pending.values()];
+    this.pending.clear();
+    for (const e of gone) e.cancel();
+    this.publishPending();
+    this.publishState();
+  }
+
+  private publishPending(): void {
+    this.d.emit({
+      type: 'pending',
+      pending: [...this.pending.values()].map((e) => e.approval),
+    });
+  }
+
+  private computeState(): ProxyState {
+    if (this.state === 'error') return 'error';
+    if (this.state === 'starting') return 'starting';
+    if (this.pending.size > 0) return 'needs_you';
+    return this.turnActive || this.dispatching ? 'running' : 'idle';
+  }
+
+  private publishState(): void {
+    this.viewers.pending(this.pending.size, this.d.now());
+    this.state = this.computeState();
+    const key = `${this.state}:${this.pending.size}:${this.errorText ?? ''}`;
+    if (key === this.lastTask) return;
+    this.lastTask = key;
+    this.d.emit({
+      type: 'state',
+      state: this.state,
+      ...(this.errorText !== undefined ? { error: this.errorText } : {}),
+    });
+    this.d.setTaskSnapshot({ state: this.state, pending: this.pending.size });
+  }
+
+  // ---------- internals: the app-server died ----------
+
+  private onExit(code: number | null, stderrTail: string): void {
+    const lines = stderrTail.trim().split('\n').filter(Boolean);
+    const tail = lines.slice(-STDERR_LINES).join('\n');
+    this.fail(
+      `Codex stopped (exit code ${code === null ? 'none' : String(code)})${tail ? `:\n${tail}` : '.'}`,
+    );
+  }
+
+  private fail(message: string): void {
+    if (this.state === 'error') return;
+    const entries = [...this.pending.values()];
+    this.pending.clear();
+    for (const e of entries) e.cancel();
+    if (entries.length) this.publishPending();
+    // Its sub-agents died with it.
+    const stopped: ChatItem[] = [];
+    for (const it of this.adapter.items.values())
+      if (it.kind === 'subagent' && it.status === 'running')
+        stopped.push({ ...it, status: 'stopped', endedAt: this.d.now() });
+    if (stopped.length) {
+      const items = new Map(this.adapter.items);
+      for (const it of stopped) items.set(it.id, it);
+      this.adapter = { ...this.adapter, items };
+      this.d.emit({ type: 'items', items: stopped });
+    }
+    this.turnActive = false;
+    this.errorText = message;
+    this.errorAt = this.d.now();
+    this.state = 'error';
+    this.lastTask = '';
+    this.publishState();
+  }
+}
+
+function legacyDecision(dec: ApprovalDecision): LegacyApprovalResponse {
+  if (dec.behavior === 'deny')
+    return { decision: { denied: { rejection: dec.message } } };
+  return {
+    decision: dec.always === true ? 'approved_for_session' : 'approved',
+  };
+}
+
+function noteThread(note: CodexNotification): string | undefined {
+  if (note.method === 'account/rateLimits/updated') return undefined;
+  return note.params.threadId ?? undefined;
+}
+
+/** The Codex turn a notification belongs to, when it says. */
+function noteTurn(note: CodexNotification): string | undefined {
+  switch (note.method) {
+    case 'item/started':
+    case 'item/completed':
+    case 'item/agentMessage/delta':
+      return note.params.turnId;
+    case 'turn/started':
+    case 'turn/completed':
+      return note.params.turn.id;
+    default:
+      return undefined;
+  }
+}

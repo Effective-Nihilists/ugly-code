@@ -1,6 +1,7 @@
-// Studio background task: one per session (id `harness:claude:<sessionId>`), owns a
-// SessionProxy so the Claude instance outlives the page. Params arrive at start via
-// task.ensure({ params }); every onCall payload is zod-validated.
+// Studio background task: one per session (id `harness:<harness>:<sessionId>`), owns a
+// session proxy so the CLI outlives the page: SessionProxy for Claude, CodexSessionProxy
+// (one `codex app-server`) for Codex. Params arrive at start via task.ensure({ params });
+// every onCall payload is zod-validated.
 import { randomUUID } from 'node:crypto';
 import {
   defineTask,
@@ -45,6 +46,12 @@ import { homedir } from 'node:os';
 import { saveChoice, startChoice, type ChoiceFs } from './choiceStore';
 import { SessionChoiceSchema } from '../../../shared/harness/sessionChoice';
 import { ERROR_EXIT_MS, SessionProxy, type ProxyDeps } from './SessionProxy';
+import type { HarnessProxy } from './harnessProxy';
+import {
+  CodexSessionProxy,
+  type CodexProxyDeps,
+} from '../codex/CodexSessionProxy';
+import { startAppServer } from '../codex/appServer';
 
 const g = globalThis as typeof globalThis & { UglyNative?: unknown };
 g.UglyNative = createNodeUglyNative();
@@ -73,131 +80,206 @@ const choiceFs: ChoiceFs = {
   },
 };
 
-const deps: ProxyDeps = {
-  startQuery: (prompt, options) => query({ prompt, options }),
-  loadHistory: (sessionId, cwd) => getSessionMessages(sessionId, { dir: cwd }),
-  maxSnapshotTurn: async () =>
-    Math.max(0, ...(await listTurnSnapshots(params.cwd, params.sessionId))),
-  historyTurnEnds: () => listTurnEnds(params.cwd, params.sessionId),
-  snapshot: async (turn) => {
-    try {
-      return (
-        (await takeTurnSnapshot(params.cwd, params.sessionId, turn)) !== null
-      );
-    } catch (e) {
-      // Never overwrite an existing snapshot: send without one instead.
-      if (e instanceof RefExistsError) {
-        console.error(
-          'harness-proxy: snapshot ref exists, turn sent without a snapshot',
-          e.ref,
+/** Claude: SessionProxy with ugly-code's asset tools. */
+function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
+  const deps: ProxyDeps = {
+    startQuery: (prompt, options) => query({ prompt, options }),
+    loadHistory: (sessionId, cwd) =>
+      getSessionMessages(sessionId, { dir: cwd }),
+    maxSnapshotTurn: async () =>
+      Math.max(0, ...(await listTurnSnapshots(params.cwd, params.sessionId))),
+    historyTurnEnds: () => listTurnEnds(params.cwd, params.sessionId),
+    snapshot: async (turn) => {
+      try {
+        return (
+          (await takeTurnSnapshot(params.cwd, params.sessionId, turn)) !== null
         );
-        return false;
-      }
-      throw e;
-    }
-  },
-  snapshotEnd: (turn) =>
-    takeTurnEndSnapshot(params.cwd, params.sessionId, turn),
-  restore: (turn) => restoreTurn(params.cwd, params.sessionId, turn),
-  undoPreview: (turn) => undoPreview(params.cwd, params.sessionId, turn),
-  listRecoveries: () => listRecoveries(params.cwd, params.sessionId),
-  restoreRecovery: (ref) => restoreRecovery(params.cwd, params.sessionId, ref),
-  emit: (e) => {
-    t.emit('proxy', e);
-  },
-  setTaskSnapshot: (s) => {
-    t.setSnapshot(s);
-  },
-  now: () => Date.now(),
-  // The session's model, effort and ultracode live on this computer; every start re-applies them.
-  loadChoice: () =>
-    startChoice(choiceFs, homedir(), params.harness, params.sessionId),
-  saveChoice: (c) =>
-    saveChoice(choiceFs, homedir(), params.harness, params.sessionId, c),
-};
-
-const proxy = new SessionProxy(
-  { ...params, claudePath: paramsCliPath(params) },
-  deps,
-);
-
-/** Give the session ugly-code's asset tools (an in-process MCP server), bounded by the per-session budget. */
-async function wireAssetTools(): Promise<void> {
-  const budget = await AssetBudget.open({
-    sessionId: params.sessionId,
-    ask: (c, s) => proxy.askChoice(c, s),
-    publish: (v) => {
-      proxy.setAssetSpend(v);
-    },
-    warn: (text) => {
-      proxy.setWarning(text);
-    },
-    now: Date.now,
-    newId: () => randomUUID(),
-  });
-  const fs = nodeAssetFs();
-  // Reference uploads need an allowed origin and the session token; without them references are refused.
-  const app: AppLink | undefined =
-    params.origin !== undefined &&
-    relayOriginAllowed(params.origin) &&
-    appToken !== undefined
-      ? {
-          origin: params.origin,
-          token: appToken,
-          fetch: (i, init) => fetch(i, init),
+      } catch (e) {
+        // Never overwrite an existing snapshot: send without one instead.
+        if (e instanceof RefExistsError) {
+          console.error(
+            'harness-proxy: snapshot ref exists, turn sent without a snapshot',
+            e.ref,
+          );
+          return false;
         }
-      : undefined;
-  const { server, allowedTools } = createAssetServer({
-    cwd: params.cwd,
-    budget,
-    request: (op, input, signal) =>
-      native.uglybot.request(op, input, signal ? { signal } : undefined),
-    fetchBytes: async (url, signal) => {
-      const res = await fetch(url, { signal });
-      if (!res.ok)
-        throw new Error(`download failed: HTTP ${String(res.status)}`);
-      return new Uint8Array(await res.arrayBuffer());
+        throw e;
+      }
     },
-    writeFile: fs.writeFile,
-    // lstat semantics: a dangling link counts as taken, so a write never follows it.
-    target: { exists: fs.exists, realpath: fs.realpath, mkdirp: fs.mkdirp },
-    // A turn Claude started by itself is snapshotted before an asset file is written.
-    beforeWrite: (signal) => proxy.turnSnapshotReady(signal),
-    // The MCP progress notification is sent per call; the running job is updated by the tool.
-    progress: () => undefined,
-    readFile: fs.readFile,
-    media: nodeMediaRunner(),
-    blender: nodeBlenderRunner(),
-    // Plan mode spends and writes nothing; the tools refuse and say to plan the asset.
-    planMode: () => proxy.permissionMode() === 'plan',
-    ...(app !== undefined ? { app } : {}),
-  });
-  // Allowed by rule so no permission mode prompts or denies them (blender_run, which
-  // runs code, is not auto-allowed and still asks). The snapshot wait lives in beforeWrite.
-  deps.queryOptions = () =>
-    assetQueryOptions({
-      mcpServers: { [ASSET_SERVER]: server },
-      allowedTools: allowedTools.filter(isAutoAllowedAssetTool),
+    snapshotEnd: (turn) =>
+      takeTurnEndSnapshot(params.cwd, params.sessionId, turn),
+    restore: (turn) => restoreTurn(params.cwd, params.sessionId, turn),
+    undoPreview: (turn) => undoPreview(params.cwd, params.sessionId, turn),
+    listRecoveries: () => listRecoveries(params.cwd, params.sessionId),
+    restoreRecovery: (ref) =>
+      restoreRecovery(params.cwd, params.sessionId, ref),
+    emit: (e) => {
+      t.emit('proxy', e);
+    },
+    setTaskSnapshot: (s) => {
+      t.setSnapshot(s);
+    },
+    now: () => Date.now(),
+    // The session's model, effort and ultracode live on this computer; every start re-applies them.
+    loadChoice: () =>
+      startChoice(choiceFs, homedir(), params.harness, params.sessionId),
+    saveChoice: (c) =>
+      saveChoice(choiceFs, homedir(), params.harness, params.sessionId, c),
+  };
+
+  const proxy = new SessionProxy(
+    { ...params, claudePath: paramsCliPath(params) },
+    deps,
+  );
+
+  /** Give the session ugly-code's asset tools (an in-process MCP server), bounded by the per-session budget. */
+  async function wireAssetTools(): Promise<void> {
+    const budget = await AssetBudget.open({
+      sessionId: params.sessionId,
+      ask: (c, s) => proxy.askChoice(c, s),
+      publish: (v) => {
+        proxy.setAssetSpend(v);
+      },
+      warn: (text) => {
+        proxy.setWarning(text);
+      },
+      now: Date.now,
+      newId: () => randomUUID(),
     });
+    const fs = nodeAssetFs();
+    // Reference uploads need an allowed origin and the session token; without them references are refused.
+    const app: AppLink | undefined =
+      params.origin !== undefined &&
+      relayOriginAllowed(params.origin) &&
+      appToken !== undefined
+        ? {
+            origin: params.origin,
+            token: appToken,
+            fetch: (i, init) => fetch(i, init),
+          }
+        : undefined;
+    const { server, allowedTools } = createAssetServer({
+      cwd: params.cwd,
+      budget,
+      request: (op, input, signal) =>
+        native.uglybot.request(op, input, signal ? { signal } : undefined),
+      fetchBytes: async (url, signal) => {
+        const res = await fetch(url, { signal });
+        if (!res.ok)
+          throw new Error(`download failed: HTTP ${String(res.status)}`);
+        return new Uint8Array(await res.arrayBuffer());
+      },
+      writeFile: fs.writeFile,
+      // lstat semantics: a dangling link counts as taken, so a write never follows it.
+      target: { exists: fs.exists, realpath: fs.realpath, mkdirp: fs.mkdirp },
+      // A turn Claude started by itself is snapshotted before an asset file is written.
+      beforeWrite: (signal) => proxy.turnSnapshotReady(signal),
+      // The MCP progress notification is sent per call; the running job is updated by the tool.
+      progress: () => undefined,
+      readFile: fs.readFile,
+      media: nodeMediaRunner(),
+      blender: nodeBlenderRunner(),
+      // Plan mode spends and writes nothing; the tools refuse and say to plan the asset.
+      planMode: () => proxy.permissionMode() === 'plan',
+      ...(app !== undefined ? { app } : {}),
+    });
+    // Allowed by rule so no permission mode prompts or denies them (blender_run, which
+    // runs code, is not auto-allowed and still asks). The snapshot wait lives in beforeWrite.
+    deps.queryOptions = () =>
+      assetQueryOptions({
+        mcpServers: { [ASSET_SERVER]: server },
+        allowedTools: allowedTools.filter(isAutoAllowedAssetTool),
+      });
+  }
+
+  // Calls made before start finishes wait for it; a failed start rejects every call.
+  const started = wireAssetTools()
+    .catch((e: unknown) => {
+      // The session still works without asset tools.
+      console.error('harness-proxy: asset tools unavailable', e);
+    })
+    .then(() => proxy.start());
+  started.catch((e: unknown) => {
+    console.error('harness-proxy: start failed', e);
+    // A task that cannot start must not be reused by the next open.
+    setTimeout(() => process.exit(1), ERROR_EXIT_MS);
+  });
+  return { proxy, started };
 }
 
-// Calls made before start finishes wait for it; a failed start rejects every call.
-const started = wireAssetTools()
-  .catch((e: unknown) => {
-    // The session still works without asset tools.
-    console.error('harness-proxy: asset tools unavailable', e);
-  })
-  .then(() => proxy.start());
-started.catch((e: unknown) => {
-  console.error('harness-proxy: start failed', e);
-  // A task that cannot start must not be reused by the next open.
-  setTimeout(() => process.exit(1), ERROR_EXIT_MS);
-});
+/**
+ * Codex: one `codex app-server` per session, launched by its full path with this
+ * task's env (UGLY_AUTH_TOKEN already taken out). No asset tools (ruling 10). Git
+ * snapshots and the pick are keyed by the thread id, which a new session only has
+ * once Codex started it, so every dep takes the proxy's current session id.
+ */
+function startCodex(): { proxy: CodexSessionProxy; started: Promise<void> } {
+  const { cwd } = params;
+  const codexDeps: CodexProxyDeps = {
+    appServer: () =>
+      startAppServer({ bin: paramsCliPath(params), cwd, env: process.env }),
+    snapshotTurns: (id) => listTurnSnapshots(cwd, id),
+    historyTurnEnds: (id) => listTurnEnds(cwd, id),
+    snapshot: async (id, turn) => {
+      try {
+        return (await takeTurnSnapshot(cwd, id, turn)) !== null;
+      } catch (e) {
+        // Never overwrite an existing snapshot: send without one instead.
+        if (e instanceof RefExistsError) {
+          console.error(
+            'harness-proxy: snapshot ref exists, turn sent without a snapshot',
+            e.ref,
+          );
+          return false;
+        }
+        throw e;
+      }
+    },
+    snapshotEnd: (id, turn) => takeTurnEndSnapshot(cwd, id, turn),
+    restore: (id, turn) => restoreTurn(cwd, id, turn),
+    undoPreview: (id, turn) => undoPreview(cwd, id, turn),
+    listRecoveries: (id) => listRecoveries(cwd, id),
+    restoreRecovery: (id, ref) => restoreRecovery(cwd, id, ref),
+    emit: (e) => {
+      t.emit('proxy', e);
+    },
+    setTaskSnapshot: (s) => {
+      t.setSnapshot(s);
+    },
+    now: () => Date.now(),
+    loadChoice: (id) => startChoice(choiceFs, homedir(), 'codex', id),
+    saveChoice: (id, c) => saveChoice(choiceFs, homedir(), 'codex', id, c),
+  };
+  const proxy = new CodexSessionProxy(
+    {
+      sessionId: params.sessionId,
+      cwd,
+      resume: params.resume,
+      cliPath: paramsCliPath(params),
+    },
+    codexDeps,
+  );
+  const started = proxy.start();
+  started.catch((e: unknown) => {
+    console.error('harness-proxy: start failed', e);
+    void proxy.close().catch(() => undefined);
+    setTimeout(() => process.exit(1), ERROR_EXIT_MS);
+  });
+  return { proxy, started };
+}
+
+const codex = params.harness === 'codex' ? startCodex() : undefined;
+const { proxy, started } = codex ?? startClaude();
 
 // Exit on our own once the session ended (so the next open starts a fresh one) or
 // after IDLE_STOP_MS with nothing running and no viewer pinging.
+let exiting = false;
 setInterval(() => {
-  if (proxy.shouldExit(Date.now())) process.exit(0);
+  if (exiting || !proxy.shouldExit(Date.now())) return;
+  exiting = true;
+  // Codex: end the app-server first (stdin closed, then signals) so it never outlives us.
+  const closing = codex !== undefined ? codex.proxy.close() : Promise.resolve();
+  void closing.catch(() => undefined).then(() => process.exit(0));
 }, 1000);
 
 const SendP = z.object({ text: z.string() });
@@ -210,6 +292,7 @@ const AnswerP = z.object({
 });
 const ModelP = z.object({ model: z.string().min(1) });
 const UndoP = z.object({ turn: z.number().int().nonnegative() });
+const ForkP = z.object({ turn: z.number().int().positive() });
 const SubagentP = z.object({ toolUseId: z.string().min(1).max(200) });
 
 function parse<S extends z.ZodType>(
@@ -238,6 +321,8 @@ defineTask({
         state: s.state,
         pending: s.pending,
         ...(ended !== undefined ? { lastTurnEndedAt: ended } : {}),
+        // A Codex thread id, which a new session's task id (the page's id) is not.
+        ...(codex !== undefined ? { sessionId: codex.proxy.sessionId() } : {}),
         // Who is looking and since when questions wait: the computer link decides pushes from this.
         ...proxy.presence(Date.now()),
       };
@@ -311,6 +396,13 @@ defineTask({
       const { ref } = parse(RecoveryP, p, 'restoreRecovery');
       await started;
       return proxy.restoreRecovery(ref);
+    },
+    /** A new session branching off this one after `turn` (Codex only). */
+    fork: async (p: unknown) => {
+      const { turn } = parse(ForkP, p, 'fork');
+      await started;
+      if (!proxy.fork) throw new Error('This session cannot be forked here');
+      return proxy.fork(turn);
     },
   },
 });

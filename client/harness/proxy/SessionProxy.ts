@@ -33,6 +33,12 @@ import type {
 import { isAbsoluteCliPath } from '../../../shared/harness/cliPath';
 import type { HarnessProxy } from './harnessProxy';
 import {
+  PresenceTracker,
+  VIEWER_LOOKING_MS,
+  type Presence,
+  type ViewerReport,
+} from './presence';
+import {
   initialAdapterState,
   itemsFromHistory,
   turnEndsFromHistory,
@@ -141,23 +147,7 @@ const ModeMessageSchema = z.object({
 export const IDLE_STOP_MS = 15 * 60_000;
 /** While a sub-agent still runs, stop only after this long with nothing heard at all. */
 export const SUBAGENT_IDLE_CEILING_MS = 2 * 60 * 60_000;
-/** A "visible" report counts as someone looking for this long (views re-report every 15 s). */
-export const VIEWER_LOOKING_MS = 40_000;
-/** A view that has not reported for this long is forgotten. */
-const VIEWER_FORGET_MS = 10 * 60_000;
-
-export interface ViewerReport {
-  viewerId: string;
-  visible: boolean;
-  remote?: boolean;
-}
-
-export interface Presence {
-  lookingNow: boolean;
-  remoteViewers: number;
-  needsYouSince?: number;
-  lastLookedAt?: number;
-}
+export { VIEWER_LOOKING_MS, type Presence, type ViewerReport };
 
 /** After the session ends, stay up this long so attached viewers see why. */
 export const ERROR_EXIT_MS = 3000;
@@ -253,15 +243,8 @@ export class SessionProxy implements HarnessProxy {
   private lastTouch: number;
   /** Epoch ms the last turn ended; unset until one does. */
   private turnEndedAt: number | undefined;
-  /** Views (desktop pages, phones) and what each last said about itself. */
-  private viewers = new Map<
-    string,
-    { visible: boolean; at: number; remote: boolean }
-  >();
-  /** When the current run of pending questions began; unset while none is pending. */
-  private needsYouSince: number | undefined;
-  /** Last time any view said it was visible and focused. */
-  private lastLookedAt: number | undefined;
+  /** Who is looking, and since when questions have waited. */
+  private viewers = new PresenceTracker();
 
   /** Why the picked model is not the running one; unset when it is (modelPendingNote). */
   private modelPending: string | undefined;
@@ -408,36 +391,12 @@ export class SessionProxy implements HarnessProxy {
   ping(v?: ViewerReport): void {
     this.touch();
     if (v === undefined) return;
-    const now = this.d.now();
-    this.viewers.set(v.viewerId, {
-      visible: v.visible,
-      at: now,
-      remote: v.remote === true,
-    });
-    if (v.visible) this.lastLookedAt = now;
-    // Forget views that stopped reporting long ago.
-    for (const [id, x] of this.viewers)
-      if (now - x.at > VIEWER_FORGET_MS) this.viewers.delete(id);
+    this.viewers.report(v, this.d.now());
   }
 
   /** Who is looking, and since when questions have waited (for push notifications). */
   presence(now: number): Presence {
-    let lookingNow = false;
-    let remoteViewers = 0;
-    for (const x of this.viewers.values()) {
-      const fresh = now - x.at < VIEWER_LOOKING_MS;
-      if (fresh && x.visible) lookingNow = true;
-      if (fresh && x.remote) remoteViewers++;
-    }
-    const lastLookedAt = lookingNow ? now : this.lastLookedAt;
-    return {
-      lookingNow,
-      remoteViewers,
-      ...(this.needsYouSince !== undefined
-        ? { needsYouSince: this.needsYouSince }
-        : {}),
-      ...(lastLookedAt !== undefined ? { lastLookedAt } : {}),
-    };
+    return this.viewers.presence(now);
   }
 
   /**
@@ -1068,8 +1027,7 @@ export class SessionProxy implements HarnessProxy {
 
   /** Recompute state, emit if it changed, and push the task snapshot on any state or pending change. */
   private publishState(): void {
-    if (this.pending.size === 0) this.needsYouSince = undefined;
-    else this.needsYouSince ??= this.d.now();
+    this.viewers.pending(this.pending.size, this.d.now());
     this.state = this.computeState();
     const key = `${this.state}:${this.pending.size}:${this.errorText ?? ''}`;
     if (key === this.lastTask) return;
