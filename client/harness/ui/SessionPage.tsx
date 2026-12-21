@@ -71,7 +71,10 @@ import { AiSendSheet, type AiTarget } from './AiSendSheet';
 import { NewSessionPopup } from './NewSessionPopup';
 import { useRouterRef } from './useRouterRef';
 import { sessionIdFromNew } from '../proxy/proxyClient';
-import { turnWritePaths } from '../../../shared/harness/turnWrites';
+import {
+  sessionWrittenPaths,
+  turnWritePaths,
+} from '../../../shared/harness/turnWrites';
 
 const ParamsSchema = z.object({
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
@@ -350,7 +353,12 @@ function Loaded({
     () => rawAssets.map((a) => a.path),
     [rawAssets],
   );
-  const repos = useSessionRepos(cwd, touchedPaths, turnEnds * 1000 + reposTick);
+  // Only the session's own writes pick its repos: a dirty sibling repo is not its work.
+  const written = React.useMemo(
+    () => sessionWrittenPaths(snap?.items ?? [], cwd),
+    [snap?.items, cwd],
+  );
+  const repos = useSessionRepos(cwd, written, turnEnds * 1000 + reposTick);
   const aiApi = React.useMemo(
     () =>
       desktopAiApi({
@@ -994,6 +1002,7 @@ function Loaded({
             }}
             {...(scopeTurn !== undefined ? { scopeTurn } : {})}
             agent={harnessLabel(harness)}
+            written={written}
             onAskClaudeToCommit={(text) => {
               setPendingPrefill(text);
               setScopeTurn(undefined);

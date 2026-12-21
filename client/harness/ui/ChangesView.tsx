@@ -1,4 +1,5 @@
-// The Changes tab: scope pills (last turn / whole session / uncommitted / a commit),
+// The Changes tab: scope pills (last turn / whole session / this session's files /
+// all uncommitted / a commit),
 // a file list with reviewed checkboxes, and a unified diff per file. Diff text comes
 // from the harness-index task (capped at 2 MB); files render lazily.
 import React from 'react';
@@ -31,21 +32,25 @@ export const AUTO_EXPAND_FILES = 30;
 export const AUTO_EXPAND_LINES = 2000;
 const LINES_PER_CHUNK = 500;
 
-type Pill = 'turn' | 'session' | 'uncommitted' | 'commit';
+type Pill = 'turn' | 'session' | 'written' | 'uncommitted' | 'commit';
 
 export interface PillSpec {
   id: Pill;
   label: string;
 }
 
-/** Which scope pills a session gets; sessions without turn refs only get two. */
+/**
+ * Which scope pills a session gets. Without turn refs (a folder of repos, a failed
+ * snapshot) the session's own files come first; the whole repo is one tap away.
+ */
 export function pillsFor(
   turns: number[],
   scopeTurn: number | undefined,
 ): PillSpec[] {
   const commit: PillSpec = { id: 'commit', label: 'Pick a commit' };
+  const all: PillSpec = { id: 'uncommitted', label: 'All uncommitted' };
   if (turns.length === 0)
-    return [{ id: 'uncommitted', label: 'Uncommitted' }, commit];
+    return [{ id: 'written', label: 'This session' }, all, commit];
   const last = turns[turns.length - 1];
   const label =
     scopeTurn !== undefined && scopeTurn !== last
@@ -54,13 +59,15 @@ export function pillsFor(
   return [
     { id: 'turn', label },
     { id: 'session', label: 'Whole session' },
-    { id: 'uncommitted', label: 'Uncommitted' },
+    all,
     commit,
   ];
 }
 
-export function defaultPill(turns: number[]): Pill {
-  return turns.length === 0 ? 'uncommitted' : 'turn';
+/** `wrote`: the session wrote files here. A repo it never touched opens on the whole repo. */
+export function defaultPill(turns: number[], wrote = true): Pill {
+  if (turns.length > 0) return 'turn';
+  return wrote ? 'written' : 'uncommitted';
 }
 
 /** A turn asked for (Review on a turn row) that has no snapshot. */
@@ -78,8 +85,11 @@ export function scopeOf(
   turns: number[],
   scopeTurn: number | undefined,
   sha: string | null,
+  /** The files the session wrote (absolute), for the This session pill. */
+  written: string[] = [],
 ): DiffScope | null {
   if (pill === 'session') return { kind: 'session' };
+  if (pill === 'written') return { kind: 'written', paths: written };
   if (pill === 'uncommitted') return { kind: 'uncommitted' };
   if (pill === 'commit') return sha === null ? null : { kind: 'commit', sha };
   // Never fall back to another turn silently: the view says there is no snapshot.
@@ -753,8 +763,14 @@ function RepoChanges({
   ai,
   onPrefill,
   agent,
+  written,
+  wroteHere,
 }: {
   source: ChangesSource;
+  /** Files the session wrote (absolute); the This session scope diffs only these. */
+  written: string[];
+  /** The session wrote files in this repo, so This session is the default. */
+  wroteHere: boolean;
   /** The repo (or the session cwd inside it) the diffs and commits run in. */
   cwd: string;
   /** The repo's top folder; diff paths are relative to it. */
@@ -767,7 +783,8 @@ function RepoChanges({
   turnsEnabled: boolean;
   /** Repo pills shown above the scopes (folder of repos only). */
   picker?: React.ReactNode;
-  onAskClaudeToCommit: () => void;
+  /** `mine`: This session is the scope shown. */
+  onAskClaudeToCommit: (mine: boolean) => void;
   /** The session's agent, as named in copy ("Claude", "Codex"). */
   agent: string;
 }): React.ReactElement {
@@ -792,7 +809,7 @@ function RepoChanges({
     let alive = true;
     if (!turnsEnabled) {
       setTurns([]);
-      setPill((p) => p ?? 'uncommitted');
+      setPill((p) => p ?? defaultPill([], wroteHere));
       return;
     }
     source
@@ -800,24 +817,25 @@ function RepoChanges({
       .then((t) => {
         if (!alive) return;
         setTurns(t);
-        setPill((p) => p ?? defaultPill(t));
+        setPill((p) => p ?? defaultPill(t, wroteHere));
       })
       .catch((e: unknown) => {
         if (!alive) return;
-        // Without refs the session still gets Uncommitted and commit scopes.
+        // Without refs the session still gets its own files, the repo and commits.
         setTurns([]);
-        setPill((p) => p ?? 'uncommitted');
+        setPill((p) => p ?? defaultPill([], wroteHere));
         setError(e instanceof Error ? e.message : String(e));
       });
     return () => {
       alive = false;
     };
+    // wroteHere only picks the first pill; a later change must not reset it.
   }, [cwd, source, turnsEnabled]);
 
   const scope =
     turns === null || pill === null
       ? null
-      : scopeOf(pill, turns, scopeTurn, sha);
+      : scopeOf(pill, turns, scopeTurn, sha, written);
 
   React.useEffect(() => {
     if (pill !== 'commit' || commits !== null) return;
@@ -913,7 +931,7 @@ function RepoChanges({
         data-id="changes-no-snapshot"
         style={{ padding: 24, color: v('muted') }}
       >
-        {`No snapshot for turn ${missing}, so its changes cannot be shown. Whole session and Uncommitted still work.`}
+        {`No snapshot for turn ${missing}, so its changes cannot be shown. Whole session and All uncommitted still work.`}
       </div>
     );
   } else if (scope === null && pill === 'commit') {
@@ -981,7 +999,11 @@ function RepoChanges({
   } else if (files.length === 0) {
     body = (
       <div data-id="changes-empty" style={{ padding: 24, color: v('muted') }}>
-        No changes in this scope.
+        {pill === 'written'
+          ? written.length === 0
+            ? `${agent} has not changed any files yet.`
+            : 'No uncommitted changes in the files this session wrote. Its commits are under Pick a commit.'
+          : 'No changes in this scope.'}
       </div>
     );
   } else {
@@ -1071,8 +1093,8 @@ function RepoChanges({
           style={{ paddingBottom: 10, fontSize: 13, color: v('muted') }}
         >
           {scopeTurn !== undefined
-            ? `Turn ${scopeTurn} has no snapshot: this session runs in a folder of repos, where turn snapshots and Undo are not kept. Uncommitted changes and commits are below.`
-            : 'This session runs in a folder of repos, so turn snapshots and Undo are not kept. Uncommitted changes and commits still work.'}
+            ? `Turn ${scopeTurn} has no snapshot: this session runs in a folder of repos, where turn snapshots and Undo are not kept.`
+            : 'This session runs in a folder of repos, so turn snapshots and Undo are not kept.'}
         </div>
       )}
       <div
@@ -1113,7 +1135,9 @@ function RepoChanges({
             data-id="ask-claude-commit"
             variant="ghost"
             disabled={!canCommit}
-            onClick={onAskClaudeToCommit}
+            onClick={() => {
+              onAskClaudeToCommit(pill === 'written');
+            }}
           >
             Ask {agent} to commit
           </Button>
@@ -1193,6 +1217,11 @@ export interface RepoChoice {
   dirty: number;
 }
 
+/** The repos the session wrote to; with `all`, also the ones only others changed. */
+export function shownRepos(repos: RepoChoice[], all: boolean): RepoChoice[] {
+  return all ? repos : repos.filter((r) => r.touched > 0);
+}
+
 export type ChangesRepos =
   | { kind: 'single'; root: string }
   | { kind: 'multi'; repos: RepoChoice[]; partial: boolean };
@@ -1209,8 +1238,13 @@ export function repoLabel(root: string, all: string[]): string {
     : name;
 }
 
-/** The text "Ask Claude to commit" puts in the composer; names the repo in a folder of repos. */
-export function askCommitText(repo: string | null): string {
+/**
+ * The text "Ask Claude to commit" puts in the composer; names the repo in a folder of
+ * repos. `mine`: the This session scope is shown, so other sessions' edits stay out.
+ */
+export function askCommitText(repo: string | null, mine = false): string {
+  if (mine)
+    return `Commit only the files you changed${repo === null ? '' : ` in ${repo}`} in this session, with a clear message.`;
   return repo === null
     ? ASK_COMMIT_TEXT
     : `Commit the uncommitted changes in ${repo} with a clear message.`;
@@ -1227,8 +1261,11 @@ export function ChangesView({
   ai,
   onPrefill,
   agent = 'Claude',
+  written = [],
 }: {
   sessionId: string;
+  /** Files the session itself wrote (absolute): the This session scope and the repo list. */
+  written?: string[];
   /** Where diffs, turns and commits come from; defaults to this computer. */
   source?: ChangesSource;
   cwd: string;
@@ -1247,6 +1284,7 @@ export function ChangesView({
   agent?: string;
 }): React.ReactElement {
   const [picked, setPicked] = React.useState<string | null>(null);
+  const [allRepos, setAllRepos] = React.useState(false);
   const source = React.useMemo(
     () => given ?? localChangesSource(sessionId),
     [given, sessionId],
@@ -1286,28 +1324,66 @@ export function ChangesView({
         onPrefill={onPrefill}
         running={running}
         agent={agent}
+        written={written}
+        wroteHere={written.length > 0}
         turnsEnabled
         {...(scopeTurn !== undefined ? { scopeTurn } : {})}
-        onAskClaudeToCommit={() => {
-          onAskClaudeToCommit(askCommitText(null));
+        onAskClaudeToCommit={(mine) => {
+          onAskClaudeToCommit(askCommitText(null, mine));
         }}
       />
     );
   }
-  if (repos.repos.length === 0) {
+  const shown = shownRepos(repos.repos, allRepos);
+  const others = repos.repos.length - shownRepos(repos.repos, false).length;
+  const othersToggle =
+    others > 0 ? (
+      <Pressable
+        data-id="changes-other-repos"
+        aria-label={
+          allRepos
+            ? 'Hide repos this session did not change'
+            : 'Show repos this session did not change'
+        }
+        aria-pressed={allRepos}
+        onPress={() => {
+          setAllRepos((a) => !a);
+        }}
+        style={{
+          ...pillStyle(false),
+          height: 30,
+          fontSize: 13,
+          color: v('muted'),
+          borderStyle: 'dashed',
+        }}
+      >
+        {allRepos ? 'Hide other repos' : `Other repos with changes (${others})`}
+      </Pressable>
+    ) : null;
+  if (shown.length === 0) {
     return wrap(
       <div
         data-id="changes-no-repos"
-        style={{ padding: 24, color: v('muted'), lineHeight: 1.5 }}
+        style={{
+          padding: 24,
+          color: v('muted'),
+          lineHeight: 1.5,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'flex-start',
+          gap: 12,
+        }}
       >
-        {repos.partial
+        {repos.partial && repos.repos.length === 0
           ? 'This folder is not a git repository, and the search for repos in it ran out of time before it found any.'
-          : 'This folder is not a git repository, and the session has not changed files in one.'}
+          : `This folder is not a git repository, and ${agent} has not changed files in a repo in it.`}
+        {othersToggle}
       </div>,
     );
   }
-  const roots = repos.repos.map((r) => r.root);
+  const roots = shown.map((r) => r.root);
   const root = picked !== null && roots.includes(picked) ? picked : roots[0];
+  const current = shown.find((r) => r.root === root);
   const picker = (
     <div
       style={{
@@ -1321,13 +1397,19 @@ export function ChangesView({
         data-id="changes-repos"
         style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}
       >
-        {repos.repos.map((r) => {
+        {shown.map((r) => {
           const on = r.root === root;
+          // This session's files in the repo; for a repo it never touched, everyone's.
+          const count = r.touched > 0 ? r.touched : r.dirty;
           return (
             <Pressable
               key={r.root}
               data-id={`changes-repo-${repoLabel(r.root, roots)}`}
-              aria-label={`Show changes in ${r.root}`}
+              aria-label={
+                r.touched > 0
+                  ? `Show changes in ${r.root}: ${r.touched} files this session wrote`
+                  : `Show changes in ${r.root}: ${r.dirty} uncommitted, none from this session`
+              }
               aria-pressed={on}
               onPress={() => {
                 setPicked(r.root);
@@ -1335,19 +1417,20 @@ export function ChangesView({
               style={{ ...pillStyle(on), height: 30, fontSize: 13, gap: 6 }}
             >
               <span>{repoLabel(r.root, roots)}</span>
-              {r.dirty > 0 && (
+              {count > 0 && (
                 <span
                   style={{
                     fontSize: 11.5,
                     color: on ? v('accent') : v('muted'),
                   }}
                 >
-                  {r.dirty}
+                  {count}
                 </span>
               )}
             </Pressable>
           );
         })}
+        {othersToggle}
       </div>
       <div
         data-id="changes-repo-path"
@@ -1378,11 +1461,13 @@ export function ChangesView({
       onPrefill={onPrefill}
       running={running}
       agent={agent}
+      written={written}
+      wroteHere={(current?.touched ?? 0) > 0}
       turnsEnabled={false}
       picker={picker}
       {...(scopeTurn !== undefined ? { scopeTurn } : {})}
-      onAskClaudeToCommit={() => {
-        onAskClaudeToCommit(askCommitText(root));
+      onAskClaudeToCommit={(mine) => {
+        onAskClaudeToCommit(askCommitText(root, mine));
       }}
     />
   );

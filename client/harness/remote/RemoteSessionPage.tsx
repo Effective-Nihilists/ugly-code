@@ -15,6 +15,7 @@ import {
 } from '../../../shared/harness/remote';
 import { harnessLabel } from '../../../shared/harness/harnessRoute';
 import { resolveInCwd } from '../../../shared/harness/paths';
+import { sessionWrittenPaths } from '../../../shared/harness/turnWrites';
 import type { ProxySnapshot } from '../../../shared/harness/types';
 import { collectAssetsFrom } from '../assets/sessionAssets';
 import type { SessionReposInfo } from '../index/indexClient';
@@ -324,7 +325,7 @@ function LiveTabs({
   );
   const cwd = snap.cwd;
 
-  // Tool and turn paths, absolute: what the session wrote, for Code's list and the repo lookup.
+  // Tool and turn paths, absolute: what the session wrote, for Code's list.
   const absolute = React.useMemo(
     () =>
       snap.items.map((it) =>
@@ -338,14 +339,18 @@ function LiveTabs({
     () => collectAssetsFrom(absolute, [], cwd),
     [absolute, cwd],
   );
-  const touched = React.useMemo(() => assets.map((a) => a.path), [assets]);
   const turnEnds = snap.items.reduce(
     (n, i) => (i.kind === 'turnEnd' ? n + 1 : n),
     0,
   );
+  // Only the session's own writes pick its repos and its This session diff.
+  const written = React.useMemo(
+    () => sessionWrittenPaths(snap.items, cwd),
+    [snap.items, cwd],
+  );
   const { repos, error: reposError } = usePhoneRepos(
     changesSource,
-    touched,
+    written,
     turnEnds * 1000 + changesTick,
     tab === 'changes',
   );
@@ -590,6 +595,8 @@ function LiveTabs({
             running={running}
             onPrefill={toChat}
             {...(scopeTurn !== undefined ? { scopeTurn } : {})}
+            written={written}
+            agent={harnessLabel(snap.harness)}
             onAskClaudeToCommit={toChat}
           />
         ))}

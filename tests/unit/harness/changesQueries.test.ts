@@ -71,9 +71,11 @@ describe('capDiff', () => {
 });
 
 import {
+  defaultPill,
   missingTurn,
   pillsFor,
   scopeOf,
+  shownRepos,
 } from '../../../client/harness/ui/ChangesView';
 describe('pillsFor', () => {
   it('labels a missing scope turn as Last turn', () => {
@@ -92,5 +94,35 @@ describe('a turn without a snapshot', () => {
     expect(scopeOf('turn', [1, 2], undefined, null)).toEqual({
       kind: 'lastTurn',
     });
+  });
+});
+
+describe("a session's own changes come first", () => {
+  it('without turn refs: This session, then the whole repo, then a commit', () => {
+    expect(pillsFor([], undefined).map((p) => [p.id, p.label])).toEqual([
+      ['written', 'This session'],
+      ['uncommitted', 'All uncommitted'],
+      ['commit', 'Pick a commit'],
+    ]);
+    expect(defaultPill([])).toBe('written');
+    expect(defaultPill([1])).toBe('turn');
+    expect(scopeOf('written', [], undefined, null, ['/w/a/x.ts'])).toEqual({
+      kind: 'written',
+      paths: ['/w/a/x.ts'],
+    });
+  });
+  it('a repo the session never wrote to starts on the whole repo', () => {
+    expect(defaultPill([], false)).toBe('uncommitted');
+  });
+  it('lists only repos the session wrote to unless all are asked for', () => {
+    const repos = [
+      { root: '/w/studio', touched: 2, dirty: 8 },
+      { root: '/w/keys', touched: 0, dirty: 4 },
+    ];
+    expect(shownRepos(repos, false).map((r) => r.root)).toEqual(['/w/studio']);
+    expect(shownRepos(repos, true).map((r) => r.root)).toEqual([
+      '/w/studio',
+      '/w/keys',
+    ]);
   });
 });

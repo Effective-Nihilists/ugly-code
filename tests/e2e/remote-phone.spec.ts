@@ -53,6 +53,7 @@ import {
 } from '../../client/harness/index/aiCommentWrite';
 import { insertedRecord } from '../../client/harness/index/aiInserted';
 import { unknownHealth } from '../../client/harness/remote/machineChecks';
+import { discoverSessionRepos } from '../../client/harness/git/sessionRepos';
 
 const ASK_TEXT = 'why does sum start at zero';
 import { findAiComments } from '../../shared/harness/aiComments';
@@ -84,6 +85,8 @@ const NEW_SID = 'e2e-remote-session-new';
 /** A Codex session (its thread id) waiting on a secret question. */
 const CODEX_SID = 'e2e-remote-codex-thread-1';
 const CODEX_QUESTION = 'Which API key should I use?';
+/** A Codex session in a folder of repos: it edited mine/a.ts; others left edits too. */
+const FOLDER_SID = 'e2e-remote-codex-folder-1';
 const CODEX_SECRET = 'sk-e2e-not-shown';
 /** A new Codex session started from the phone: the computer answers with its page id
  *  (Codex had not named the thread yet); the snapshot names the thread. */
@@ -179,6 +182,8 @@ interface Desktop {
   codexAnswers: unknown[];
   /** The agent each phone New session asked for. */
   newHarness: unknown[];
+  /** The diff scopes the phone asked for in the folder session. */
+  folderScopes: { kind: string; paths?: string[] }[];
   stop: () => void;
 }
 
@@ -213,6 +218,73 @@ function makeRepo(): string {
   git('commit', '-q', '-m', 'Initial');
   writeFileSync(join(dir, 'a.ts'), 'export const a = 2;\n');
   return dir;
+}
+
+/**
+ * A folder of two repos. The session edits mine/a.ts; another session left
+ * uncommitted edits in mine/b.ts and keys/k.txt.
+ */
+function makeFolderOfRepos(): string {
+  const folder = realpathSync(
+    mkdtempSync(join(tmpdir(), 'ugly-code-phone-folder-')),
+  );
+  for (const [name, files] of [
+    ['mine', ['a.ts', 'b.ts']],
+    ['keys', ['k.txt']],
+  ] as const) {
+    const dir = join(folder, name);
+    mkdirSync(dir);
+    const git = (...args: string[]): void => {
+      execFileSync('git', ['-C', dir, ...args], { stdio: 'ignore' });
+    };
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'e2e@example.com');
+    git('config', 'user.name', 'E2E');
+    for (const f of files) writeFileSync(join(dir, f), `${f} one\n`);
+    git('add', '.');
+    git('commit', '-q', '-m', 'Initial');
+    for (const f of files) writeFileSync(join(dir, f), `${f} two\n`);
+  }
+  return folder;
+}
+
+/** The folder session's snapshot: Codex edited mine/a.ts and nothing else. */
+function folderSnap(base: ProxySnapshot, folder: string): ProxySnapshot {
+  const a = join(folder, 'mine', 'a.ts');
+  return {
+    ...base,
+    sessionId: FOLDER_SID,
+    harness: 'codex',
+    cwd: folder,
+    state: 'idle',
+    pending: [],
+    queued: [],
+    streamingText: '',
+    turn: 1,
+    items: [
+      { kind: 'user', id: 'fu1', turn: 1, text: 'Change a.' },
+      {
+        kind: 'tool',
+        id: 'fc1',
+        turn: 1,
+        name: 'Edit',
+        input: { file_path: a, changes: [{ path: a, kind: 'update' }] },
+        status: 'done',
+        paths: [a],
+      },
+      { kind: 'assistant', id: 'fa1', turn: 1, text: 'Changed a.' },
+      { kind: 'turnEnd', id: 'fe1', turn: 1, paths: [a] },
+    ],
+  };
+}
+
+/** `git diff HEAD` in a repo of the folder, limited to `paths` when given. */
+function folderDiff(root: string, paths?: string[]): string {
+  return execFileSync(
+    'git',
+    ['-C', root, 'diff', '--no-color', 'HEAD', '--', ...(paths ?? [])],
+    { encoding: 'utf8' },
+  );
 }
 
 /** What Changes shows for every scope: the scripted edit to a.ts. */
@@ -298,8 +370,11 @@ async function startDesktop(
   acct: TestAccount,
   repo: string,
   aiRepo: string,
+  folder: string,
 ): Promise<Desktop> {
   const newCalls: string[] = [];
+  const folderScopes: { kind: string; paths?: string[] }[] = [];
+  const inFolder = (p: string): boolean => p.startsWith(`${folder}/`);
   const codexAnswers: unknown[] = [];
   const codexListeners = new Set<(e: ProxyEvent) => void>();
   let codexAnswered = false;
@@ -365,7 +440,15 @@ async function startDesktop(
     health: () => Promise.resolve(unknownHealth('UTC')),
     workspace: {
       sessionCwd: (sid) =>
-        Promise.resolve(sid === NEW_SID ? repo : sid === SID ? aiRepo : null),
+        Promise.resolve(
+          sid === NEW_SID
+            ? repo
+            : sid === SID
+              ? aiRepo
+              : sid === FOLDER_SID
+                ? folder
+                : null,
+        ),
       sessionRunning: () => Promise.resolve(false),
       folders: {
         pickerStart: () => Promise.resolve({ home: repo, start: repo }),
@@ -393,10 +476,26 @@ async function startDesktop(
         newStarted = true;
         return Promise.resolve({ sessionId: NEW_SID });
       },
-      turns: () => Promise.resolve([1]),
-      diff: () => Promise.resolve({ diff: SCRIPTED_DIFF, truncated: false }),
+      // A folder of repos keeps no turn snapshots.
+      turns: (cwd) => Promise.resolve(inFolder(cwd) ? [] : [1]),
+      diff: (root, _sid, scope) => {
+        if (!inFolder(root))
+          return Promise.resolve({ diff: SCRIPTED_DIFF, truncated: false });
+        folderScopes.push(scope);
+        return Promise.resolve({
+          diff: folderDiff(
+            root,
+            scope.kind === 'written' ? scope.paths : undefined,
+          ),
+          truncated: false,
+        });
+      },
       commits: () => Promise.resolve([]),
-      repos: () => Promise.resolve({ kind: 'single', root: repo }),
+      // The real discovery: the folder's dirty repos, ranked by the session's writes.
+      repos: (cwd, paths) =>
+        cwd === folder
+          ? discoverSessionRepos(cwd, paths)
+          : Promise.resolve({ kind: 'single', root: repo }),
       commit: (root, paths, message) => {
         execFileSync('git', ['-C', root, 'add', '--', ...paths]);
         const out = execFileSync(
@@ -424,7 +523,10 @@ async function startDesktop(
           editable: true,
         }),
       ai: {
-        agentPaths: () => Promise.resolve([]),
+        agentPaths: (sid) =>
+          Promise.resolve(
+            sid === FOLDER_SID ? [join(folder, 'mine', 'a.ts')] : [],
+          ),
         scan: () => scanRepoFiles(aiRepo),
         // A spot that cannot hold a comment answers "Ask in chat"; this text stands in for one.
         insert: (r) =>
@@ -444,6 +546,7 @@ async function startDesktop(
         Promise.resolve([
           SID,
           CODEX_SID,
+          FOLDER_SID,
           ...(newStarted ? [NEW_SID] : []),
           ...(codexNewStarted ? [CODEX_PAGE, CODEX_NEW] : []),
         ]),
@@ -488,6 +591,18 @@ async function startDesktop(
             }
             default:
               throw new Error(`unknown codex method ${method}`);
+          }
+        }
+        if (sid === FOLDER_SID) {
+          switch (method) {
+            case 'attach':
+              return folderSnap(proxy.attach(), folder);
+            case 'ping':
+              return { ok: true };
+            case 'status':
+              return { state: 'idle', pending: 0 };
+            default:
+              throw new Error(`unknown folder method ${method}`);
           }
         }
         if (sid === NEW_SID) {
@@ -615,6 +730,15 @@ async function startDesktop(
               },
             ]
           : []),
+        {
+          sessionId: FOLDER_SID,
+          title: 'Change a',
+          repo: 'repos',
+          lastActive: Date.now() - 180_000,
+          status: 'idle' as const,
+          pending: 0,
+          harness: 'codex' as const,
+        },
         ...(newStarted
           ? [
               {
@@ -644,6 +768,7 @@ async function startDesktop(
     newCalls,
     codexAnswers,
     newHarness,
+    folderScopes,
     canUse: () => canUse,
     host,
     link,
@@ -709,13 +834,15 @@ test.describe('phone access', () => {
   let desktop: Desktop;
   let repo: string;
   let aiRepo = '';
+  let folder = '';
 
   test.beforeAll(async ({ baseURL, browser }) => {
     owner = await testAccount('ugly-code-remote-owner');
     stranger = await testAccount('ugly-code-remote-stranger');
     repo = makeRepo();
     aiRepo = makeAiRepo();
-    desktop = await startDesktop(baseURL ?? '', owner, repo, aiRepo);
+    folder = makeFolderOfRepos();
+    desktop = await startDesktop(baseURL ?? '', owner, repo, aiRepo, folder);
     // An aborted earlier run may have left the computer marked as going away.
     const { ctx, page } = await phonePage(browser, owner);
     await beat(page);
@@ -725,6 +852,7 @@ test.describe('phone access', () => {
   test.afterAll(() => {
     desktop.stop(); // idempotent
     if (aiRepo !== '') rmSync(aiRepo, { recursive: true, force: true });
+    if (folder !== '') rmSync(folder, { recursive: true, force: true });
   });
 
   test('with phone access on, a phone signed in as the owner answers approvals (also a large Write)', async ({
@@ -1062,6 +1190,47 @@ test.describe('phone access', () => {
     await expect(card).toHaveCount(0);
     // The secret is never shown back on the page.
     expect(await page.locator('body').innerText()).not.toContain(CODEX_SECRET);
+    await ctx.close();
+  });
+
+  test("Changes of a Codex session in a folder of repos shows only that session's edits first", async ({
+    browser,
+  }, info) => {
+    const { ctx, page } = await phonePage(browser, owner);
+    await page.goto(`/${COMPUTER.id}/${FOLDER_SID}`);
+    await page.locator('[data-id="phone-tab-changes"]').click();
+    // Only the repo it wrote to; keys holds another session's edit.
+    await expect(page.locator('[data-id="changes-repo-mine"]')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.locator('[data-id="changes-repo-keys"]')).toHaveCount(0);
+    await expect(page.locator('[data-id="scope-written"]')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.locator('[data-id="diff-file-a.ts"]')).toBeVisible();
+    await expect(page.locator('[data-id="diff-file-b.ts"]')).toHaveCount(0);
+    await expect(page.locator('[data-id="ask-claude-commit"]')).toHaveText(
+      'Ask Codex to commit',
+    );
+    await page.screenshot({ path: info.outputPath('phone-changes-mine.png') });
+    await expectClean(page);
+    expect(desktop.folderScopes[0]).toEqual({
+      kind: 'written',
+      paths: [join(folder, 'mine', 'a.ts')],
+    });
+
+    // The whole repo and the other repos stay one tap away.
+    await page.locator('[data-id="scope-uncommitted"]').click();
+    await expect(page.locator('[data-id="diff-file-b.ts"]')).toBeVisible();
+    await page.locator('[data-id="changes-other-repos"]').click();
+    await page.locator('[data-id="changes-repo-keys"]').click();
+    await expect(page.locator('[data-id="diff-file-k.txt"]')).toBeVisible();
+    await page.screenshot({
+      path: info.outputPath('phone-changes-others.png'),
+    });
+    await expectClean(page);
     await ctx.close();
   });
 

@@ -172,6 +172,45 @@ describe('turn snapshots', () => {
     expect(diff).not.toContain('ignored.txt');
   });
 
+  it('written diff is only the files the session wrote, uncommitted, new ones included', async () => {
+    writeFileSync(join(repo, 'b.txt'), 'bee\n');
+    sh(repo, 'add', 'b.txt');
+    sh(repo, 'commit', '-q', '-m', 'two');
+    writeFileSync(join(repo, 'a.txt'), 'mine\n');
+    writeFileSync(join(repo, 'b.txt'), 'someone else\n');
+    writeFileSync(join(repo, 'new.txt'), 'new\n');
+    writeFileSync(join(repo, 'other.txt'), 'not mine\n');
+    const diff = await diffForScope(repo, 's1', {
+      kind: 'written',
+      // tmpdir() is a symlink on macOS: the paths need not match git's real top.
+      paths: [join(repo, 'a.txt'), join(repo, 'new.txt'), '/elsewhere/x.ts'],
+    });
+    expect(diff).toContain('a.txt');
+    expect(diff).toContain('new.txt');
+    expect(diff).not.toContain('b.txt');
+    expect(diff).not.toContain('other.txt');
+    // A pathspec-looking name stays literal.
+    expect(
+      await diffForScope(repo, 's1', {
+        kind: 'written',
+        paths: [join(repo, '*.txt')],
+      }),
+    ).toBe('');
+  });
+
+  it('written diff is empty when the session wrote nothing in this repo', async () => {
+    writeFileSync(join(repo, 'a.txt'), 'someone else\n');
+    expect(await diffForScope(repo, 's1', { kind: 'written', paths: [] })).toBe(
+      '',
+    );
+    expect(
+      await diffForScope(repo, 's1', {
+        kind: 'written',
+        paths: ['/elsewhere/a.txt'],
+      }),
+    ).toBe('');
+  });
+
   it('commit diff is the commit against its first parent, including a root commit', async () => {
     const root = sh(repo, 'rev-parse', 'HEAD').trim();
     writeFileSync(join(repo, 'b.txt'), 'bee\n');

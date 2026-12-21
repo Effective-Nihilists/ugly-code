@@ -105,4 +105,12 @@ describe('Changes repo picker labels', () => {
     );
     expect(askCommitText('/w/app')).toContain('/w/app');
   });
+  it("asks for only the session's own files when This session is shown", () => {
+    expect(askCommitText(null, true)).toBe(
+      'Commit only the files you changed in this session, with a clear message.',
+    );
+    expect(askCommitText('/w/app', true)).toBe(
+      'Commit only the files you changed in /w/app in this session, with a clear message.',
+    );
+  });
 });

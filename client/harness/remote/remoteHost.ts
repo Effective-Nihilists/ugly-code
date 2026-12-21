@@ -450,9 +450,23 @@ export function createRemoteHost(o: {
       ? resolveInside(path, cwd, o.realpath)
       : resolveInside(path, cwd);
 
-  /** A repo root the phone names must be one this computer found for the session. */
-  const checkRoot = async (cwd: string, root: string): Promise<void> => {
-    const r = await ws.repos(cwd, []);
+  /**
+   * A repo root the phone names must be one this computer found for the session:
+   * a dirty repo under its folder, or one it wrote to (clean once committed).
+   */
+  const checkRoot = async (
+    cwd: string,
+    root: string,
+    sessionId: string,
+  ): Promise<void> => {
+    // Inside the session folder only, as for the phone's own repos lookup.
+    const paths =
+      (await ws.ai.agentPaths(sessionId, cwd).catch(() => null)) ?? [];
+    const real = await Promise.all(paths.map((x) => inside(x, cwd)));
+    const r = await ws.repos(
+      cwd,
+      paths.filter((_, i) => real[i] !== null),
+    );
     const roots = r.kind === 'single' ? [r.root] : r.repos.map((x) => x.root);
     if (!roots.includes(root)) throw new Error(FOREIGN_REPO);
   };
@@ -587,7 +601,7 @@ export function createRemoteHost(o: {
       case 'diff': {
         const p = DiffPayloadSchema.safeParse(f.payload);
         if (!p.success) throw new Error('Bad diff request');
-        await checkRoot(cwd, p.data.root);
+        await checkRoot(cwd, p.data.root, sessionId);
         const d = await ws.diff(p.data.root, sessionId, p.data.scope);
         if (d.diff === null) return d;
         const c = capDiff(d.diff, PHONE_TEXT_MAX);
@@ -596,7 +610,7 @@ export function createRemoteHost(o: {
       case 'commits': {
         const p = CommitsPayloadSchema.safeParse(f.payload);
         if (!p.success) throw new Error('Bad commits request');
-        await checkRoot(cwd, p.data.root);
+        await checkRoot(cwd, p.data.root, sessionId);
         return ws.commits(p.data.root);
       }
       case 'repos': {
@@ -613,7 +627,7 @@ export function createRemoteHost(o: {
       case 'commit': {
         const p = CommitPayloadSchema.safeParse(f.payload);
         if (!p.success) throw new Error('Bad commit request');
-        await checkRoot(cwd, p.data.root);
+        await checkRoot(cwd, p.data.root, sessionId);
         // The desktop's rule: committing under a turn would race Claude's writes.
         if (await ws.sessionRunning(sessionId))
           throw new Error(COMMIT_WHILE_RUNNING);

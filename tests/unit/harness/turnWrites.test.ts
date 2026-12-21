@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { turnWritePaths } from '../../../shared/harness/turnWrites';
+import {
+  sessionWrittenPaths,
+  turnWritePaths,
+} from '../../../shared/harness/turnWrites';
 import type { ChatItem } from '../../../shared/harness/types';
 import { AiScanRequestSchema } from '../../../shared/harness/aiCommentSchemas';
 
@@ -78,5 +81,49 @@ describe('turnWritePaths', () => {
         turnPaths: out,
       }).success,
     ).toBe(true);
+  });
+});
+
+describe('sessionWrittenPaths', () => {
+  it("is the session's own writes: tool paths only, failed writes and turn rows left out", () => {
+    const items: ChatItem[] = [
+      {
+        kind: 'tool',
+        id: 't1',
+        turn: 1,
+        name: 'Write',
+        input: {},
+        status: 'done',
+        paths: ['app/a.ts'],
+      },
+      {
+        kind: 'tool',
+        id: 't2',
+        turn: 1,
+        name: 'Edit',
+        input: {},
+        status: 'error',
+        paths: ['/w/app/failed.ts'],
+      },
+      {
+        kind: 'tool',
+        id: 't3',
+        turn: 2,
+        name: 'Edit',
+        input: {},
+        status: 'running',
+        paths: ['/w/app/a.ts', '/w/lib/b.ts'],
+      },
+      {
+        kind: 'turnEnd',
+        id: 'turnEnd-1',
+        turn: 1,
+        paths: ['/w/keys/someone-else.txt'],
+      },
+    ];
+    expect(sessionWrittenPaths(items, '/w')).toEqual([
+      '/w/app/a.ts',
+      '/w/lib/b.ts',
+    ]);
   });
 });

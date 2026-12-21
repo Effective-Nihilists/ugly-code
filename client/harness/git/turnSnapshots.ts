@@ -45,6 +45,8 @@ export type DiffScope =
   | { kind: 'turn'; turn: number }
   | { kind: 'session' }
   | { kind: 'uncommitted' }
+  /** Uncommitted changes to just these files: the ones the session wrote (absolute). */
+  | { kind: 'written'; paths: string[] }
   | { kind: 'commit'; sha: string };
 
 export interface SnapshotOptions {
@@ -346,6 +348,25 @@ export async function diffForScope(
       const from = (await hasHead(repo)) ? 'HEAD' : await emptyTree(repo);
       return diffBetween(repo, from, await workingTreeSha(repo));
     }
+    case 'written': {
+      const rels = repoRelative(await topLevel(repo), scope.paths);
+      if (rels.length === 0) return '';
+      const from = (await hasHead(repo)) ? 'HEAD' : await emptyTree(repo);
+      return run(
+        repo,
+        [
+          'diff',
+          '--no-color',
+          '--no-ext-diff',
+          '--binary',
+          from,
+          await workingTreeSha(repo),
+          '--',
+          ...rels.map((r) => `:(top,literal)${r}`),
+        ],
+        {},
+      );
+    }
     case 'session': {
       const turns = await listTurnSnapshots(repo, sessionId);
       if (turns.length === 0) return '';
@@ -369,6 +390,40 @@ export async function diffForScope(
       );
     }
   }
+}
+
+/** The real path of `p`, or of its nearest existing folder (a deleted file). */
+function realOrParent(p: string): string | null {
+  let tail = '';
+  let cur = p;
+  for (;;) {
+    try {
+      return realpathSync(cur) + tail;
+    } catch {
+      const up = dirname(cur);
+      if (up === cur) return null;
+      tail = `${sep}${cur.slice(up.length).replace(/^[\\/]+/, '')}${tail}`;
+      cur = up;
+    }
+  }
+}
+
+/**
+ * The paths inside `top`, relative to it. A path is matched as given and through
+ * symlinks (/tmp vs /private/tmp), since git reports the real top folder.
+ */
+function repoRelative(top: string, paths: string[]): string[] {
+  const out = new Set<string>();
+  const prefix = top.endsWith(sep) ? top : `${top}${sep}`;
+  for (const p of paths) {
+    for (const cand of [p, realOrParent(p)]) {
+      if (cand?.startsWith(prefix) === true) {
+        out.add(cand.slice(prefix.length));
+        break;
+      }
+    }
+  }
+  return [...out];
 }
 
 interface RawEntry {

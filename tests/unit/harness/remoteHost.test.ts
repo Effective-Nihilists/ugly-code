@@ -895,6 +895,7 @@ describe('remote host: new session, Changes, Code and undo', () => {
     expect(h.workspace.commits).not.toHaveBeenCalled();
     // Only the desktop's own discovery decides, never the phone's paths.
     expect(h.workspace.repos).toHaveBeenCalledWith('/w', []);
+    expect(h.workspace.ai.agentPaths).toHaveBeenCalledWith('s1', '/w');
   });
 
   it('commit accepts a repo the session discovered in a folder of repos', async () => {
@@ -914,6 +915,32 @@ describe('remote host: new session, Changes, Code and undo', () => {
     });
     expect(lastReply(h)).toMatchObject({ ok: true, result: { ok: true } });
     expect(h.workspace.commit).toHaveBeenCalledWith('/w/api', ['a.ts'], 'Fix');
+  });
+
+  it("diff checks the root against the session's own writes, inside its folder only", async () => {
+    const h = setup({
+      workspace: {
+        ai: {
+          ...setup().workspace.ai,
+          agentPaths: vi.fn(async () => ['/w/app/a.ts', '/elsewhere/b.ts']),
+        },
+      },
+    });
+    await h.call({
+      method: 'diff',
+      sessionId: 's1',
+      payload: {
+        root: '/w',
+        scope: { kind: 'written', paths: ['/w/app/a.ts'] },
+      },
+    });
+    expect(lastReply(h)).toMatchObject({ ok: true });
+    // A repo the session wrote to and then committed is still its repo.
+    expect(h.workspace.repos).toHaveBeenCalledWith('/w', ['/w/app/a.ts']);
+    expect(h.workspace.diff).toHaveBeenCalledWith('/w', 's1', {
+      kind: 'written',
+      paths: ['/w/app/a.ts'],
+    });
   });
 
   it('commit is refused while the session is running', async () => {

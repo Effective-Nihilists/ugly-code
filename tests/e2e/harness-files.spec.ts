@@ -217,17 +217,34 @@ async function install(page: Page): Promise<void> {
                 repos: [
                   { root: '/w/app', touched: 4, dirty: 3 },
                   { root: '/w/lib', touched: 1, dirty: 1 },
+                  // Dirty from other sessions only: this one never wrote there.
+                  { root: '/w/keys', touched: 0, dirty: 4 },
                 ],
               });
             }
             if (payload.method === 'commits') return Promise.resolve([]);
-            if (payload.method === 'diff')
+            if (payload.method === 'diff') {
+              const own =
+                (diffs as Record<string, string>)[payload.payload?.cwd ?? ''] ??
+                '';
+              // The whole repo also holds another session's edit.
+              const foreign = [
+                'diff --git a/not-mine.ts b/not-mine.ts',
+                'index 1..2 100644',
+                '--- a/not-mine.ts',
+                '+++ b/not-mine.ts',
+                '@@ -1 +1 @@',
+                '-a',
+                '+b',
+                '',
+              ].join('\n');
               return Promise.resolve({
                 diff:
-                  (diffs as Record<string, string>)[
-                    payload.payload?.cwd ?? ''
-                  ] ?? '',
+                  payload.payload?.scope?.kind === 'uncommitted'
+                    ? own + foreign
+                    : own,
               });
+            }
             if (payload.method === 'turns') return Promise.resolve([]);
             return Promise.resolve([]);
           }
@@ -242,7 +259,14 @@ async function install(page: Page): Promise<void> {
 function callsOf(page: Page): Promise<
   {
     channel: string;
-    payload: { path?: string; method?: string; payload?: { cwd?: string } };
+    payload: {
+      path?: string;
+      method?: string;
+      payload?: {
+        cwd?: string;
+        scope?: { kind: string; paths?: string[] };
+      };
+    };
   }[]
 > {
   return page.evaluate(
@@ -499,11 +523,15 @@ test('Changes in a folder of repos: a repo picker, no turn scopes, diffs per rep
     'folder of repos',
   );
   await expect(page.locator('[data-id="scope-turn"]')).toHaveCount(0);
-  await expect(page.locator('[data-id="scope-uncommitted"]')).toHaveAttribute(
+  // The session's own files come first, not the whole repo.
+  await expect(page.locator('[data-id="scope-written"]')).toHaveAttribute(
     'aria-pressed',
     'true',
   );
   await expect(page.locator('[data-id="diff-file-page.html"]')).toBeVisible();
+  await expect(page.locator('[data-id="diff-file-not-mine.ts"]')).toHaveCount(
+    0,
+  );
   await expect(page.locator('[data-id="changes-not-git"]')).toHaveCount(0);
   // Let the header's tab transition settle (it briefly draws both tab states).
   await page.waitForTimeout(600);
@@ -516,4 +544,60 @@ test('Changes in a folder of repos: a repo picker, no turn scopes, diffs per rep
     .map((c) => c.payload.payload?.cwd);
   expect(diffCwds).toContain('/w/app');
   expect(diffCwds).toContain('/w/lib');
+});
+
+test("Changes in a folder of repos shows this session's work, the rest on request", async ({
+  page,
+}) => {
+  await page.getByRole('tab', { name: /^Changes/ }).click();
+  await expect(page.locator('[data-id="changes-repo-app"]')).toBeVisible();
+  // keys only holds other sessions' edits: hidden until asked for.
+  await expect(page.locator('[data-id="changes-repo-keys"]')).toHaveCount(0);
+  // The count is this session's files, not every uncommitted entry.
+  await expect(page.locator('[data-id="changes-repo-app"]')).toContainText('4');
+  await expect(page.locator('[data-id="diff-file-page.html"]')).toBeVisible();
+  const written = (await callsOf(page)).find(
+    (c) =>
+      c.channel === 'task.call' &&
+      c.payload.method === 'diff' &&
+      c.payload.payload?.scope?.kind === 'written',
+  );
+  expect(written?.payload.payload?.scope?.paths).toContain(
+    `${CWD}/app/page.html`,
+  );
+  await page.locator('[data-id="scope-uncommitted"]').click();
+  await expect(page.locator('[data-id="diff-file-not-mine.ts"]')).toBeVisible();
+  await page.locator('[data-id="scope-written"]').click();
+  await expect(page.locator('[data-id="diff-file-not-mine.ts"]')).toHaveCount(
+    0,
+  );
+
+  const other = page.locator('[data-id="changes-other-repos"]');
+  await expect(other).toHaveText('Other repos with changes (1)');
+  await other.click();
+  await page.locator('[data-id="changes-repo-keys"]').click();
+  // A repo it never wrote to opens on the whole repo.
+  await expect(page.locator('[data-id="scope-uncommitted"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.locator('[data-id="diff-file-not-mine.ts"]')).toBeVisible();
+  await page.waitForTimeout(600);
+  await expectClean(page);
+  await shot(page, 'changes-multi-repo-others');
+});
+
+test('Changes at phone width keeps the scopes and repo chips in view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('tab', { name: /^Changes/ }).click();
+  await expect(page.locator('[data-id="scope-written"]')).toBeInViewport();
+  await expect(
+    page.locator('[data-id="changes-other-repos"]'),
+  ).toBeInViewport();
+  await expect(page.locator('[data-id="diff-file-page.html"]')).toBeVisible();
+  await page.waitForTimeout(600);
+  await expectClean(page);
+  await shot(page, 'changes-multi-repo-phone');
 });

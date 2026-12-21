@@ -23,3 +23,23 @@ export function turnWritePaths(
     .slice(-TURN_PATHS_MAX)
     .map(([turn, s]) => ({ turn, paths: [...s].slice(0, TURN_PATHS_MAX) }));
 }
+
+/** The most paths a "This session" diff asks about. */
+export const WRITTEN_PATHS_MAX = 2000;
+
+/**
+ * Every file the session itself wrote (Write, Edit, MultiEdit, NotebookEdit, asset
+ * tools; Codex file changes), absolute. Failed writes and turn rows are left out:
+ * a turn row's snapshot paths can hold other sessions' edits made during the turn.
+ */
+export function sessionWrittenPaths(
+  items: readonly ChatItem[],
+  cwd: string,
+): string[] {
+  const out = new Set<string>();
+  for (const it of items) {
+    if (it.kind !== 'tool' || it.status === 'error') continue;
+    for (const p of it.paths) out.add(resolveInCwd(p, cwd));
+  }
+  return [...out].slice(-WRITTEN_PATHS_MAX);
+}

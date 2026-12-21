@@ -6,6 +6,7 @@ import { UsageLimitsSchema } from './usageLimits';
 import { isAbsoluteCliPath } from './cliPath';
 import { SessionForkSchema } from './forks';
 import { SessionChoiceSchema } from './sessionChoice';
+import { WRITTEN_PATHS_MAX } from './turnWrites';
 import type {
   ApprovalDecision,
   AssetJob,
@@ -452,6 +453,10 @@ export const DiffScopeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('turn'), turn: z.number().int().nonnegative() }),
   z.object({ kind: z.literal('session') }),
   z.object({ kind: z.literal('uncommitted') }),
+  z.object({
+    kind: z.literal('written'),
+    paths: z.array(z.string().min(1).max(4096)).max(WRITTEN_PATHS_MAX),
+  }),
   z.object({
     kind: z.literal('commit'),
     sha: z.string().regex(/^[0-9a-f]{4,64}$/i),
