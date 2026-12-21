@@ -122,13 +122,21 @@ function ignoredText(keep: ForkSide, otherSide: ForkSide): string {
 export function keepBody(o: {
   label: SideLabel;
   count: number;
+  /** How many of `count` are deleted there; absent from an older computer. */
+  deletes?: number;
   keep: ForkSide;
   other: ForkSide;
   saves: boolean;
 }): string {
   const l = o.label;
   const ol = other(l);
-  const gets = `The main folder gets ${l}'s version of ${plural(o.count, 'file')}.`;
+  const deletes = o.deletes ?? 0;
+  const writes = o.count - deletes;
+  const gone = plural(deletes, 'file');
+  const gets =
+    writes === 0 && deletes > 0
+      ? `Keep deletes ${gone} from the main folder.`
+      : `The main folder gets ${l}'s version of ${plural(writes, 'file')}${deletes > 0 ? ` and deletes ${gone} there` : ''}.`;
   if (!o.saves)
     return `${gets} ${o.other.status === 'source' ? `${ol}'s changes are replaced.` : `${ol}'s folder is removed.`} You can restore from Undo history.`;
   const main =

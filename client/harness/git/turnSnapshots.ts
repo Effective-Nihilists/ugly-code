@@ -832,7 +832,7 @@ interface ApplyPlan {
  * and a restore never lands on a folder that holds anything (a nested
  * repository, ignored build output) other than the turn's own removals.
  */
-function planApply(
+export function planApply(
   top: string,
   src: Map<string, string>,
   paths: string[],
@@ -879,6 +879,57 @@ function planApply(
     else plan.remove.push(rel);
   }
   return plan;
+}
+
+/** Write `paths` as the tree `source` has them into the folder `dest`, not into the repo's own. */
+export async function checkoutTo(
+  top: string,
+  source: string,
+  paths: string[],
+  dest: string,
+): Promise<void> {
+  if (paths.length === 0) return;
+  await withTempIndex(async (env) => {
+    await run(top, ['read-tree', source], env);
+    for (let i = 0; i < paths.length; i += ARG_CHUNK) {
+      await run(
+        top,
+        [
+          '--literal-pathspecs',
+          'checkout-index',
+          `--prefix=${dest}/`,
+          '--',
+          ...paths.slice(i, i + ARG_CHUNK),
+        ],
+        // Line endings and filters as `source` sets them, not the folder's files now.
+        { ...env, GIT_ATTR_SOURCE: source },
+      );
+    }
+  });
+}
+
+/**
+ * Take a recovery point out of its session's menu: the session still works in its own
+ * folder, where restoring the main folder's files would replace its own. `keep`
+ * leaves it under another name, which is returned.
+ */
+export async function setAsideRecovery(
+  top: string,
+  ref: string,
+  o: { keep: boolean },
+): Promise<string> {
+  let name = ref;
+  if (o.keep) {
+    const [session = '', point = ''] = ref.split('/').slice(-2);
+    const to = `refs/ugly-code/keep-failed/${session}-${point}`;
+    const r = await git(top, ['update-ref', to, ref]);
+    if (r.code !== 0) return ref;
+    name = to;
+  }
+  const gone = await git(top, ['update-ref', '-d', ref]);
+  if (gone.code !== 0)
+    console.error(`ugly-code: could not drop ${ref}: ${gone.stderr.trim()}`);
+  return name;
 }
 
 /** Same name to a case- or normalization-insensitive disk. */

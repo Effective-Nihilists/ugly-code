@@ -4,23 +4,15 @@
  * index, HEAD, branches or `git status`. Design:
  * docs/superpowers/specs/2026-12-20-harness-ui-forks-design.md
  */
-import { randomBytes } from 'node:crypto';
 import {
-  closeSync,
-  constants,
   copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
-  openSync,
-  readSync,
   readdirSync,
+  readlinkSync,
   realpathSync,
-  renameSync,
-  rmSync,
-  statSync,
 } from 'node:fs';
-import { copyFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type {
   ForkDiff,
@@ -28,21 +20,19 @@ import type {
   ForkKeepResult,
   ForkSide,
 } from '../../../shared/harness/forks';
-import type { SkipReason } from '../../../shared/harness/types';
 import { git } from '../../studio/agent/finish/gitExec';
 import { capDiff } from './changesQueries';
+import { NotPutBackError, applyKept, sameContent } from './keepApply';
 import {
   GITLINK,
-  applyFromSource,
   commitTree,
   largeUntracked,
-  parentBlocker,
   recordRecovery,
   refExists,
+  setAsideRecovery,
   topLevel,
   treeEntries,
   turnEndRef,
-  unsavedPaths,
   workingTreeSha,
 } from './turnSnapshots';
 
@@ -277,11 +267,14 @@ export async function unsavedIn(dir: string, tree: string): Promise<string[]> {
 /** Entries compared inside a folder both sides have, before giving up on it. */
 const WALK_MAX = 2000;
 export const IGNORED_SHOWN = 5;
+/** Paths an error names. */
+const NAMED = 5;
 
 /**
  * Files git ignores in the worktree that main does not have (or has different):
  * Keep does not copy them, so they go with the folder. Whole ignored folders are
- * one entry.
+ * one entry. A folder too big to compare, or anything that cannot be read, counts as
+ * different: naming too much is safe, leaving a file out is not.
  */
 export async function ignoredOnlyIn(
   dir: string,
@@ -296,12 +289,12 @@ export async function ignoredOnlyIn(
   ]);
   let budget = WALK_MAX;
   const missing = (rel: string): boolean => {
-    if (budget-- <= 0) return false;
+    if (budget-- <= 0) return true;
     let own;
     try {
       own = lstatSync(join(dir, rel));
     } catch {
-      return false;
+      return true;
     }
     try {
       const there = lstatSync(join(main, rel));
@@ -310,8 +303,16 @@ export async function ignoredOnlyIn(
           !there.isDirectory() ||
           readdirSync(join(dir, rel)).some((n) => missing(join(rel, n)))
         );
-      if (!own.isFile()) return false;
-      return !there.isFile() || !sameContent(join(dir, rel), join(main, rel));
+      if (own.isSymbolicLink())
+        return (
+          !there.isSymbolicLink() ||
+          readlinkSync(join(dir, rel)) !== readlinkSync(join(main, rel))
+        );
+      return (
+        !own.isFile() ||
+        !there.isFile() ||
+        !sameContent(join(dir, rel), join(main, rel))
+      );
     } catch {
       return true;
     }
@@ -323,29 +324,6 @@ export async function ignoredOnlyIn(
     if (missing(rec.slice(3))) all.push(rec.slice(3));
   }
   return { paths: all.slice(0, IGNORED_SHOWN), total: all.length };
-}
-
-/** Byte for byte, read in pieces: these files can be large. */
-function sameContent(a: string, b: string): boolean {
-  if (statSync(a).size !== statSync(b).size) return false;
-  const fa = openSync(a, 'r');
-  try {
-    const fb = openSync(b, 'r');
-    try {
-      const ba = Buffer.alloc(1024 * 1024);
-      const bb = Buffer.alloc(1024 * 1024);
-      for (;;) {
-        const n = readSync(fa, ba);
-        if (readSync(fb, bb) !== n) return false;
-        if (n === 0) return true;
-        if (ba.compare(bb, 0, n, 0, n) !== 0) return false;
-      }
-    } finally {
-      closeSync(fb);
-    }
-  } finally {
-    closeSync(fa);
-  }
 }
 
 export interface KeepPlan {
@@ -376,50 +354,13 @@ export async function keepPlan(o: {
   };
 }
 
-/** Copy one loose file into main through a temp file; the reason when it cannot go there. */
-async function copyLoose(
-  from: string,
-  top: string,
-  rel: string,
-  unsaved: Set<string>,
-): Promise<SkipReason | null> {
-  const src = join(from, rel);
-  const dest = join(top, rel);
-  const st = lstatSync(src);
-  if (!st.isFile()) return 'symlink-in-path';
-  const blocker = parentBlocker(top, rel, new Set<string>());
-  if (blocker !== null) return blocker;
-  let there;
-  try {
-    there = lstatSync(dest);
-  } catch {
-    there = null;
-  }
-  if (there?.isDirectory() === true) return 'directory-in-the-way';
-  if (there?.isFile() === true && sameContent(src, dest)) return null;
-  // The main folder's own file is in no snapshot either: never write over it.
-  if (unsaved.has(rel)) return 'file-in-the-way';
-  mkdirSync(dirname(dest), { recursive: true });
-  const part = join(
-    dirname(dest),
-    `.ugly-code-${randomBytes(6).toString('hex')}.tmp`,
-  );
-  try {
-    await copyFile(src, part, constants.COPYFILE_FICLONE);
-    if (lstatSync(part).size !== st.size)
-      throw new Error(`${rel} changed while it was copied`);
-    renameSync(part, dest);
-  } finally {
-    rmSync(part, { force: true });
-  }
-  return null;
-}
-
 /**
  * Make mainDir hold the kept side's version of every path either side changed
- * since base. mainDir is first saved as a recovery point of `sessionId`, so
- * "Restore what Undo replaced" in that session puts it back. A file of mainDir
- * that the recovery point cannot hold is never replaced; it is reported skipped.
+ * since base, or change nothing. mainDir is first saved as a recovery point of
+ * `sessionId`, so "Restore what Undo replaced" in that session puts it back. A file
+ * of mainDir that the recovery point cannot hold is never replaced; it is reported
+ * skipped. After a failure the point is not in that menu: the session still works in
+ * its own folder, and restoring there would replace its version with mainDir's.
  */
 export async function keepSide(o: {
   repo: string;
@@ -434,30 +375,36 @@ export async function keepSide(o: {
   try {
     const top = await topLevel(o.mainDir);
     const { paths, loose } = await keepPlan(o);
-    const all = [...paths, ...loose].sort();
     recoveryRef = await recordRecovery(top, o.sessionId, {
       kind: 'restore',
-      paths: all,
+      paths: [...paths, ...loose].sort(),
       at: Date.now(),
     });
-    const unsaved = await unsavedPaths(top, recoveryRef, loose);
-    const r = await applyFromSource(top, o.keepTree, paths, recoveryRef);
-    const written = [...r.restored];
-    const skipped = [...r.skipped];
-    for (const rel of loose) {
-      const why = await copyLoose(o.keepDir ?? top, top, rel, unsaved);
-      if (why === null) written.push(rel);
-      else skipped.push({ path: rel, reason: why });
-    }
-    return { ok: true, recoveryRef, written, deleted: r.deleted, skipped };
+    const r = await applyKept({
+      top,
+      source: o.keepTree,
+      paths,
+      from: o.keepDir ?? top,
+      loose,
+      saved: recoveryRef,
+    });
+    return { ok: true, recoveryRef, ...r };
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
+    const partly = e instanceof NotPutBackError;
+    if (recoveryRef !== null)
+      recoveryRef = await setAsideRecovery(o.mainDir, recoveryRef, {
+        keep: partly,
+      });
+    if (!partly)
+      return {
+        ok: false,
+        error: `Keep failed. Nothing was changed. Reason: ${why}`,
+      };
+    const more = e.paths.length - NAMED;
     return {
       ok: false,
-      error:
-        recoveryRef === null
-          ? `Keep failed: ${why}`
-          : `Keep stopped partway (${why}). Your files from before it are saved in ${recoveryRef}; use "Restore what Undo replaced" in the session menu to put them back.`,
+      error: `Keep failed (${why}), and these files in ${o.mainDir} could not be put back: ${e.paths.slice(0, NAMED).join(', ')}${more > 0 ? ` and ${more} more` : ''}. How they were is saved in ${recoveryRef ?? ''} and in ${e.aside}.`,
     };
   }
 }

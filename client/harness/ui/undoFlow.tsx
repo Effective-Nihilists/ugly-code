@@ -4,7 +4,11 @@
 // phone's goes over the relay), so the behaviour is the same on both.
 import React from 'react';
 import { Button } from 'ugly-app/client';
-import type { HarnessKind, RecoveryPoint } from '../../../shared/harness/types';
+import type {
+  HarnessKind,
+  RecoveryPoint,
+  UndoResult,
+} from '../../../shared/harness/types';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import type { useRouter } from '../../router';
 import { prefillComposer } from './sessionController';
@@ -49,12 +53,24 @@ export function openUndoConfirm(
   );
 }
 
+/** What a restore did: the files put back, and those it left alone. */
+export type Restored = Pick<UndoResult, 'restored' | 'deleted' | 'skipped'>;
+
+export function restoredText(r: Restored): string {
+  const back = [...r.restored, ...r.deleted];
+  const left = r.skipped.map((s) => s.path);
+  const not =
+    left.length > 0 ? ` These were not restored: ${left.join(', ')}.` : '';
+  if (back.length > 0)
+    return `I restored files an undo had replaced: ${back.join(', ')}.${not}`;
+  return not !== ''
+    ? `I tried to restore files an undo had replaced.${not}`
+    : 'I restored files an undo had replaced: they were already as they were then.';
+}
+
 /** After a restore: tell the agent in the composer which files came back. */
-export function prefillRestored(sessionId: string, paths: string[]): void {
-  prefillComposer(
-    sessionId,
-    `I restored files an undo had replaced: ${paths.join(', ')}.`,
-  );
+export function prefillRestored(sessionId: string, r: Restored): void {
+  prefillComposer(sessionId, restoredText(r));
 }
 
 /**
@@ -72,8 +88,7 @@ export function RecoveryList({
 }: {
   handle: ProxyHandle;
   running: boolean;
-  /** Files were put back from this recovery point. */
-  onRestored: (paths: string[]) => void;
+  onRestored: (r: Restored) => void;
   onError: (message: string) => void;
   empty?: React.ReactNode;
   /** Touch targets on the phone. */
@@ -110,9 +125,7 @@ export function RecoveryList({
     setConfirmRestore(null);
     handle
       .restoreRecovery(r.ref)
-      .then(() => {
-        onRestored(r.paths);
-      })
+      .then(onRestored)
       .catch((e: unknown) => {
         onError(e instanceof Error ? e.message : String(e));
       });

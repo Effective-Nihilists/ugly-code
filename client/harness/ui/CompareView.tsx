@@ -1356,6 +1356,7 @@ function ActionsFor({
             cmp.keep?.[l === 'A' ? 'a' : 'b'] ??
             cmp.changedPaths ??
             keepCount(cmp.a, cmp.b),
+          deletes: cmp.keepDeletes?.[l === 'A' ? 'a' : 'b'] ?? 0,
           keep,
           other: otherSide,
           saves: cmp.keep !== undefined,

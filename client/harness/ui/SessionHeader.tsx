@@ -21,6 +21,7 @@ import { GlassTabs } from './GlassTabs';
 import { SessionFrameContext } from './sessionFrame';
 import { PanelToggleIcon } from './SessionPanel';
 import { SessionMenu } from './SessionMenu';
+import type { Restored } from './undoFlow';
 import { openAnchoredMenu } from './AnchoredMenu';
 import { UsageDetails, type UsageView } from './UsageDetails';
 import { usageBadgeText } from './usageModel';
@@ -77,7 +78,7 @@ export function SessionHeader({
   onBack: () => void;
   onOpenTerminal: () => Promise<TerminalResult>;
   onStopped: () => void;
-  onRestored: (paths: string[]) => void;
+  onRestored: (r: Restored) => void;
   onRename: () => void;
   /** Sub-agents of this session that are running now. */
   runningAgents?: SubagentItem[];

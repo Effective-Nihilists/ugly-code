@@ -837,8 +837,8 @@ function Loaded({
         onStopped={() => {
           setStopped(true);
         }}
-        onRestored={(paths) => {
-          prefillRestored(sessionId, paths);
+        onRestored={(r) => {
+          prefillRestored(sessionId, r);
         }}
         onRename={() => {
           openRename(router, title, async (name) => {

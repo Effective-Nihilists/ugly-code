@@ -187,6 +187,8 @@ export interface ForkCompare {
   changedPaths?: number;
   /** How many files Keep A and Keep B would write or delete in the main folder. */
   keep?: { a: number; b: number };
+  /** How many of those it would delete there. */
+  keepDeletes?: { a: number; b: number };
 }
 export interface ForkDiff {
   text: string;
@@ -243,6 +245,7 @@ export const ForkCompareSchema = z.object({
   baseCommit: z.string(),
   changedPaths: z.number().optional(),
   keep: z.object({ a: z.number(), b: z.number() }).optional(),
+  keepDeletes: z.object({ a: z.number(), b: z.number() }).optional(),
 });
 export const ForkDiffSchema = z.object({
   text: z.string(),

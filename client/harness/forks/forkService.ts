@@ -35,7 +35,11 @@ import {
   treeOf,
   unsavedIn,
 } from '../git/forkTrees';
-import { recordRecovery } from '../git/turnSnapshots';
+import {
+  recordRecovery,
+  setAsideRecovery,
+  treeEntries,
+} from '../git/turnSnapshots';
 import { deleteSessionGuarded, type IndexDeps } from '../index/sessionIndex';
 import { deleteCodexSession, type CodexDeps } from '../index/codexSessions';
 import { mainFolderOf } from '../ui/compareModel';
@@ -339,12 +343,20 @@ function keepInput(
 }
 
 async function keepFiles(
+  mainTree: () => Promise<string>,
   ...args: Parameters<typeof keepInput>
-): Promise<number> {
+): Promise<{ all: number; deletes: number }> {
   const o = keepInput(...args);
-  if (o === null) return 0;
+  if (o === null) return { all: 0, deletes: 0 };
   const plan = await keepPlan(o);
-  return plan.paths.length + plan.loose.length;
+  const [kept, main] = await Promise.all([
+    treeEntries(o.repo, o.keepTree),
+    mainTree().then((t) => treeEntries(o.repo, t)),
+  ]);
+  return {
+    all: plan.paths.length + plan.loose.length,
+    deletes: plan.paths.filter((p) => !kept.has(p) && main.has(p)).length,
+  };
 }
 
 export async function compareForks(
@@ -410,15 +422,18 @@ export async function compareForks(
       };
     };
     const [a, b] = await Promise.all([side(p.a, pair.a), side(p.b, pair.b)]);
+    let main: Promise<string> | undefined;
+    const mainTree = (): Promise<string> => (main ??= treeOf(repo));
     const [keepA, keepB] = await Promise.all([
-      keepFiles(records, pair, a.at, b.at),
-      keepFiles(records, pair, b.at, a.at),
+      keepFiles(mainTree, records, pair, a.at, b.at),
+      keepFiles(mainTree, records, pair, b.at, a.at),
     ]);
     return {
       a: a.side,
       b: b.side,
       baseCommit: base,
-      keep: { a: keepA, b: keepB },
+      keep: { a: keepA.all, b: keepB.all },
+      keepDeletes: { a: keepA.deletes, b: keepB.deletes },
     };
   } catch (e) {
     return { error: errText(e) };
@@ -519,6 +534,12 @@ export async function keepFork(
     return { ok: false, error: KEEP_WAIT };
   let locked: string | null = null;
   let wrote: string | null = null;
+  // The forks' own recovery points, for menus they need only once they moved.
+  const points: { repo: string; ref: string }[] = [];
+  const dropPoints = async (): Promise<void> => {
+    for (const p of points.splice(0))
+      await setAsideRecovery(p.repo, p.ref, { keep: false });
+  };
   try {
     const records = await readForks(d.fs, d.home);
     const pair = pairOf(records, keepId, otherId);
@@ -575,6 +596,7 @@ export async function keepFork(
     ] as const) {
       if (rec === undefined || !inWorktree(rec)) continue;
       const ref = await saveForkFiles(records, rec, tree, at);
+      if (ref !== null) points.push({ repo, ref });
       folders.push({ rec, tree, saved: ref !== null });
     }
     const input = keepInput(
@@ -588,7 +610,10 @@ export async function keepFork(
       input === null
         ? { ok: true, recoveryRef: '', written: [], deleted: [], skipped: [] }
         : await keepSide({ ...input, mainDir: repo, sessionId: keepId });
-    if (!r.ok) return r;
+    if (!r.ok) {
+      await dropPoints();
+      return r;
+    }
     wrote = r.recoveryRef;
     await updateForks(d.fs, d.home, (all) =>
       all.map((rec): ForkRecord => {
@@ -610,6 +635,10 @@ export async function keepFork(
     }
     return leftFolders.length > 0 ? { ...r, leftFolders } : r;
   } catch (e) {
+    // Both forks are still active in their own folders.
+    await dropPoints();
+    if (wrote !== null && locked !== null && wrote !== '')
+      wrote = await setAsideRecovery(locked, wrote, { keep: true });
     return {
       ok: false,
       error: wrote

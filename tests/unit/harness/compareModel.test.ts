@@ -168,6 +168,21 @@ describe('keep copy', () => {
     expect(of('A', 0, src, fork)).toBe(
       "The main folder stays as it is. B's folder is removed; its files are saved in B's session menu. Files git ignores are not copied and are deleted with the fork's folder: .env, out/ and 2 more.",
     );
+    const del = (count: number, deletes: number) =>
+      keepBody({
+        label: 'A',
+        count,
+        deletes,
+        keep: plain,
+        other: src,
+        saves: true,
+      });
+    expect(del(6, 2)).toBe(
+      "The main folder gets A's version of 4 files and deletes 2 files there. What it had before is saved in A's session menu.",
+    );
+    expect(del(1, 1)).toBe(
+      "Keep deletes 1 file from the main folder. What it had before is saved in A's session menu.",
+    );
     // An older computer removes the folder without saving it: never say it does.
     expect(
       keepBody({

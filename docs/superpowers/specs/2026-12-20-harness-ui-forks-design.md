@@ -107,7 +107,11 @@ A fork is described by `ForkRecord` (see `shared/harness/forks.ts`), kept in
     counts from the top of its chain, so the parent's work comes along. A's untracked
     files too large for a snapshot (50 MiB) are copied. A main-folder file the recovery
     point cannot hold (ignored, or too large) is never replaced: the path is reported as
-    left alone. Files git ignores in a fork are not copied; the confirm names them.
+    left alone. Files git ignores in a fork are not copied; the confirm names them (also
+    a folder too big to compare). Keep is all or nothing: new files are staged first and
+    renamed in, replaced ones are moved aside, and a failure moves everything back. A
+    failed Keep leaves no recovery point in the forks' menus: restoring there would
+    replace the fork's own files.
     Keeping the original writes nothing. Keep is refused while either side, or a session
     of the family that works in the main folder, is busy or silent (the index task asks
     the proxies itself), and when a fork's proxy will not stop. Why: deterministic, no

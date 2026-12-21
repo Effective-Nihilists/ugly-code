@@ -47,7 +47,12 @@ import {
 import { ForkPopup } from '../ui/ForkPopup';
 import { ForksPill, type FamilyTarget } from '../ui/ForksPill';
 import type { ChangesSource } from '../ui/sources';
-import { openUndoConfirm, prefillRestored, RecoveryList } from '../ui/undoFlow';
+import {
+  openUndoConfirm,
+  prefillRestored,
+  RecoveryList,
+  type Restored,
+} from '../ui/undoFlow';
 import { themeVars, useHarnessMode, v } from '../ui/theme';
 import { useAiComments } from '../ui/useAiComments';
 import { sourceSide, useForksFrom } from '../ui/useForks';
@@ -306,7 +311,7 @@ function PhoneSessionMenu({
   /** Absent when that computer cannot rename from a phone yet. */
   onRename?: () => void;
   onClose: () => void;
-  onRestored: (paths: string[]) => void;
+  onRestored: (r: Restored) => void;
 }): React.ReactElement {
   const mode = useHarnessMode();
   const [note, setNote] = React.useState<string | null>(null);
@@ -391,7 +396,7 @@ function LiveTabs({
   const [pendingPrefill, setPendingPrefill] = React.useState<string | null>(
     null,
   );
-  const [pendingRestored, setPendingRestored] = React.useState<string[] | null>(
+  const [pendingRestored, setPendingRestored] = React.useState<Restored | null>(
     null,
   );
   const changesSource = React.useMemo(
@@ -567,10 +572,10 @@ function LiveTabs({
         onClose={() => {
           popup.hide();
         }}
-        onRestored={(paths) => {
+        onRestored={(r) => {
           popup.hide();
           setTab('chat');
-          setPendingRestored(paths);
+          setPendingRestored(r);
         }}
       />,
       { mode: 'transient' },

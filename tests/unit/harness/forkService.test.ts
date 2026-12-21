@@ -1,7 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import {
+  chmodSync,
   closeSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -10,6 +12,7 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   truncateSync,
   writeFileSync,
 } from 'node:fs';
@@ -149,6 +152,26 @@ function headOf(path: string): string {
   } finally {
     closeSync(fd);
   }
+}
+
+/** Every file under `dir` but git's own: path to content and time, a large file by its start. */
+function filesIn(dir: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (rel: string): void => {
+    for (const n of readdirSync(join(dir, rel))) {
+      if (n === '.git') continue;
+      const at = join(rel, n);
+      const st = lstatSync(join(dir, at));
+      if (st.isDirectory()) {
+        out[`${at}/`] = '';
+        walk(at);
+      } else
+        out[at] =
+          `${String(st.mtimeMs)} ${String(st.size)} ${st.size > 1000 || (st.mode & 0o400) === 0 ? '' : readFileSync(join(dir, at), 'utf8')}`;
+    }
+  };
+  walk('');
+  return out;
 }
 
 /** One fork `a` of SRC, and a way to make more. */
@@ -548,6 +571,113 @@ describe('fork service', () => {
     expect(cmp.b.ignored).toBeUndefined();
     // A phone or page from before these fields still reads the reply.
     expect(ForkCompareSchema.parse(cmp)).toEqual(cmp);
+  });
+
+  it('compare announces an ignored folder too big to check, and what it cannot read', async () => {
+    const { repo, d, a, b } = await twoForks();
+    writeFileSync(
+      join(repo, '.git', 'info', 'exclude'),
+      'deps/\nlocked/\nlink\n',
+    );
+    for (const dir of [repo, a.worktree]) {
+      mkdirSync(join(dir, 'deps'));
+      for (let i = 0; i < 2100; i++)
+        writeFileSync(join(dir, 'deps', `f${String(i)}`), 'same\n');
+      mkdirSync(join(dir, 'locked'));
+      writeFileSync(join(dir, 'locked', 'k'), 'same\n');
+      symlinkSync(dir, join(dir, 'link'));
+    }
+    writeFileSync(join(a.worktree, 'deps', 'zzz-new'), 'only here\n');
+    chmodSync(join(repo, 'locked', 'k'), 0);
+    const cmp = await compareForks(d, { a: sideOf(a), b: sideOf(b) });
+    if ('error' in cmp) throw new Error(cmp.error);
+    expect(cmp.a.ignored).toEqual(['deps/', 'link', 'locked/']);
+  });
+
+  it('compare counts the files Keep deletes from the main folder', async () => {
+    const { repo, d, a, b } = await twoForks();
+    rmSync(join(a.worktree, 'a.txt'));
+    rmSync(join(a.worktree, 'pkg', 'b.txt'));
+    writeFileSync(join(a.worktree, 'new.txt'), 'n\n');
+    // Already gone from the main folder: Keep has nothing to delete there.
+    rmSync(join(repo, 'a.txt'));
+    const cmp = await compareForks(d, { a: sideOf(a), b: sideOf(b) });
+    if ('error' in cmp) throw new Error(cmp.error);
+    expect(cmp.keep).toEqual({ a: 3, b: 3 });
+    expect(cmp.keepDeletes).toEqual({ a: 1, b: 0 });
+    expect(ForkCompareSchema.parse(cmp)).toEqual(cmp);
+  });
+
+  it('a Keep whose copy fails changes nothing, and a retry keeps the real version', async () => {
+    const { repo, home, d, a, b } = await twoForks();
+    writeFileSync(join(repo, 'a.txt'), 'my edit\n');
+    writeFileSync(join(a.worktree, 'a.txt'), 'from A\n');
+    rmSync(join(a.worktree, 'pkg', 'b.txt'));
+    writeFileSync(join(b.worktree, 'only-b.txt'), 'B\n');
+    const clip = join(a.worktree, 'clip.mov');
+    big(clip, 'A');
+    chmodSync(clip, 0);
+    const before = [repo, a.worktree, b.worktree].map(filesIn);
+    const refs = sh(repo, 'for-each-ref', '--format=%(refname)');
+    const p = { keep: sideOf(a), other: sideOf(b), live: [] };
+    const r = await keepFork(d, p);
+    expect(r.ok ? '' : r.error).toMatch(/^Keep failed\. Nothing was changed\./);
+    expect([repo, a.worktree, b.worktree].map(filesIn)).toEqual(before);
+    expect((await readForks(fs, home)).map((x) => x.status)).toEqual([
+      'active',
+      'active',
+    ]);
+    // Nothing in either fork's menu that would put another version over its files.
+    expect(sh(repo, 'for-each-ref', '--format=%(refname)')).toBe(refs);
+
+    chmodSync(clip, 0o644);
+    expect(await keepFork(d, p)).toMatchObject({ ok: true, skipped: [] });
+    expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('from A\n');
+    expect(existsSync(join(repo, 'pkg'))).toBe(false);
+    expect(headOf(join(repo, 'clip.mov'))).toBe('A');
+    expect(readdirSync(repo).sort()).toEqual(['.git', 'a.txt', 'clip.mov']);
+  });
+
+  it('a Keep that fails halfway puts every file back', async () => {
+    const { repo, d, a, b } = await twoForks();
+    writeFileSync(join(repo, 'a.txt'), 'my edit\n');
+    rmSync(join(a.worktree, 'a.txt'));
+    mkdirSync(join(a.worktree, 'dir', 'deep'), { recursive: true });
+    writeFileSync(join(a.worktree, 'dir', 'deep', 'n.txt'), 'n\n');
+    writeFileSync(join(a.worktree, 'pkg', 'b.txt'), 'from A\n');
+    const before = filesIn(repo);
+    // The main folder's pkg cannot be written: the last step fails.
+    chmodSync(join(repo, 'pkg'), 0o555);
+    const r = await keepFork(d, {
+      keep: sideOf(a),
+      other: sideOf(b),
+      live: [],
+    });
+    chmodSync(join(repo, 'pkg'), 0o755);
+    expect(r.ok ? '' : r.error).toMatch(/^Keep failed\. Nothing was changed\./);
+    expect(filesIn(repo)).toEqual(before);
+    expect(await listRecoveries(repo, a.forkId)).toEqual([]);
+  });
+
+  it('a Keep whose records cannot be saved leaves no restore in the active forks', async () => {
+    const { repo, d, a, b } = await twoForks();
+    writeFileSync(join(a.worktree, 'a.txt'), 'from A\n');
+    const r = await keepFork(
+      {
+        ...d,
+        fs: {
+          ...fs,
+          writeFile: async () => {
+            throw new Error('disk full');
+          },
+        },
+      },
+      { keep: sideOf(a), other: sideOf(b), live: [] },
+    );
+    const ref = /saved in (\S+)\.$/.exec(r.ok ? '' : r.error)?.[1] ?? '';
+    expect(sh(repo, 'show', `${ref}:a.txt`)).toBe('one\n');
+    expect(await listRecoveries(repo, a.forkId)).toEqual([]);
+    expect(await listRecoveries(repo, b.forkId)).toEqual([]);
   });
 
   it('keep refuses a pair whose Keep already ran', async () => {

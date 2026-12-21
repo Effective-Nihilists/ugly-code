@@ -9,7 +9,7 @@ import { useRouter } from '../../router';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import { PhoneAccessMenuItem } from '../remote/PhoneAccessRow';
 import type { TerminalResult } from './openInTerminal';
-import { RecoveryList } from './undoFlow';
+import { RecoveryList, type Restored } from './undoFlow';
 import { WhatWeAddPopup } from './WhatWeAddPopup';
 import { MenuDivider, MenuItem } from './AnchoredMenu';
 import { MONO, v } from './theme';
@@ -34,7 +34,7 @@ export function SessionMenu({
   /** The proxy task was stopped from this menu. */
   onStopped: () => void;
   /** Files were put back from a recovery point. */
-  onRestored: (paths: string[]) => void;
+  onRestored: (r: Restored) => void;
   /** Open the rename popup. */
   onRename: () => void;
   /** "Fork from the last turn"; absent when this harness cannot fork. */
@@ -192,9 +192,9 @@ export function SessionMenu({
       <RecoveryList
         handle={handle}
         running={running}
-        onRestored={(paths) => {
+        onRestored={(r) => {
           onClose();
-          onRestored(paths);
+          onRestored(r);
         }}
         onError={setNote}
         compact
