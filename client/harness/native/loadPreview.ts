@@ -31,6 +31,8 @@ const IMAGE_MIME: Record<string, string> = {
   webp: 'image/webp',
   svg: 'image/svg+xml',
   avif: 'image/avif',
+  bmp: 'image/bmp',
+  ico: 'image/x-icon',
 };
 
 function mimeFor(path: string): string {

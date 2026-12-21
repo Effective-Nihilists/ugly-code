@@ -12,6 +12,7 @@ import type { AiOpener } from '../../../shared/harness/aiComments';
 import type { AiScan } from '../../../shared/harness/aiCommentSchemas';
 import { isInside, type Asset } from '../assets/sessionAssets';
 import { resolveInside } from '../native/containment';
+import { mediaKindForPath } from '../native/mediaKind';
 import { openInStudioTab } from '../native/openInStudio';
 import { shouldApplyReload } from '../native/reloadDecision';
 import type { CodeFileResult } from '../native/readCodeFile';
@@ -27,6 +28,7 @@ import { ConfirmPopup } from './ConfirmPopup';
 import { useOpenFilePopup } from './FileLink';
 import { isMarkdownPath } from './fileViewMode';
 import { LazyFileEditor } from './LazyFileEditor';
+import { MediaViewer } from './MediaViewer';
 import { Markdown } from './Markdown';
 import { localFileSource, type FileSource } from './sources';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
@@ -235,6 +237,9 @@ export function CodeView({
     setCompose(null);
     setSaveNote(false);
     pendingNote.current = null;
+    // Images, video and audio are shown by the media viewer, not read as text (svg keeps a Source view).
+    const m = mediaKindForPath(selected);
+    if (m !== null && !selected.toLowerCase().endsWith('.svg')) return;
     void files.read(selected, cwd).then((r) => {
       if (alive) setLoaded(r);
     });
@@ -290,7 +295,7 @@ export function CodeView({
     }
     const go = (): void => {
       setReadChosen(false);
-      setPreview(false);
+      setPreview(abs.toLowerCase().endsWith('.svg'));
       setSelected(abs);
       if (compact) setListOpen(false);
     };
@@ -679,6 +684,10 @@ export function CodeView({
   const canEdit = canEditFile(readOnly, loaded);
   const md =
     selected !== null && loaded.kind === 'text' && isMarkdownPath(selected);
+  const media = selected === null ? null : mediaKindForPath(selected);
+  const svg = selected?.toLowerCase().endsWith('.svg') === true;
+  /** The media viewer is up: any non-svg media file, or an svg on Preview. */
+  const showMedia = media !== null && (!svg || preview);
   const editorPane = (
     <div
       data-id="code-editor-pane"
@@ -734,12 +743,14 @@ export function CodeView({
             </span>
           )}
         </span>
-        {selected !== null && (canEdit || md) && (
+        {selected !== null && (canEdit || md || svg) && (
           <div style={{ display: 'flex', gap: 4 }}>
-            {md && (
+            {(md || svg) && (
               <Pressable
                 data-id="code-mode-preview"
-                aria-label="Show the markdown rendered"
+                aria-label={
+                  svg ? 'Show the image' : 'Show the markdown rendered'
+                }
                 aria-pressed={preview}
                 onPress={() => {
                   setPreview(true);
@@ -821,14 +832,17 @@ export function CodeView({
           replaces the new version.
         </div>
       )}
-      {selected !== null && loaded.kind === 'text' && !loaded.editable && (
-        <div
-          data-id="code-locked-note"
-          style={{ padding: '6px 12px', color: v('muted'), fontSize: 13 }}
-        >
-          {LOCKED_NOTE}
-        </div>
-      )}
+      {selected !== null &&
+        !showMedia &&
+        loaded.kind === 'text' &&
+        !loaded.editable && (
+          <div
+            data-id="code-locked-note"
+            style={{ padding: '6px 12px', color: v('muted'), fontSize: 13 }}
+          >
+            {LOCKED_NOTE}
+          </div>
+        )}
       {selected === null && (
         <div
           data-id="code-empty"
@@ -837,15 +851,18 @@ export function CodeView({
           Pick a file to read it. Select some lines to ask Claude about them.
         </div>
       )}
-      {selected !== null && loaded.kind === 'loading' && (
-        <div
-          data-id="code-loading"
-          style={{ padding: 24, color: v('muted'), fontSize: 14 }}
-        >
-          Loading...
-        </div>
-      )}
-      {selected !== null && loaded.kind === 'blocked' && (
+      {selected !== null &&
+        !showMedia &&
+        !(media !== null && !svg) &&
+        loaded.kind === 'loading' && (
+          <div
+            data-id="code-loading"
+            style={{ padding: 24, color: v('muted'), fontSize: 14 }}
+          >
+            Loading...
+          </div>
+        )}
+      {selected !== null && !showMedia && loaded.kind === 'blocked' && (
         <div
           data-id="code-cant-show"
           style={{
@@ -878,6 +895,15 @@ export function CodeView({
           )}
         </div>
       )}
+      {selected !== null && media !== null && showMedia && (
+        <MediaViewer
+          path={selected}
+          kind={media.kind}
+          mime={media.mime}
+          local={files === localFileSource}
+          cwd={cwd}
+        />
+      )}
       {selected !== null && loaded.kind === 'text' && md && preview && (
         <div
           data-id="code-markdown-preview"
@@ -898,119 +924,122 @@ export function CodeView({
           />
         </div>
       )}
-      {selected !== null && loaded.kind === 'text' && !(md && preview) && (
-        <div
-          ref={paneRef}
-          data-id="code-editor-host"
-          style={{
-            position: 'relative',
-            flex: 1,
-            minHeight: 0,
-            display: 'flex',
-            flexDirection: 'column',
-            fontSize: 13,
-          }}
-        >
-          <LazyFileEditor
-            key={`${selected}:${edit ? 'edit' : 'read'}`}
-            ref={setEditor}
-            path={selected}
-            value={dirty ?? loaded.text}
-            readOnly={readOnly || !edit || !loaded.editable}
-            onChange={(next) => {
-              setDirty(next);
+      {selected !== null &&
+        !showMedia &&
+        loaded.kind === 'text' &&
+        !(md && preview) && (
+          <div
+            ref={paneRef}
+            data-id="code-editor-host"
+            style={{
+              position: 'relative',
+              flex: 1,
+              minHeight: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              fontSize: 13,
             }}
-            onSave={() => {
-              void save();
-            }}
-            onDefinition={() => undefined}
-            onImplementation={() => undefined}
-            onReferences={() => undefined}
-            hoverAt={() => Promise.resolve(null)}
-            markLines={markLines}
-            onAddAiComment={ai === undefined ? undefined : addAt}
-            onSelectionChange={(next) => {
-              // A hidden tab loses its layout and reports no selection; keep the last real one.
-              if (activeRef.current) setSel(next);
-            }}
-          />
-          {compose !== null && (
-            <AiCommentInput
-              anchorTop={compose.top}
-              anchorLeft={compose.left}
-              askOpener={compose.askOpener}
-              error={composeError}
-              onSubmit={submitCompose}
-              onCancel={() => {
-                setCompose(null);
+          >
+            <LazyFileEditor
+              key={`${selected}:${edit ? 'edit' : 'read'}`}
+              ref={setEditor}
+              path={selected}
+              value={dirty ?? loaded.text}
+              readOnly={readOnly || !edit || !loaded.editable}
+              onChange={(next) => {
+                setDirty(next);
+              }}
+              onSave={() => {
+                void save();
+              }}
+              onDefinition={() => undefined}
+              onImplementation={() => undefined}
+              onReferences={() => undefined}
+              hoverAt={() => Promise.resolve(null)}
+              markLines={markLines}
+              onAddAiComment={ai === undefined ? undefined : addAt}
+              onSelectionChange={(next) => {
+                // A hidden tab loses its layout and reports no selection; keep the last real one.
+                if (activeRef.current) setSel(next);
               }}
             />
-          )}
-          {barVisible && (
-            <div
-              data-id="selection-bar"
-              style={{
-                ...barStyle,
-                height: BAR_H,
-                boxSizing: 'border-box',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '0 8px',
-                background: v('surface'),
-                border: `1px solid ${v('line')}`,
-                borderRadius: 12,
-                boxShadow: 'var(--h-shadow)',
-                zIndex: 5,
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && question.trim() !== '')
-                  ask(question.trim());
-              }}
-            >
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <Input
-                  data-id="selection-input"
-                  placeholder="Ask about these lines"
-                  value={question}
-                  onChange={setQuestion}
-                />
-              </div>
-              <Button
-                data-id="selection-explain"
-                variant="secondary"
-                onClick={() => {
-                  ask('Explain this code.');
+            {compose !== null && (
+              <AiCommentInput
+                anchorTop={compose.top}
+                anchorLeft={compose.left}
+                askOpener={compose.askOpener}
+                error={composeError}
+                onSubmit={submitCompose}
+                onCancel={() => {
+                  setCompose(null);
+                }}
+              />
+            )}
+            {barVisible && (
+              <div
+                data-id="selection-bar"
+                style={{
+                  ...barStyle,
+                  height: BAR_H,
+                  boxSizing: 'border-box',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '0 8px',
+                  background: v('surface'),
+                  border: `1px solid ${v('line')}`,
+                  borderRadius: 12,
+                  boxShadow: 'var(--h-shadow)',
+                  zIndex: 5,
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && question.trim() !== '')
+                    ask(question.trim());
                 }}
               >
-                Explain
-              </Button>
-              {ai !== undefined && (
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <Input
+                    data-id="selection-input"
+                    placeholder="Ask about these lines"
+                    value={question}
+                    onChange={setQuestion}
+                  />
+                </div>
                 <Button
-                  data-id="selection-ai"
-                  aria-label="Add @ai comment"
+                  data-id="selection-explain"
                   variant="secondary"
                   onClick={() => {
-                    setDismissed(selKey);
-                    openCompose(sel.startLine, sel.endLine);
+                    ask('Explain this code.');
                   }}
                 >
-                  @ai
+                  Explain
                 </Button>
-              )}
-              <Button
-                data-id="selection-ask"
-                disabled={question.trim() === ''}
-                onClick={() => {
-                  ask(question.trim());
-                }}
-              >
-                Ask
-              </Button>
-            </div>
-          )}
-        </div>
-      )}
+                {ai !== undefined && (
+                  <Button
+                    data-id="selection-ai"
+                    aria-label="Add @ai comment"
+                    variant="secondary"
+                    onClick={() => {
+                      setDismissed(selKey);
+                      openCompose(sel.startLine, sel.endLine);
+                    }}
+                  >
+                    @ai
+                  </Button>
+                )}
+                <Button
+                  data-id="selection-ask"
+                  disabled={question.trim() === ''}
+                  onClick={() => {
+                    ask(question.trim());
+                  }}
+                >
+                  Ask
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
     </div>
   );
 
