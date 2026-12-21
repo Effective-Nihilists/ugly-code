@@ -131,6 +131,13 @@ function Shell({
 
 const pill = { height: 42, borderRadius: 21, fontSize: 14 } as const;
 
+/** The typed answer fields (Other, and a Codex secret) look like the card's other fields. */
+const ANSWER_CSS = `
+.h-qanswer input{width:100%;height:42px;box-sizing:border-box;padding:0 14px;border-radius:12px;border:1px solid var(--h-line);background:var(--h-surface);color:var(--h-text);font:inherit;font-size:15px;outline:none;transition:border-color .15s,box-shadow .15s}
+.h-qanswer input::placeholder{color:var(--h-muted)}
+.h-qanswer input:focus{border-color:var(--h-accent);box-shadow:0 0 0 3px var(--h-accentSoft)}
+`;
+
 function useAnswer(
   approvalId: string,
   onAnswer: (
@@ -217,6 +224,7 @@ export function QuestionCard({
       id={`question-card-${approval.id}`}
       title={questionTitle(input.questions.length, harness)}
     >
+      <style>{ANSWER_CSS}</style>
       {input.questions.map((q, i) => {
         const s = states[i];
         const multi = q.multiSelect === true;
@@ -263,6 +271,7 @@ export function QuestionCard({
             })}
             {q.secret === true && (
               <Input
+                className="h-qanswer"
                 data-id={`question-${i}-secret`}
                 type="password"
                 placeholder="Your answer"
@@ -291,6 +300,7 @@ export function QuestionCard({
             )}
             {q.secret !== true && s.other && (
               <Input
+                className="h-qanswer"
                 data-id={`question-${i}-other-text`}
                 placeholder="Your answer"
                 value={s.otherText}

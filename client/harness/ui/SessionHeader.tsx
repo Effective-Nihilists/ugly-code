@@ -388,7 +388,10 @@ export function SessionHeader({
                 />
               </svg>
             )}
-            <span className="h-usage-text">{usage}</span>
+            {/* No week ring (Codex before its first rate-limit report): keep the words, or the pill is empty. */}
+            <span className={week !== undefined ? 'h-usage-text' : undefined}>
+              {usage}
+            </span>
           </Pressable>
         )}
         {handle !== null && (
