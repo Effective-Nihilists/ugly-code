@@ -119,6 +119,8 @@ export interface CodexProxyParams {
 export interface CodexProxyDeps {
   /** Spawn `codex app-server` (not yet initialized). */
   appServer(): AppServer;
+  /** Developer instructions sent on thread/resume: an active fork's "work only in your folder" note (forks ruling 18). */
+  developerInstructions?(): Promise<string | undefined>;
   /** Turn numbers with a turn-<n> start snapshot for this session; history turns without one cannot be undone. */
   snapshotTurns?(sessionId: string): Promise<number[]>;
   /** Turns with a turn-<n>-end snapshot and the paths each changed; fills history turn rows. */
@@ -354,10 +356,20 @@ export class CodexSessionProxy implements HarnessProxy {
     });
     this.registerServerRequests(app);
     await app.initialize();
+    const developerInstructions = this.p.resume
+      ? await this.d.developerInstructions?.()
+      : undefined;
     const r = this.p.resume
       ? await app.call(
           'thread/resume',
-          { threadId: this.p.sessionId, cwd: this.p.cwd, excludeTurns: true },
+          {
+            threadId: this.p.sessionId,
+            cwd: this.p.cwd,
+            excludeTurns: true,
+            ...(developerInstructions !== undefined
+              ? { developerInstructions }
+              : {}),
+          },
           ThreadSessionResultSchema,
           { timeoutMs: 120_000 },
         )

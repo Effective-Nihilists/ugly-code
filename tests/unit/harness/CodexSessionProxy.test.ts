@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 import {
   CODEX_HISTORY_TURNS,
@@ -181,6 +181,7 @@ function harness(
     snapshot?: (t: number) => Promise<boolean>;
     snapshotTurns?: number[];
     ends?: { turn: number; paths: string[] }[];
+    developerInstructions?: () => Promise<string | undefined>;
   } = {},
 ) {
   let clock = 1000;
@@ -192,6 +193,9 @@ function harness(
   const loaded: string[] = [];
   const deps: CodexProxyDeps = {
     appServer: () => app,
+    ...(o.developerInstructions
+      ? { developerInstructions: o.developerInstructions }
+      : {}),
     snapshotTurns: () => Promise.resolve(o.snapshotTurns ?? []),
     historyTurnEnds: () => Promise.resolve(o.ends ?? []),
     snapshot: async (id, t) => {
@@ -452,6 +456,38 @@ describe('CodexSessionProxy start', () => {
     expect(snap.warning).toMatch(/rollout unreadable/);
     await h.proxy.send('hi');
     expect(h.app.callsOf('turn/start')).toHaveLength(1);
+  });
+
+  it('resumes an active fork with its "stay in your folder" note as developer instructions', async () => {
+    const note = vi.fn(async () => 'This session is a fork. Work only in /f.');
+    const h = harness({ resume: true, turns: [], developerInstructions: note });
+    await h.proxy.start();
+    expect(h.app.callsOf('thread/resume')).toEqual([
+      {
+        threadId: THREAD,
+        cwd: CWD,
+        excludeTurns: true,
+        developerInstructions: 'This session is a fork. Work only in /f.',
+      },
+    ]);
+    // Not a fork: nothing extra is sent.
+    const plain = harness({
+      resume: true,
+      turns: [],
+      developerInstructions: async () => undefined,
+    });
+    await plain.proxy.start();
+    expect(plain.app.callsOf('thread/resume')[0]).not.toHaveProperty(
+      'developerInstructions',
+    );
+    // A new session is never a fork: the lookup is not even made.
+    const fresh = vi.fn(async () => 'x');
+    const n = harness({ developerInstructions: fresh });
+    await n.proxy.start();
+    expect(fresh).not.toHaveBeenCalled();
+    expect(n.app.callsOf('thread/start')[0]).not.toHaveProperty(
+      'developerInstructions',
+    );
   });
 
   it('with uncounted turns it takes no snapshots and refuses undo and fork', async () => {

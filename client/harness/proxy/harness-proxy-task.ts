@@ -58,7 +58,8 @@ import {
 } from '../codex/CodexSessionProxy';
 import { startAppServer } from '../codex/appServer';
 import { readForks } from '../forks/forkStore';
-import { withForkGuard } from '../forks/forkGuard';
+import { forkPromptNote, withForkGuard } from '../forks/forkGuard';
+import type { ForkRecord } from '../../../shared/harness/forks';
 import { existsSync } from 'node:fs';
 
 const g = globalThis as typeof globalThis & { UglyNative?: unknown };
@@ -87,6 +88,20 @@ const choiceFs: ChoiceFs = {
     await mkdir(p, { recursive: true });
   },
 };
+
+/** This session's fork record when it is an active fork whose worktree exists (ruling 18). */
+async function activeFork(): Promise<ForkRecord | undefined> {
+  try {
+    const rec = (await readForks(choiceFs, homedir())).find(
+      (r) => r.forkId === params.sessionId,
+    );
+    if (rec?.status !== 'active' || !existsSync(rec.worktree)) return undefined;
+    return rec;
+  } catch (e) {
+    console.error('harness-proxy: fork guard unavailable', e);
+    return undefined;
+  }
+}
 
 // The account's rate-limit windows as this session last heard them (one task per session).
 let limits: UsageLimits | undefined;
@@ -209,16 +224,10 @@ function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
 
   /** An active fork whose worktree exists is kept in its own folder (ruling 18). */
   async function wireForkGuard(): Promise<void> {
-    try {
-      const rec = (await readForks(choiceFs, homedir())).find(
-        (r) => r.forkId === params.sessionId,
-      );
-      if (rec?.status !== 'active' || !existsSync(rec.worktree)) return;
-      const prior = deps.queryOptions?.bind(deps);
-      deps.queryOptions = () => withForkGuard(prior?.() ?? {}, rec);
-    } catch (e) {
-      console.error('harness-proxy: fork guard unavailable', e);
-    }
+    const rec = await activeFork();
+    if (rec === undefined) return;
+    const prior = deps.queryOptions?.bind(deps);
+    deps.queryOptions = () => withForkGuard(prior?.() ?? {}, rec);
   }
 
   // Calls made before start finishes wait for it; a failed start rejects every call.
@@ -248,6 +257,12 @@ function startCodex(): { proxy: CodexSessionProxy; started: Promise<void> } {
   const codexDeps: CodexProxyDeps = {
     appServer: () =>
       startAppServer({ bin: paramsCliPath(params), cwd, env: process.env }),
+    // A fork is told where it lives through the thread's developer instructions
+    // (ruling 18's note). A fork always opens by resuming the thread thread/fork made.
+    developerInstructions: async () => {
+      const rec = await activeFork();
+      return rec ? forkPromptNote(rec) : undefined;
+    },
     snapshotTurns: (id) => listTurnSnapshots(cwd, id),
     historyTurnEnds: (id) => listTurnEnds(cwd, id),
     snapshot: async (id, turn) => {
