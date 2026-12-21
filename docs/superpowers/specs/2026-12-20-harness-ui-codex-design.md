@@ -147,3 +147,35 @@ components.
   `~/.codex` is deleted.
 - E2E: Playwright against a scripted native (Codex snapshot, approval, question,
   picker) at desktop and phone width.
+
+## Real run (2026-12-20, codex-cli 0.179.0)
+
+`pnpm exec tsx scripts/codex-real-check.ts` (not in CI) drove the installed
+`~/.local/bin/codex` through the real `appServer.ts` client and `CodexSessionProxy`,
+with `CODEX_HOME` a temp dir holding copies of `auth.json` and `config.toml` only, and a
+temp git repo. The config copy forces approvals: `approval_policy = "on-request"` with
+`sandbox_mode = "read-only"` (0.179 refuses `approval_policy = "untrusted"`: "no longer
+supported", and the app-server exits). Both temp dirs are deleted at the end; the real
+`~/.codex` gained no rollout or index line.
+
+| Step | Result | Time |
+| --- | --- | --- |
+| start new session (thread id replaces the page id) | PASS | 0.5 s |
+| `models()` (model/list) | PASS, 9 models | 3 ms |
+| turn: shell writes `hello.txt`, one Bash approval card answered allow, turnEnd row lists `hello.txt` (from git snapshots) | PASS | 8.2 s |
+| `turn-1` and `turn-1-end` refs (turnSnapshots.ts) | PASS | 16 ms |
+| resume in a new proxy: user, assistant, Bash tool, assistant, turnEnd (undoable) | PASS | 0.2 s |
+| `fork(1)`: a new thread id | PASS | 81 ms |
+| `scanCodexSessions` on the temp home: row with title, cwd, disk; fork listed too | PASS | 4 ms |
+
+9/9 steps, 9.4 s in all.
+
+**Question 4 answered.** `codex app-server` runs through `node:child_process` spawn
+from the same modules the proxy task bundles: `pnpm run build:tasks` (`ugly-app
+build:tasks`) builds `harness-proxy` (2.6 MB) without errors and keeps
+`node:child_process` as an import. The script runs those modules under tsx rather than
+inside Studio's task host.
+
+Found on the way: `turnSnapshots.ts` runs git through `native.process`, so any host for
+the proxy modules must install `createNodeUglyNative()` first (the task does; a script
+that forgets it gets no snapshots and no error, and every turn reads not undoable).
