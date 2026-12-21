@@ -22,6 +22,7 @@ import { isAbsoluteCliPath } from '../../../shared/harness/cliPath';
 import { detectCodexCli } from '../../studio/agent/codexCliDetect';
 import { startAppServer, type AppServer } from '../codex/appServer';
 import { ThreadForkResultSchema } from '../codex/protocol';
+import { envWithoutSecrets } from '../proxy/envSecret';
 
 export { CODEX_FORK_NEEDS_A_TURN } from '../../../shared/harness/forks';
 
@@ -121,5 +122,6 @@ export function createCodexForker(deps: CodexForkerDeps): ConversationForker {
 export const codexForker: ConversationForker = createCodexForker({
   findCli: detectCodexCli,
   start: (o) => startAppServer(o),
-  env: () => process.env,
+  // The index task keeps the user's session token; Codex (and all it runs) must not get it.
+  env: () => envWithoutSecrets(process.env),
 });
