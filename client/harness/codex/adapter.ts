@@ -418,8 +418,20 @@ function merge(a: Out, b: Out): Out {
 
 // ---------- writing items ----------
 
+/**
+ * The main-chat Map itemsFromTurns owns while it replays history. Writes into
+ * it happen in place: copying the Map per item made a 7,000-item replay
+ * quadratic (seconds). Set only for the duration of that synchronous call, so
+ * every state the live reducer sees stays immutable.
+ */
+let replayItems: Map<string, ChatItem> | null = null;
+
 function putMain(s: CodexState, changed: ChatItem[]): Out {
   if (!changed.length) return { state: s, events: [] };
+  if (s.items === replayItems) {
+    for (const it of changed) s.items.set(it.id, it);
+    return { state: s, events: [{ type: 'items', items: changed }] };
+  }
   const items = new Map(s.items);
   for (const it of changed) items.set(it.id, it);
   return {
@@ -795,14 +807,28 @@ export function itemsFromTurns(
 ): { items: ChatItem[]; turnIds: string[]; state: CodexState } {
   let s = initialCodexState(threadId !== undefined ? { threadId } : {});
   const turnIds: string[] = [];
-  turns.forEach((t, i) => {
-    const turn = firstTurn + i;
-    turnIds.push(t.id);
-    const ctx: Ctx = { turn, now: undefined, cwd };
-    for (const it of t.items) s = onItem(s, MAIN, it, 'completed', ctx).state;
-    if (t.status === 'inProgress') return;
-    s = onTurnCompleted(s, t).state;
-    s = putMain(s, [turnEndItem(turn, turnPaths(s, turn))]).state;
-  });
+  // Linear replay: main-chat writes go straight into this one Map (see putMain).
+  const prevReplay = replayItems;
+  replayItems = s.items;
+  try {
+    turns.forEach((t, i) => {
+      const turn = firstTurn + i;
+      turnIds.push(t.id);
+      const ctx: Ctx = { turn, now: undefined, cwd };
+      const paths = new Set<string>();
+      for (const it of t.items) {
+        s = onItem(s, MAIN, it, 'completed', ctx).state;
+        // turnPaths over the whole chat per turn would be quadratic too.
+        const row = it.id !== undefined ? s.items.get(it.id) : undefined;
+        if (row?.kind === 'tool' && row.turn === turn)
+          for (const p of row.paths) paths.add(p);
+      }
+      if (t.status === 'inProgress') return;
+      s = onTurnCompleted(s, t).state;
+      s = putMain(s, [turnEndItem(turn, [...paths])]).state;
+    });
+  } finally {
+    replayItems = prevReplay;
+  }
   return { items: [...s.items.values()], turnIds, state: s };
 }

@@ -764,3 +764,57 @@ describe('codex adapter: history', () => {
     });
   });
 });
+
+describe('codex adapter: history replay cost', () => {
+  it('replays 50 turns / 7,000 items in linear time', () => {
+    const turns = Array.from({ length: 50 }, (_, t) =>
+      TurnSchema.parse({
+        id: `turn-${t}`,
+        status: 'completed',
+        items: Array.from({ length: 140 }, (_, i) => {
+          const id = `t${t}-i${i}`;
+          if (i === 0)
+            return {
+              type: 'userMessage',
+              id,
+              content: [{ type: 'text', text: `prompt ${t}` }],
+            };
+          if (i % 3 === 0)
+            return {
+              type: 'fileChange',
+              id,
+              status: 'completed',
+              changes: [{ path: `f${i}.ts`, kind: { type: 'update' } }],
+            };
+          if (i % 3 === 1)
+            return {
+              type: 'commandExecution',
+              id,
+              command: `/bin/zsh -lc 'echo ${i}'`,
+              status: 'completed',
+              exitCode: 0,
+              aggregatedOutput: `${i}\n`,
+            };
+          return { type: 'agentMessage', id, text: `step ${i}` };
+        }),
+      }),
+    );
+    const t0 = performance.now();
+    const r = itemsFromTurns(turns, CWD, MAIN);
+    const ms = performance.now() - t0;
+    // 7,000 items + 50 turnEnd rows.
+    expect(r.items).toHaveLength(7050);
+    expect(r.items[140]).toMatchObject({ kind: 'turnEnd', turn: 1 });
+    expect((r.items[140] as { paths: string[] }).paths).toHaveLength(46);
+    expect(ms).toBeLessThan(500);
+    // The returned state is no longer written in place: the live reducer copies.
+    const before = r.state.items;
+    const live = reduceCodexNotification(
+      r.state,
+      item('item/completed', { type: 'agentMessage', id: 'x', text: 'hi' }),
+      { turn: 51, now: 1, cwd: CWD },
+    );
+    expect(live.state.items).not.toBe(before);
+    expect(before.has('x')).toBe(false);
+  });
+});
