@@ -20,7 +20,7 @@ import { FileLink } from './FileLink';
 import { expireMissing } from '../native/fileExists';
 import { Markdown } from './Markdown';
 import { SubagentCard } from './SubagentCard';
-import { shownSubagent } from './subagentModel';
+import { messagedCards, shownSubagent } from './subagentModel';
 import { MONO, v } from './theme';
 import {
   groupToolRuns,
@@ -496,7 +496,12 @@ export function ChatList({
     </div>
   );
 
-  const rows = React.useMemo(() => groupToolRuns(snap.items), [snap.items]);
+  // A SendMessage to a sub-agent shows that agent's card: a resumed one runs again there.
+  const rows = React.useMemo(
+    () =>
+      groupToolRuns(snap.items, messagedCards(snap.items, snap.nestedAgents)),
+    [snap.items, snap.nestedAgents],
+  );
   // Opened step groups, kept here so a row scrolled out and back stays open.
   const [openGroups, setOpenGroups] = React.useState<ReadonlySet<string>>(
     new Set(),
@@ -552,7 +557,25 @@ export function ChatList({
         keyExtractor={(r) => r.id}
         bottom={bottom}
         renderItem={({ item: row }) =>
-          row.kind === 'tools' ? (
+          row.kind === 'agent' ? (
+            <div style={{ paddingTop: 12 }}>
+              {onOpenSubagent ? (
+                <SubagentCard
+                  item={shownSubagent(row.card, snap.state)}
+                  onOpen={onOpenSubagent}
+                  via={row.id}
+                />
+              ) : (
+                <div aria-disabled="true" style={{ pointerEvents: 'none' }}>
+                  <SubagentCard
+                    item={shownSubagent(row.card, snap.state)}
+                    onOpen={() => undefined}
+                    via={row.id}
+                  />
+                </div>
+              )}
+            </div>
+          ) : row.kind === 'tools' ? (
             <div style={{ paddingTop: 12 }}>
               <ToolGroupRow
                 id={row.id}

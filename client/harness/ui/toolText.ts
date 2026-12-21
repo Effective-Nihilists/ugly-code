@@ -1,5 +1,5 @@
 // Short human text for a tool call: what it runs or touches.
-import type { ChatItem } from '../../../shared/harness/types';
+import type { ChatItem, SubagentItem } from '../../../shared/harness/types';
 import {
   ASSET_TOOL_PREFIX,
   assetToolName,
@@ -59,13 +59,26 @@ type ToolItem = Extract<ChatItem, { kind: 'tool' }>;
 /** A chat row: an item as it is, or a run of tool calls shown as one summary. */
 export type ChatRow =
   | { kind: 'item'; id: string; item: ChatItem }
-  | { kind: 'tools'; id: string; turn: number; tools: ToolItem[] };
+  | { kind: 'tools'; id: string; turn: number; tools: ToolItem[] }
+  /** A SendMessage to a known sub-agent: that agent's card, keyed by the tool id. */
+  | { kind: 'agent'; id: string; card: SubagentItem };
 
-/** Consecutive tool calls of one turn become one group, keyed by its first tool. */
-export function groupToolRuns(items: ChatItem[]): ChatRow[] {
+/**
+ * Consecutive tool calls of one turn become one group, keyed by its first tool.
+ * A tool in `agents` (a SendMessage to a known sub-agent) is that agent's card instead.
+ */
+export function groupToolRuns(
+  items: ChatItem[],
+  agents?: ReadonlyMap<string, SubagentItem>,
+): ChatRow[] {
   const out: ChatRow[] = [];
   for (const it of items) {
     const last = out.at(-1);
+    const card = it.kind === 'tool' ? agents?.get(it.id) : undefined;
+    if (card !== undefined) {
+      out.push({ kind: 'agent', id: it.id, card });
+      continue;
+    }
     if (it.kind === 'tool') {
       if (last?.kind === 'tools' && last.turn === it.turn) {
         last.tools.push(it);

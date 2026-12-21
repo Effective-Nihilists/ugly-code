@@ -29,6 +29,7 @@ import {
   isTaskNotificationText,
   notificationStatus,
   parseAgentToolResult,
+  parseResumedAgentId,
   parseTaskNotification,
 } from './subagentText';
 
@@ -42,6 +43,8 @@ export interface AdapterState {
   sub?: Map<string, AdapterState>;
   /** SDK task id -> Agent tool_use id. Top level only. */
   tasks?: Map<string, string>;
+  /** SendMessage tool_use id -> the card of the agent it messaged (a resumed run reports under it). */
+  messaged?: Map<string, string>;
   /** Clock for live messages (epoch ms); stored records carry their own timestamp. */
   now?: number;
   /** Sub-agent adapters only: oldest items dropped to stay under SUB_ITEMS_MAX. */
@@ -61,6 +64,7 @@ const RESULT_TEXT_CAP = 2000;
 const PROMPT_CAP = 4000;
 const ACTIVITY_CAP = 160;
 const AGENT_TOOLS = new Set(['Agent', 'Task']);
+const SEND_MESSAGE = 'SendMessage';
 
 // ---------- schemas ----------
 
@@ -290,6 +294,40 @@ function timeOf(ts: string | undefined, s: AdapterState): number | undefined {
   return s.now;
 }
 
+/** Every sub-agent card, in the main chat and in every sub-agent's chat. */
+function* allCards(s: AdapterState): Generator<SubagentItem> {
+  for (const it of s.items.values()) if (it.kind === 'subagent') yield it;
+  for (const sub of s.sub?.values() ?? [])
+    for (const it of sub.items.values()) if (it.kind === 'subagent') yield it;
+}
+
+function hasCard(s: AdapterState, id: string): boolean {
+  for (const c of allCards(s)) if (c.id === id) return true;
+  return false;
+}
+
+/** The card of an agent named by its agent id, task id or Agent tool_use id. */
+function cardOfAgent(s: AdapterState, ref: string): string | undefined {
+  if (ref === '') return undefined;
+  for (const c of allCards(s))
+    if (c.agentId === ref || c.taskId === ref || c.id === ref) return c.id;
+  return undefined;
+}
+
+/** A card that runs again (a SendMessage resumed it): no end, and its clock restarts. */
+function resume(c: SubagentItem, at: number | undefined): SubagentItem {
+  if (c.status === 'running') return c;
+  return {
+    ...settle(c, 'running', at),
+    ...(at !== undefined ? { startedAt: at } : {}),
+  };
+}
+
+const sendMessageInput = z.object({
+  to: z.string().catch(''),
+  summary: z.string().optional().catch(undefined),
+});
+
 function subagentFromUse(
   id: string,
   turn: number,
@@ -487,6 +525,9 @@ function onUser(s: AdapterState, raw: unknown): Out {
 
   const at = timeOf(d.timestamp, s);
   const changed: ChatItem[] = [];
+  // Cards a SendMessage in this record ran again: card id -> its one-line summary.
+  const resumed = new Map<string, string | undefined>();
+  let messaged = s.messaged;
   let text = '';
   if (typeof content === 'string') text = content;
   else {
@@ -507,6 +548,21 @@ function onUser(s: AdapterState, raw: unknown): Out {
         }
         if (prev?.kind === 'tool') {
           const resultText = resultTextOf(tr.data.content);
+          if (prev.name === SEND_MESSAGE && tr.data.is_error !== true) {
+            const agent = parseResumedAgentId(resultText);
+            const card =
+              (agent !== undefined ? cardOfAgent(s, agent) : undefined) ??
+              s.messaged?.get(prev.id);
+            if (card !== undefined) {
+              messaged = new Map(messaged);
+              messaged.set(prev.id, card);
+              if (agent !== undefined)
+                resumed.set(
+                  card,
+                  sendMessageInput.safeParse(prev.input).data?.summary,
+                );
+            }
+          }
           changed.push({
             ...prev,
             status: tr.data.is_error ? 'error' : 'done',
@@ -529,18 +585,39 @@ function onUser(s: AdapterState, raw: unknown): Out {
     }
   }
 
+  const withResumes = (o: Out): Out => {
+    let out: Out =
+      messaged === o.state.messaged
+        ? o
+        : { ...o, state: { ...o.state, ...(messaged ? { messaged } : {}) } };
+    for (const [id, summary] of resumed)
+      out = merge(
+        out,
+        updateCard(out.state, id, (c) => ({
+          ...resume(c, at),
+          ...(summary ? { activity: oneLine(summary) } : {}),
+        })),
+      );
+    return out;
+  };
+
   // A background sub-agent ended: status for its card, never a user message.
   if (isTaskNotificationText(text)) {
     const n = parseTaskNotification(text);
-    const base = changed.length
-      ? withItems(s, changed)
-      : { state: s, events: [] };
+    const base = withResumes(
+      changed.length ? withItems(s, changed) : { state: s, events: [] },
+    );
     if (n === null) return base;
     const ids = new Set(n.taskIds);
-    // By tool-use id when the notice has one; else by the task id, which for agents is the agent id.
-    const match = (c: SubagentItem): boolean =>
+    // A resumed run notifies under the SendMessage that resumed it: that is the agent's card.
+    const target =
       n.toolUseId !== undefined
-        ? c.id === n.toolUseId
+        ? (base.state.messaged?.get(n.toolUseId) ?? n.toolUseId)
+        : undefined;
+    // By tool-use id when the notice names a card; else by the task id, which for agents is the agent id.
+    const match = (c: SubagentItem): boolean =>
+      target !== undefined && hasCard(base.state, target)
+        ? c.id === target
         : ids.has(c.agentId ?? '') || ids.has(c.taskId ?? '');
     const single = n.taskIds.length === 1 ? n.taskIds[0] : undefined;
     return merge(
@@ -565,9 +642,11 @@ function onUser(s: AdapterState, raw: unknown): Out {
     const r = withItems(s, [{ kind: 'user', id: env.data.uuid, turn, text }], {
       turn,
     });
-    return r;
+    return withResumes(r);
   }
-  return changed.length ? withItems(s, changed) : { state: s, events: [] };
+  return withResumes(
+    changed.length ? withItems(s, changed) : { state: s, events: [] },
+  );
 }
 
 function onAssistant(s: AdapterState, raw: unknown): Out {
@@ -578,6 +657,7 @@ function onAssistant(s: AdapterState, raw: unknown): Out {
   if (!body.success) return { state: s, events: [] };
 
   const changed: ChatItem[] = [];
+  let messaged = s.messaged;
   let textN = 0;
   for (const b of blocksOf(body.data.content)) {
     const tb = textBlock.safeParse(b);
@@ -611,6 +691,16 @@ function onAssistant(s: AdapterState, raw: unknown): Out {
       continue;
     }
     if (tu.success && !s.items.has(tu.data.id)) {
+      if (tu.data.name === SEND_MESSAGE) {
+        const card = cardOfAgent(
+          s,
+          sendMessageInput.safeParse(tu.data.input).data?.to ?? '',
+        );
+        if (card !== undefined) {
+          messaged = new Map(messaged);
+          messaged.set(tu.data.id, card);
+        }
+      }
       changed.push({
         kind: 'tool',
         id: tu.data.id,
@@ -623,7 +713,10 @@ function onAssistant(s: AdapterState, raw: unknown): Out {
     }
   }
 
-  const r = withItems(s, changed, { streaming: '' });
+  const r = withItems(s, changed, {
+    streaming: '',
+    ...(messaged ? { messaged } : {}),
+  });
   if (s.streaming !== '') r.events.push({ type: 'streaming', text: '' });
   return r;
 }
@@ -680,18 +773,25 @@ function cardForTask(
   taskId: string,
   toolUseId: string | undefined,
 ): string | undefined {
-  return toolUseId ?? s.tasks?.get(taskId);
+  if (toolUseId !== undefined) {
+    const via = s.messaged?.get(toolUseId);
+    if (via !== undefined) return via;
+    if (hasCard(s, toolUseId)) return toolUseId;
+  }
+  return s.tasks?.get(taskId) ?? cardOfAgent(s, taskId) ?? toolUseId;
 }
 
 function onTaskSystem(s: AdapterState, raw: unknown): Out | null {
   const started = taskStarted.safeParse(raw);
   if (started.success) {
     const d = started.data;
-    if (d.tool_use_id === undefined) return { state: s, events: [] };
+    const id = cardForTask(s, d.task_id, d.tool_use_id);
+    if (id === undefined) return { state: s, events: [] };
     const tasks = new Map(s.tasks);
-    tasks.set(d.task_id, d.tool_use_id);
-    return updateCard({ ...s, tasks }, d.tool_use_id, (c) => ({
-      ...c,
+    tasks.set(d.task_id, id);
+    // A task that starts on a card that had ended is that agent resumed.
+    return updateCard({ ...s, tasks }, id, (c) => ({
+      ...resume(c, s.now),
       taskId: d.task_id,
       ...(d.subagent_type ? { subagentType: d.subagent_type } : {}),
       ...(d.is_backgrounded !== undefined
@@ -793,8 +893,10 @@ function reduceUnknown(s: AdapterState, msg: unknown): Out {
  * A message of a sub-agent: reduce it in that sub-agent's own adapter (published as
  * `subItems`, never into the main chat) and move its card's tool count and activity.
  */
-function onSubMessage(s: AdapterState, parentId: string, msg: unknown): Out {
+function onSubMessage(s: AdapterState, viaId: string, msg: unknown): Out {
   if (typeof msg !== 'object' || msg === null) return { state: s, events: [] };
+  // A resumed agent's messages may name the SendMessage that resumed it.
+  const parentId = s.messaged?.get(viaId) ?? viaId;
   const prev = s.sub?.get(parentId) ?? {
     ...initialAdapterState(),
     ...(s.cwd !== undefined ? { cwd: s.cwd } : {}),

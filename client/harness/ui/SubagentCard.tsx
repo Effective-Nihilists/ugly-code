@@ -99,14 +99,19 @@ export function SubagentElapsed({
 export function SubagentCard({
   item,
   onOpen,
+  via,
 }: {
   item: SubagentItem;
   onOpen: (id: string) => void;
+  /** The SendMessage that messaged this agent, when the card is shown there. */
+  via?: string;
 }): React.ReactElement {
   const tools = `${item.toolUses} tool ${item.toolUses === 1 ? 'call' : 'calls'}`;
   return (
     <Pressable
-      data-id={`subagent-${item.id}`}
+      data-id={
+        via !== undefined ? `subagent-via-${via}` : `subagent-${item.id}`
+      }
       aria-label={`Sub-agent: ${item.description}, ${statusLabel(item.status)}. Open its messages`}
       onPress={() => {
         onOpen(item.id);

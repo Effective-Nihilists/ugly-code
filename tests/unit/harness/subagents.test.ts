@@ -756,3 +756,140 @@ describe('review fixes: notifications without a tool-use id, stop on failure, me
     );
   });
 });
+
+// Feedback ae44cf25: a background agent that finished and was then messaged with
+// SendMessage runs again, but its card stayed "Done" and nothing showed it running.
+describe('SendMessage resumes a finished background agent', () => {
+  const AGENT = 'a2a73d092fae52280';
+  const launch = [
+    agentUse('T1', { description: 'Tasks 6-7', prompt: 'p' }),
+    toolResult(
+      'T1',
+      `Async agent launched successfully.\nagentId: ${AGENT} (internal)`,
+    ),
+  ];
+  const note = (toolUseId: string, result: string) =>
+    sdk({
+      type: 'user',
+      parent_tool_use_id: null,
+      message: {
+        role: 'user',
+        content: [
+          '<task-notification>',
+          `<task-id>${AGENT}</task-id>`,
+          `<tool-use-id>${toolUseId}</tool-use-id>`,
+          '<status>completed</status>',
+          '<summary>Agent "Tasks 6-7" finished</summary>',
+          `<result>${result}</result>`,
+          '<usage><tool_uses>7</tool_uses><duration_ms>60000</duration_ms></usage>',
+          '</task-notification>',
+        ].join('\n'),
+      },
+    });
+  const send = (id: string, to: string = AGENT) =>
+    sdk({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: {
+        content: [
+          {
+            type: 'tool_use',
+            id,
+            name: 'SendMessage',
+            input: { to, summary: 'Fix round 2', message: 'Please fix' },
+          },
+        ],
+      },
+    });
+  const resumed = (id: string) =>
+    toolResult(
+      id,
+      JSON.stringify({
+        success: true,
+        message: `Resuming agent ${AGENT.slice(0, 7)}`,
+        resumedAgentId: AGENT,
+      }),
+    );
+  const queued = (id: string) =>
+    toolResult(
+      id,
+      `Message queued for delivery to ${AGENT} at its next tool round. If it finishes first, it is resumed with the message and notifies again.`,
+    );
+
+  it('marks the card running again, then done from the notice that names the SendMessage', () => {
+    let { state } = run(
+      [...launch, note('T1', 'Round 1 done')],
+      undefined,
+      1000,
+    );
+    expect(subOf(state, 'T1').status).toBe('done');
+    state = run([send('S1'), resumed('S1')], state, 5000).state;
+    const card = subOf(state, 'T1');
+    expect(card.status).toBe('running');
+    expect(card.endedAt).toBeUndefined();
+    expect(card.startedAt).toBe(5000);
+    state = run([note('S1', 'Round 2 done')], state, 9000).state;
+    expect(subOf(state, 'T1')).toMatchObject({
+      status: 'done',
+      report: 'Round 2 done',
+      endedAt: 9000,
+    });
+  });
+
+  it('a reopened transcript shows a resumed agent with no notice yet as running', () => {
+    const recs = [
+      ...launch,
+      note('T1', 'Round 1 done'),
+      send('S1'),
+      resumed('S1'),
+    ].map((m) => ({ ...(m as object), type: (m as { type: string }).type }));
+    const { items } = itemsFromHistory(recs as SessionMessage[], '/w');
+    const card = items.find((i): i is Sub => i.kind === 'subagent');
+    expect(card?.status).toBe('running');
+  });
+
+  it('a queued message to an agent that then finished restarts it on task_started and routes its progress', () => {
+    let { state } = run(
+      [...launch, send('S1'), queued('S1'), note('T1', 'Round 1 done')],
+      undefined,
+      1000,
+    );
+    expect(subOf(state, 'T1').status).toBe('done');
+    state = run(
+      [
+        sdk({
+          type: 'system',
+          subtype: 'task_started',
+          task_id: AGENT,
+          tool_use_id: 'S1',
+        }),
+        sdk({
+          type: 'system',
+          subtype: 'task_progress',
+          task_id: AGENT,
+          tool_use_id: 'S1',
+          last_tool_name: 'Edit',
+          usage: { tool_uses: 9 },
+        }),
+      ],
+      state,
+      6000,
+    ).state;
+    expect(subOf(state, 'T1')).toMatchObject({
+      status: 'running',
+      activity: 'Edit',
+      toolUses: 9,
+    });
+    state = run([note('S1', 'Round 2 done')], state, 9000).state;
+    expect(subOf(state, 'T1').status).toBe('done');
+  });
+
+  it('a SendMessage to an unknown agent changes no card', () => {
+    let { state } = run([...launch, note('T1', 'done')], undefined, 1000);
+    state = run(
+      [send('S9', 'someone'), toolResult('S9', '{"success":true}')],
+      state,
+    ).state;
+    expect(subOf(state, 'T1').status).toBe('done');
+  });
+});

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
+import type { SessionMessage } from '@anthropic-ai/claude-agent-sdk';
 import { expectClean } from 'ugly-app/playwright';
+import { itemsFromHistory } from '../../client/harness/claude/adapter';
 
 // Sub-agents against a scripted UglyNative: the proxy's snapshot has two sub-agent
 // cards (one running in the background, one done); the index task serves their
@@ -156,9 +158,13 @@ const HISTORY: Record<string, unknown> = {
   },
 };
 
-async function install(page: Page): Promise<void> {
+async function install(
+  page: Page,
+  snap: unknown = SNAPSHOT,
+  status: unknown = { state: 'running', pending: 0 },
+): Promise<void> {
   await page.addInitScript(
-    ([snapshot, taskId, history]) => {
+    ([snapshot, taskId, history, liveStatus]) => {
       const w = window as unknown as Record<string, unknown>;
       w['__AUTH_TOKEN__'] =
         'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
@@ -241,8 +247,7 @@ async function install(page: Page): Promise<void> {
               mtimeMs: 1,
             });
           if (channel === 'task.call' && payload.id === taskId) {
-            if (payload.method === 'status')
-              return Promise.resolve({ state: 'running', pending: 0 });
+            if (payload.method === 'status') return Promise.resolve(liveStatus);
             if (payload.method === 'attach') return Promise.resolve(snapshot);
             if (payload.method === 'ping') return Promise.resolve({ ok: true });
             if (payload.method === 'subagent')
@@ -281,7 +286,7 @@ async function install(page: Page): Promise<void> {
         },
       };
     },
-    [SNAPSHOT, TASK, HISTORY] as const,
+    [snap, TASK, HISTORY, status] as const,
   );
 }
 
@@ -530,3 +535,167 @@ test('an unknown agent id says so; a malformed one opens the chat', async ({
   await expect(page.locator('[data-id="subagent-view"]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+// Feedback ae44cf25: a background agent that had finished and was messaged with
+// SendMessage ran again, but its card said Done and no strip showed it. The snapshot
+// is what the real adapter builds from a transcript shaped like that session's.
+const RESUMED = 'toolu_tasks67';
+const SEND = 'toolu_send2';
+const AGENT = 'a2a73d092fae52280';
+function resumedSnapshot(): unknown {
+  const at = (msAgo: number): string => new Date(now - msAgo).toISOString();
+  let n = 0;
+  const rec = (
+    type: 'user' | 'assistant',
+    content: unknown,
+    msAgo: number,
+    extra: Record<string, unknown> = {},
+  ) => ({
+    type,
+    uuid: `r${++n}`,
+    session_id: SID,
+    parent_tool_use_id: null,
+    timestamp: at(msAgo),
+    message: { role: type, content },
+    ...extra,
+  });
+  const msgs = [
+    rec(
+      'user',
+      'Run tasks 6 and 7 with an implementer and a reviewer.',
+      600_000,
+    ),
+    rec(
+      'assistant',
+      [
+        {
+          type: 'tool_use',
+          id: RESUMED,
+          name: 'Agent',
+          input: {
+            description: 'Tasks 6-7: contract and fsOps',
+            prompt: 'You are the implementer for Tasks 6 and 7.',
+            subagent_type: 'general-purpose',
+          },
+        },
+      ],
+      590_000,
+    ),
+    rec(
+      'user',
+      [
+        {
+          type: 'tool_result',
+          tool_use_id: RESUMED,
+          content: `Async agent launched successfully.\nagentId: ${AGENT} (internal)`,
+        },
+      ],
+      589_000,
+    ),
+    rec(
+      'user',
+      `<task-notification>\n<task-id>${AGENT}</task-id>\n<tool-use-id>${RESUMED}</tool-use-id>\n<status>completed</status>\n<summary>Agent "Tasks 6-7" finished</summary>\n<result>Round 1 done.</result>\n</task-notification>`,
+      200_000,
+      { origin: { kind: 'task-notification' } },
+    ),
+    rec(
+      'assistant',
+      [
+        {
+          type: 'text',
+          text: 'The reviewer found two issues. Sending them back to the implementer.',
+        },
+      ],
+      60_000,
+    ),
+    rec(
+      'assistant',
+      [
+        {
+          type: 'tool_use',
+          id: SEND,
+          name: 'SendMessage',
+          input: {
+            to: AGENT,
+            summary: 'Tasks 6-7 fix round 2',
+            message: 'Fix these two issues.',
+          },
+        },
+      ],
+      30_000,
+    ),
+    rec(
+      'user',
+      [
+        {
+          type: 'tool_result',
+          tool_use_id: SEND,
+          content: `{"success":true,"message":"Resuming agent a2a73d0","resumedAgentId":"${AGENT}"}`,
+        },
+      ],
+      29_000,
+    ),
+    rec(
+      'assistant',
+      [{ type: 'text', text: 'The implementer is on fix round 2.' }],
+      28_000,
+    ),
+  ];
+  const { items, turn } = itemsFromHistory(
+    msgs as unknown as SessionMessage[],
+    CWD,
+  );
+  return { ...SNAPSHOT, state: 'idle', items, turn };
+}
+
+for (const vp of [
+  { name: 'desktop', width: 1280, height: 800 },
+  { name: 'phone', width: 390, height: 844 },
+]) {
+  test(`an agent resumed by SendMessage shows as running in the strip and in the chat (${vp.name})`, async ({
+    page,
+  }) => {
+    const errors = errorsOf(page);
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+    await install(page, resumedSnapshot(), {
+      state: 'idle',
+      pending: 0,
+      agents: 1,
+    });
+    await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+
+    const strip = page.locator('[data-id="running-agents-strip"]');
+    await expect(strip).toBeVisible();
+    await expect(
+      strip.locator('[data-id="running-agents-strip-label"]'),
+    ).toHaveText('1 agent running');
+    await expect(
+      strip.locator(`[data-id="strip-agent-${RESUMED}"]`),
+    ).toContainText('Tasks 6-7');
+
+    // Where Claude messaged it, the chat shows the agent's card, running.
+    const via = page.locator(`[data-id="subagent-via-${SEND}"]`);
+    await expect(via).toBeVisible();
+    await expect(via.locator('[data-id="subagent-status"]')).toHaveText(
+      'Running',
+    );
+    await expect(via.locator('[data-id="subagent-activity"]')).toHaveText(
+      'Tasks 6-7 fix round 2',
+    );
+    await expect(page.getByText('Used SendMessage')).toHaveCount(0);
+    // Its first card, up in the chat, says the same.
+    await expect(
+      page.locator(
+        `[data-id="subagent-${RESUMED}"] [data-id="subagent-status"]`,
+      ),
+    ).toHaveText('Running');
+    await page.screenshot({
+      path: `test-results/subagents-resumed-${vp.name}.png`,
+    });
+
+    await via.click();
+    await expect(page.locator('[data-id="subagent-view"]')).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`agent=${RESUMED}`));
+    expect(errors).toEqual([]);
+  });
+}

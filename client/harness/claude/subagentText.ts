@@ -120,3 +120,8 @@ export function parseTaskNotification(text: string): TaskNotification | null {
 export function isTaskNotificationText(text: string): boolean {
   return text.trimStart().startsWith('<task-notification>');
 }
+
+/** The agent a SendMessage result says it resumed (it had stopped), or undefined. */
+export function parseResumedAgentId(text: string): string | undefined {
+  return /"(?:resumedAgentId|revivedAgentId)"\s*:\s*"([^"]+)"/.exec(text)?.[1];
+}

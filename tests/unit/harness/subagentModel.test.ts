@@ -3,6 +3,7 @@ import {
   elapsedMs,
   formatElapsed,
   mergeSubagentItems,
+  messagedCards,
   runningSubagents,
   sessionRunningAgents,
   shownSubagent,
@@ -146,5 +147,48 @@ describe('subagentModel', () => {
       sessionRunningAgents({ ...base, state: 'running' }).map((c) => c.id),
     ).toEqual(['a', 'n']);
     expect(sessionRunningAgents({ ...base, state: 'error' })).toEqual([]);
+  });
+});
+
+describe('messagedCards (feedback ae44cf25)', () => {
+  const send = (id: string, to: string, resultText?: string): ChatItem => ({
+    kind: 'tool',
+    id,
+    turn: 3,
+    name: 'SendMessage',
+    input: { to, message: 'Fix round 2' },
+    status: 'done',
+    ...(resultText !== undefined ? { resultText } : {}),
+    paths: [],
+  });
+
+  it('maps a SendMessage to the card of the agent it messaged', () => {
+    const c = card({ id: 'T1', agentId: 'a2a7', status: 'running' });
+    const m = messagedCards([c, send('S1', 'a2a7')]);
+    expect(m.get('S1')).toBe(c);
+  });
+
+  it('reads the resumed agent from the result when "to" is a name', () => {
+    const c = card({ id: 'T1', agentId: 'a2a7' });
+    const m = messagedCards([
+      c,
+      send('S1', 'implementer', '{"success":true,"resumedAgentId":"a2a7"}'),
+    ]);
+    expect(m.get('S1')).toBe(c);
+  });
+
+  it('finds a card started by a sub-agent too, and skips unknown targets and other tools', () => {
+    const nested = card({ id: 'N1', agentId: 'ainner' });
+    const m = messagedCards(
+      [
+        send('S1', 'ainner'),
+        send('S2', 'nobody'),
+        { ...send('S3', 'ainner'), name: 'Bash' },
+      ],
+      [nested],
+    );
+    expect(m.get('S1')).toBe(nested);
+    expect(m.has('S2')).toBe(false);
+    expect(m.has('S3')).toBe(false);
   });
 });

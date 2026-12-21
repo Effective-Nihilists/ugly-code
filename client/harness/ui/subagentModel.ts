@@ -6,6 +6,7 @@ import type {
   SubagentItem,
   SubagentStatus,
 } from '../../../shared/harness/types';
+import { parseResumedAgentId } from '../claude/subagentText';
 
 export function runningSubagents(items: ChatItem[]): SubagentItem[] {
   return items.filter(
@@ -32,6 +33,40 @@ export function sessionRunningAgents(
     ...runningSubagents(snap.items),
     ...runningSubagents(snap.nestedAgents ?? []),
   ];
+}
+
+/**
+ * SendMessage calls that messaged a known sub-agent, by tool id: the chat shows that
+ * agent's card there, since a resumed agent runs again long after its Agent call.
+ */
+export function messagedCards(
+  items: ChatItem[],
+  nested: SubagentItem[] = [],
+): Map<string, SubagentItem> {
+  const cards = [
+    ...items.filter((i): i is SubagentItem => i.kind === 'subagent'),
+    ...nested,
+  ];
+  const out = new Map<string, SubagentItem>();
+  if (cards.length === 0) return out;
+  const find = (ref: string): SubagentItem | undefined =>
+    ref === ''
+      ? undefined
+      : cards.find(
+          (c) => c.agentId === ref || c.taskId === ref || c.id === ref,
+        );
+  for (const it of items) {
+    if (it.kind !== 'tool' || it.name !== 'SendMessage') continue;
+    const resumed =
+      it.resultText !== undefined
+        ? parseResumedAgentId(it.resultText)
+        : undefined;
+    const to = typeof it.input.to === 'string' ? it.input.to : '';
+    const card =
+      (resumed !== undefined ? find(resumed) : undefined) ?? find(to);
+    if (card !== undefined) out.set(it.id, card);
+  }
+  return out;
 }
 
 /** How long it ran (or has been running); undefined when no start time is known. */
