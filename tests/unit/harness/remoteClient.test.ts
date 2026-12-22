@@ -219,6 +219,55 @@ describe('remote proxy handle', () => {
     expect(onGap).toHaveBeenCalledTimes(1);
   });
 
+  it('selects one link and rediscovers a desktop after that link fails', async () => {
+    const h = setup();
+    const onGap = vi.fn();
+    const handle = openRemoteProxy({
+      relay: h.relay,
+      computerId: C,
+      sessionId: 's1',
+      onGap,
+    });
+    const a = handle.attach();
+    await flush();
+    h.replyTo(0, {
+      ok: true,
+      result: {
+        snap: snap(),
+        seq: 50,
+        run: 'run-0001',
+        trimmed: false,
+        supportsTargetRun: true,
+      },
+    });
+    await a;
+    h.event(1, { type: 'state', state: 'running' }, 's1', 'run-0002');
+    expect(onGap).not.toHaveBeenCalled();
+    const sent = handle.send('hi');
+    await flush();
+    expect(h.posts[1]?.input.targetRun).toBe('run-0001');
+    h.replyTo(1, { ok: true, result: { ok: true } });
+    await sent;
+    const ping = expect(handle.ping()).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(60000);
+    await ping;
+    expect(onGap).toHaveBeenCalledTimes(1);
+    const b = handle.attach();
+    await flush();
+    expect(h.posts[3]?.input.targetRun).toBeUndefined();
+    h.replyTo(3, {
+      ok: true,
+      result: {
+        snap: snap(),
+        seq: 2,
+        run: 'run-0002',
+        trimmed: false,
+        supportsTargetRun: true,
+      },
+    });
+    await b;
+  });
+
   it('events from another run of the computer link mean a re-attach, not silence', async () => {
     const h = setup();
     const onGap = vi.fn();

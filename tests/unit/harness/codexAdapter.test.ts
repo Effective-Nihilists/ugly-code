@@ -1044,3 +1044,39 @@ it('handles progress, patches, waits, output-only and dynamic tools without reve
     'private instruction',
   );
 });
+
+it('keeps parent messages in the main chat when a child reports /root activity', () => {
+  const root = {
+    type: 'subAgentActivity',
+    id: 'root-call',
+    kind: 'started',
+    agentThreadId: MAIN,
+    agentPath: '/root',
+  };
+  const spawn = {
+    type: 'collabAgentToolCall',
+    id: 'spawn',
+    tool: 'spawnAgent',
+    receiverThreadIds: [SUB],
+    prompt: 'review',
+  };
+  const reply = { type: 'agentMessage', id: 'answer', text: 'Finished' };
+  const { state } = run([
+    item('item/completed', spawn),
+    item('item/completed', root, SUB),
+    item('item/completed', reply),
+  ]);
+  expect(state.subThreads.has(MAIN)).toBe(false);
+  expect(state.subThreads.get(SUB)).toBe('spawn:' + SUB);
+  expect(state.items.get('answer')).toMatchObject({
+    kind: 'assistant',
+    text: 'Finished',
+  });
+  const replay = itemsFromTurns(
+    [TurnSchema.parse({ id: 't1', status: 'completed', items: [root, reply] })],
+    CWD,
+    MAIN,
+  );
+  expect(replay.state.subThreads.has(MAIN)).toBe(false);
+  expect(replay.items.map((r) => r.kind)).toEqual(['assistant', 'turnEnd']);
+});

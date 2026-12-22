@@ -10,6 +10,7 @@ import {
   ChunkRequest,
   pageTransfer,
 } from '../../../shared/harness/historyPage';
+import { createSessionSender } from './sessionSender';
 import { queueStore } from './queueStore';
 import { SettingsRequest } from '../../../shared/harness/agentSettings';
 import { CodexPermissionSchema } from '../../../shared/harness/codexPermissions';
@@ -405,7 +406,14 @@ setInterval(() => {
   void closing.catch(() => undefined).then(() => process.exit(0));
 }, 1000);
 
-const SendP = z.object({ text: z.string() });
+const SendP = z.object({
+  text: z.string(),
+  callId: z.string().min(8).max(64).optional(),
+});
+const sendOnce = createSessionSender(async (text) => {
+  await started;
+  return proxy.send(text);
+});
 const RecoveryP = z.object({
   ref: z.string().regex(/^refs\/ugly-code\/[A-Za-z0-9_-]+\/recovery-[0-9-]+$/),
 });
@@ -497,9 +505,8 @@ defineTask({
       };
     },
     send: async (p: unknown) => {
-      const { text } = parse(SendP, p, 'send');
-      await started;
-      const r = await proxy.send(text);
+      const { text, callId } = parse(SendP, p, 'send');
+      const r = await sendOnce(text, callId);
       return { ok: true, queued: r.queued };
     },
     ping: async (p: unknown) => {

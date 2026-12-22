@@ -8,6 +8,7 @@ import type { LiveStatus } from './homeModel';
 import { applyProxyEvent, type ProxyHandle } from '../proxy/proxyClient';
 import type {
   ChatCursor,
+  ChatItem,
   HarnessKind,
   ProxyEvent,
   ProxySnapshot,
@@ -187,6 +188,83 @@ export function createSessionController(
       buffer: [],
     };
     const remote = handle.id.startsWith('remote:');
+    // Tasks survive page upgrades. An older Codex task may have routed
+    // parent replies to a synthetic child whose thread is the session itself.
+    // Keep its raw cursor intact and repair only the view, without interrupting
+    // a real turn or starting another proxy.
+    let rootId: string | undefined;
+    let recovered: ChatItem[] = [];
+    let readingRoot = false;
+    let reread = false;
+    function show(snap: ProxySnapshot, refresh = false): void {
+      const root =
+        snap.harness === 'codex'
+          ? (snap.nestedAgents?.find(isRoot) ?? snap.items.find(isRoot))
+          : undefined;
+      function isRoot(item: ChatItem) {
+        return item.kind === 'subagent' && item.agentId === snap.sessionId;
+      }
+      if (rootId !== root?.id) {
+        rootId = root?.id;
+        recovered = [];
+        refresh = true;
+      }
+      if (!root) {
+        publish({ snap, handle });
+        return;
+      }
+      const items = snap.items.filter((item) => !isRoot(item));
+      const ids = new Set(items.map((item) => item.id));
+      const missing = recovered.filter(
+        (item) => !ids.has(item.id) && !isRoot(item),
+      );
+      const end = items.findIndex(
+        (item) => item.kind === 'turnEnd' && item.turn === snap.turn,
+      );
+      items.splice(end < 0 ? items.length : end, 0, ...missing);
+      publish({
+        snap: {
+          ...snap,
+          items,
+          nestedAgents: (snap.nestedAgents ?? []).filter(
+            (item) => !isRoot(item),
+          ),
+        },
+        handle,
+      });
+      if (!refresh || dead()) return;
+      if (readingRoot) {
+        reread = true;
+        return;
+      }
+      readingRoot = true;
+      const before = recovered;
+      void handle
+        .subagent(root.id)
+        .then((rows) => {
+          if (!dead() && rootId === root.id && st.current) {
+            // A native event can overtake the transcript read.
+            const merged = new Map(rows.map((item) => [item.id, item]));
+            if (before !== recovered) {
+              const old = new Set(before);
+              for (const item of recovered)
+                if (!old.has(item)) merged.set(item.id, item);
+            }
+            recovered = [...merged.values()];
+            show(st.current);
+          }
+        })
+        .catch(() => {
+          console.warn('[chat-sync] could not recover misrouted Codex replies');
+        })
+        .finally(() => {
+          readingRoot = false;
+          if (reread && !dead() && st.current) {
+            reread = false;
+            show(st.current, true);
+          }
+        });
+    }
     // Keep the last contiguous position. A later state update must never mask
     // a dropped message, even when both the task and the view now say idle.
     function fold(snap: ProxySnapshot, e: ProxyEvent): ProxySnapshot | null {
@@ -223,6 +301,13 @@ export function createSessionController(
     const receive = (e: ProxyEvent): void => {
       if (dead()) return;
       if (e.cursor) received = e.cursor;
+      if (e.type === 'subItems' && e.toolUseId === rootId && st.current) {
+        const merged = new Map(recovered.map((item) => [item.id, item]));
+        for (const item of e.items) merged.set(item.id, item);
+        recovered = [...merged.values()];
+        show(st.current);
+        return;
+      }
       if (e.type === 'subItems' && !e.items.some((i) => i.kind === 'subagent'))
         return;
       if (!st.current) {
@@ -239,7 +324,7 @@ export function createSessionController(
       lastAt = Date.now();
       lastType = e.type;
       st.current = next;
-      publish({ snap: next, handle });
+      show(next, e.type === 'state' && e.state === 'idle');
     };
     const listen = () => {
       generation++;
@@ -335,7 +420,7 @@ export function createSessionController(
               return;
           }
           st.current = snap;
-          publish({ snap, handle });
+          show(snap, true);
           if (repair || reason === 'send')
             console.info('[chat-sync] snapshot applied', {
               ...diagnostic(),
@@ -402,7 +487,7 @@ export function createSessionController(
     if (dead()) return;
     st.current = snap;
     console.info('[chat-sync] attached', diagnostic());
-    publish({ snap, handle });
+    show(snap, true);
     if (initialGap) refreshLive('event-gap', initialGap);
   }
 

@@ -570,7 +570,9 @@ function onCollab(
     const subThreads = new Map(s.subThreads);
     const sub = new Map(s.sub);
     for (const tid of it.receiverThreadIds) {
-      if (subThreads.has(tid)) continue;
+      // A child can report activity for its parent (/root). Registering
+      // our own thread here redirects all subsequent replies into that child.
+      if (tid === s.threadId || subThreads.has(tid)) continue;
       const card = newCard(
         it,
         tid,
@@ -764,10 +766,10 @@ function threadOf(note: CodexNotification): string | undefined {
 
 /** Where a thread's notifications go: main, a card's chat, or held until its card exists. */
 function route(s: CodexState, threadId: string | undefined): Loc | 'early' {
-  if (threadId === undefined) return MAIN;
+  if (threadId === undefined || threadId === s.threadId) return MAIN;
   const cardId = s.subThreads.get(threadId);
   if (cardId !== undefined) return { kind: 'sub', cardId };
-  if (s.threadId === undefined || threadId === s.threadId) return MAIN;
+  if (s.threadId === undefined) return MAIN;
   return 'early';
 }
 

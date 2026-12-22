@@ -907,6 +907,7 @@ export class CodexSessionProxy implements HarnessProxy {
     const turnId = thread !== undefined ? this.subTurns.get(thread) : undefined;
     if (
       card?.status !== 'running' ||
+      thread === this.threadId ||
       thread === undefined ||
       turnId === undefined ||
       !this.app

@@ -31,7 +31,12 @@ export interface PageRelay {
   call<S extends z.ZodType>(
     computerId: string,
     method: string,
-    o: { sessionId?: string; payload?: unknown; timeoutMs?: number },
+    o: {
+      targetRun?: string;
+      sessionId?: string;
+      payload?: unknown;
+      timeoutMs?: number;
+    },
     schema: S,
   ): Promise<z.infer<S>>;
   onEvent(
@@ -108,6 +113,7 @@ export function createPageRelay(io: RelayIo): PageRelay {
             callId,
             viewerId,
             method,
+            ...(o.targetRun ? { targetRun: o.targetRun } : {}),
             ...(o.sessionId !== undefined ? { sessionId: o.sessionId } : {}),
             ...(o.payload !== undefined ? { payload: o.payload } : {}),
           }),

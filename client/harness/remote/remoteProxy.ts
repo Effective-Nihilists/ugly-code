@@ -40,9 +40,15 @@ export async function sendRemoteMessage(
   computerId: string,
   sessionId: string,
   text: string,
+  targetRun?: string,
 ) {
   const r = await relay
-    .call(computerId, 'send', { sessionId, payload: { text } }, SendReplySchema)
+    .call(
+      computerId,
+      'send',
+      { sessionId, ...(targetRun ? { targetRun } : {}), payload: { text } },
+      SendReplySchema,
+    )
     .catch((e: unknown) => {
       throw e instanceof LostReply ? new Error(SEND_LOST) : e;
     });
@@ -57,6 +63,10 @@ export function openRemoteProxy(o: {
   onGap: () => void;
 }): ProxyHandle {
   const { relay, computerId, sessionId } = o;
+  // One desktop can have several links with independent sequence numbers.
+  // Attach discovers a link. Subsequent calls stay on its event stream.
+  let targetRun: string | undefined;
+  const target = () => (targetRun ? { targetRun } : {});
   const call = <S extends z.ZodType>(
     method: string,
     schema: S,
@@ -65,7 +75,11 @@ export function openRemoteProxy(o: {
     relay.call(
       computerId,
       method,
-      { sessionId, ...(payload !== undefined ? { payload } : {}) },
+      {
+        sessionId,
+        ...(method === 'attach' ? {} : target()),
+        ...(payload !== undefined ? { payload } : {}),
+      },
       schema,
     );
 
@@ -120,7 +134,7 @@ export function openRemoteProxy(o: {
     }
     // The computer link restarted: its numbers start over, so nothing lines up.
     if (from !== run) {
-      gap('run changed');
+      if (!targetRun) gap('run changed');
       return;
     }
     if (seq <= lastSeq) {
@@ -154,6 +168,7 @@ export function openRemoteProxy(o: {
       // The controller replays those past the task cursor, so never rewind the relay.
       lastSeq = run === r.run ? Math.max(lastSeq ?? 0, r.seq) : r.seq;
       run = r.run;
+      targetRun = r.supportsTargetRun ? r.run : undefined;
       gapped = false;
       // Keep buffering until the caller installs the snapshot. Otherwise
       // a live event can overtake the early events waiting for this timer.
@@ -188,7 +203,7 @@ export function openRemoteProxy(o: {
         throw new Error('Could not steer the active turn.');
     },
     async send(text) {
-      return sendRemoteMessage(relay, computerId, sessionId, text);
+      return sendRemoteMessage(relay, computerId, sessionId, text, targetRun);
     },
     async answer(approvalId, decision) {
       return call('answer', OkSchema, { approvalId, decision });
@@ -198,7 +213,13 @@ export function openRemoteProxy(o: {
     },
     async ping(v) {
       const visible = v?.visible ?? true;
-      const reply = await call('ping', pingSchema, { visible });
+      const selected = targetRun;
+      const reply = await call('ping', pingSchema, { visible }).catch(
+        (err: unknown) => {
+          if (selected && selected === targetRun) gap('link unavailable');
+          throw err;
+        },
+      );
       heartbeat = reply;
       if (
         visible &&
@@ -219,7 +240,7 @@ export function openRemoteProxy(o: {
         relay,
         computerId,
         'undoTurn',
-        { sessionId, payload: { turn } },
+        { sessionId, ...target(), payload: { turn } },
         UndoResultSchema,
       ),
     undoPreview: (turn) =>
@@ -227,7 +248,7 @@ export function openRemoteProxy(o: {
         relay,
         computerId,
         'undoPreview',
-        { sessionId, payload: { turn } },
+        { sessionId, ...target(), payload: { turn } },
         UndoPreviewSchema,
       ),
     recoveries: () =>
@@ -235,7 +256,7 @@ export function openRemoteProxy(o: {
         relay,
         computerId,
         'recoveries',
-        { sessionId },
+        { sessionId, ...target() },
         z.array(RecoveryPointSchema),
       ),
     restoreRecovery: (ref) =>
@@ -243,7 +264,7 @@ export function openRemoteProxy(o: {
         relay,
         computerId,
         'restoreRecovery',
-        { sessionId, payload: { ref } },
+        { sessionId, ...target(), payload: { ref } },
         UndoResultSchema,
       ),
     stop: unsupported,

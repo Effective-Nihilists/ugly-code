@@ -104,6 +104,7 @@ export const RunIdSchema = z.string().regex(/^[A-Za-z0-9-]{4,64}$/);
 export const RemoteCallInputSchema = z.object({
   computerId: ComputerIdSchema,
   callId: RelayIdSchema,
+  targetRun: RunIdSchema.optional(),
   viewerId: RelayIdSchema,
   sessionId: SessionIdSchema.optional(),
   method: z.enum([...COMPUTER_METHODS, ...SESSION_METHODS]),
@@ -363,6 +364,7 @@ export const HistoryPageSchema = z.object({
 export type HistoryPage = z.infer<typeof HistoryPageSchema>;
 
 export const RemoteSnapshotSchema = z.object({
+  supportsTargetRun: z.boolean().optional(),
   snap: ProxySnapshotSchema,
   seq: z.number().int().nonnegative(),
   run: RunIdSchema,

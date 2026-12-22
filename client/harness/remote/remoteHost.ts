@@ -1079,13 +1079,17 @@ export function createRemoteHost(o: {
               : (seqs.get(sessionId) ?? 0),
           run,
           trimmed: t.trimmed,
+          supportsTargetRun: true,
         };
         return out;
       }
       case 'send': {
         const p = SendPayloadSchema.safeParse(f.payload);
         if (!p.success) throw new Error('Bad send request');
-        return o.tasks.call(sessionId, 'send', { text: p.data.text });
+        return o.tasks.call(sessionId, 'send', {
+          text: p.data.text,
+          callId: f.callId,
+        });
       }
       case 'answer': {
         const p = AnswerPayloadSchema.safeParse(f.payload);
@@ -1301,7 +1305,12 @@ export function createRemoteHost(o: {
   const offFrame = o.link.onFrame((f) => {
     // Only calls for this computer. The frame came through our own user's socket,
     // and the server already checked the computer is that user's.
-    if (stopped || f.kind !== 'call' || f.computerId !== o.computer().id)
+    if (
+      stopped ||
+      f.kind !== 'call' ||
+      f.computerId !== o.computer().id ||
+      (f.targetRun !== undefined && f.targetRun !== run)
+    )
       return;
     void handleCall(f);
   });

@@ -263,6 +263,18 @@ describe('remote host (computer link)', () => {
     expect(h.posts).toEqual([]);
   });
 
+  it('ignores calls addressed to a different desktop link', async () => {
+    const h = setup();
+    await h.call({
+      method: 'send',
+      targetRun: 'run-0002',
+      sessionId: 's1',
+      payload: { text: 'hi' },
+    });
+    expect(h.calls).toEqual([]);
+    expect(h.replies()).toEqual([]);
+  });
+
   it('list replies with this computer and its sessions', async () => {
     const h = setup();
     await h.call({ method: 'list' });
@@ -481,7 +493,11 @@ describe('remote host (computer link)', () => {
       payload: { visible: true },
     });
     expect(h.calls).toEqual([
-      { sessionId: 's1', method: 'send', payload: { text: 'hi' } },
+      {
+        sessionId: 's1',
+        method: 'send',
+        payload: { text: 'hi', callId: 'call-1234-abcd' },
+      },
       {
         sessionId: 's1',
         method: 'answer',

@@ -41,7 +41,12 @@ export async function callParsed<S extends z.ZodType>(
   relay: PageRelay,
   computerId: string,
   method: string,
-  o: { sessionId?: string; payload?: unknown; timeoutMs?: number },
+  o: {
+    targetRun?: string;
+    sessionId?: string;
+    payload?: unknown;
+    timeoutMs?: number;
+  },
   schema: S,
 ): Promise<z.infer<S>> {
   const raw = await relay.call(computerId, method, o, z.unknown());

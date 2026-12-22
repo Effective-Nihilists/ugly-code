@@ -19,6 +19,7 @@ import {
   CODEX_INSTALLING,
   CODEX_NOT_FOUND,
 } from '../../../client/studio/agent/codexCliCopy';
+import { StatusSchema } from '../../../shared/harness/schemas';
 import type { ProxyEvent, ProxySnapshot } from '../../../shared/harness/types';
 
 function snap(over: Partial<ProxySnapshot> = {}): ProxySnapshot {
@@ -804,4 +805,70 @@ it('checks a running phone turn early when the last event goes missing', async (
   expect(s.last().snap?.state).toBe('idle');
   expect(h.handle.send).not.toHaveBeenCalled();
   c.dispose();
+});
+
+it('recovers a legacy Codex root transcript on a phone without stopping a real child', async () => {
+  const root = {
+    kind: 'subagent' as const,
+    id: 'call:s1',
+    agentId: 's1',
+    turn: 1,
+    description: '/root',
+    prompt: '',
+    background: true,
+    status: 'running' as const,
+    toolUses: 0,
+  };
+  const child = {
+    ...root,
+    id: 'spawn:child',
+    agentId: 'child',
+    description: '/root/review',
+  };
+  const h = fakeHandle(async () =>
+    snap({
+      harness: 'codex',
+      turn: 1,
+      items: [child, { kind: 'turnEnd', turn: 1, id: 'end', paths: [] }],
+      nestedAgents: [root],
+    }),
+  );
+  h.handle.id = 'remote:mac:s1';
+  vi.mocked(h.handle.subagent).mockResolvedValue([
+    { kind: 'assistant', id: 'reply', text: 'Finished', turn: 1 },
+  ]);
+  const s = setup(h);
+  const c = createSessionController(
+    { sessionId: 's1', cwd: '/r', resume: true, harness: 'codex' },
+    s.deps,
+    (v) => s.views.push(v),
+  );
+  c.start();
+  await flush();
+  expect(h.handle.subagent).toHaveBeenCalledWith(root.id);
+  expect(s.last().snap?.nestedAgents).toEqual([]);
+  expect(s.last().snap?.items.map((i) => i.id)).toEqual([
+    child.id,
+    'reply',
+    'end',
+  ]);
+  expect(h.handle.stopSubagent).not.toHaveBeenCalled();
+  expect(h.handle.interrupt).not.toHaveBeenCalled();
+  c.dispose();
+});
+
+it('excludes a legacy self-reference from status without dropping real children', () => {
+  const row = { id: 'spawn:child', description: 'helper', status: 'running' };
+  const status = StatusSchema.parse({
+    sessionId: 's1',
+    state: 'idle',
+    pending: 0,
+    agents: 2,
+    agentRows: [row, { ...row, id: 'call:s1', description: '/root' }],
+  });
+  expect(status).toMatchObject({
+    agentRows: [row],
+    agents: 1,
+    agentNames: ['helper'],
+  });
 });

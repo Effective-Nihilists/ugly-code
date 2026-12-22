@@ -335,38 +335,55 @@ export const SubagentToolId = z
   .regex(/^[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?$/);
 
 /** `lastTurnEndedAt`: epoch ms the proxy's last turn ended (absent until one does). */
-export const StatusSchema = z.object({
-  updatePreview: z.string().max(140).optional(),
-  cursor: ChatCursorSchema.optional(),
-  state: ProxyStateSchema,
-  pending: z.number(),
-  /** Sub-agents running now; absent from proxies started by an older build. */
-  agents: z.number().optional(),
-  agentNames: z.array(z.string()).optional(),
-  agentRows: z
-    .array(
-      z.object({
-        id: SubagentToolId,
-        description: z.string(),
-        status: SubagentStatusSchema,
-      }),
-    )
-    .optional()
-    .catch(undefined),
-  turnStartedAt: z.number().optional(),
-  lastTurnEndedAt: z.number().optional(),
-  // Presence (push notifications): absent from proxies started by an older build.
-  lookingNow: z.boolean().optional(),
-  remoteViewers: z.number().optional(),
-  needsYouSince: z.number().optional(),
-  lastLookedAt: z.number().optional(),
-  /** Last moment a view was known to be visible; used for completion pushes. */
-  lastVisibleAt: z.number().optional(),
-  /** A Codex proxy's thread id, which a new session's task id (the page's id) is not. */
-  sessionId: z.string().optional(),
-  /** The account's 5-hour and weekly windows as this proxy last heard them. */
-  limits: UsageLimitsSchema.optional(),
-});
+export const StatusSchema = z
+  .object({
+    updatePreview: z.string().max(140).optional(),
+    cursor: ChatCursorSchema.optional(),
+    state: ProxyStateSchema,
+    pending: z.number(),
+    /** Sub-agents running now; absent from proxies started by an older build. */
+    agents: z.number().optional(),
+    agentNames: z.array(z.string()).optional(),
+    agentRows: z
+      .array(
+        z.object({
+          id: SubagentToolId,
+          description: z.string(),
+          status: SubagentStatusSchema,
+        }),
+      )
+      .optional()
+      .catch(undefined),
+    turnStartedAt: z.number().optional(),
+    lastTurnEndedAt: z.number().optional(),
+    // Presence (push notifications): absent from proxies started by an older build.
+    lookingNow: z.boolean().optional(),
+    remoteViewers: z.number().optional(),
+    needsYouSince: z.number().optional(),
+    lastLookedAt: z.number().optional(),
+    /** Last moment a view was known to be visible; used for completion pushes. */
+    lastVisibleAt: z.number().optional(),
+    /** A Codex proxy's thread id, which a new session's task id (the page's id) is not. */
+    sessionId: z.string().optional(),
+    /** The account's 5-hour and weekly windows as this proxy last heard them. */
+    limits: UsageLimitsSchema.optional(),
+  })
+  .transform((status) => {
+    // Earlier Codex proxies could count the session itself as a child.
+    if (!status.sessionId || !status.agentRows) return status;
+    const suffix = ':' + status.sessionId;
+    const rows = status.agentRows.filter((row) => !row.id.endsWith(suffix));
+    if (rows.length === status.agentRows.length) return status;
+    const running = rows.filter((row) => row.status === 'running');
+    return {
+      ...status,
+      agentRows: rows,
+      agents: running.length,
+      agentNames: running
+        .slice(0, 3)
+        .map((row) => row.description.slice(0, 48)),
+    };
+  });
 
 export const SessionRowSchema = z.object({
   agents: z.number().optional(),
