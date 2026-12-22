@@ -65,7 +65,7 @@ export function AgentOptions({
             expand(!expanded);
           }}
         >
-          <span>{cwd ? current?.title ?? cwd : 'Personal settings'}</span>
+          <span>{cwd ? (current?.title ?? cwd) : 'Personal settings'}</span>
           <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
         </Pressable>
         {expanded && (
