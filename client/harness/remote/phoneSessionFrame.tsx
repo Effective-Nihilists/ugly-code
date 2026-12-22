@@ -3,33 +3,34 @@
 import React from 'react';
 import { Button, useSafeAreaInsets } from 'ugly-app/client';
 import type { RemoteSessionRow } from '../../../shared/harness/remote';
-import { useRouter } from '../../router';
+import { Link } from '../../router';
 import { GlassTabs } from '../ui/GlassTabs';
 import { v } from '../ui/theme';
 import { StatusPill } from './phoneUi';
 
 export type PhoneTab = 'chat' | 'changes' | 'code';
 
-function BackButton(): React.ReactElement {
-  const router = useRouter();
+function BackLink(): React.ReactElement {
   return (
-    <Button
+    <Link
+      to="remote"
+      params={{}}
       data-id="remote-back"
       aria-label="Back to your computers"
-      variant="ghost"
       style={{
+        display: 'grid',
+        placeItems: 'center',
+        color: v('accent'),
+        textDecoration: 'none',
         minHeight: 44,
         minWidth: 44,
         width: 44,
         padding: 0,
         fontSize: 20,
       }}
-      onClick={() => {
-        router.push('remote', {});
-      }}
     >
       ‹
-    </Button>
+    </Link>
   );
 }
 
@@ -69,7 +70,7 @@ export function SessionInfo({
             }),
       }}
     >
-      {!footer && <BackButton />}
+      {!footer && <BackLink />}
       <div style={{ flex: 1, minWidth: 0 }}>
         <div
           data-id="remote-session-title"

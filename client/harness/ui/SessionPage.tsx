@@ -15,7 +15,7 @@ import { Button } from 'ugly-app/client';
 import { z } from 'zod';
 import { useBarHeight } from './useBarHeight';
 import { LocalFilesContext } from './localFiles';
-import { useRouter } from '../../router';
+import { Link, useRouter } from '../../router';
 import {
   createFork,
   listSessionRowsFromTask,
@@ -267,9 +267,6 @@ function Frame({
             currentId={sessionId ?? ''}
             favorites={favorites.ids}
             onToggleFavorite={favorites.toggle}
-            onManage={() => {
-              router.push('', {});
-            }}
             onCollapse={togglePanel}
             onNew={startNew}
             onOpen={(r) => {
@@ -325,18 +322,17 @@ function Notice({
   );
 }
 
-function BackButton(): React.ReactElement {
-  const router = useRouter();
+function BackLink(): React.ReactElement {
   return (
-    <Button
+    <Link
+      to=""
+      params={{}}
       data-id="session-error-back"
-      variant="ghost"
-      onClick={() => {
-        router.push('', {});
-      }}
+      aria-label="Back to sessions"
+      style={{ color: v('accent'), padding: '10px 16px' }}
     >
       Back
-    </Button>
+    </Link>
   );
 }
 
@@ -781,7 +777,7 @@ function Loaded({
           <Button data-id="session-reopen" variant="primary" onClick={onReopen}>
             Open again
           </Button>
-          <BackButton />
+          <BackLink />
         </div>
       </Notice>
     );
@@ -820,7 +816,7 @@ function Loaded({
           >
             Open here again
           </Button>
-          <BackButton />
+          <BackLink />
         </div>
       </Notice>
     );
@@ -1216,7 +1212,7 @@ function Resolving({
         >
           Try again
         </Button>
-        <BackButton />
+        <BackLink />
       </Notice>
     );
   }
@@ -1282,7 +1278,7 @@ export default function SessionPage(
           id="session-bad-params"
           text="This session link is missing its project folder, so it cannot be opened. Go back and open it from the list."
         >
-          <BackButton />
+          <BackLink />
         </Notice>
       </Frame>
     );

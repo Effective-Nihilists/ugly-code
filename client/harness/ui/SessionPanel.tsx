@@ -1,4 +1,4 @@
-import { sessionUrl } from './sessionUrl';
+import { Link } from '../../router';
 import { RepositoryList } from './GitWorkspace';
 // The session page's left panel (desktop widths only): every session, favorites
 // first then newest, each with one mark (Needs you, Working, New). Clicking a
@@ -10,7 +10,10 @@ import { FavoriteStar } from './FavoriteStar';
 import React from 'react';
 import { Input, Pressable, ScrollView } from 'ugly-app/client';
 import type { SessionRow } from '../../../shared/harness/types';
-import { harnessLabel } from '../../../shared/harness/harnessRoute';
+import {
+  harnessLabel,
+  harnessQuery,
+} from '../../../shared/harness/harnessRoute';
 import { MARK_LABEL, SessionMarkIcon } from './SessionMarkIcon';
 import { forkOfText, rowRepo } from './homeModel';
 import { newSessionIds, panelOrder, rowMark } from './sessionMarks';
@@ -32,6 +35,7 @@ const scrollStore = {
 };
 
 const PANEL_CSS = `
+[data-id="panel-manage"]{text-decoration:none}
 [data-id="panel-manage"]:hover{color:var(--h-accent)!important;text-decoration:underline}
 .h-pnew>button{all:unset;box-sizing:border-box;width:32px;height:32px;display:grid;place-items:center;border-radius:8px;cursor:pointer;color:var(--h-accent)}
 .h-pnew>button:hover{background:var(--h-raised)}
@@ -102,27 +106,20 @@ function PanelRow({
   return (
     <div className="h-prow h-row" {...drag}>
       {/* Studio handles trusted split gestures on real links in capture phase. */}
-      <a
-        href={sessionUrl(row.sessionId, row.cwd, row.harness)}
+      <Link
+        to="s/:sessionId"
+        params={{
+          sessionId: row.sessionId,
+          cwd: row.cwd,
+          ...harnessQuery(row.harness),
+        }}
         draggable={false}
         data-id={`panel-row-${row.sessionId}`}
         aria-label={
           mark === null ? row.title : `${row.title}, ${MARK_LABEL[mark]}`
         }
         aria-current={current ? 'page' : undefined}
-        onClick={(e) => {
-          if (
-            e.defaultPrevented ||
-            e.button !== 0 ||
-            e.metaKey ||
-            e.ctrlKey ||
-            e.altKey ||
-            e.shiftKey
-          )
-            return;
-          e.preventDefault();
-          onOpen();
-        }}
+        onClick={onOpen}
       >
         <span style={{ flex: 1, minWidth: 0 }}>
           <span
@@ -155,7 +152,7 @@ function PanelRow({
             {row.fork !== undefined ? ` · ${forkOfText(row.fork)}` : ''}
           </span>
         </span>
-      </a>
+      </Link>
       <div className="h-panel-star">
         <FavoriteStar
           idPrefix="panel-star"
@@ -181,7 +178,6 @@ export function SessionPanel({
   onOpen,
   onNew,
   usageBadge,
-  onManage,
   onCollapse,
 }: {
   currentId: string;
@@ -191,7 +187,6 @@ export function SessionPanel({
   /** New session; `newTab`: Cmd or Ctrl was held. */
   onNew: (newTab: boolean) => void;
   usageBadge: React.ReactNode;
-  onManage: () => void;
   onCollapse: () => void;
 }): React.ReactElement {
   const { rawRows, live, model, error } = useSessionList();
@@ -372,11 +367,11 @@ export function SessionPanel({
         >
           {expanded ? '⌄' : '›'}
         </Pressable>
-        <Pressable
-          as="button"
+        <Link
+          to=""
+          params={{}}
           data-id="panel-manage"
           aria-label="Manage sessions"
-          onPress={onManage}
           style={{
             flex: 1,
             fontWeight: 600,
@@ -391,7 +386,7 @@ export function SessionPanel({
           }}
         >
           Sessions
-        </Pressable>
+        </Link>
         <div
           className="h-pnew"
           onClickCapture={(e) => {

@@ -15,7 +15,7 @@ import { RemoteFileContext } from '../ui/FileLink';
 import { useSavedHistory } from './useSavedHistory';
 import { SettingsButton } from '../ui/AppSettings';
 import React from 'react';
-import { Button, Modal, Pressable, useSafeAreaInsets } from 'ugly-app/client';
+import { Button, Modal, useSafeAreaInsets } from 'ugly-app/client';
 import { nativePlatform } from 'ugly-app/native';
 import { isDesktopShell } from '../../lib/homeView';
 import { z } from 'zod';
@@ -34,7 +34,7 @@ import type {
 import { collectAssetsFrom } from '../assets/sessionAssets';
 import type { SessionReposInfo } from '../index/indexClient';
 import type { ProxyHandle } from '../proxy/proxyClient';
-import { useRouter } from '../../router';
+import { Link, useRouter } from '../../router';
 import { forkableHarness } from '../forks/forkers';
 import {
   listSessionRowsFromTask,
@@ -393,17 +393,27 @@ function SessionPicker({
             padding: '10px 0',
           }}
         >
-          <Button
+          <Link
+            to="remote"
+            params={{}}
             data-id="picker-home"
-            variant="secondary"
-            style={{ minHeight: 44, borderRadius: 22 }}
+            style={{
+              minHeight: 44,
+              borderRadius: 22,
+              display: 'grid',
+              placeItems: 'center',
+              color: v('text'),
+              textDecoration: 'none',
+              background: v('accentSoft'),
+              fontWeight: 600,
+            }}
             onClick={() => {
               onClose();
               router.push('remote', {});
             }}
           >
             Home
-          </Button>
+          </Link>
           <SettingsButton
             id="picker-settings"
             initial={{
@@ -469,18 +479,21 @@ function SessionPicker({
               b.lastActive - a.lastActive,
           )
           .map((r) => (
-            <Pressable
+            <Link
               key={r.sessionId}
-              as="button"
+              to=":computerId/:sessionId"
+              params={{ computerId, sessionId: r.sessionId }}
               data-id={`phone-switch-${r.sessionId}`}
               aria-label={`${r.title}, ${r.repo}`}
               aria-current={r.sessionId === sessionId ? 'page' : undefined}
-              onPress={() => {
+              onClick={() => {
                 onClose();
                 if (r.sessionId !== sessionId) onOpen(r.sessionId);
               }}
               style={{
                 display: 'flex',
+                textDecoration: 'none',
+                boxSizing: 'border-box',
                 width: '100%',
                 alignItems: 'center',
                 gap: 8,
@@ -520,7 +533,7 @@ function SessionPicker({
                 </span>
               </span>
               <StatusPill status={r.status} />
-            </Pressable>
+            </Link>
           ))}
       </div>
     </Modal>

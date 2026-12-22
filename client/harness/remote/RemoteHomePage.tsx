@@ -8,14 +8,14 @@ import { SettingsButton } from '../ui/AppSettings';
 import { OpeningSession, SessionInfo } from './phoneSessionFrame';
 import { TaskTime } from '../ui/TaskTime';
 import React from 'react';
-import { Button, Pressable, ScrollView } from 'ugly-app/client';
+import { Button, ScrollView } from 'ugly-app/client';
 import { z } from 'zod';
 import {
   RemoteComputerSchema,
   type RemoteComputer,
   type RemoteSessionRow,
 } from '../../../shared/harness/remote';
-import { useRouter } from '../../router';
+import { Link, useRouter } from '../../router';
 import { initPush, requestPushPermission } from '../../push';
 import { formatActive, forkOfText } from '../ui/homeModel';
 import { ConfirmPopup } from '../ui/ConfirmPopup';
@@ -151,19 +151,19 @@ function ForkDoneRow({
   s: RemoteSessionRow;
   sourceId: string;
 }): React.ReactElement {
-  const router = useRouter();
   return (
-    <Pressable
+    <Link
       data-id={`remote-fork-done-${s.sessionId}`}
       aria-label={`Fork finished: ${s.title}. Compare it`}
-      onPress={() => {
-        router.push(':computerId/compare/:a/:b', {
-          computerId: c.computerId,
-          a: sourceId,
-          b: s.sessionId,
-        });
+      to=":computerId/compare/:a/:b"
+      params={{
+        computerId: c.computerId,
+        a: sourceId,
+        b: s.sessionId,
       }}
       style={{
+        color: 'inherit',
+        textDecoration: 'none',
         display: 'flex',
         alignItems: 'center',
         gap: 12,
@@ -198,7 +198,7 @@ function ForkDoneRow({
       >
         Fork finished
       </span>
-    </Pressable>
+    </Link>
   );
 }
 
@@ -211,18 +211,18 @@ function SessionRowView({
   s: RemoteSessionRow;
   onFavorite: (on: boolean) => void;
 }): React.ReactElement {
-  const router = useRouter();
   const open = (
-    <Pressable
+    <Link
       data-id={`remote-session-${s.sessionId}`}
       aria-label={`${s.title}, ${s.repo}${s.harness === 'codex' ? ', Codex' : ''}`}
-      onPress={() => {
-        router.push(':computerId/:sessionId', {
-          computerId: c.computerId,
-          sessionId: s.sessionId,
-        });
+      to=":computerId/:sessionId"
+      params={{
+        computerId: c.computerId,
+        sessionId: s.sessionId,
       }}
       style={{
+        color: 'inherit',
+        textDecoration: 'none',
         display: 'flex',
         alignItems: 'center',
         gap: 12,
@@ -276,7 +276,7 @@ function SessionRowView({
         </div>
       </div>
       <StatusPill status={s.status} id={`remote-status-${s.sessionId}`} />
-    </Pressable>
+    </Link>
   );
   return (
     <div

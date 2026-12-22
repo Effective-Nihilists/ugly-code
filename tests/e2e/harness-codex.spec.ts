@@ -1502,7 +1502,9 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
       ),
     )
     .toBeLessThan(5);
-  await picker.locator('[data-id="phone-switch-claude-2"]').click();
+  const switchLink = picker.locator('[data-id="phone-switch-claude-2"]');
+  await expect(switchLink).toHaveAttribute('href', '/linked-mac/claude-2');
+  await switchLink.click();
   await expect(page).toHaveURL(/linked-mac\/claude-2/);
   await expect(
     page.locator('[data-id="remote-session-stopped"]'),

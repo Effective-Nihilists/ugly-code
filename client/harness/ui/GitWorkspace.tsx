@@ -12,7 +12,7 @@ import { harnessQuery } from '../../../shared/harness/harnessRoute';
 import { repoName } from '../../../shared/harness/paths';
 import type { ChatItem, SessionRow } from '../../../shared/harness/types';
 import { ActivitySpinner } from '../../ActivitySpinner';
-import { useRouter } from '../../router';
+import { Link, useRouter } from '../../router';
 import { call } from '../index/folderClient';
 import { sessionIdFromNew } from '../proxy/proxyClient';
 import { pageRelay } from '../remote/remoteClient';
@@ -1126,27 +1126,36 @@ function Repository({
                 {sessions.length > 0 && (
                   <section>
                     <strong>Sessions in this checkout</strong>
-                    {sessions.map((session) => (
-                      <Pressable
-                        data-id={'git-resume-' + session.sessionId}
-                        key={session.sessionId}
-                        style={entry}
-                        onPress={() => {
-                          close();
-                          router.push('s/:sessionId', {
-                            sessionId: session.sessionId,
-                            cwd: session.cwd,
-                            ...harnessQuery(session.harness),
-                          });
-                        }}
-                      >
-                        {session.status === 'working' && (
-                          <ActivitySpinner size={12} />
-                        )}{' '}
-                        {session.title}
-                        <span style={muted}>{session.harness}</span>
-                      </Pressable>
-                    ))}
+                    {sessions.map((session) => {
+                      const params = {
+                        sessionId: session.sessionId,
+                        cwd: session.cwd,
+                        ...harnessQuery(session.harness),
+                      };
+                      return (
+                        <Link
+                          to="s/:sessionId"
+                          params={params}
+                          data-id={'git-resume-' + session.sessionId}
+                          key={session.sessionId}
+                          style={{
+                            ...entry,
+                            color: 'inherit',
+                            textDecoration: 'none',
+                          }}
+                          onClick={() => {
+                            close();
+                            router.push('s/:sessionId', params);
+                          }}
+                        >
+                          {session.status === 'working' && (
+                            <ActivitySpinner size={12} />
+                          )}{' '}
+                          {session.title}
+                          <span style={muted}>{session.harness}</span>
+                        </Link>
+                      );
+                    })}
                   </section>
                 )}
                 <strong>Working tree</strong>

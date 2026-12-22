@@ -1033,7 +1033,26 @@ test('sidebar gives Studio a trusted split link and Auto follows system appearan
       true,
     );
   });
+  // Observe the event after React without opening another browser tab.
+  await page.evaluate(() => {
+    window.addEventListener(
+      'click',
+      (event) => {
+        document.body.dataset.nativeClick = String(!event.defaultPrevented);
+        event.preventDefault();
+      },
+      { once: true },
+    );
+  });
+  await link.click({ modifiers: ['ControlOrMeta'] });
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-native-click',
+    'true',
+  );
+  await expect(page).toHaveURL(/cur-1/);
   await link.click({ modifiers: ['ControlOrMeta', 'Shift'] });
   await expect(page.locator('body')).toHaveAttribute('data-split', '/s/work-3');
   await expect(page).toHaveURL(/cur-1/);
+  await link.press('Enter');
+  await expect(page).toHaveURL(/work-3/);
 });
