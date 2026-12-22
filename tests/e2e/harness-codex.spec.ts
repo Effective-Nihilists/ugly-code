@@ -177,6 +177,28 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
           },
         ) => {
           calls.push({ channel, payload });
+          if (channel === 'uglybot.openStream')
+            return Promise.resolve({ id: 'dictation' });
+          if (channel === 'uglybot.closeStream') return Promise.resolve();
+          if (channel === 'uglybot.sendStream') {
+            const frame = payload as {
+              type?: string;
+              data?: { streamId: string };
+            };
+            const reply = (type: string, data = {}) => {
+              for (const cb of subs.get('uglybot.stream:dictation') ?? [])
+                cb({ type, data: { streamId: frame.data?.streamId, ...data } });
+            };
+            if (frame.type === 'stt:start') reply('stt:ready');
+            if (frame.type === 'stt:stop') {
+              reply('stt:transcript', {
+                text: 'review the changes',
+                isFinal: true,
+              });
+              reply('stt:stopped');
+            }
+            return Promise.resolve();
+          }
           if (channel === 'permissions.query')
             return Promise.resolve({
               granted: { fs: 'granted', process: 'granted' },
@@ -1494,24 +1516,82 @@ test('idle compaction starts immediately without sending the draft', async ({
   );
 });
 
-test('voice and remote environment require confirmation and keep cancelled drafts', async ({
+test('push to talk appends only on release and Escape discards without sending', async ({
   page,
 }) => {
   await installScriptedNative(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      configurable: true,
+      value: () => {
+        const ctx = new AudioContext();
+        const output = ctx.createMediaStreamDestination();
+        const source = ctx.createOscillator();
+        source.connect(output);
+        source.start();
+        Object.assign(window, { mic: output.stream });
+        return Promise.resolve(output.stream);
+      },
+    });
+  });
+  await page.setViewportSize({ width: 320, height: 690 });
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
   const input = page.locator('[data-id="composer-input"]');
-  for (const command of [
-    '/voice',
-    '/environment build wss://example.test /repo',
-  ]) {
-    await input.fill(command);
-    await page.locator('[data-id="composer-send"]').click();
-    await page.locator('[data-id="codex-live-cancel"]').click();
-    await expect(input).toHaveValue(command);
-  }
+  await input.fill('Please');
+  const mic = page.locator('[data-id="composer-dictate"]');
+  await expect(page.locator('[data-id="composer-send"]')).toBeInViewport({
+    ratio: 1,
+  });
+  await mic.hover();
+  await page.mouse.down();
+  await expect(
+    page.getByText('Listening… Release to transcribe'),
+  ).toBeVisible();
+  await expect(page.locator('[data-id="composer-send"]')).toBeDisabled();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (
+          window as unknown as {
+            __nativeCalls: { payload?: { type?: string } }[];
+          }
+        ).__nativeCalls.some((c) => c.payload?.type === 'stt:audio'),
+      ),
+    )
+    .toBe(true);
+  await expect(input).toHaveValue('Please');
+  await page.mouse.up();
+  await expect(input).toHaveValue('Please review the changes');
+  const track = () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { mic: MediaStream }).mic.getTracks()[0]
+          .readyState,
+    );
+  expect(await track()).toBe('ended');
+  await mic.focus();
+  await page.keyboard.down('Space');
+  await expect.poll(track).toBe('live');
+  await page.keyboard.press('Escape');
+  await page.keyboard.up('Space');
+  await expect.poll(track).toBe('ended');
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      value: () =>
+        Promise.reject(
+          new DOMException('Microphone denied', 'NotAllowedError'),
+        ),
+    });
+  });
+  await mic.focus();
+  await page.keyboard.down('Space');
+  await expect(page.locator('[data-id="composer-error"]')).toContainText(
+    'Microphone denied',
+  );
+  await page.keyboard.up('Space');
+  await expect(page.locator('[data-id="composer-send"]')).toBeEnabled();
+  await expect(input).toHaveValue('Please review the changes');
   expect(
-    (await callsOf(page)).filter((c) =>
-      ['live', 'send'].includes(c.payload?.method ?? ''),
-    ),
+    (await callsOf(page)).filter((c) => c.payload?.method === 'send'),
   ).toHaveLength(0);
 });

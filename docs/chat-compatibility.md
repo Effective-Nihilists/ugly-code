@@ -4,18 +4,15 @@ Search in an open chat scans earlier pages and retrieves clipped content. Use En
 
 The session list identifies the provider and active subagents. Open a subagent in chat to see its activity and stop a running task. How much saved work is visible depends on what the provider retained.
 
+## Push to talk
+
+Hold the microphone in either the Claude or Codex composer and speak. Release to append the transcription to your draft. Review it before sending. With the button focused, hold Space or Enter. Escape cancels recording. Dictation uses ugly-app speech recognition and requires microphone access and a connection.
+
 ## Attachments
 
 Use the plus button, paste or drop. The desktop stores uploads under `~/.ugly-code/attachments` until removed manually. Each message can reference up to 20 files of up to 64 MiB each. Larger project files can be referenced by path. A reference requires the agent to have permission to read that path on the same computer.
 
 The native media budget is 20 MiB per message, with a 5 MiB limit per image. Codex uses local image and audio inputs when the model advertises them. Claude supports inline images and PDFs. Files outside those limits or formats remain accessible by path. A provider may impose additional format, resolution, page or request limits.
-
-## Desktop Codex commands
-
-These commands need an active desktop session and a compatible app-server. Availability depends on account and policy.
-
-- Send `/voice` and confirm to start experimental WebRTC audio. Stop the microphone from the chat. Hiding the page or closing the chat ends capture.
-- While Codex is working, enter `/environment build /workspace` to attach the prepared executor named build. To register a trusted executor first, use `/environment build wss://executor.example /workspace`. Never put credentials in the composer. The endpoint must be ready before the active turn changes. For authenticated executors, provision the environment separately and use its name.
 
 ## Local dynamic tools
 

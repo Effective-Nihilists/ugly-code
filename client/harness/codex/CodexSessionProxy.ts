@@ -76,8 +76,6 @@ import {
   unwrapShell,
   type CodexState,
 } from './adapter';
-import { CodexLive } from './live';
-import type { LiveAction } from '../../../shared/harness/codexLive';
 import type { AppServer } from './appServer';
 import {
   FileSystemEntrySchema,
@@ -726,19 +724,6 @@ export class CodexSessionProxy implements HarnessProxy {
     return this.viewers.presence(now);
   }
 
-  private readonly realtime = new CodexLive((text) => {
-    this.setWarning(text);
-  });
-  async live(action: LiveAction) {
-    if (!this.app || !this.threadId) throw new Error('Session is not running.');
-    return this.realtime.run(
-      this.app,
-      this.threadId,
-      () => this.runningTurnId,
-      action,
-    );
-  }
-
   async shell(command: string) {
     if (!this.app || !this.threadId || this.busy())
       throw new Error('Wait for the current turn to finish.');
@@ -791,8 +776,6 @@ export class CodexSessionProxy implements HarnessProxy {
       await this.goal(this.app, this.threadId, text.trim().slice(5).trim());
       return { queued: false };
     }
-    if (/^\/(?:voice|environment)(?:\s|$)/.test(text.trim()))
-      throw new Error('Use the desktop composer for this command.');
     if (/^\/shell(?:\s|$)/.test(text.trim()))
       throw new Error('Run shell commands from the desktop composer.');
     if (/^\/review(?:\s|$)/.test(text.trim())) reviewTarget(text.trim());
@@ -1432,7 +1415,6 @@ export class CodexSessionProxy implements HarnessProxy {
   private readonly unmapped = messageDiagnostics('codex');
   private onNotification(method: string, params: unknown): void {
     this.touch();
-    if (this.realtime.receive(method, params, this.threadId)) return;
     const note = parseNotification(method, params);
     if (note === null) {
       if (/^(item|turn|thread)\//.test(method) && !method.endsWith('/delta'))

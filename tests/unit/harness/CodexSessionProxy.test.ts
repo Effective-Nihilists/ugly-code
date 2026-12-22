@@ -1,4 +1,3 @@
-import { parseEnvironment } from '../../../shared/harness/codexLive';
 import { describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 import {
@@ -1461,40 +1460,6 @@ describe('Codex settings', () => {
 });
 
 describe('Codex desktop extensions', () => {
-  it('waits for matching WebRTC SDP and only lets the owner stop voice', async () => {
-    const h = harness();
-    await h.proxy.start();
-    h.app.results.set('thread/realtime/start', () => ({}));
-    h.app.results.set('thread/realtime/stop', () => ({}));
-    const started = h.proxy.live({ action: 'voice', sdp: 'offer', key: PAGE });
-    h.app.note('thread/realtime/sdp', { threadId: 'other', sdp: 'wrong' });
-    h.app.note('thread/realtime/sdp', { threadId: THREAD, sdp: 'answer' });
-    expect(await started).toEqual({ sdp: 'answer' });
-    await h.proxy.live({ action: 'stop', key: THREAD });
-    expect(h.app.callsOf('thread/realtime/stop')).toHaveLength(0);
-    await h.proxy.live({ action: 'stop', key: PAGE });
-    expect(h.app.callsOf('thread/realtime/stop')).toEqual([
-      { threadId: THREAD },
-    ]);
-  });
-  it('only attaches a ready executor to a running turn', async () => {
-    const h = harness();
-    await h.proxy.start();
-    expect(() =>
-      parseEnvironment('/environment dev wss://user:pass@example.com /app'),
-    ).toThrow();
-    const req = parseEnvironment('/environment dev wss://example.com /app');
-    await expect(h.proxy.live(req)).rejects.toThrow(/while Codex/);
-    await h.proxy.send('hello');
-    await flush();
-    h.app.results.set('environment/add', () => ({}));
-    h.app.results.set('environment/status', () => ({ status: 'ready' }));
-    h.app.results.set('thread/environment/attach', () => ({}));
-    await h.proxy.live(req);
-    expect(h.app.callsOf('thread/environment/attach')).toMatchObject([
-      { threadId: THREAD, environmentId: 'dev', cwd: '/app' },
-    ]);
-  });
   it('keeps executable paths local and requires a separate decision per registered tool call', async () => {
     const h = harness({
       dynamicTools: () =>
