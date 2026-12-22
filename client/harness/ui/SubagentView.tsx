@@ -122,7 +122,10 @@ export function SubagentView({
     let t: ReturnType<typeof setInterval> | null = null;
     let bytes = -1;
     let grewAt = Date.now();
+    let loading = false;
     const load = (): void => {
+      if (loading) return;
+      loading = true;
       readSubagentHistory(cwd, sessionId, toolUseId, agentId, harness)
         .then((h) => {
           if (!alive) return;
@@ -138,12 +141,22 @@ export function SubagentView({
         })
         .catch((e: unknown) => {
           if (alive) setLoadError(e instanceof Error ? e.message : String(e));
+        })
+        .finally(() => {
+          loading = false;
         });
     };
+    const poll = (): void => {
+      if (t !== null && !document.hidden) load();
+    };
     load();
-    if (running) t = setInterval(load, POLL_MS);
+    if (running) {
+      t = setInterval(poll, POLL_MS);
+      document.addEventListener('visibilitychange', poll);
+    }
     return () => {
       alive = false;
+      document.removeEventListener('visibilitychange', poll);
       if (t !== null) clearInterval(t);
     };
   }, [cwd, sessionId, toolUseId, agentId, harness, running]);

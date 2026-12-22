@@ -204,6 +204,7 @@ async function installScriptedNative(page: Page): Promise<void> {
               version: '2.1.0',
               managed: false,
             });
+          if (channel === 'fs.exists') return Promise.resolve({ exists: true });
           if (channel === 'fs.stat')
             return Promise.resolve({
               size: 1,

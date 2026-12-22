@@ -51,8 +51,9 @@ describe('fileExists negative cache', () => {
           ? Promise.resolve({ isFile: true })
           : Promise.reject(new Error('ENOENT')),
       );
+    const exists = vi.fn(async (path: string) => path === '/a');
     vi.doMock('ugly-app/native', () => ({
-      native: { fs: { stat } },
+      native: { fs: { exists, stat } },
       isNativeAvailable: () => true,
     }));
     const m = await import('../../../client/harness/native/fileExists');
@@ -60,11 +61,13 @@ describe('fileExists negative cache', () => {
     expect(await m.fileExists('/a')).toBe(true);
     expect(await m.fileExists('/b')).toBe(false);
     expect(await m.fileExists('/b')).toBe(false);
-    expect(stat).toHaveBeenCalledTimes(2);
+    expect(exists).toHaveBeenCalledTimes(2);
+    expect(stat).toHaveBeenCalledTimes(1);
     m.expireMissing();
     await m.fileExists('/b');
     await m.fileExists('/a');
-    expect(stat).toHaveBeenCalledTimes(3);
+    expect(exists).toHaveBeenCalledTimes(3);
+    expect(stat).toHaveBeenCalledTimes(1);
     vi.doUnmock('ugly-app/native');
   });
 

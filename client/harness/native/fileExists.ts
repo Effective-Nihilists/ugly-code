@@ -10,10 +10,12 @@ export function fileExists(path: string): Promise<boolean> {
   if (!isNativeAvailable()) return Promise.resolve(false);
   let hit = cache.get(path);
   if (hit === undefined) {
-    hit = native.fs.stat(path).then(
-      (s) => s.isFile,
-      () => false,
-    );
+    // Most paths inferred from prose are guesses. The native exists call
+    // returns false on a miss, avoiding an Electron IPC exception per guess.
+    hit = native.fs
+      .exists(path)
+      .then(async (exists) => exists && (await native.fs.stat(path)).isFile)
+      .catch(() => false);
     cache.set(path, hit);
     void hit.then((ok) => {
       if (!ok) missing.add(path);
