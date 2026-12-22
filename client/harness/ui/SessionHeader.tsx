@@ -1,4 +1,5 @@
 // Header: back, title, Chat / Code, usage badge and the "..." menu.
+import { ActivitySpinner } from '../../ActivitySpinner';
 import { openAppSettings } from './AppSettings';
 import React from 'react';
 import { createPortal } from 'react-dom';
@@ -458,15 +459,7 @@ export function SessionHeader({
               whiteSpace: 'nowrap',
             }}
           >
-            <span
-              aria-hidden="true"
-              style={{
-                width: 7,
-                height: 7,
-                borderRadius: 4,
-                background: v('accent'),
-              }}
-            />
+            <ActivitySpinner />
             {runningAgents.length}
             <span className="h-wide">
               {runningAgentsLabel(runningAgents.length).slice(

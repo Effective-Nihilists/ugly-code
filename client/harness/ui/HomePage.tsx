@@ -1,3 +1,4 @@
+import { ActivitySpinner } from '../../ActivitySpinner';
 import { CodexArchive } from './CodexArchive';
 // The Home screen: "Waiting on you" inbox, search + filters, and a table of
 // every local Claude and Codex session with status, last active and disk size.
@@ -128,6 +129,7 @@ function commonParent(paths: string[]): string | null {
 }
 
 function Dot({ s }: { s: SessionRow['status'] }): React.ReactElement {
+  if (s === 'working') return <ActivitySpinner size={12} />;
   return (
     <span
       aria-hidden="true"
@@ -136,7 +138,7 @@ function Dot({ s }: { s: SessionRow['status'] }): React.ReactElement {
         height: 7,
         borderRadius: 4,
         boxSizing: 'border-box',
-        // Filled: working or needs you. Ring: our proxy runs it, resting. None: not running.
+        // Filled: needs you. Ring: our proxy runs it, resting. None: not running.
         background: s === 'idle' ? 'transparent' : statusColor(s),
         border: s === 'idle' ? `1.5px solid ${v('ok')}` : 'none',
         display: s === 'not_running' ? 'none' : 'inline-block',

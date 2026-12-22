@@ -1,3 +1,4 @@
+import { ActivitySpinner } from '../../ActivitySpinner';
 import React, { useEffect, useRef, useState } from 'react';
 import { StatusDot } from './SessionCard';
 
@@ -370,18 +371,7 @@ export function SessionRow({
                   }}
                   title="Session is being provisioned"
                 >
-                  <span
-                    aria-hidden
-                    className="us-spin"
-                    style={{
-                      width: 9,
-                      height: 9,
-                      borderRadius: '50%',
-                      border: '1.5px solid var(--border)',
-                      borderTopColor: 'var(--accent)',
-                      flexShrink: 0,
-                    }}
-                  />
+                  <ActivitySpinner size={12} color="var(--accent)" />
                   <span style={{ color: 'var(--accent)' }}>creating</span>
                 </span>
               ) : session.blocked ? (

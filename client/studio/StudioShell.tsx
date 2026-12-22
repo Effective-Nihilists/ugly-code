@@ -1,3 +1,4 @@
+import { ActivitySpinner } from '../ActivitySpinner';
 import React from 'react';
 import { useAppOptional } from 'ugly-app/client';
 import { permissions, type BundledToolName } from 'ugly-app/native';
@@ -204,12 +205,7 @@ export default function StudioShell(): React.ReactElement {
     // progress on top when the host emits it.
     body = (
       <div data-id="binaries-install-gate" style={GATE}>
-        <div
-          className="us-spin"
-          style={{ fontSize: 22, color: 'var(--accent)' }}
-        >
-          ⟳
-        </div>
+        <ActivitySpinner size={22} color="var(--accent)" />
         <div
           style={{
             fontFamily: 'var(--font-heading)',

@@ -1,3 +1,4 @@
+import { ActivitySpinner } from '../../ActivitySpinner';
 // Shared pieces of the phone pages: a full-height touch-first shell, and the status pill (amber only for "Needs you").
 import React from 'react';
 import { useSafeAreaInsets } from 'ugly-app/client';
@@ -91,6 +92,9 @@ export function StatusPill({
     <span
       data-id={id}
       style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 5,
         flex: 'none',
         fontSize: 12.5,
         fontWeight: 600,
@@ -109,6 +113,7 @@ export function StatusPill({
         whiteSpace: 'nowrap',
       }}
     >
+      {status === 'working' && <ActivitySpinner size={12} />}
       {LABEL[status]}
     </span>
   );

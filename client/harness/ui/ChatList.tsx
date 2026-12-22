@@ -1,3 +1,4 @@
+import { ActivitySpinner } from '../../ActivitySpinner';
 import { UserMessage } from './ChatFiles';
 // The conversation: user bubbles, assistant markdown, compact tool rows, turn-end rows,
 // streaming text and any pending approvals pinned at the bottom.
@@ -639,16 +640,22 @@ export function ChatList({
           streaming
         />
       )}
-      {snap.state === 'running' &&
-        snap.streamingText === '' &&
-        snap.pending.length === 0 && (
-          <div
-            data-id="working-indicator"
-            style={{ fontSize: 13.5, color: v('muted') }}
-          >
-            Working...
-          </div>
-        )}
+      {snap.state === 'running' && snap.pending.length === 0 && (
+        <div
+          data-id="working-indicator"
+          role="status"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            fontSize: 13.5,
+            color: v('muted'),
+          }}
+        >
+          <ActivitySpinner size={16} color={v('accent')} />
+          {snap.streamingText ? 'Writing…' : 'Working…'}
+        </div>
+      )}
       {snap.pending.map((p) => (
         <ApprovalCard
           key={p.id}

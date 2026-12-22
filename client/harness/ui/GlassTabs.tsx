@@ -6,6 +6,16 @@ const TAB_RADIUS = 8;
 const STYLE = `
 .gt-pill{position:absolute;inset:0 auto 0 0;pointer-events:none;transition:transform .5s cubic-bezier(.3,1.5,.45,1)}
 .gt-pill>span{display:block;height:100%;border-radius:${TAB_RADIUS}px;background:var(--h-tab-bg)}
+.gt-track{
+  background:var(--h-raised);
+  border-radius:${TAB_RADIUS}px;
+  box-shadow:inset 0 1px 3px light-dark(#34192326,#0008),inset 0 0 0 1px light-dark(#3419230a,#0002),0 1px 0 light-dark(#fff9,#ffffff12);
+}
+.gt-track>.gt-pill>span{
+  margin:2px;
+  height:calc(100% - 4px);
+  box-shadow:inset 0 1px 0 #ffffff26,0 1px 3px light-dark(#34192342,#0009);
+}
 .gt-tab{transition:color .25s}
 @keyframes gt-flow{from{scale:1 1}25%{scale:1.18 .86}55%{scale:.96 1.05}78%{scale:1.02 .98}to{scale:1 1}}
 @media (prefers-reduced-motion: no-preference){.gt-pill .gt-moving{animation:gt-flow .55s ease-out}}
@@ -80,6 +90,7 @@ export function GlassTabs<K extends string>({
   return (
     <div
       role="tablist"
+      className={showTrack ? 'gt-track' : undefined}
       aria-label={ariaLabel}
       {...(dataId !== undefined ? { 'data-id': dataId } : {})}
       style={{
@@ -87,8 +98,6 @@ export function GlassTabs<K extends string>({
         display: 'flex',
         height,
         overflow: 'clip',
-        background: showTrack ? v('raised') : undefined,
-        borderRadius: showTrack ? TAB_RADIUS : undefined,
         boxSizing: 'border-box',
       }}
     >

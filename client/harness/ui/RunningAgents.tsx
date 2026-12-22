@@ -1,10 +1,11 @@
 // Running sub-agents: the strip above the composer, and the full list (from the
 // strip's "N more", or the header pill off the Chat tab), each opening its history.
+import { ActivitySpinner } from '../../ActivitySpinner';
 import React from 'react';
 import { Modal, Pressable } from 'ugly-app/client';
 import type { SubagentItem } from '../../../shared/harness/types';
 import { useRouter } from '../../router';
-import { SubagentElapsed, usePulseKeyframes } from './SubagentCard';
+import { SubagentElapsed } from './SubagentCard';
 import { subagentKindLine } from './subagentModel';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
@@ -152,7 +153,6 @@ export function RunningAgentsStrip({
   /** The composer's side padding, so the strip lines up with it. */
   inset?: number;
 }): React.ReactElement | null {
-  usePulseKeyframes();
   if (agents.length === 0) return null;
   const shown = agents.slice(-STRIP_ROWS);
   const more = agents.length - shown.length;
@@ -190,16 +190,7 @@ export function RunningAgentsStrip({
             color: v('accent'),
           }}
         >
-          <span
-            aria-hidden="true"
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: 4,
-              background: v('accent'),
-              animation: 'h-pulse 1.4s ease-in-out infinite',
-            }}
-          />
+          <ActivitySpinner />
           <span data-id="running-agents-strip-label" style={{ flex: 1 }}>
             {runningAgentsLabel(agents.length)}
           </span>

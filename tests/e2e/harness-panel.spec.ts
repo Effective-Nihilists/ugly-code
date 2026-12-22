@@ -342,6 +342,42 @@ const switchedTo = async (page: Page, sid: string) => {
 const panelRows = (page: Page) =>
   page.locator('[data-id="session-panel"] [data-id^="panel-row-"]');
 
+test('chat joins the sidebar spinner in phase and respects reduced motion', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await installScriptedNative(page);
+  await open(page, 'cur-1', '/w/overhaul');
+  const sidebar = page.locator(
+    '[data-id="mark-working-bg-6"] .activity-spinner',
+  );
+  const chat = page.locator('[data-id="working-indicator"] .activity-spinner');
+  await expect(sidebar).toBeVisible();
+  await expect(chat).toHaveCount(0);
+  await page.locator('[data-id="panel-row-work-3"]').click();
+  await expect(chat).toBeVisible();
+  const phases = () =>
+    sidebar
+      .or(chat)
+      .evaluateAll((nodes) =>
+        nodes.map(
+          (node) =>
+            node.querySelector('g')?.getAnimations()[0]?.currentTime ?? null,
+        ),
+      );
+  await expect
+    .poll(async () => {
+      const [a, b] = await phases();
+      return typeof a === 'number' && a > 0 && a === b;
+    })
+    .toBe(true);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(phases).toEqual([null, null]);
+  await expect(chat).toBeVisible();
+  await page.locator('[data-id="panel-row-cur-1"]').click();
+  await expect(chat).toHaveCount(0);
+});
+
 test('the panel lists sessions with one mark each on desktop, and hides on a phone', async ({
   page,
 }) => {
@@ -427,7 +463,10 @@ test('the panel lists sessions with one mark each on desktop, and hides on a pho
   await expect(spinner.locator('..')).toHaveCSS('opacity', '1');
   await workingStar.hover();
   await expect(spinner.locator('..')).toHaveCSS('opacity', '0');
-  await expect(workingStar.locator('svg')).toHaveCSS('opacity', '1');
+  await expect(workingStar.locator('svg:not(.activity-spinner)')).toHaveCSS(
+    'opacity',
+    '1',
+  );
 
   await expect(page.locator('[data-id="panel-row-cur-1"]')).toHaveAttribute(
     'aria-current',

@@ -1,3 +1,4 @@
+import { ActivitySpinner } from '../../ActivitySpinner';
 import { python } from '@codemirror/lang-python';
 import { EditorState } from '@codemirror/state';
 import { oneDark } from '@codemirror/theme-one-dark';
@@ -20,7 +21,6 @@ import {
   GitMerge,
   Globe,
   Lightbulb,
-  Loader2,
   Paperclip,
   Pencil,
   Plus,
@@ -374,13 +374,7 @@ function ToolCardShell({
         </span>
         {headerExtras}
         <span style={{ flexShrink: 0, display: 'flex', alignItems: 'center' }}>
-          {running && (
-            <Loader2
-              size={12}
-              className="us-spin"
-              style={{ color: 'var(--accent)' }}
-            />
-          )}
+          {running && <ActivitySpinner size={12} color="var(--accent)" />}
           {status === 'done' && (
             <Check size={12} style={{ color: 'var(--success)' }} />
           )}
@@ -1086,11 +1080,7 @@ function TodoList({
                 <Check size={12} style={{ color: 'var(--success)' }} />
               )}
               {isActive && !isPaused && (
-                <Loader2
-                  size={12}
-                  className="us-spin"
-                  style={{ color: 'var(--accent)' }}
-                />
+                <ActivitySpinner size={12} color="var(--accent)" />
               )}
               {isPaused && (
                 <CircleDot size={12} style={{ color: 'var(--text-muted)' }} />
@@ -5467,11 +5457,7 @@ function SubagentChildCard({ child }: { child: SubagentChild }) {
           depth {child.depth}
         </span>
         {child.isStreaming ? (
-          <Loader2
-            size={10}
-            className="us-spin"
-            style={{ color: 'var(--accent)' }}
-          />
+          <ActivitySpinner size={10} color="var(--accent)" />
         ) : (
           <Check size={10} style={{ color: 'var(--success)' }} />
         )}
@@ -9373,11 +9359,10 @@ function CodingAgentInputArea({
               />
             )}
             {isStreaming && (
-              <Loader2
+              <ActivitySpinner
                 size={13}
-                className="us-spin"
-                aria-label="Thinking"
-                style={{ color: 'var(--accent)', flexShrink: 0 }}
+                color="var(--accent)"
+                label="Thinking"
               />
             )}
             <input

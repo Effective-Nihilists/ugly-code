@@ -6,8 +6,9 @@
  * slow or failed install was invisible — the user saw "started but nothing shows".
  * This overlay pauses the page and shows exactly what it's waiting on.
  */
+import { ActivitySpinner } from '../../ActivitySpinner';
 import { useEffect, useState, type ReactElement } from 'react';
-import { Check, AlertTriangle, RotateCw, Wrench } from 'lucide-react';
+import { Check, AlertTriangle, RotateCw } from 'lucide-react';
 import { computeInstallOverlay, type ToolState } from './binariesInstallState';
 
 const LABEL: Record<string, string> = {
@@ -41,10 +42,6 @@ interface ElectronApi {
     }) => void,
   ) => () => void;
 }
-
-// One-time keyframes for the header spinner, id-guarded so re-mounts don't stack
-// <style> tags and so it can't clash with the host page's stylesheet.
-const SPIN_CSS = '@keyframes uglyBinSpin{to{transform:rotate(360deg)}}';
 
 export default function BinariesInstallOverlay(): ReactElement | null {
   const [tools, setTools] = useState<Record<string, ToolState>>({});
@@ -97,7 +94,6 @@ export default function BinariesInstallOverlay(): ReactElement | null {
         pointerEvents: 'all',
       }}
     >
-      <style>{SPIN_CSS}</style>
       <div
         style={{
           width: 400,
@@ -132,11 +128,7 @@ export default function BinariesInstallOverlay(): ReactElement | null {
             {failed ? (
               <AlertTriangle size={16} color={C.bad} />
             ) : (
-              <Wrench
-                size={15}
-                color={C.accent}
-                style={{ animation: 'uglyBinSpin 2.4s linear infinite' }}
-              />
+              <ActivitySpinner size={15} color={C.accent} />
             )}
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>

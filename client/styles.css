@@ -486,16 +486,6 @@ h6 {
   animation: claude-blink 1s step-end infinite;
 }
 
-/* Spinner used for running tool cards */
-@keyframes us-spin-kf {
-  to {
-    transform: rotate(360deg);
-  }
-}
-.us-spin {
-  animation: us-spin-kf 0.9s linear infinite;
-}
-
 /* Thinking indicator — subtle pulsing dots next to the "Thinking" label */
 @keyframes us-thinking-dot {
   0%,

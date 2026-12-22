@@ -42,9 +42,9 @@ const PANEL_CSS = `
 .h-panel-mark{display:flex;align-items:center;justify-content:center;pointer-events:none}
 @media (hover:hover){
   .h-prow .h-panel-mark{position:absolute;transition:opacity .15s}
-  .h-panel-star svg{opacity:0;transition:opacity .15s}
+  .h-panel-star svg:not(.activity-spinner){opacity:0;transition:opacity .15s}
   .h-prow:hover .h-panel-mark,.h-panel-star:focus-within .h-panel-mark{opacity:0}
-  .h-prow:hover .h-panel-star svg,.h-panel-star:focus-within svg{opacity:1}
+  .h-prow:hover .h-panel-star svg:not(.activity-spinner),.h-panel-star:focus-within svg{opacity:1}
 }
 @media (hover:none){.h-panel-star{margin-left:14px}.h-panel-mark{position:absolute;right:100%}}
 .h-panel-group{font-size:12px;font-weight:600;color:var(--h-muted);margin:10px 12px 4px}

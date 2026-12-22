@@ -1,3 +1,4 @@
+import { ActivitySpinner } from '../../ActivitySpinner';
 import React from 'react';
 import { permissions } from 'ugly-app/native';
 import { InteractiveTerminal } from '../components/InteractiveTerminal';
@@ -96,13 +97,12 @@ export function ProjectCreationProgress({
       <div style={S.header}>
         <span
           data-id="creation-status"
-          className={status === 'running' ? 'us-spin' : undefined}
           style={{
             color: status === 'error' ? 'var(--error)' : 'var(--accent)',
             fontSize: 16,
           }}
         >
-          {status === 'running' ? '⟳' : '✗'}
+          {status === 'running' ? <ActivitySpinner size={16} /> : '✗'}
         </span>
         <span style={S.title}>
           {status === 'running'

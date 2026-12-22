@@ -1758,6 +1758,8 @@ test('the chat follows new and streaming messages at the bottom, and offers a ju
   ]);
   await expect.poll(gap).toBeLessThan(4);
 
+  const activity = page.locator('[data-id="working-indicator"]');
+  await expect(activity).toHaveText('Working…');
   // A reply streams in fast, many updates per frame: the view stays pinned.
   for (let i = 1; i <= 40; i++) {
     await emitFromPage(page, [{ type: 'streaming', text: para(i) }]);
@@ -1765,6 +1767,7 @@ test('the chat follows new and streaming messages at the bottom, and offers a ju
   await expect(page.locator('[data-id="streaming-text"]')).toContainText(
     'Line 40 of the reply.',
   );
+  await expect(activity).toHaveText('Writing…');
   await expect.poll(gap).toBeLessThan(4);
   await expect(page.locator('[data-id="chat-jump-latest"]')).toHaveCount(0);
 
@@ -2206,6 +2209,8 @@ test('the rounded session indicator follows selection and honors reduced motion'
   await expect(chat).toBeVisible();
   await expect(tabs).toHaveCSS('background-color', 'rgb(243, 238, 230)');
   await expect(tabs).toHaveCSS('border-radius', '8px');
+  await expect(tabs).toHaveCSS('box-shadow', /inset/);
+  await expect(track.locator('span')).toHaveCSS('box-shadow', /inset/);
   await expect(track).toHaveCSS('transition-property', 'transform');
   await expect(track.locator('span')).toHaveCSS('border-radius', '8px');
   await expect(track.locator('span')).toHaveCSS(

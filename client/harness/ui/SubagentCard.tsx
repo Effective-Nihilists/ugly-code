@@ -1,5 +1,6 @@
 // A sub-agent in its parent's chat: status, what it was asked, type and model,
 // elapsed time, tool calls and its latest activity. Opens its read-only history.
+import { ActivitySpinner } from '../../ActivitySpinner';
 import React from 'react';
 import { Pressable } from 'ugly-app/client';
 import type {
@@ -23,25 +24,11 @@ const TONE: Record<SubagentStatus, { fg: ColorToken; bg: ColorToken }> = {
   stopped: { fg: 'muted', bg: 'raised' },
 };
 
-// The running dot's pulse, added to the document once (not once per card).
-const PULSE_ID = 'h-pulse-keyframes';
-export function usePulseKeyframes(): void {
-  React.useEffect(() => {
-    if (document.getElementById(PULSE_ID) !== null) return;
-    const el = document.createElement('style');
-    el.id = PULSE_ID;
-    el.textContent =
-      '@keyframes h-pulse { 0%, 100% { opacity: 1 } 50% { opacity: 0.35 } }';
-    document.head.appendChild(el);
-  }, []);
-}
-
 export function SubagentStatusPill({
   status,
 }: {
   status: SubagentStatus;
 }): React.ReactElement {
-  usePulseKeyframes();
   const t = TONE[status];
   return (
     <span
@@ -61,18 +48,14 @@ export function SubagentStatusPill({
         flexShrink: 0,
       }}
     >
-      <span
-        aria-hidden="true"
-        style={{
-          width: 6,
-          height: 6,
-          borderRadius: 3,
-          background: v(t.fg),
-          ...(status === 'running'
-            ? { animation: 'h-pulse 1.4s ease-in-out infinite' }
-            : {}),
-        }}
-      />
+      {status === 'running' ? (
+        <ActivitySpinner size={12} />
+      ) : (
+        <span
+          aria-hidden="true"
+          style={{ width: 6, height: 6, borderRadius: 3, background: v(t.fg) }}
+        />
+      )}
       {statusLabel(status)}
     </span>
   );
