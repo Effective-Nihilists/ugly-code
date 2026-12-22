@@ -1,6 +1,7 @@
 // Pure model for the Home page: merges the on-disk session rows with the live
 // status of our own proxies, and derives the inbox and footer figures.
 import type {
+  AgentRow,
   ChatCursor,
   HarnessKind,
   ProxyState,
@@ -23,6 +24,7 @@ export interface LiveStatus {
   lastTurnEndedAt?: number;
   /** Sub-agents running now: a background one keeps the session working after the turn. */
   agentNames?: string[];
+  agentRows?: AgentRow[];
   agents?: number;
   /** Absent: Claude. */
   harness?: HarnessKind;

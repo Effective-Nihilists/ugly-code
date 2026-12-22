@@ -8,6 +8,7 @@ import type {
 // everything above the wire stay harness-neutral. Claude-only hooks (asset tools,
 // permission mode) live on SessionProxy itself.
 import type {
+  AgentRow,
   ApprovalDecision,
   ChatItem,
   ProxySnapshot,
@@ -29,6 +30,7 @@ export interface HarnessProxy {
     state: ProxyState;
     pending: number;
     agentNames?: string[];
+    agentRows?: AgentRow[];
     agents?: number;
   };
   updatePreview(): string | undefined;

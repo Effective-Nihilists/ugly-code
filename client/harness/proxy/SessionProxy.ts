@@ -29,6 +29,7 @@ import {
   isAutoAllowedAssetTool,
 } from '../../../shared/harness/assets';
 import type {
+  AgentRow,
   ApprovalDecision,
   AssetSpendView,
   ChatItem,
@@ -458,6 +459,7 @@ export class SessionProxy implements HarnessProxy {
     pending: number;
     agents: number;
     agentNames?: string[];
+    agentRows?: AgentRow[];
   } {
     return {
       state: this.state,

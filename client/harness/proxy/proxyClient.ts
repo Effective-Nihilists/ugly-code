@@ -22,6 +22,7 @@ import {
   UndoResultSchema,
 } from '../../../shared/harness/schemas';
 import type {
+  AgentRow,
   ApprovalDecision,
   ChatCursor,
   ChatItem,
@@ -559,6 +560,7 @@ export interface LiveProxyStatus {
   lastTurnEndedAt?: number;
   /** Sub-agents running now. */
   agentNames?: string[];
+  agentRows?: AgentRow[];
   agents?: number;
   /** The account's 5-hour and weekly windows as this proxy last heard them. */
   limits?: UsageLimits;

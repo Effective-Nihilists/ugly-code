@@ -213,7 +213,28 @@ async function installScriptedNative(page: Page): Promise<void> {
           ) {
             const sid = payload.id.slice('harness:claude:'.length);
             const st = liveMap[sid] ?? { state: 'idle', pending: 0 };
-            if (payload.method === 'status') return Promise.resolve(st);
+            if (payload.method === 'status')
+              return Promise.resolve(
+                sid === 'bg-6'
+                  ? {
+                      ...st,
+                      agentRows: [
+                        {
+                          id: 'audit',
+                          description: 'Audit checkout',
+                          status: 'running',
+                        },
+                        {
+                          id: 'review:child',
+                          description: 'Review changes',
+                          status: 'done',
+                        },
+                      ],
+                    }
+                  : st,
+              );
+            if (payload.method === 'subagent')
+              return Promise.resolve({ items: [] });
             if (payload.method === 'ping') return Promise.resolve({ ok: true });
             if (
               payload.method === 'attach' &&
@@ -268,6 +289,22 @@ async function installScriptedNative(page: Page): Promise<void> {
             }
           }
           if (channel === 'task.call' && payload.id === 'harness-index') {
+            if (payload.method === 'subagentHistory') {
+              const id = (payload.payload as { toolUseId: string }).toolUseId;
+              return Promise.resolve({
+                meta: null,
+                items: [
+                  {
+                    kind: 'assistant',
+                    id: 'reply',
+                    turn: 1,
+                    text: 'Transcript for ' + id,
+                  },
+                ],
+                omitted: 0,
+                bytes: 100,
+              });
+            }
             if (payload.method === 'aiScan')
               return Promise.resolve({
                 comments: [],
@@ -1086,4 +1123,48 @@ test('sidebar gives Studio a trusted split link and Auto follows system appearan
   await expect(page).toHaveURL(/cur-1/);
   await link.press('Enter');
   await expect(page).toHaveURL(/work-3/);
+});
+
+test('sidebar agents expand inline and switch transcripts without navigating away', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await open(page, 'cur-1', '/w/overhaul');
+  const id = (key: string) => page.locator('[data-id="' + key + '"]');
+  const toggle = id('panel-expand-bg-6');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(id('panel-expand-ask-2')).toHaveCount(0);
+  const panel = await id('session-panel').elementHandle();
+  const length = await page.evaluate(() => history.length);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  const audit = id('panel-agent-bg-6-audit');
+  const review = id('panel-agent-bg-6-review:child');
+  await expect(audit).toContainText('Running');
+  await expect(review).toContainText('Done');
+  await expect(review).toHaveAttribute('href', /agent=review%3Achild/i);
+  await audit.click();
+  await expect(id('subagent-view')).toContainText('Transcript for audit');
+  await expect(audit).toHaveAttribute('aria-current', 'page');
+  await id('tab-code').click();
+  await expect(id('subagent-view')).toHaveCount(0);
+  await audit.click();
+  await expect(id('subagent-view')).toContainText('Transcript for audit');
+  await review.click();
+  await expect(id('subagent-view')).toContainText(
+    'Transcript for review:child',
+  );
+  await expect(page).toHaveURL(/agent=review%3Achild/i);
+  await expect(review).toHaveAttribute('aria-current', 'page');
+  await id('subagent-back').click();
+  await switchedTo(page, 'bg-6');
+  await expect(id('subagent-view')).toHaveCount(0);
+  await audit.click();
+  await id('panel-row-bg-6').click();
+  await expect(id('subagent-view')).toHaveCount(0);
+  await expect(page).not.toHaveURL(/agent=/);
+  await toggle.click();
+  await expect(audit).toHaveCount(0);
+  expect(await panel?.evaluate((el) => el.isConnected)).toBe(true);
+  expect(await page.evaluate(() => history.length)).toBe(length);
 });

@@ -44,6 +44,7 @@ import {
   type CodexPermission,
 } from '../../../shared/harness/codexPermissions';
 import type {
+  AgentRow,
   ApprovalDecision,
   ChatItem,
   PendingApproval,
@@ -666,6 +667,7 @@ export class CodexSessionProxy implements HarnessProxy {
     sessionId: string;
     agents?: number;
     agentNames?: string[];
+    agentRows?: AgentRow[];
   } {
     return {
       state: this.state,

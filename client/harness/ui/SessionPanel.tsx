@@ -1,3 +1,5 @@
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import { statusLabel } from './subagentModel';
 import { Link } from '../../router';
 import { RepositoryList } from './GitWorkspace';
 // The session page's left panel (desktop widths only): every session, favorites
@@ -9,7 +11,7 @@ import { TaskTime } from './TaskTime';
 import { FavoriteStar } from './FavoriteStar';
 import React from 'react';
 import { Input, Pressable, ScrollView } from 'ugly-app/client';
-import type { SessionRow } from '../../../shared/harness/types';
+import type { AgentRow, SessionRow } from '../../../shared/harness/types';
 import {
   harnessLabel,
   harnessQuery,
@@ -53,6 +55,11 @@ const PANEL_CSS = `
   .h-prow:hover .h-panel-star svg:not(.activity-spinner),.h-panel-star:focus-within svg{opacity:1}
 }
 @media (hover:none){.h-panel-star{margin-left:14px}.h-panel-mark{position:absolute;right:100%}}
+.h-agent-rows{margin:0 4px 4px 18px;padding-left:6px;border-left:1px solid var(--h-line);display:grid;gap:2px;min-width:0}
+.h-agent-rows a{display:flex;align-items:center;gap:6px;padding:7px 8px;border-radius:8px;color:var(--h-text);text-decoration:none;font-size:12.5px;min-width:0}
+.h-agent-rows a:hover{background:var(--h-raised)}
+.h-agent-rows a[aria-current=page]{background:var(--h-accentSoft);font-weight:600}
+.h-agent-rows a:focus-visible{outline:2px solid var(--h-accent)}
 .h-panel-group{font-size:12px;font-weight:600;color:var(--h-muted);margin:10px 12px 4px}
 .h-panel-body{container-type:size;flex:1;min-height:0;display:flex;flex-direction:column}
 .h-panel-content{display:flex;flex-direction:column;min-height:100cqh}
@@ -63,6 +70,7 @@ const PANEL_CSS = `
 [data-id="panel-usage"]:empty{display:none}
 .h-prow:hover{background:var(--h-raised)}
 .h-prow:has(>a[aria-current="page"]){background:transparent}
+.h-prow[data-agent-parent]:has(>a[aria-current="page"]){background:var(--h-accentSoft)}
 .h-selection{transition:none;position:absolute;inset:0 8px auto;border-radius:10px;background:var(--h-accentSoft);pointer-events:none}
 @media(prefers-reduced-motion:no-preference){.h-selection{transition:transform 210ms cubic-bezier(.23,1,.32,1)}}
 .h-prow>a:focus-visible{outline:2px solid var(--h-accent);outline-offset:-2px}
@@ -86,6 +94,8 @@ export function PanelToggleIcon(): React.ReactElement {
 }
 
 function PanelRow({
+  agents,
+  currentAgent,
   drag,
   row,
   current,
@@ -94,84 +104,168 @@ function PanelRow({
   onToggleFavorite,
   onOpen,
 }: {
+  agents: AgentRow[];
+  currentAgent: string | undefined;
   drag: React.HTMLAttributes<HTMLDivElement>;
   row: SessionRow;
   current: boolean;
   unseen: boolean;
   favorite: boolean;
   onToggleFavorite: () => void;
-  onOpen: () => void;
+  onOpen: (agent?: string) => void;
 }): React.ReactElement {
   const mark = rowMark(row.status, unseen);
+  const [expanded, toggle] = React.useState(!!currentAgent);
+  React.useEffect(() => {
+    if (currentAgent) toggle(true);
+  }, [currentAgent]);
+  const show = expanded && agents.length > 0;
+  const selected = show && agents.some((a) => a.id === currentAgent);
+  const params = {
+    sessionId: row.sessionId,
+    cwd: row.cwd,
+    ...harnessQuery(row.harness),
+  };
   return (
-    <div className="h-prow h-row" {...drag}>
-      {/* Studio handles trusted split gestures on real links in capture phase. */}
-      <Link
-        to="s/:sessionId"
-        params={{
-          sessionId: row.sessionId,
-          cwd: row.cwd,
-          ...harnessQuery(row.harness),
-        }}
-        draggable={false}
-        data-id={`panel-row-${row.sessionId}`}
-        aria-label={
-          mark === null ? row.title : `${row.title}, ${MARK_LABEL[mark]}`
-        }
-        aria-current={current ? 'page' : undefined}
-        onClick={onOpen}
+    <>
+      <div
+        className="h-prow h-row"
+        {...drag}
+        data-agent-parent={!!currentAgent || undefined}
       >
-        <span style={{ flex: 1, minWidth: 0 }}>
-          <span
-            style={{
-              display: 'block',
-              fontSize: 13.5,
-              fontWeight: current ? 600 : 500,
-              color: v('text'),
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {row.title}
-          </span>
-          <span
-            style={{
-              display: 'block',
-              fontSize: 12,
-              color: v('muted'),
-              marginTop: 2,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {harnessLabel(row.harness)}
-            {agentSummary(row)}
-            <TaskTime row={row} /> · {rowRepo(row)}
-            {row.fork !== undefined ? ` · ${forkOfText(row.fork)}` : ''}
-          </span>
-        </span>
-      </Link>
-      <div className="h-panel-star">
-        <FavoriteStar
-          idPrefix="panel-star"
-          sessionId={row.sessionId}
-          on={favorite}
-          onToggle={onToggleFavorite}
-          size={30}
-          status={
-            <span className="h-panel-mark" aria-hidden="true">
-              <SessionMarkIcon mark={mark} sessionId={row.sessionId} />
-            </span>
+        {/* Studio handles trusted split gestures on real links in capture phase. */}
+        <Link
+          to="s/:sessionId"
+          params={params}
+          draggable={false}
+          data-id={`panel-row-${row.sessionId}`}
+          aria-label={
+            mark === null ? row.title : `${row.title}, ${MARK_LABEL[mark]}`
           }
-        />
+          aria-current={current && !selected ? 'page' : undefined}
+          onClick={() => {
+            onOpen();
+          }}
+        >
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span
+              style={{
+                display: 'block',
+                fontSize: 13.5,
+                fontWeight: current ? 600 : 500,
+                color: v('text'),
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {row.title}
+            </span>
+            <span
+              style={{
+                display: 'block',
+                fontSize: 12,
+                color: v('muted'),
+                marginTop: 2,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {harnessLabel(row.harness)}
+              {agentSummary(row)}
+              <TaskTime row={row} /> · {rowRepo(row)}
+              {row.fork !== undefined ? ` · ${forkOfText(row.fork)}` : ''}
+            </span>
+          </span>
+        </Link>
+        <div className="h-panel-star">
+          <FavoriteStar
+            idPrefix="panel-star"
+            sessionId={row.sessionId}
+            on={favorite}
+            onToggle={onToggleFavorite}
+            size={30}
+            status={
+              <span className="h-panel-mark" aria-hidden="true">
+                <SessionMarkIcon mark={mark} sessionId={row.sessionId} />
+              </span>
+            }
+          />
+        </div>
+        {agents.length > 0 && (
+          <Pressable
+            as="button"
+            data-id={'panel-expand-' + row.sessionId}
+            aria-label={(show ? 'Hide' : 'Show') + ' agents for ' + row.title}
+            aria-expanded={show}
+            onPress={() => {
+              toggle(!expanded);
+            }}
+            style={{
+              display: 'grid',
+              placeItems: 'center',
+              width: 28,
+              height: 32,
+              flexShrink: 0,
+              color: v('muted'),
+              padding: 0,
+              border: 0,
+              background: 'transparent',
+              cursor: 'pointer',
+            }}
+          >
+            {show ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+          </Pressable>
+        )}
       </div>
-    </div>
+      {show && (
+        <div
+          className="h-agent-rows"
+          role="group"
+          aria-label={'Agents for ' + row.title}
+        >
+          {agents.map((a) => (
+            <Link
+              key={a.id}
+              to="s/:sessionId"
+              params={{ ...params, agent: a.id }}
+              data-id={'panel-agent-' + row.sessionId + '-' + a.id}
+              aria-current={currentAgent === a.id ? 'page' : undefined}
+              onClick={() => {
+                onOpen(a.id);
+              }}
+            >
+              <span
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {a.description}
+              </span>
+              <span
+                style={{
+                  fontSize: 11,
+                  color: a.status === 'running' ? v('accent') : v('muted'),
+                }}
+              >
+                {statusLabel(a.status)}
+              </span>
+            </Link>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 
 export function SessionPanel({
+  currentAgent,
+  snapshotAgents,
   repository,
   currentId,
   favorites,
@@ -183,9 +277,11 @@ export function SessionPanel({
 }: {
   repository?: string | undefined;
   currentId: string;
+  currentAgent?: string | undefined;
+  snapshotAgents?: AgentRow[] | undefined;
   favorites: ReadonlySet<string>;
   onToggleFavorite: (id: string) => void;
-  onOpen: (row: SessionRow) => void;
+  onOpen: (row: SessionRow, agent?: string) => void;
   /** New session; `newTab`: Cmd or Ctrl was held. */
   onNew: (newTab: boolean) => void;
   usageBadge: React.ReactNode;
@@ -195,6 +291,19 @@ export function SessionPanel({
   const current = model.rows.find(
     (row) => row.sessionId === currentId && row.status !== 'not_running',
   );
+  const agentsBySession = React.useMemo(() => {
+    const bySession = new Map(
+      live.map((s) => [s.sessionId, s.agentRows ?? []]),
+    );
+    if (snapshotAgents?.length) {
+      const merged = new Map(
+        (bySession.get(currentId) ?? []).map((a) => [a.id, a]),
+      );
+      for (const a of snapshotAgents) merged.set(a.id, a);
+      bySession.set(currentId, [...merged.values()]);
+    }
+    return bySession;
+  }, [live, currentId, snapshotAgents]);
   const seen = useSeen();
   const [expanded, toggle] = React.useState(true);
   const [query, setQueryState] = React.useState(lastQuery);
@@ -289,7 +398,7 @@ export function SessionPanel({
     const list = listRef.current;
     if (!list || !marker) return;
     const row = list.querySelector<HTMLElement>(
-      '.h-prow:has(>a[aria-current="page"])',
+      '.h-prow:not([data-agent-parent]):has(>a[aria-current="page"])',
     );
     marker.hidden = !row;
     if (!row) return;
@@ -304,7 +413,7 @@ export function SessionPanel({
     return () => {
       observer.disconnect();
     };
-  }, [currentId, rows]);
+  }, [currentId, currentAgent, rows, agentsBySession]);
   const newMod = React.useRef(false);
 
   // Up / Down move between rows; Enter (a native button) opens the focused one.
@@ -312,7 +421,7 @@ export function SessionPanel({
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const buttons = [
       ...(listRef.current?.querySelectorAll<HTMLElement>(
-        '[data-id^="panel-row-"]',
+        '[data-id^="panel-row-"], .h-agent-rows a',
       ) ?? []),
     ];
     if (buttons.length === 0) return;
@@ -495,14 +604,18 @@ export function SessionPanel({
                     <PanelRow
                       drag={dragProps(r.sessionId)}
                       row={r}
+                      agents={agentsBySession.get(r.sessionId) ?? []}
+                      currentAgent={
+                        r.sessionId === currentId ? currentAgent : undefined
+                      }
                       favorite={favorites.has(r.sessionId)}
                       onToggleFavorite={() => {
                         onToggleFavorite(r.sessionId);
                       }}
                       current={r.sessionId === currentId}
                       unseen={unseen.has(r.sessionId)}
-                      onOpen={() => {
-                        onOpen(r);
+                      onOpen={(agent) => {
+                        onOpen(r, agent);
                       }}
                     />
                   </React.Fragment>

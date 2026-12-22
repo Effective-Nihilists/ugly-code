@@ -329,6 +329,11 @@ export function paramsCliPath(p: {
   return path;
 }
 
+export const SubagentToolId = z
+  .string()
+  .max(200)
+  .regex(/^[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?$/);
+
 /** `lastTurnEndedAt`: epoch ms the proxy's last turn ended (absent until one does). */
 export const StatusSchema = z.object({
   updatePreview: z.string().max(140).optional(),
@@ -338,6 +343,16 @@ export const StatusSchema = z.object({
   /** Sub-agents running now; absent from proxies started by an older build. */
   agents: z.number().optional(),
   agentNames: z.array(z.string()).optional(),
+  agentRows: z
+    .array(
+      z.object({
+        id: SubagentToolId,
+        description: z.string(),
+        status: SubagentStatusSchema,
+      }),
+    )
+    .optional()
+    .catch(undefined),
   turnStartedAt: z.number().optional(),
   lastTurnEndedAt: z.number().optional(),
   // Presence (push notifications): absent from proxies started by an older build.
@@ -473,10 +488,6 @@ export const IndexTotalsSchema = z.object({
 const PlainId = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/);
 // Claude supplies a tool id. Codex combines the call and child thread ids.
 // Neither component may contain a filesystem separator.
-export const SubagentToolId = z
-  .string()
-  .max(200)
-  .regex(/^[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?$/);
 export const SubagentHistoryPayloadSchema = z.object({
   cwd: z.string().min(1),
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),

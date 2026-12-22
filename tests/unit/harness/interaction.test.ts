@@ -39,7 +39,7 @@ it('keeps queued messages in order and refuses stale edits', () => {
     q.edit({ expected: ['one'], index: 0, change: { remove: true } }),
   ).toThrow('changed');
 });
-it('shows active nested agents once, excluding completed agents', () => {
+it('lists nested agents once and counts only running agents', () => {
   const a: SubagentItem = {
     kind: 'subagent',
     id: 'a',
@@ -57,6 +57,11 @@ it('shows active nested agents once, excluding completed agents', () => {
     ['c', { ...a, id: 'c', status: 'done' }],
   ]);
   const status = agentActivity(parent, [{ items: nested }]);
+  expect(status.agentRows).toEqual([
+    { id: 'a', description: 'Review', status: 'running' },
+    { id: 'b', description: 'Tests', status: 'running' },
+    { id: 'c', description: 'Review', status: 'done' },
+  ]);
   expect(agentSummary(status)).toBe(' · 2 subagents · Review, Tests');
 });
 it('checks MCP forms and disallows executable URLs', () => {

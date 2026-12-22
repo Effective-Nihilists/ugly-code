@@ -1,3 +1,4 @@
+import { agentRow } from '../proxy/agentActivity';
 // The session page: composes header, chat, composer and the Code / Changes tabs.
 // Route params are parsed with zod. Every session opens through its proxy task
 // (started, or reused when it already runs), resuming whenever a transcript exists;
@@ -183,12 +184,16 @@ type Selection = z.infer<typeof ParamsSchema>;
  * search and scroll) in place.
  */
 export function Frame({
+  currentAgent,
+  returnToParent,
   repository,
   select,
   sessionId,
   at,
   children,
 }: {
+  currentAgent?: string | undefined;
+  returnToParent?: (() => void) | undefined;
   repository?: string;
   select: (next: Selection) => void;
   sessionId: string | null;
@@ -241,6 +246,8 @@ export function Frame({
   // Keep the last badge mounted during route lookup. Details belong to the live session only.
   const [badge, setUsage] =
     React.useState<Parameters<SessionFrame['setUsage']>[0]>(null);
+  const [snapshotAgents, setPanelAgents] =
+    React.useState<Parameters<SessionFrame['setPanelAgents']>[0]>();
   const frame = React.useMemo<SessionFrame>(
     () => ({
       desktop,
@@ -249,8 +256,10 @@ export function Frame({
       favorites,
       tabRef,
       setUsage,
+      setPanelAgents,
+      returnToParent,
     }),
-    [desktop, panelOpen, togglePanel, favorites],
+    [desktop, panelOpen, togglePanel, favorites, returnToParent],
   );
   return (
     <SessionFrameContext.Provider value={frame}>
@@ -272,16 +281,28 @@ export function Frame({
             usageBadge={badge && <UsageBadge {...badge} desktop />}
             repository={repository}
             currentId={sessionId ?? ''}
+            currentAgent={currentAgent}
+            snapshotAgents={
+              snapshotAgents?.sessionId === sessionId
+                ? snapshotAgents.rows
+                : undefined
+            }
             favorites={favorites.ids}
             onToggleFavorite={favorites.toggle}
             onCollapse={togglePanel}
             onNew={startNew}
-            onOpen={(r) => {
-              if (r.sessionId === sessionId) return;
+            onOpen={(r, agent) => {
+              if (
+                r.sessionId === sessionId &&
+                currentAgent === agent &&
+                (!agent || tabRef.current === 'chat')
+              )
+                return;
               select({
                 sessionId: r.sessionId,
                 cwd: r.cwd,
-                tab: tabRef.current,
+                tab: agent ? 'chat' : tabRef.current,
+                ...(agent ? { agent } : {}),
                 ...harnessQuery(r.harness),
               });
             }}
@@ -378,10 +399,13 @@ function Loaded({
   const routerRef = useRouterRef();
   const view = useProxySession(sessionId, cwd, resume, harness);
   const h = harnessQuery(harness);
-  const { favorites, tabRef } = useFrame();
+  const { favorites, tabRef, setPanelAgents, returnToParent } = useFrame();
   const [tab, setTab] = React.useState<SessionTab>(
     initialTab === 'changes' ? 'code' : initialTab,
   );
+  React.useLayoutEffect(() => {
+    if (agent) setTab('chat');
+  }, [agent, returnToParent]);
   tabRef.current = tab;
   const [codeOpened, setCodeOpened] = React.useState(false);
   const [scopeTurn, setScopeTurn] = React.useState<number | undefined>(
@@ -405,6 +429,21 @@ function Loaded({
   } | null>(null);
   const [stopped, setStopped] = React.useState(false);
   const { snap, handle } = view;
+  // Older tasks don't include agent IDs in their status. Use the open transcript too.
+  const lastAgents = React.useRef('');
+  React.useEffect(() => {
+    if (!snap) return;
+    const rows = [...snap.items, ...(snap.nestedAgents ?? [])].flatMap(
+      (item) =>
+        item.kind === 'subagent'
+          ? [agentRow(shownSubagent(item, snap.state))]
+          : [],
+    );
+    const key = JSON.stringify(rows);
+    if (lastAgents.current === key) return;
+    lastAgents.current = key;
+    setPanelAgents({ sessionId, rows });
+  }, [snap, sessionId, setPanelAgents]);
   const rawAssets = useSessionAssets(snap?.items, cwd, sessionId);
   // Looked up again after each turn and whenever Changes opens (Claude may have committed or edited).
   const turnEnds = (snap?.items ?? []).reduce(
@@ -993,7 +1032,8 @@ function Loaded({
                 parentTitle={title}
                 onBack={() => {
                   // Opened from this page: go back, so Back does not land on the agent again.
-                  if (takeAgentPushed(agent)) router.back();
+                  if (returnToParent) returnToParent();
+                  else if (takeAgentPushed(agent)) router.back();
                   else router.replace('s/:sessionId', { sessionId, cwd, ...h });
                 }}
                 onOpen={openAgent}
@@ -1274,15 +1314,24 @@ export default function SessionPage(
   // Sidebar selections replace the current history entry in place. Keep
   // the panel mounted while the keyed session releases its own listener.
   const [selection, setSelection] = React.useState<Selection | null>(null);
-  const select = (next: Selection): void => {
+  const select = React.useCallback((next: Selection): void => {
     const path = sessionUrl(next.sessionId, next.cwd, harnessFromQuery(next.h));
     window.history.replaceState(
       window.history.state,
       '',
-      path + '&tab=' + (next.tab ?? 'chat'),
+      path +
+        '&tab=' +
+        (next.tab ?? 'chat') +
+        (next.agent ? '&agent=' + encodeURIComponent(next.agent) : ''),
     );
     setSelection(next);
-  };
+  }, []);
+  const returnToParent = React.useMemo(() => {
+    if (!selection?.agent) return undefined;
+    return () => {
+      select({ ...selection, agent: undefined, tab: 'chat' });
+    };
+  }, [selection, select]);
   const parsed = ParamsSchema.safeParse(selection ?? props);
   if (!parsed.success) {
     return (
@@ -1301,6 +1350,8 @@ export default function SessionPage(
     <LocalFilesContext.Provider value>
       <Frame
         select={select}
+        currentAgent={agent}
+        returnToParent={returnToParent}
         sessionId={sessionId}
         at={{ cwd, harness: harnessFromQuery(h) }}
       >

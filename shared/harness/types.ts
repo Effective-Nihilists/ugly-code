@@ -9,6 +9,8 @@ export type HarnessKind = 'claude' | 'codex';
 export type SubagentStatus = 'running' | 'done' | 'failed' | 'stopped';
 
 /** A sub-agent (Agent / Task tool call) as a card in its parent's chat. */
+export type AgentRow = Pick<SubagentItem, 'id' | 'description' | 'status'>;
+
 export interface SubagentItem {
   kind: 'subagent';
   clipped?: boolean;

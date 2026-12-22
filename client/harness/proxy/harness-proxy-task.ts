@@ -22,7 +22,7 @@ import {
 } from 'ugly-app/native';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import type { ProxyEvent, ProxyState } from '../../../shared/harness/types';
+import type { ProxyEvent } from '../../../shared/harness/types';
 import {
   noteLimits,
   type UsageLimits,
@@ -471,12 +471,7 @@ defineTask({
     status: async () => {
       await started;
       // A read, not a viewer: polling the Sessions list must not keep the session alive.
-      const s: {
-        state: ProxyState;
-        pending: number;
-        agentNames?: string[];
-        agents?: number;
-      } = proxy.status();
+      const s = proxy.status();
       const began = proxy.lastTurnStartedAt();
       const ended = proxy.lastTurnEndedAt();
       const preview =
@@ -488,6 +483,7 @@ defineTask({
         state: s.state,
         pending: s.pending,
         ...(preview ? { updatePreview: preview } : {}),
+        ...(s.agentRows ? { agentRows: s.agentRows } : {}),
         ...(s.agentNames ? { agentNames: s.agentNames } : {}),
         ...(s.agents !== undefined ? { agents: s.agents } : {}),
         ...(began !== undefined ? { turnStartedAt: began } : {}),
