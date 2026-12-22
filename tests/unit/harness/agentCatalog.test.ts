@@ -87,6 +87,41 @@ it('edits only a simple personal Codex URL and inspects sanitized tool and resou
     resources: ['Notebook'],
   });
   expect(JSON.stringify(rows)).not.toContain('secret');
+  expect(rows[0]?.toolControls).toEqual([
+    {
+      kind: 'mcpTool',
+      id: 'notes',
+      tool: 'Read',
+      version: 'v1',
+      enabled: true,
+    },
+  ]);
+  const tool = {
+    kind: 'mcpTool' as const,
+    id: 'notes',
+    tool: 'Read',
+    version: 'v1',
+    enabled: false,
+  };
+  await codexSettings(app, '/home', { section: 'mcp', action: tool }, 'thread');
+  expect(call).toHaveBeenCalledWith(
+    'config/value/write',
+    {
+      keyPath: 'mcp_servers.notes.disabled_tools',
+      value: ['Read'],
+      mergeStrategy: 'replace',
+      expectedVersion: 'v1',
+    },
+    expect.anything(),
+  );
+  await expect(
+    codexSettings(
+      app,
+      '/home',
+      { section: 'mcp', action: { ...tool, tool: 'Write' } },
+      'thread',
+    ),
+  ).rejects.toThrow('Tool unavailable');
   await expect(
     codexSettings(app, '/home', {
       section: 'mcp',
@@ -134,4 +169,80 @@ it('keeps managed Claude servers read-only and only applies a listed output styl
   expect(updateSettings).toHaveBeenCalledExactlyOnceWith('localSettings', {
     outputStyle: 'Review',
   });
+});
+
+it('toggles installed Codex plugins and trusted user hooks with version checks', async () => {
+  const call = vi.fn(async (method: string) => {
+    if (method === 'config/read')
+      return {
+        layers: [{ name: { type: 'user' }, version: 'v1', config: {} }],
+      };
+    if (method === 'plugin/installed')
+      return {
+        marketplaces: [
+          {
+            name: 'market',
+            plugins: [
+              {
+                name: 'example',
+                id: 'example@market',
+                installed: true,
+                availability: 'AVAILABLE',
+                installPolicy: 'AVAILABLE',
+                enabled: true,
+              },
+            ],
+          },
+        ],
+      };
+    if (method === 'hooks/list')
+      return {
+        data: [
+          {
+            hooks: [false, true].map((isManaged) => ({
+              key: '/user/hooks.json:stop:0:0',
+              handlerType: 'command',
+              eventName: 'Stop',
+              source: 'user',
+              enabled: false,
+              isManaged,
+              trustStatus: 'trusted',
+              currentHash: 'hash',
+            })),
+          },
+        ],
+      };
+    return { status: 'ok' };
+  });
+  const app = { call } as unknown as AppServer;
+  const rows = await codexSettings(app, '/home', { section: 'plugins' });
+  expect(rows[2]?.control).toBeUndefined();
+  for (const row of rows.slice(0, 2)) {
+    const control = row.control;
+    if (!control || control.kind === 'permission')
+      throw new Error('Missing control');
+    await codexSettings(app, '/home', {
+      section: 'plugins',
+      action: { ...control, enabled: !control.enabled },
+    });
+    expect(call).toHaveBeenCalledWith(
+      'config/value/write',
+      {
+        keyPath:
+          control.kind === 'plugin'
+            ? 'plugins."example@market".enabled'
+            : 'hooks.state."/user/hooks.json:stop:0:0".enabled',
+        value: !control.enabled,
+        mergeStrategy: 'replace',
+        expectedVersion: 'v1',
+      },
+      expect.anything(),
+    );
+    await expect(
+      codexSettings(app, '/home', {
+        section: 'plugins',
+        action: { ...control, version: 'old' },
+      }),
+    ).rejects.toThrow('unavailable');
+  }
 });

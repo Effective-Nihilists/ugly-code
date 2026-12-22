@@ -1,3 +1,5 @@
+import { useVoice } from './useVoice';
+import { parseEnvironment } from '../../../shared/harness/codexLive';
 import {
   AttachButton,
   StagedFiles,
@@ -403,6 +405,7 @@ export function Composer({
   const [active, setActive] = React.useState(0);
   const [menuOpen, setMenuOpen] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+  const voice = useVoice(sessionId, setError);
   const draft = useChatDraft(snap.sessionId || sessionId, computerId, setError);
   const { text, setText, files } = draft;
   const [steering, setSteering] = React.useState<number | null>(null);
@@ -475,6 +478,61 @@ export function Composer({
     }
     const t = fileMessage(text, snap.sessionId || sessionId, files);
     if (t === '' || starting) return;
+    if (snap.harness === 'codex' && /^\/(voice|environment)(?:\s|$)/.test(t)) {
+      if (!handle?.live) {
+        setError('Open a running desktop Codex session to use this command.');
+        return;
+      }
+      const live = handle.live.bind(handle);
+      if (t.startsWith('/voice') && t !== '/voice') {
+        setError('Use /voice without arguments.');
+        return;
+      }
+      try {
+        const env = t === '/voice' ? null : parseEnvironment(t);
+        const pop = router.openPopup(
+          <ConfirmPopup
+            idPrefix="codex-live"
+            title={env ? 'Attach a trusted executor?' : 'Start Codex voice?'}
+            body={
+              env
+                ? `Codex can run commands and access files on ${env.endpoint ?? env.environmentId} as ${env.environmentId} in ${env.cwd}. Only connect an executor you trust.`
+                : 'Experimental voice shares microphone audio with Codex until you stop or leave this chat. Your account must support realtime sessions.'
+            }
+            confirmLabel={env ? 'Attach' : 'Start voice'}
+            confirmVariant="primary"
+            onCancel={() => {
+              pop.hide();
+            }}
+            onConfirm={() => {
+              pop.hide();
+              setError(null);
+              const clear = () => {
+                setText((cur) => (cur.trim() === t ? '' : cur));
+              };
+              if (!env) {
+                clear();
+                voice.start(live);
+                return;
+              }
+              setStarting(true);
+              void live(env)
+                .then(clear)
+                .catch((e: unknown) => {
+                  setError(e instanceof Error ? e.message : String(e));
+                })
+                .finally(() => {
+                  setStarting(false);
+                });
+            }}
+          />,
+          { mode: 'transient' },
+        );
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
+      return;
+    }
     if (
       snap.harness === 'codex' &&
       handle?.shell &&
@@ -870,6 +928,16 @@ export function Composer({
           gap: 8,
         }}
       >
+        {voice.status && (
+          <Button
+            variant="ghost"
+            data-id="voice-stop"
+            aria-label="Stop voice"
+            onClick={voice.stop}
+          >
+            {voice.status} · Stop microphone
+          </Button>
+        )}
         <StagedFiles draft={draft} claude={snap.harness === 'claude'} />
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
           <textarea

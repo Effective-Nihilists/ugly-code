@@ -1,7 +1,9 @@
+import { readDynamicTools } from '../codex/dynamicTools';
 // Studio background task: one per session (id `harness:<harness>:<sessionId>`), owns a
 // session proxy so the CLI outlives the page: SessionProxy for Claude, CodexSessionProxy
 // (one `codex app-server`) for Codex. Params arrive at start via task.ensure({ params });
 // every onCall payload is zod-validated.
+import { LiveAction } from '../../../shared/harness/codexLive';
 import { outputChunk } from '../index/taskOutput';
 import { QueueEdit } from '../../../shared/harness/queueEdit';
 import {
@@ -301,6 +303,7 @@ function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
 function startCodex(): { proxy: CodexSessionProxy; started: Promise<void> } {
   const { cwd } = params;
   const codexDeps: CodexProxyDeps = {
+    dynamicTools: () => readDynamicTools(homedir()),
     queueStore: queueStore(homedir(), 'codex'),
     appServer: () =>
       startAppServer({ bin: paramsCliPath(params), cwd, env: process.env }),
@@ -540,6 +543,11 @@ defineTask({
       await started;
       await proxy.setModel(model);
       return { ok: true };
+    },
+    live: async (p: unknown) => {
+      if (!codex) throw new Error('Only available for Codex');
+      await started;
+      return codex.proxy.live(parse(LiveAction, p, 'live'));
     },
     shell: async (p: unknown) => {
       const { command } = parse(

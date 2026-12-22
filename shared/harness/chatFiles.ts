@@ -2,8 +2,31 @@ import { z } from 'zod';
 
 // Base64 plus the request envelope must fit a 48 KiB phone call.
 export const CHUNK_BYTES = 30 * 1024;
-export const MAX_CHAT_BYTES = 5 * 1024 * 1024;
-export const MAX_CHAT_FILES = 5;
+export const MAX_CHAT_BYTES = 64 * 1024 * 1024;
+export const MAX_CHAT_FILES = 20;
+// Bound encoded model input separately from streamed desktop storage.
+export const NATIVE_BUDGET = 20 * 1024 * 1024;
+export function nativeFiles(files: ChatFile[], modalities: readonly string[]) {
+  let remaining = NATIVE_BUDGET;
+  return files.map((file) => {
+    const kind = imageMime(file.name)
+      ? 'image'
+      : /\.pdf$/i.test(file.name)
+        ? 'document'
+        : /\.(mp3|wav)$/i.test(file.name)
+          ? 'audio'
+          : undefined;
+    if (
+      !kind ||
+      !modalities.includes(kind) ||
+      file.size > remaining ||
+      (kind === 'image' && file.size > 5 * 1024 * 1024)
+    )
+      return undefined;
+    remaining -= file.size;
+    return kind;
+  });
+}
 export const FileSession = z.string().regex(/^[\w-]{1,128}$/);
 export const ChatFile = z.object({
   id: z.uuid(),

@@ -26,7 +26,10 @@ import {
 import { harnessLabel } from '../../../shared/harness/harnessRoute';
 import { resolveInCwd } from '../../../shared/harness/paths';
 import { sessionWrittenPaths } from '../../../shared/harness/turnWrites';
-import type { ProxySnapshot } from '../../../shared/harness/types';
+import type {
+  ProxySnapshot,
+  SubagentItem,
+} from '../../../shared/harness/types';
 import { collectAssetsFrom } from '../assets/sessionAssets';
 import type { SessionReposInfo } from '../index/indexClient';
 import type { ProxyHandle } from '../proxy/proxyClient';
@@ -475,6 +478,7 @@ function SessionPicker({
 function LiveTabs({
   startAndSend,
   earlier,
+  savedPages,
   resolveFiles,
   openSessions,
   outgoing,
@@ -492,6 +496,7 @@ function LiveTabs({
   handle: ProxyHandle | null;
   startAndSend?: (text: string) => Promise<void>;
   earlier?: React.ReactNode;
+  savedPages?: React.ComponentProps<typeof PagedChat>['savedPages'];
   resolveFiles: boolean;
   openSessions: () => void;
   outgoing: Outgoing[];
@@ -537,9 +542,17 @@ function LiveTabs({
     [computerId, sessionId],
   );
   const cwd = snap.cwd;
-  const [agentId, setAgentId] = React.useState<string>();
+  const [agents, setAgents] = React.useState<SubagentItem[]>([]);
+  const current = agents.at(-1);
+  const openAgent = (card: SubagentItem) => {
+    setAgents((prev) => [...prev, card]);
+  };
   const activeAgents = React.useMemo(() => sessionRunningAgents(snap), [snap]);
-  const showAgents = useRunningAgentsPopup(activeAgents, setAgentId);
+  const openActive = (id: string) => {
+    const card = activeAgents.find((a) => a.id === id);
+    if (card) openAgent(card);
+  };
+  const showAgents = useRunningAgentsPopup(activeAgents, openActive);
 
   // Tool and turn paths, absolute: what the session wrote, for Code's list.
   const absolute = React.useMemo(
@@ -811,8 +824,9 @@ function LiveTabs({
                         true,
                       )
                     }
-                    {...(handle ? { onOpenSubagent: setAgentId } : {})}
+                    onOpenAgentItem={openAgent}
                     earlier={earlier}
+                    savedPages={savedPages}
                     outgoing={outgoing}
                     snap={snap}
                     ai={{
@@ -840,20 +854,21 @@ function LiveTabs({
           {handle && activeAgents.length > 0 && !keyboard.showing && (
             <RunningAgentsStrip
               agents={activeAgents}
-              onOpen={setAgentId}
+              onOpen={openActive}
               onShowAll={showAgents}
               inset={14}
             />
           )}
-          {agentId && handle && (
+          {current && (
             <PhoneAgent
-              key={agentId}
-              id={agentId}
+              key={current.id}
+              fallback={current}
+              open={openAgent}
               computerId={computerId}
               snap={snap}
               handle={handle}
               close={() => {
-                setAgentId(undefined);
+                setAgents((prev) => prev.slice(0, -1));
               }}
             />
           )}
@@ -1497,6 +1512,7 @@ function Session({
                     text,
                   );
                 }),
+              savedPages: saved.page.before > 0 ? saved : undefined,
               earlier: saved.page.before > 0 && (
                 <>
                   <Button

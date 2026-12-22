@@ -4,6 +4,7 @@ import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   imageMime,
+  nativeFiles,
   MAX_CHAT_FILES,
   splitFiles,
 } from '../../../shared/harness/chatFiles';
@@ -36,11 +37,14 @@ export function codexInput(
     | { type: 'text'; text: string; text_elements: never[] }
     | { type: 'localAudio' | 'localImage'; path: string }
   )[] = [{ type: 'text', text, text_elements: [] }];
-  for (const { path, file } of checkedFiles(text, session)) {
-    if (imageMime(file.name) && modalities.includes('image'))
-      input.push({ type: 'localImage', path });
-    else if (/\.(mp3|wav)$/i.test(file.name) && modalities.includes('audio'))
-      input.push({ type: 'localAudio', path });
+  const files = checkedFiles(text, session);
+  const native = nativeFiles(
+    files.map((f) => f.file),
+    modalities,
+  );
+  for (const [i, { path }] of files.entries()) {
+    if (native[i] === 'image') input.push({ type: 'localImage', path });
+    else if (native[i] === 'audio') input.push({ type: 'localAudio', path });
   }
   return input;
 }
@@ -64,7 +68,12 @@ export async function claudeContent(
       }
     | { type: 'document'; title: string; source: Encoded<'application/pdf'> }
   )[] = [{ type: 'text', text }];
-  for (const { path, file } of files) {
+  const native = nativeFiles(
+    files.map((f) => f.file),
+    ['image', 'document'],
+  );
+  for (const [i, { path, file }] of files.entries()) {
+    if (!native[i]) continue;
     const media = imageMime(file.name);
     if (!media && !/\.pdf$/i.test(file.name)) continue;
     const fd = await open(

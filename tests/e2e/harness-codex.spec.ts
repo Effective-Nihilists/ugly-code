@@ -910,6 +910,7 @@ test('a phone opens desktop links with top tabs and a title below the composer u
   const attachGate = new Promise<void>((resolve) => {
     releaseAttach = resolve;
   });
+  let showQueue = false;
   let finished = false;
   let sends = 0;
   let releaseSend!: () => void;
@@ -950,10 +951,18 @@ test('a phone opens desktop links with top tabs and a title below the composer u
                 snap: {
                   ...SNAPSHOT,
                   state: finished ? 'idle' : 'running',
+                  queued: showQueue && !finished ? ['Review next'] : [],
+                  steerToken: showQueue && !finished ? 'active/3' : undefined,
                   pending: [],
                   items: finished
                     ? [
                         ...SNAPSHOT.items,
+                        {
+                          kind: 'user',
+                          id: 'steered',
+                          turn: 1,
+                          text: 'Review next',
+                        },
                         {
                           kind: 'subagent',
                           id: 'reviewer',
@@ -997,32 +1006,48 @@ test('a phone opens desktop links with top tabs and a title below the composer u
                 run: 'run-1',
                 trimmed: false,
               }
-            : input.method === 'historyChunk'
+            : input.method === 'agentHistory'
               ? {
-                  token: 'read',
+                  token: 'disk',
                   done: true,
                   text: JSON.stringify({
                     more: false,
                     items: [
                       {
-                        id: 'test-agent',
-                        kind: 'assistant',
-                        text: 'Receipt checks are running.',
+                        kind: 'user',
+                        id: 'saved-agent',
                         turn: 1,
+                        text: 'Saved request for the reviewer.',
                       },
                     ],
                   }),
                 }
-              : input.method === 'settingsRead'
-                ? [
-                    {
-                      name: 'Project notes',
-                      detail: 'Personal',
-                      status: 'connected',
-                      tools: ['Search notes'],
-                    },
-                  ]
-                : { ok: true };
+              : input.method === 'historyChunk'
+                ? {
+                    token: 'read',
+                    done: true,
+                    text: JSON.stringify({
+                      more: false,
+                      items: [
+                        {
+                          id: 'test-agent',
+                          kind: 'assistant',
+                          text: 'Receipt checks are running.',
+                          turn: 1,
+                        },
+                      ],
+                    }),
+                  }
+                : input.method === 'settingsRead'
+                  ? [
+                      {
+                        name: 'Project notes',
+                        detail: 'Personal',
+                        status: 'connected',
+                        tools: ['Search notes'],
+                      },
+                    ]
+                  : { ok: true };
     await page.evaluate(
       (frame) => {
         window.dispatchEvent(
@@ -1079,6 +1104,42 @@ test('a phone opens desktop links with top tabs and a title below the composer u
   expect(await firstPaint).toBeLessThanOrEqual(2);
   const activeBox = (await composer.boundingBox())!;
   expect(Math.abs(activeBox.y + 16 - box.y)).toBeLessThan(3);
+  const refresh = () =>
+    page.evaluate(() => {
+      for (const value of ['hidden', 'visible']) {
+        Object.defineProperty(document, 'visibilityState', {
+          configurable: true,
+          value,
+        });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+      Reflect.deleteProperty(document, 'visibilityState');
+    });
+  showQueue = true;
+  await refresh();
+  await page.locator('[data-id="edit-queue-0"]').click();
+  await page.locator('[data-id="queue-text"] input').fill('New review');
+  const edit = page.waitForRequest(
+    (r) =>
+      r.url().endsWith('/api/remoteCall') &&
+      r.postDataJSON()?.input?.method === 'editQueue',
+  );
+  await page.locator('[data-id="queue-save"]').click();
+  expect((await edit).postDataJSON().input.payload).toEqual({
+    index: 0,
+    expected: ['Review next'],
+    change: { text: 'New review' },
+  });
+  const steer = page.waitForRequest(
+    (r) =>
+      r.url().endsWith('/api/remoteCall') &&
+      r.postDataJSON()?.input?.method === 'steerQueued',
+  );
+  await page.locator('[data-id="queue-send-0"]').click();
+  expect((await steer).postDataJSON().input.payload).toEqual({
+    index: 0,
+    token: 'active/3',
+  });
   await page.locator('[data-id="composer-attach"]').click();
   const photo = page.waitForEvent('filechooser');
   await page.locator('[data-id="attach-photo"]').click();
@@ -1097,19 +1158,20 @@ test('a phone opens desktop links with top tabs and a title below the composer u
   await expect(page.locator('[data-id="composer-send"]')).toBeDisabled();
   await input.fill('Keep this draft');
   finished = true;
-  await page.evaluate(() => {
-    for (const value of ['hidden', 'visible']) {
-      Object.defineProperty(document, 'visibilityState', {
-        configurable: true,
-        value,
-      });
-      document.dispatchEvent(new Event('visibilitychange'));
-    }
-    Reflect.deleteProperty(document, 'visibilityState');
-  });
+  await refresh();
   await expect(page.getByText('All payment tests passed.')).toBeVisible();
   await page.locator('[data-id="strip-agent-reviewer"]').click();
   await expect(page.getByText('Receipt checks are running.')).toBeVisible();
+  await expect(page.getByText('Saved request for the reviewer.')).toBeVisible();
+  const stop = page.waitForRequest(
+    (r) =>
+      r.url().endsWith('/api/remoteCall') &&
+      r.postDataJSON()?.input?.method === 'stopSubagent',
+  );
+  await page.locator('[data-id="phone-agent-stop"]').click();
+  expect((await stop).postDataJSON().input.payload).toEqual({
+    toolUseId: 'reviewer',
+  });
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-id="phone-agent"]')).toHaveCount(0);
   await expect(input).toHaveValue('Keep this draft');
@@ -1430,4 +1492,26 @@ test('idle compaction starts immediately without sending the draft', async ({
   await expect(page.locator('[data-id="queue-receipt"]')).toHaveText(
     'Context compaction requested',
   );
+});
+
+test('voice and remote environment require confirmation and keep cancelled drafts', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  const input = page.locator('[data-id="composer-input"]');
+  for (const command of [
+    '/voice',
+    '/environment build wss://example.test /repo',
+  ]) {
+    await input.fill(command);
+    await page.locator('[data-id="composer-send"]').click();
+    await page.locator('[data-id="codex-live-cancel"]').click();
+    await expect(input).toHaveValue(command);
+  }
+  expect(
+    (await callsOf(page)).filter((c) =>
+      ['live', 'send'].includes(c.payload?.method ?? ''),
+    ),
+  ).toHaveLength(0);
 });

@@ -507,6 +507,7 @@ function ItemRow({
 
 export function ChatList({
   earlier,
+  visibleItems,
   outgoing,
   snap,
   onAnswer,
@@ -516,6 +517,7 @@ export function ChatList({
   ai,
 }: {
   earlier?: React.ReactNode;
+  visibleItems?: ChatItem[] | undefined;
   snap: ProxySnapshot;
   outgoing?: readonly { id: string; text: string; accepted: boolean }[];
   /** Outcome cards for sent @ai messages. Absent: those messages render as plain chat. */
@@ -675,7 +677,7 @@ export function ChatList({
   const rows = React.useMemo(
     () =>
       groupToolRuns(
-        snap.items,
+        visibleItems ?? snap.items,
         messagedCards(snap.items, snap.nestedAgents),
       ).filter(
         (row) =>
@@ -686,7 +688,7 @@ export function ChatList({
           plan?.before.has(row.item.id) === true ||
           plan?.after.has(row.item.id),
       ),
-    [snap.items, snap.nestedAgents, canReview, plan],
+    [snap.items, snap.nestedAgents, canReview, plan, visibleItems],
   );
   // Opened step groups, kept here so a row scrolled out and back stays open.
   const [openGroups, setOpenGroups] = React.useState<ReadonlySet<string>>(

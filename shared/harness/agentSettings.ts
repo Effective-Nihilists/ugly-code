@@ -13,6 +13,30 @@ export const SettingsRead = z
   .object({ section: SettingsSection.exclude(['files']) })
   .strict();
 export const ClaudeLimit = z.number().positive().nullable();
+const mode = z.enum(['allow', 'ask', 'deny', 'inherit']);
+const toolControl = z.object({
+  kind: z.literal('mcpTool'),
+  id: z.string().min(1),
+  tool: z.string().min(1),
+  enabled: z.boolean(),
+  version: z.string().min(1),
+});
+const control = z.discriminatedUnion('kind', [
+  toolControl,
+  z.object({
+    kind: z.enum(['plugin', 'hooks']),
+    id: z.string().min(1),
+    enabled: z.boolean(),
+    version: z.string().min(1),
+  }),
+  z.object({
+    kind: z.literal('permission'),
+    id: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,149}$/),
+    mode,
+    version: z.string().min(1),
+  }),
+]);
+export type SettingControl = z.infer<typeof control>;
 export const SettingsRows = z.array(
   z.object({
     name: z.string(),
@@ -20,6 +44,7 @@ export const SettingsRows = z.array(
     path: z.string().optional(),
     enabled: z.boolean().optional(),
     status: z.string().optional(),
+    toolControls: z.array(toolControl).optional(),
     tools: z.array(z.string()).optional(),
     resources: z.array(z.string()).optional(),
     reconnect: z.boolean().optional(),
@@ -29,6 +54,7 @@ export const SettingsRows = z.array(
     editable: z.boolean().optional(),
     styles: z.array(z.string()).optional(),
     nextLimitUsd: ClaudeLimit.optional(),
+    control: control.optional(),
     rule: z.boolean().optional(),
   }),
 );
@@ -39,7 +65,7 @@ const server = z
   .string()
   .regex(/^[a-zA-Z0-9_-]{1,100}$/)
   .refine((name) => !['__proto__', 'constructor', 'prototype'].includes(name));
-const endpoint = z.url().refine((value) => {
+export const endpoint = z.url().refine((value) => {
   if (!URL.canParse(value)) return false;
   const url = new URL(value);
   return (
@@ -54,6 +80,7 @@ export const SettingsRequest = SettingsRead.extend({
   change: z.object({ id, enabled: z.boolean() }).optional(),
   action: z
     .discriminatedUnion('kind', [
+      ...control.options,
       z.object({ kind: z.enum(['add', 'edit']), id: server, url: endpoint }),
       z.object({ kind: z.enum(['remove', 'reconnect', 'authorize']), id }),
       z.object({
@@ -69,7 +96,10 @@ export const SettingsRequest = SettingsRead.extend({
 }).refine(({ section, change, action }) => {
   if (change) return !action && (section === 'skills' || section === 'mcp');
   if (!action) return true;
-  if (action.kind === 'claudeLimit') return section === 'permissions';
+  if (action.kind === 'plugin' || action.kind === 'hooks')
+    return section === 'plugins';
+  if (action.kind === 'permission' || action.kind === 'claudeLimit')
+    return section === 'permissions';
   if (action.kind === 'reload')
     return ['context', 'skills', 'plugins'].includes(section);
   return action.kind === 'style' ? section === 'context' : section === 'mcp';

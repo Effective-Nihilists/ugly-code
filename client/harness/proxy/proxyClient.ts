@@ -1,5 +1,6 @@
 // Page-side client for the harness-proxy task: ensures the per-session task,
 // waits until it is running, and exposes a ProxyHandle over task.call/listen.
+import { LiveReply, type LiveAction } from '../../../shared/harness/codexLive';
 import { type QueueEdit } from '../../../shared/harness/queueEdit';
 import { HistoryPage } from '../../../shared/harness/historyPage';
 import {
@@ -87,6 +88,7 @@ export interface ProxyHandle {
   attach(): Promise<ProxySnapshot>;
   onEvent(cb: (e: ProxyEvent) => void, onSilent?: () => void): () => void;
   /** Send one waiting message into the active Codex turn. */
+  live?(action: LiveAction): Promise<LiveReply>;
   shell?(command: string): Promise<void>;
   editQueue?(req: QueueEdit): Promise<void>;
   steerQueued?(index: number, token: string): Promise<void>;
@@ -374,6 +376,13 @@ export async function openProxy(o: {
         }
         off();
       };
+    },
+    async live(action) {
+      return parseReply(
+        LiveReply,
+        await native.task.call(taskId, 'live', action),
+        'live',
+      );
     },
     async shell(command) {
       parseReply(

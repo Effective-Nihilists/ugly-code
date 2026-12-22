@@ -186,3 +186,24 @@ describe('chat uploads', () => {
     ).toBe('$qa test');
   });
 });
+
+it('keeps large media as paths while still including later supported media', async () => {
+  const { nativeFiles } = await import('../../../shared/harness/chatFiles');
+  const files = [
+    ['big.png', 6],
+    ['deck.pdf', 19],
+    ['extra.pdf', 2],
+    ['small.png', 1],
+  ].map(([name, size]) => ({
+    id: randomUUID(),
+    name: String(name),
+    size: Number(size) * 1024 * 1024,
+  }));
+  expect(nativeFiles(files, ['image', 'document'])).toEqual([
+    undefined,
+    'document',
+    undefined,
+    'image',
+  ]);
+  expect(splitFiles(fileMessage('', 'session', files)).files).toHaveLength(4);
+});

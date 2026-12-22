@@ -1,3 +1,10 @@
+import { cleanInput } from '../../../shared/harness/richOutput';
+import {
+  type DynamicTool,
+  ToolCall,
+  runTool,
+  toolResponse,
+} from './dynamicTools';
 import { messageDiagnostics } from '../proxy/messageDiagnostics';
 import { agentActivity } from '../proxy/agentActivity';
 import { type QueueEdit } from '../../../shared/harness/queueEdit';
@@ -69,6 +76,8 @@ import {
   unwrapShell,
   type CodexState,
 } from './adapter';
+import { CodexLive } from './live';
+import type { LiveAction } from '../../../shared/harness/codexLive';
 import type { AppServer } from './appServer';
 import {
   FileSystemEntrySchema,
@@ -168,6 +177,7 @@ export interface CodexProxyParams {
 export interface CodexProxyDeps {
   queueStore?: QueueStore;
   /** Spawn `codex app-server` (not yet initialized). */
+  dynamicTools?(): Promise<DynamicTool[]>;
   appServer(): AppServer;
   /** Developer instructions sent on thread/resume: an active fork's "work only in your folder" note, or a settled one's "you moved" (forks ruling 18). */
   developerInstructions?(): Promise<string | undefined>;
@@ -318,6 +328,7 @@ async function recentTurns(
 }
 
 export class CodexSessionProxy implements HarnessProxy {
+  private tools: DynamicTool[] = [];
   private app: AppServer | undefined;
   private historyCursor: string | null = null;
   private older = new Map<string, ChatItem>();
@@ -468,6 +479,13 @@ export class CodexSessionProxy implements HarnessProxy {
     app.onNotification((method, params) => {
       this.onNotification(method, params);
     });
+    try {
+      this.tools = (await this.d.dynamicTools?.()) ?? [];
+    } catch {
+      this.setWarning(
+        'Could not load ~/.ugly-code/dynamic-tools.json. Check the tool definitions.',
+      );
+    }
     this.registerServerRequests(app);
     await app.initialize();
     const developerInstructions = this.p.resume
@@ -509,7 +527,21 @@ export class CodexSessionProxy implements HarnessProxy {
       ? await resumeWhenFree()
       : await app.call(
           'thread/start',
-          { cwd: this.p.cwd },
+          {
+            cwd: this.p.cwd,
+            ...(this.tools.length
+              ? {
+                  dynamicTools: this.tools.map(
+                    ({ name, description, inputSchema }) => ({
+                      type: 'function',
+                      name,
+                      description,
+                      inputSchema,
+                    }),
+                  ),
+                }
+              : {}),
+          },
           ThreadSessionResultSchema,
         );
     if (r.approvalPolicy !== undefined && r.sandbox !== undefined)
@@ -694,6 +726,19 @@ export class CodexSessionProxy implements HarnessProxy {
     return this.viewers.presence(now);
   }
 
+  private readonly realtime = new CodexLive((text) => {
+    this.setWarning(text);
+  });
+  async live(action: LiveAction) {
+    if (!this.app || !this.threadId) throw new Error('Session is not running.');
+    return this.realtime.run(
+      this.app,
+      this.threadId,
+      () => this.runningTurnId,
+      action,
+    );
+  }
+
   async shell(command: string) {
     if (!this.app || !this.threadId || this.busy())
       throw new Error('Wait for the current turn to finish.');
@@ -746,6 +791,8 @@ export class CodexSessionProxy implements HarnessProxy {
       await this.goal(this.app, this.threadId, text.trim().slice(5).trim());
       return { queued: false };
     }
+    if (/^\/(?:voice|environment)(?:\s|$)/.test(text.trim()))
+      throw new Error('Use the desktop composer for this command.');
     if (/^\/shell(?:\s|$)/.test(text.trim()))
       throw new Error('Run shell commands from the desktop composer.');
     if (/^\/review(?:\s|$)/.test(text.trim())) reviewTarget(text.trim());
@@ -1385,6 +1432,7 @@ export class CodexSessionProxy implements HarnessProxy {
   private readonly unmapped = messageDiagnostics('codex');
   private onNotification(method: string, params: unknown): void {
     this.touch();
+    if (this.realtime.receive(method, params, this.threadId)) return;
     const note = parseNotification(method, params);
     if (note === null) {
       if (/^(item|turn|thread)\//.test(method) && !method.endsWith('/delta'))
@@ -1451,11 +1499,36 @@ export class CodexSessionProxy implements HarnessProxy {
   // ---------- internals: server requests ----------
 
   private registerServerRequests(app: AppServer): void {
-    app.onServerRequest('item/tool/call', () => {
-      const text =
-        'Codex requested a dynamic tool that this host has not registered.';
-      this.setWarning(text);
-      return { success: false, contentItems: [{ type: 'inputText', text }] };
+    app.onServerRequest('item/tool/call', async (raw, id) => {
+      const parsed = ToolCall.safeParse(raw);
+      const tool = parsed.success
+        ? this.tools.find((t) => t.name === parsed.data.tool)
+        : undefined;
+      if (!parsed.success || !tool || parsed.data.threadId !== this.threadId) {
+        const text =
+          'Codex requested a dynamic tool that this host has not registered.';
+        this.setWarning(text);
+        return toolResponse(false, text);
+      }
+      const input = JSON.stringify(parsed.data.arguments);
+      if (input.length > 16000)
+        return toolResponse(false, 'Tool input is too large to review.');
+      const allowed = await this.ask<boolean>(id, {
+        toolName: 'Local tool · ' + tool.name,
+        input: {
+          command: tool.executable,
+          cwd: this.p.cwd,
+          description:
+            'Runs outside the sandbox with your computer permissions. Sends stdout to Codex.',
+          stdin: cleanInput(parsed.data.arguments),
+        },
+        canAlwaysAllow: false,
+        cancelled: false,
+        answer: (dec) => dec.behavior === 'allow',
+      });
+      return allowed
+        ? runTool(tool.executable, input, this.p.cwd)
+        : toolResponse(false, 'Tool declined.');
     });
     const methods: CodexServerRequest['method'][] = [
       'item/commandExecution/requestApproval',

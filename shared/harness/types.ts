@@ -11,6 +11,7 @@ export type SubagentStatus = 'running' | 'done' | 'failed' | 'stopped';
 /** A sub-agent (Agent / Task tool call) as a card in its parent's chat. */
 export interface SubagentItem {
   kind: 'subagent';
+  clipped?: boolean;
   /** The parent's Agent tool_use id. */
   id: string;
   turn: number;

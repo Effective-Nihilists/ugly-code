@@ -38,6 +38,10 @@ export const COMPUTER_METHODS = [
 export const SESSION_METHODS = [
   'attach',
   'historyChunk',
+  'agentHistory',
+  'stopSubagent',
+  'editQueue',
+  'steerQueued',
   'outputChunk',
   'send',
   'answer',
@@ -563,6 +567,7 @@ export function trimItem(
     return {
       item: {
         ...it,
+        clipped: true,
         prompt: cut(it.prompt, maxProse) ?? '',
         ...(it.report !== undefined
           ? { report: cut(it.report, maxProse) ?? '' }

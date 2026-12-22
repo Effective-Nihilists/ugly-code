@@ -144,6 +144,28 @@ describe('relay protocol', () => {
     expect(last?.kind === 'tool' && last.resultText?.length).toBe(2003);
   });
 
+  it('marks oversized sub-agent reports for full retrieval', () => {
+    const r = trimSnapshot(
+      snap([
+        {
+          kind: 'subagent',
+          id: 'task',
+          description: 'Review',
+          turn: 1,
+          prompt: 'Check tests',
+          report: 'x'.repeat(25000),
+          status: 'done',
+          background: false,
+          toolUses: 0,
+        },
+      ]),
+    );
+    expect(r.snap.items[0]).toMatchObject({
+      clipped: true,
+      report: 'x'.repeat(20000) + '...',
+    });
+  });
+
   it('leaves a small snapshot alone', () => {
     const s = snap([{ kind: 'user', id: 'u', turn: 1, text: 'hi' }]);
     const r = trimSnapshot(s);
@@ -241,6 +263,10 @@ describe('phone methods for new session, Changes, Code and undo', () => {
     expect(SESSION_METHODS).toEqual([
       'attach',
       'historyChunk',
+      'agentHistory',
+      'stopSubagent',
+      'editQueue',
+      'steerQueued',
       'outputChunk',
       'send',
       'answer',

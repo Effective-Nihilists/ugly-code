@@ -3,6 +3,8 @@ import type { ProxyHandle } from '../proxy/proxyClient';
 import type { ProxySnapshot } from '../../../shared/harness/types';
 
 const descriptions: Record<string, string> = {
+  'voice': 'Start experimental Codex voice chat',
+  'environment': 'Attach a trusted executor · name [wss://executor] /path',
   'shell': 'Run a command outside the sandbox after confirmation',
   'review': 'Review uncommitted changes',
   'review branch': 'Compare with a base branch',
@@ -46,7 +48,11 @@ export function useCommandChoices(
   const commands =
     prefix === '/'
       ? snap.harness === 'codex' && handle?.shell
-        ? ['shell', ...snap.slashCommands]
+        ? [
+            'shell',
+            ...(handle.live ? ['voice', 'environment'] : []),
+            ...snap.slashCommands,
+          ]
         : snap.slashCommands
       : [];
   return {

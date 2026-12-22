@@ -14,6 +14,8 @@ const config = z.object({
       z.looseObject({
         enabled: z.boolean().optional(),
         url: z.string().optional(),
+        enabled_tools: z.array(z.string()).nullish(),
+        disabled_tools: z.array(z.string()).nullish(),
       }),
     )
     .nullish(),
@@ -65,7 +67,7 @@ export async function codexSettings(
     );
     const catalog =
       section === 'plugins'
-        ? await codexPlugins(app, cwd)
+        ? await codexPlugins(app, cwd, action)
         : section === 'permissions'
           ? await codexPolicy(app, cwd)
           : [];
@@ -121,11 +123,13 @@ export async function codexSettings(
           );
         return {
           name,
+          allowed: server.enabled_tools,
+          disabled: server.disabled_tools ?? [],
           detail: writable ? 'Personal' : 'Managed in configuration',
           ...(writable &&
           server.url &&
-          Object.keys(user?.config.mcp_servers?.[name] ?? server).every(
-            (k) => k === 'enabled' || k === 'url',
+          Object.keys(user?.config.mcp_servers?.[name] ?? server).every((k) =>
+            ['enabled', 'url', 'enabled_tools', 'disabled_tools'].includes(k),
           )
             ? { editable: true }
             : {}),
@@ -163,10 +167,30 @@ export async function codexSettings(
     if (rows.find((r) => r.name === change.id)?.enabled !== change.enabled)
       throw new Error('Project configuration overrides this setting.');
   }
+  const names = new Map<string, string[]>();
+  const toolsFor = (row: (typeof rows)[number]) =>
+    [
+      ...new Set([
+        ...(names.get(row.name) ?? []),
+        ...row.disabled,
+        ...(row.allowed ?? []),
+      ]),
+    ].filter((tool) => tool && (!row.allowed || row.allowed.includes(tool)));
   let authorizationUrl: string | undefined;
   if (action && 'id' in action) {
     const target = rows.find((r) => r.name === action.id);
-    if (action.kind === 'add' && !target) {
+    if (
+      action.kind === 'mcpTool' &&
+      target?.version &&
+      action.version === target.version
+    ) {
+      await codexStatus(app, threadId, names).catch(() => []);
+      if (!toolsFor(target).includes(action.tool))
+        throw new Error('Tool unavailable.');
+      const disabled = target.disabled.filter((t) => t !== action.tool);
+      if (!action.enabled) disabled.push(action.tool);
+      await write(action.id, '.disabled_tools', disabled);
+    } else if (action.kind === 'add' && !target) {
       await write(action.id, '', { url: action.url });
     } else if (action.kind === 'edit' && target?.editable) {
       await write(action.id, '.url', action.url);
@@ -183,12 +207,23 @@ export async function codexSettings(
       authorizationUrl = result.authorizationUrl;
     } else throw new Error('Invalid server selection.');
   }
-  const live = await codexStatus(app, threadId).catch(() => []);
-  const entries: SettingRow[] = rows.map(({ version: hash, ...row }) => {
+  const live = await codexStatus(app, threadId, names).catch(() => []);
+  const entries: SettingRow[] = rows.map((configRow) => {
+    const { version: hash, allowed: _, disabled, ...row } = configRow;
+    const controls = hash
+      ? toolsFor(configRow).map((tool) => ({
+          kind: 'mcpTool' as const,
+          id: row.name,
+          tool,
+          enabled: !disabled.includes(tool),
+          version: hash,
+        }))
+      : [];
     const status = live.find((s) => s.name === row.name);
     return {
       ...status,
       ...row,
+      ...(controls.length ? { toolControls: controls } : {}),
       ...(status && !hash ? { authorize: false, reconnect: false } : {}),
       ...(authorizationUrl && action && 'id' in action && action.id === row.name
         ? { authorizationUrl }

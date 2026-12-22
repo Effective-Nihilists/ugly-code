@@ -90,7 +90,11 @@ export function AgentSection({
       operation?: SettingsRequest['action'],
     ) => {
       setBusy(true);
-      setNotice('');
+      setNotice(
+        !codex && operation?.kind === 'authorize'
+          ? 'Follow the sign-in instructions in your browser.'
+          : '',
+      );
       setError('');
       try {
         let result: SettingRow[];
@@ -126,7 +130,7 @@ export function AgentSection({
         const auth = safeAuthUrl(
           result.find((r) => r.authorizationUrl)?.authorizationUrl,
         );
-        if (operation?.kind === 'authorize') {
+        if (codex && operation?.kind === 'authorize') {
           if (!auth) throw new Error('Authorization unavailable.');
           await native.system.openExternal({ url: auth });
         }
@@ -136,7 +140,9 @@ export function AgentSection({
             operation.kind === 'claudeLimit'
               ? 'Saved for the next launch of this Claude session.'
               : operation.kind === 'authorize'
-                ? 'Finish signing in in your browser, then refresh.'
+                ? codex
+                  ? 'Finish signing in in your browser, then refresh.'
+                  : 'Claude sign-in complete. Reconnect in your session.'
                 : operation.kind === 'style'
                   ? 'Project output style saved · ' + operation.id
                   : operation.kind === 'reload'
@@ -155,6 +161,7 @@ export function AgentSection({
           );
         return true;
       } catch {
+        setNotice('');
         if (change || operation)
           setError(
             'Could not confirm the change. Refresh to check the current setting.',
@@ -207,9 +214,11 @@ export function AgentSection({
   const help = computerId
     ? harnessLabel(harness) + ' · Read-only. Make changes on your computer.'
     : section === 'permissions'
-      ? 'Review policy sources. Open the configuration to edit individual rules.'
+      ? codex
+        ? 'Review policy sources. Open the configuration to edit rules.'
+        : 'Change personal tool rules here. Open the configuration to edit scoped rules.'
       : section === 'plugins'
-        ? 'Inspect plugins and hooks. Open the configuration to manage them.'
+        ? 'Manage personal plugins and hooks. Only enable code you trust.'
         : section === 'context'
           ? 'Review instructions and memory sources. Select a running Claude session for usage and output styles.'
           : section === 'files'
@@ -222,7 +231,7 @@ export function AgentSection({
                 ? 'Manage configured MCP servers for future Codex sessions.'
                 : cwd
                   ? 'Manage MCP connections for this Claude session.'
-                  : 'Open your Claude configuration in Studio. Select a running Claude session to turn servers on or off.';
+                  : 'Manage personal Claude servers. Select a running Claude session to turn servers on or off.';
   return (
     <div
       className="uc-agent-controls"

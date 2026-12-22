@@ -322,6 +322,62 @@ describe('remote host (computer link)', () => {
     });
   });
 
+  it('preserves queue revision and stale-edit guards on mobile', async () => {
+    const h = setup();
+    const edit = {
+      method: 'editQueue' as const,
+      sessionId: 's1',
+      payload: {
+        expected: ['first', 'second'],
+        index: 1,
+        change: { move: 'up' },
+      },
+    };
+    const steer = {
+      method: 'steerQueued' as const,
+      sessionId: 's1',
+      payload: { index: 0, token: 'active/2' },
+    };
+    await h.call(edit);
+    await h.call(steer);
+    await h.call({ ...steer, payload: { index: 0 } });
+    expect(h.replies().at(-1)).toMatchObject({ ok: false });
+    expect(h.calls).toEqual([edit, steer]);
+  });
+
+  it('stops only the requested live subagent and rejects empty ids', async () => {
+    const h = setup();
+    await h.call({
+      method: 'stopSubagent' as const,
+      sessionId: 's1',
+      payload: { toolUseId: '' },
+    });
+    expect(h.replies().at(-1)).toMatchObject({ ok: false });
+    const request = {
+      method: 'stopSubagent' as const,
+      sessionId: 's1',
+      payload: { toolUseId: 'reviewer' },
+    };
+    await h.call(request);
+    expect(h.calls).toEqual([request]);
+  });
+
+  it('reads saved subagent messages without starting a proxy', async () => {
+    const agentHistory = vi.fn(async () => ({ items: [], more: false }));
+    const h = setup({ live: [], workspace: { agentHistory } });
+    await h.call({
+      method: 'agentHistory',
+      sessionId: 's1',
+      payload: { before: 'reviewer', agent: 'thread' },
+    });
+    expect(agentHistory).toHaveBeenCalledWith('s1', 'reviewer', 'thread');
+    expect(h.replies().at(-1)).toMatchObject({
+      ok: true,
+      result: { done: true, text: JSON.stringify({ items: [], more: false }) },
+    });
+    expect(h.calls).toEqual([]);
+  });
+
   it('forwards a queue recovery cursor so a stale phone cannot interrupt a newer turn', async () => {
     const h = setup();
     const payload = { run: 'task-a', seq: 7 };

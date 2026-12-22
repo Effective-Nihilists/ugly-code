@@ -8,6 +8,7 @@ import {
   MAX_CHAT_FILES,
   FileAck,
   imageMime,
+  nativeFiles,
   splitFiles,
 } from '../../../shared/harness/chatFiles';
 import { uploadChatFile } from '../index/indexClient';
@@ -82,7 +83,7 @@ export function useChatDraft(
     if (!parsed.success) {
       onError(
         file.size > MAX_CHAT_BYTES
-          ? 'Choose a file up to 5 MB.'
+          ? 'Choose a file up to 64 MiB.'
           : file.size === 0
             ? 'Empty files cannot be attached.'
             : 'Choose a shorter filename.',
@@ -201,12 +202,16 @@ export function StagedFiles({
   claude: boolean;
 }) {
   if (!draft.files.length) return null;
+  const native = nativeFiles(
+    draft.files,
+    claude ? ['image', 'document'] : ['image', 'audio'],
+  );
   return (
     <div
       style={{ display: 'flex', gap: 6, overflowX: 'auto' }}
       aria-live="polite"
     >
-      {draft.files.map((f) => (
+      {draft.files.map((f, i) => (
         <div
           key={f.id}
           data-id="attachment-chip"
@@ -236,9 +241,7 @@ export function StagedFiles({
                 (f.progress !== undefined
                   ? `Uploading ${f.progress}%`
                   : sizeLabel(f.size) +
-                    (imageMime(f.name) || (claude && /\.pdf$/i.test(f.name))
-                      ? ''
-                      : ' · Saved on computer'))}
+                    (native[i] ? '' : ' · Saved on computer'))}
             </span>
           </span>
           {f.failed && f.file && (

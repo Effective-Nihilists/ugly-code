@@ -26,6 +26,8 @@ export function useSavedHistory(
           { sessionId, payload: { before }, timeoutMs: 30000 },
           HistoryPageSchema,
         );
+        if (before !== undefined && older.before >= before)
+          throw new Error('History changed. Reopen this session.');
         setPage((current) =>
           current && before !== undefined
             ? {

@@ -1,3 +1,4 @@
+import { applyClaudeControl } from '../index/claudePersonal';
 import type {
   SettingRow,
   SettingsRequest,
@@ -11,6 +12,7 @@ export async function claudeSettings(
   mode: string | undefined,
   { section, change, action }: SettingsRequest,
 ): Promise<SettingRow[]> {
+  await applyClaudeControl(action);
   if (section === 'context') {
     const init = await q?.initializationResult?.().catch(() => null);
     let styles = init?.available_output_styles ?? [];

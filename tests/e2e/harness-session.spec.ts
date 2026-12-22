@@ -148,7 +148,13 @@ async function installScriptedNative(page: Page): Promise<void> {
           payload: {
             id?: string;
             method?: string;
-            payload?: { approvalId?: string; sessionId?: string; cwd?: string };
+            payload?: {
+              approvalId?: string;
+              sessionId?: string;
+              cwd?: string;
+              before?: string;
+              exact?: boolean;
+            };
           },
         ) => {
           calls.push({ channel, payload });
@@ -233,6 +239,46 @@ async function installScriptedNative(page: Page): Promise<void> {
             return Promise.resolve({ id: p.id });
           }
           if (channel === 'task.call' && payload.id === taskId) {
+            if (payload.method === 'historyPage') {
+              const { before, exact } = payload.payload ?? {};
+              if (exact && before === 'trimmed')
+                return Promise.resolve({
+                  items: [
+                    {
+                      id: before,
+                      kind: 'assistant',
+                      turn: 3,
+                      text: 'Latest searchword',
+                    },
+                  ],
+                  more: false,
+                });
+              if (before === 'trimmed')
+                return Promise.resolve({
+                  items: [
+                    {
+                      id: 'middle',
+                      kind: 'user',
+                      turn: 2,
+                      text: 'Other conversation',
+                    },
+                  ],
+                  more: true,
+                });
+              if (before === 'middle')
+                return Promise.resolve({
+                  items: [
+                    {
+                      id: 'oldest',
+                      kind: 'assistant',
+                      turn: 1,
+                      text: 'First SEARCHWORD',
+                    },
+                  ],
+                  more: false,
+                });
+              throw new Error('Unexpected history cursor');
+            }
             if (payload.method === 'outputChunk') {
               const data =
                 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+cXP8AAAAASUVORK5CYII=';
@@ -2212,4 +2258,41 @@ test('rich assistant previews require no external requests', async ({
   await md.locator('[data-id="diagram-preview"]').click();
   await expect(md.locator('img[alt="Mermaid diagram"]')).toBeVisible();
   expect(sent).toEqual([]);
+});
+
+test('chat search reads clipped messages and older pages and navigates matches', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.addInitScript(() =>
+    sessionStorage.setItem(
+      'choice',
+      JSON.stringify({
+        earlier: true,
+        pending: [],
+        state: 'idle',
+        items: [
+          {
+            id: 'trimmed',
+            kind: 'assistant',
+            turn: 3,
+            text: 'Latest…',
+            clipped: true,
+          },
+        ],
+      }),
+    ),
+  );
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await page.locator('[data-id="search-chat"]').click();
+  await page.getByPlaceholder('Search chat history').fill('searchword');
+  await expect(page.getByText('1 of 2', { exact: true })).toBeVisible();
+  const excerpt = page.locator('[data-id="search-excerpt"]');
+  await expect(excerpt).toContainText('Latest searchword');
+  await page.locator('[data-id="search-next"]').click();
+  await expect(excerpt).toContainText('First SEARCHWORD');
+  await page.locator('[data-id="search-prev"]').click();
+  await expect(excerpt).toContainText('Latest searchword');
+  await page.locator('[data-id="search-clear"]').click();
+  await expect(page.getByText('Other conversation')).toBeVisible();
 });

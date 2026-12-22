@@ -1,5 +1,6 @@
+import { phoneSettings } from '../../../shared/harness/agentSettings';
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
 import { personalSettings } from '../../../client/harness/index/personalSettings';
@@ -64,6 +65,86 @@ it('returns only paths and labels for personal Claude files', async () => {
         detail: 'Personal MCP configuration',
       },
     ]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('changes only a simple personal Claude endpoint and leaves authenticated servers alone', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'personal-mcp-'));
+  vi.stubEnv('CLAUDE_CONFIG_DIR', dir);
+  try {
+    const path = join(dir, '.claude.json');
+    const server = { type: 'http', url: 'https://example.com/mcp' };
+    const secure = { ...server, headers: { Authorization: 'private' } };
+    await writeFile(
+      path,
+      JSON.stringify({ other: 12, mcpServers: { simple: server, secure } }),
+    );
+    const action = {
+      kind: 'edit' as const,
+      id: 'simple',
+      url: 'https://new.example.com/mcp',
+    };
+    const rows = await personalSettings('claude', { section: 'mcp', action });
+    expect(rows.find((r) => r.name === 'simple')?.editable).toBe(true);
+    expect(rows.find((r) => r.name === 'secure')?.editable).toBeUndefined();
+    expect(JSON.stringify(rows)).not.toContain('private');
+    await expect(
+      personalSettings('claude', {
+        section: 'mcp',
+        action: { ...action, id: 'secure' },
+      }),
+    ).rejects.toThrow();
+    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({
+      other: 12,
+      mcpServers: { simple: { ...server, url: action.url }, secure },
+    });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('keeps scoped Claude rules private, guards against stale updates and preserves unrelated preferences', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'personal-config-'));
+  vi.stubEnv('CLAUDE_CONFIG_DIR', dir);
+  try {
+    const path = join(dir, 'settings.json');
+    const original = {
+      model: 'abc',
+      permissions: { allow: ['Read', 'Bash(private)'], deny: ['Write'] },
+      enabledPlugins: { example: false },
+      hooks: { Stop: [{ command: 'private' }] },
+    };
+    await writeFile(path, JSON.stringify(original));
+    const rows = await personalSettings('claude', { section: 'permissions' });
+    const control = rows.find((r) => r.name === 'Read')?.control;
+    if (control?.kind !== 'permission') throw new Error('Missing rule');
+    expect(rows.find((r) => r.name === 'Bash')?.control).toBeUndefined();
+    expect(JSON.stringify(rows)).not.toContain('private');
+    expect(JSON.stringify(phoneSettings(rows))).not.toContain(control.version);
+    await personalSettings('claude', {
+      section: 'permissions',
+      action: { ...control, mode: 'ask' },
+    });
+    await expect(
+      personalSettings('claude', { section: 'permissions', action: control }),
+    ).rejects.toThrow('changed');
+    for (const kind of ['plugin', 'hooks']) {
+      const list = await personalSettings('claude', { section: 'plugins' });
+      const row = list.find((r) => r.control?.kind === kind)?.control;
+      if (!row || row.kind === 'permission') throw new Error('Missing switch');
+      await personalSettings('claude', {
+        section: 'plugins',
+        action: { ...row, enabled: !row.enabled },
+      });
+    }
+    expect(JSON.parse(await readFile(path, 'utf8'))).toEqual({
+      ...original,
+      permissions: { allow: ['Bash(private)'], ask: ['Read'], deny: ['Write'] },
+      enabledPlugins: { example: true },
+      disableAllHooks: true,
+    });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

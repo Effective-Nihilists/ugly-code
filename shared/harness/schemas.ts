@@ -41,6 +41,7 @@ export const SubagentStatusSchema = z.enum([
 
 export const SubagentItemSchema = z.object({
   kind: z.literal('subagent'),
+  clipped: z.boolean().optional(),
   id: z.string(),
   turn: z.number(),
   description: z.string(),

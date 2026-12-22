@@ -1,3 +1,11 @@
+import { join } from 'node:path';
+import {
+  findSubagentDir,
+  findSubagent,
+  readSubagentItems,
+} from '../index/subagentHistory';
+import { rolloutOf } from '../index/codexSubagents';
+import { CODEX_ROLLOUT } from '../index/codexRolloutItems';
 import { uploadChunk } from '../index/chatUploads';
 // The computer link inside the harness-index task: this desktop's identity, the
 // relay connection, and the remote host over the per-session proxy tasks. Phone
@@ -752,6 +760,32 @@ export function createHostWorkspace(o: {
     }
   };
   return {
+    async agentHistory(sessionId, toolUseId, agentId) {
+      // Resolve only within the indexed session. Never take a path from a phone.
+      const row = (await o.listSessionRows([])).find(
+        (r) => r.sessionId === sessionId,
+      );
+      const empty = { items: [], more: false };
+      if (!row?.cwd) return empty;
+      if (row.harness === 'codex') {
+        if (!agentId || !/^[0-9a-f-]{8,64}$/i.test(agentId)) return empty;
+        const paths = await o.codexPaths?.(sessionId);
+        const path = paths && rolloutOf(paths.slice(1), agentId);
+        if (!path) return empty;
+        const h = await readSubagentItems(path, CODEX_ROLLOUT);
+        return { items: h.items, more: h.omitted > 0 };
+      }
+      const custom = process.env.CLAUDE_CONFIG_DIR?.trim();
+      const root =
+        custom !== undefined && custom !== ''
+          ? custom
+          : join(homedir(), '.claude');
+      const dir = await findSubagentDir(root, row.cwd, sessionId);
+      const meta = dir && (await findSubagent(dir, toolUseId, agentId));
+      if (!meta) return empty;
+      const h = await readSubagentItems(meta.path);
+      return { items: h.items, more: h.omitted > 0 };
+    },
     async history(sessionId) {
       const row = (await o.listSessionRows([])).find(
         (r) => r.sessionId === sessionId,

@@ -179,6 +179,14 @@ export function openRemoteProxy(o: {
         if (cbs.size === 0) off();
       };
     },
+    async editQueue(request) {
+      if (!(await call('editQueue', OkSchema, request)).ok)
+        throw new Error('Could not edit the queue.');
+    },
+    async steerQueued(index, token) {
+      if (!(await call('steerQueued', OkSchema, { index, token })).ok)
+        throw new Error('Could not steer the active turn.');
+    },
     async send(text) {
       return sendRemoteMessage(relay, computerId, sessionId, text);
     },
@@ -248,7 +256,7 @@ export function openRemoteProxy(o: {
           id,
         )
       ).items,
-    stopSubagent: unsupported,
+    stopSubagent: (toolUseId) => call('stopSubagent', OkSchema, { toolUseId }),
   };
 }
 

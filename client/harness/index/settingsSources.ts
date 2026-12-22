@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { z } from 'zod';
+import { personalConfig, revision, modes } from './claudePersonal';
 import type {
   SettingRow,
   SettingsRequest,
@@ -10,18 +10,6 @@ import type { HarnessKind } from '../../../shared/harness/types';
 import { agentFiles } from './agentFiles';
 import { codexHomeDir } from './codexSessions';
 
-const config = z.object({
-  permissions: z
-    .object({
-      defaultMode: z.string().optional(),
-      allow: z.array(z.string()).optional(),
-      ask: z.array(z.string()).optional(),
-      deny: z.array(z.string()).optional(),
-    })
-    .optional(),
-  hooks: z.record(z.string(), z.unknown()).optional(),
-  enabledPlugins: z.record(z.string(), z.boolean()).optional(),
-});
 export async function settingsSources(
   harness: HarnessKind,
   section: SettingsRequest['section'],
@@ -55,7 +43,9 @@ export async function settingsSources(
     rows.push(file);
     if (harness !== 'claude') continue;
     try {
-      const data = config.parse(JSON.parse(await readFile(file.path, 'utf8')));
+      const text = await readFile(file.path, 'utf8');
+      const data = personalConfig.parse(JSON.parse(text));
+      const version = file.detail === 'Personal' ? revision(text) : undefined;
       if (section === 'permissions' && data.permissions) {
         const p = data.permissions;
         if (p.defaultMode)
@@ -64,12 +54,24 @@ export async function settingsSources(
             detail: file.detail + ' · ' + p.defaultMode,
           });
         // Never forward arbitrary command patterns from permission rules.
-        for (const rule of ['allow', 'ask', 'deny'] as const) {
+        for (const rule of modes) {
           for (const entry of p[rule] ?? []) {
             const tool = /^([A-Za-z0-9_-]+)/.exec(entry)?.[1];
             if (tool)
               rows.push({
                 name: tool,
+                ...(version &&
+                entry === tool &&
+                /^[A-Za-z][A-Za-z0-9_-]{0,149}$/.test(tool)
+                  ? {
+                      control: {
+                        kind: 'permission' as const,
+                        id: tool,
+                        mode: rule,
+                        version,
+                      },
+                    }
+                  : {}),
                 detail:
                   file.detail +
                   ' · ' +
@@ -79,10 +81,32 @@ export async function settingsSources(
           }
         }
       } else if (section === 'plugins') {
+        if (version)
+          rows.push({
+            name: 'Non-managed hooks',
+            detail: 'Personal · All hook events',
+            status: data.disableAllHooks ? 'Disabled' : 'Enabled',
+            control: {
+              kind: 'hooks',
+              id: 'hooks',
+              enabled: !data.disableAllHooks,
+              version,
+            },
+          });
         for (const [name, enabled] of Object.entries(data.enabledPlugins ?? {}))
           rows.push({
             name,
             detail: file.detail + ' · Plugin',
+            ...(version && name
+              ? {
+                  control: {
+                    kind: 'plugin' as const,
+                    id: name,
+                    enabled,
+                    version,
+                  },
+                }
+              : {}),
             status: enabled ? 'Enabled' : 'Disabled',
           });
         for (const name of Object.keys(data.hooks ?? {}))

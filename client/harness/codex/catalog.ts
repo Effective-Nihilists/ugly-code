@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import type { SettingRow } from '../../../shared/harness/agentSettings';
+import type {
+  SettingRow,
+  SettingsRequest,
+} from '../../../shared/harness/agentSettings';
 import type { AppServer } from './appServer';
 
 const summary = z.object({ name: z.string(), enabled: z.boolean() });
@@ -88,9 +91,30 @@ export async function codexPolicy(
 export async function codexPlugins(
   app: AppServer,
   cwd: string,
+  action?: SettingsRequest['action'],
 ): Promise<SettingRow[]> {
   const params = { cwds: [cwd] };
-  const [plugins, hooks] = await Promise.all([
+  const [layers, plugins, hooks] = await Promise.all([
+    app
+      .call(
+        'config/read',
+        { cwd, includeLayers: true },
+        z.object({
+          layers: z
+            .array(
+              z.object({
+                name: z.object({ type: text, profile: text.nullish() }),
+                version: text,
+                disabledReason: text.nullish(),
+                config: z.object({
+                  plugins: z.record(text, z.unknown()).nullish(),
+                }),
+              }),
+            )
+            .nullish(),
+        }),
+      )
+      .catch(() => null),
     app
       .call(
         'plugin/installed',
@@ -99,7 +123,15 @@ export async function codexPlugins(
           marketplaces: z.array(
             z.object({
               name: text,
-              plugins: z.array(summary.extend({ installed: z.boolean() })),
+              plugins: z.array(
+                summary.extend({
+                  installed: z.boolean(),
+                  id: text.optional(),
+                  availability: text.optional(),
+                  installPolicy: text.optional(),
+                  disabledReason: text.nullish(),
+                }),
+              ),
             }),
           ),
         }),
@@ -114,6 +146,9 @@ export async function codexPlugins(
             z.object({
               hooks: z.array(
                 z.object({
+                  key: text.optional(),
+                  trustStatus: text.optional(),
+                  currentHash: text.optional(),
                   eventName: text,
                   handlerType: text,
                   source: text,
@@ -128,6 +163,9 @@ export async function codexPlugins(
       .catch(() => null),
   ]);
   const rows: SettingRow[] = [];
+  const active = layers?.layers?.filter((l) => !l.disabledReason) ?? [];
+  const user = active.find((l) => l.name.type === 'user' && !l.name.profile);
+  const version = user?.version;
   if (!plugins) rows.push({ name: 'Plugins', detail: 'Catalog unavailable' });
   if (!hooks) rows.push({ name: 'Hooks', detail: 'Catalog unavailable' });
   for (const m of plugins?.marketplaces ?? [])
@@ -136,19 +174,78 @@ export async function codexPlugins(
         rows.push({
           name: p.name,
           detail: 'Plugin · ' + m.name,
+          ...(version &&
+          p.id &&
+          /^[a-zA-Z0-9_.-]+@[a-zA-Z0-9_.-]+$/.test(p.id) &&
+          p.availability === 'AVAILABLE' &&
+          p.installPolicy === 'AVAILABLE' &&
+          !p.disabledReason &&
+          !active.some(
+            (l) =>
+              l !== user && Object.hasOwn(l.config.plugins ?? {}, p.id ?? ''),
+          )
+            ? {
+                control: {
+                  kind: 'plugin' as const,
+                  id: p.id,
+                  enabled: p.enabled,
+                  version,
+                },
+              }
+            : {}),
           status: p.enabled ? 'Enabled' : 'Disabled',
         });
   for (const group of hooks?.data ?? [])
     for (const h of group.hooks)
       rows.push({
         name: h.eventName,
+        ...(version &&
+        h.key &&
+        !/["\\]/.test(h.key) &&
+        !h.isManaged &&
+        h.source === 'user' &&
+        h.currentHash &&
+        (h.enabled || h.trustStatus === 'trusted')
+          ? {
+              control: {
+                kind: 'hooks' as const,
+                id: h.key,
+                enabled: h.enabled,
+                version: version + '|' + h.currentHash,
+              },
+            }
+          : {}),
         detail: [
           'Hook',
           h.handlerType,
           h.isManaged ? 'Managed' : h.source,
+          ...(h.trustStatus ? [h.trustStatus] : []),
         ].join(' · '),
         status: h.enabled ? 'Enabled' : 'Disabled',
       });
+  if (action && action.kind !== 'reload') {
+    if (action.kind !== 'hooks' && action.kind !== 'plugin')
+      throw new Error('Invalid plugin action.');
+    const selected = rows.find(
+      (r) =>
+        r.control?.kind === action.kind &&
+        r.control.id === action.id &&
+        r.control.version === action.version,
+    );
+    if (!selected || !version) throw new Error('Setting unavailable.');
+    const prefix = action.kind === 'plugin' ? 'plugins' : 'hooks.state';
+    await app.call(
+      'config/value/write',
+      {
+        keyPath: prefix + '.' + JSON.stringify(action.id) + '.enabled',
+        value: action.enabled,
+        expectedVersion: version,
+        mergeStrategy: 'replace',
+      },
+      z.object({ status: z.literal('ok') }),
+    );
+    return codexPlugins(app, cwd);
+  }
   return rows;
 }
 const entry = z.object({ name: text, description: text.nullish() });
@@ -168,6 +265,7 @@ const page = z.object({
 export async function codexStatus(
   app: AppServer,
   threadId?: string,
+  names?: Map<string, string[]>,
 ): Promise<SettingRow[]> {
   const rows: SettingRow[] = [];
   let cursor: string | null | undefined;
@@ -186,6 +284,10 @@ export async function codexStatus(
         server.runtimeStatus === 'authenticationRequired' ||
         server.authStatus === 'notLoggedIn';
       const tools = Object.values(server.tools);
+      names?.set(
+        server.name,
+        tools.map((t) => t.name),
+      );
       rows.push({
         name: server.name,
         detail: 'Managed in configuration',

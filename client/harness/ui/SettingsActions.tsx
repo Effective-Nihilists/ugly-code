@@ -3,6 +3,7 @@ import { Button, Input } from 'ugly-app/client';
 import {
   SettingsRequest,
   type SettingRow,
+  type SettingControl,
 } from '../../../shared/harness/agentSettings';
 import { v } from './theme';
 
@@ -138,6 +139,97 @@ function SpendingLimit({
   );
 }
 
+function PersonalControl({
+  control,
+  busy,
+  run,
+}: {
+  control: SettingControl;
+  busy: boolean;
+  run: Run;
+}) {
+  const [pending, select] = React.useState<SettingControl>();
+  const permission = control.kind === 'permission';
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 6,
+      }}
+    >
+      {pending ? (
+        <>
+          <small style={{ flexBasis: '100%' }}>
+            {pending.kind === 'permission'
+              ? pending.mode === 'inherit'
+                ? 'Remove personal whole-tool rules for ' + pending.id + '?'
+                : 'Set the personal rule for all ' +
+                  pending.id +
+                  ' calls to ' +
+                  pending.mode +
+                  '?'
+              : pending.kind === 'mcpTool'
+                ? (pending.enabled ? 'Enable ' : 'Disable ') +
+                  pending.tool +
+                  ' for future sessions?'
+                : pending.enabled
+                  ? 'Enable trusted code for future sessions?'
+                  : 'Disable for future sessions?'}
+          </small>
+          <Button
+            disabled={busy}
+            data-id="setting-confirm"
+            onClick={() => {
+              void run(pending).then(() => {
+                select(undefined);
+              });
+            }}
+          >
+            Confirm
+          </Button>
+          <Button
+            disabled={busy}
+            variant="ghost"
+            data-id="setting-cancel"
+            onClick={() => {
+              select(undefined);
+            }}
+          >
+            Cancel
+          </Button>
+        </>
+      ) : permission ? (
+        (['allow', 'ask', 'deny', 'inherit'] as const).map((mode) => (
+          <Button
+            key={mode}
+            data-id={'setting-permission-' + mode}
+            variant="ghost"
+            disabled={busy || mode === control.mode}
+            onClick={() => {
+              select({ ...control, mode });
+            }}
+          >
+            {mode}
+          </Button>
+        ))
+      ) : (
+        <Button
+          data-id={'setting-' + control.kind}
+          variant="secondary"
+          disabled={busy}
+          onClick={() => {
+            select({ ...control, enabled: !control.enabled });
+          }}
+        >
+          {control.enabled ? 'Disable' : 'Enable'}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function SettingsActions({
   row,
   busy,
@@ -172,6 +264,36 @@ export function SettingsActions({
         >
           {row.status}
         </span>
+      )}
+      {!phone && !!row.toolControls?.length && (
+        <details style={{ flexBasis: '100%', padding: '6px 12px' }}>
+          <summary style={{ color: v('accent'), cursor: 'pointer' }}>
+            Manage tool access
+          </summary>
+          {row.toolControls.map((c) => (
+            <div
+              key={c.tool + c.version}
+              style={{
+                display: 'flex',
+                gap: 8,
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                overflowWrap: 'anywhere',
+              }}
+            >
+              <span>{c.tool}</span>
+              <PersonalControl control={c} busy={busy} run={run} />
+            </div>
+          ))}
+        </details>
+      )}
+      {!phone && row.control && (
+        <PersonalControl
+          key={row.control.id + row.control.version}
+          control={row.control}
+          run={run}
+          busy={busy}
+        />
       )}
       {!phone && row.authorize && (
         <Button

@@ -13,6 +13,7 @@ import {
   phoneSettings,
 } from '../../../shared/harness/agentSettings';
 import { z } from 'zod';
+import { QueueEdit } from '../../../shared/harness/queueEdit';
 import {
   AiListPayloadSchema,
   AiMessagePayloadSchema,
@@ -120,6 +121,11 @@ export interface HostWorkspace {
     offset: number,
   ): Promise<{ data: string; size: number }>;
   /** Read a saved conversation using only the index's own session records. */
+  agentHistory?(
+    sessionId: string,
+    toolUseId: string,
+    agentId?: string,
+  ): Promise<{ items: ProxySnapshot['items']; more: boolean }>;
   history?(sessionId: string): Promise<ProxySnapshot | null>;
   /** The session's folder from this computer's own records (never from the phone). */
   sessionCwd(sessionId: string): Promise<string | null>;
@@ -206,6 +212,7 @@ const WORKSPACE_METHODS = new Set<string>([
   'repos',
   'sessionWork',
   'sessionHistory',
+  'agentHistory',
   'resolveChatFile',
   'codeReview',
   'commit',
@@ -743,6 +750,17 @@ export function createRemoteHost(o: {
       if (!ws.generatedImage) throw new Error('Generated images unavailable.');
       return ws.generatedImage(sessionId, name, offset);
     }
+    if (f.method === 'agentHistory') {
+      return savedTransfer(
+        ChunkRequest.parse(f.payload),
+        sessionId,
+        async (id, _exact, agentId) => {
+          if (!ws.agentHistory || id.length > 200)
+            throw new Error('Agent history unavailable.');
+          return ws.agentHistory(sessionId, id, agentId);
+        },
+      );
+    }
     if (f.method === 'sessionHistory') {
       const full = z.object({ chunk: ChunkRequest }).safeParse(f.payload);
       if (full.success)
@@ -967,6 +985,23 @@ export function createRemoteHost(o: {
         return phoneSettings(
           await o.tasks.call(sessionId, 'agentSettings', request.data),
         );
+      }
+      case 'editQueue':
+        return o.tasks.call(sessionId, 'editQueue', QueueEdit.parse(f.payload));
+      case 'steerQueued': {
+        const request = z
+          .object({
+            index: z.number().int().nonnegative(),
+            token: z.string().min(1).max(1024),
+          })
+          .parse(f.payload);
+        return o.tasks.call(sessionId, 'steerQueued', request);
+      }
+      case 'stopSubagent': {
+        const request = z
+          .object({ toolUseId: z.string().min(1).max(200) })
+          .parse(f.payload);
+        return o.tasks.call(sessionId, 'stopSubagent', request);
       }
       case 'historyChunk':
         return o.tasks.call(sessionId, 'historyChunk', f.payload);
