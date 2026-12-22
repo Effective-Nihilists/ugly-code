@@ -1,7 +1,10 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { gitSearch } from '../../../client/harness/index/gitSearch';
 import { run } from '../../../client/harness/index/gitRun';
-vi.mock('../../../client/harness/index/gitRun', () => ({ run: vi.fn() }));
+vi.mock('../../../client/harness/index/gitRun', async (original) => ({
+  ...(await original<typeof import('../../../client/harness/index/gitRun')>()),
+  run: vi.fn(),
+}));
 beforeEach(() => {
   vi.mocked(run).mockReset();
 });

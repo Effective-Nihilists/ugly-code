@@ -5,7 +5,7 @@ import {
   GitSearchReply,
   type GitSearchResult,
 } from '../../../shared/harness/gitSearch';
-import { run } from './gitRun';
+import { GitError, run } from './gitRun';
 
 const rows = z.array(z.object({ full_name: z.string(), private: z.boolean() }));
 
@@ -44,7 +44,8 @@ export async function gitSearch(raw: unknown): Promise<GitSearchResult> {
     return GitSearchReply.parse({
       items: repos.map((r) => ({ name: r.full_name, private: r.private })),
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof GitError) return { error: error.message };
     return {
       error:
         'Could not load repositories. Check gh auth status on this computer or paste the URL directly.',
