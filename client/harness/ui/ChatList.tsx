@@ -6,7 +6,8 @@ import { UserMessage } from './ChatFiles';
 import { usePreference } from './preferences';
 import { GeneratedImage } from './GeneratedImage';
 import React from 'react';
-import { FlatList, Pressable, type FlatListHandle } from 'ugly-app/client';
+import { ChatWindow } from './ChatWindow';
+import { Pressable } from 'ugly-app/client';
 import type {
   ApprovalDecision,
   ChatItem,
@@ -514,6 +515,7 @@ function ItemRow({
 
 export function ChatList({
   earlier,
+  onEarlier,
   visibleItems,
   outgoing,
   snap,
@@ -524,6 +526,7 @@ export function ChatList({
   ai,
 }: {
   earlier?: React.ReactNode;
+  onEarlier?: (() => void) | undefined;
   visibleItems?: ChatItem[] | undefined;
   snap: ProxySnapshot;
   outgoing?: readonly { id: string; text: string; accepted: boolean }[];
@@ -548,7 +551,7 @@ export function ChatList({
   const boxRef = React.useRef<HTMLDivElement>(null);
   const messageSize = usePreference('text');
   const codeSize = usePreference('code');
-  const listRef = React.useRef<FlatListHandle>(null);
+
   const { away, pin } = useStickToBottom(boxRef);
   const epoch = snap.items.reduce(
     (n, i) => (i.kind === 'turnEnd' ? n + 1 : n),
@@ -609,7 +612,7 @@ export function ChatList({
         display: 'flex',
         flexDirection: 'column',
         gap: 22,
-        paddingTop: 22,
+        paddingTop: 'var(--h-chat-tail-top, 22px)',
         paddingBottom: 'var(--h-chat-end-gap, 0px)',
       }}
     >
@@ -760,11 +763,10 @@ export function ChatList({
           } as React.CSSProperties
         }
       >
-        <FlatList
-          data-id="chat-list"
-          listRef={listRef}
+        <ChatWindow
+          away={away}
           data={rows}
-          keyExtractor={(r) => r.id}
+          onEarlier={onEarlier}
           // The phone's header floats over the list: start below it, scroll under it.
           top={
             <>

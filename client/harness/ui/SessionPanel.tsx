@@ -1,3 +1,4 @@
+import { sessionUrl } from './sessionUrl';
 import { RepositoryList } from './GitWorkspace';
 // The session page's left panel (desktop widths only): every session, favorites
 // first then newest, each with one mark (Needs you, Working, New). Clicking a
@@ -39,7 +40,7 @@ const PANEL_CSS = `
 .h-psearch input::placeholder{color:var(--h-muted)}
 .h-psearch input:focus{border-color:var(--h-accent);box-shadow:0 0 0 3px var(--h-accentSoft)}
 .h-prow{position:relative;display:flex;align-items:center;border-radius:10px;padding:0 4px}
-.h-prow>button{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:8px 4px 8px 8px;border-radius:10px;cursor:pointer}
+.h-prow>a{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:8px 4px 8px 8px;border-radius:10px;cursor:pointer}
 .h-panel-mark{display:flex;align-items:center;justify-content:center;pointer-events:none}
 @media (hover:hover){
   .h-prow .h-panel-mark{position:absolute;transition:opacity .15s}
@@ -57,10 +58,10 @@ const PANEL_CSS = `
 .h-panel-controls .h-psearch input{background:color-mix(in srgb,var(--h-surface) 82%,transparent);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
 [data-id="panel-usage"]:empty{display:none}
 .h-prow:hover{background:var(--h-raised)}
-.h-prow:has(>button[aria-current="page"]){background:transparent}
+.h-prow:has(>a[aria-current="page"]){background:transparent}
 .h-selection{transition:none;position:absolute;inset:0 8px auto;border-radius:10px;background:var(--h-accentSoft);pointer-events:none}
 @media(prefers-reduced-motion:no-preference){.h-selection{transition:transform 210ms cubic-bezier(.23,1,.32,1)}}
-.h-prow>button:focus-visible{outline:2px solid var(--h-accent);outline-offset:-2px}
+.h-prow>a:focus-visible{outline:2px solid var(--h-accent);outline-offset:-2px}
 `;
 
 export function PanelToggleIcon(): React.ReactElement {
@@ -95,32 +96,33 @@ function PanelRow({
   unseen: boolean;
   favorite: boolean;
   onToggleFavorite: () => void;
-  /** `newTab`: Cmd or Ctrl was held. */
-  onOpen: (newTab: boolean) => void;
+  onOpen: () => void;
 }): React.ReactElement {
   const mark = rowMark(row.status, unseen);
-  const mod = React.useRef(false);
   return (
-    <div
-      className="h-prow h-row"
-      {...drag}
-      onClickCapture={(e) => {
-        mod.current = e.metaKey || e.ctrlKey;
-      }}
-    >
-      <Pressable
-        as="button"
+    <div className="h-prow h-row" {...drag}>
+      {/* Studio handles trusted split gestures on real links in capture phase. */}
+      <a
+        href={sessionUrl(row.sessionId, row.cwd, row.harness)}
+        draggable={false}
         data-id={`panel-row-${row.sessionId}`}
         aria-label={
           mark === null ? row.title : `${row.title}, ${MARK_LABEL[mark]}`
         }
         aria-current={current ? 'page' : undefined}
-        onPress={() => {
-          const newTab = mod.current;
-          mod.current = false;
-          onOpen(newTab);
+        onClick={(e) => {
+          if (
+            e.defaultPrevented ||
+            e.button !== 0 ||
+            e.metaKey ||
+            e.ctrlKey ||
+            e.altKey ||
+            e.shiftKey
+          )
+            return;
+          e.preventDefault();
+          onOpen();
         }}
-        activeOpacity={0.7}
       >
         <span style={{ flex: 1, minWidth: 0 }}>
           <span
@@ -153,7 +155,7 @@ function PanelRow({
             {row.fork !== undefined ? ` · ${forkOfText(row.fork)}` : ''}
           </span>
         </span>
-      </Pressable>
+      </a>
       <div className="h-panel-star">
         <FavoriteStar
           idPrefix="panel-star"
@@ -185,7 +187,7 @@ export function SessionPanel({
   currentId: string;
   favorites: ReadonlySet<string>;
   onToggleFavorite: (id: string) => void;
-  onOpen: (row: SessionRow, newTab: boolean) => void;
+  onOpen: (row: SessionRow) => void;
   /** New session; `newTab`: Cmd or Ctrl was held. */
   onNew: (newTab: boolean) => void;
   usageBadge: React.ReactNode;
@@ -290,7 +292,7 @@ export function SessionPanel({
     const list = listRef.current;
     if (!list || !marker) return;
     const row = list.querySelector<HTMLElement>(
-      '.h-prow:has(>button[aria-current="page"])',
+      '.h-prow:has(>a[aria-current="page"])',
     );
     marker.hidden = !row;
     if (!row) return;
@@ -490,8 +492,8 @@ export function SessionPanel({
                     }}
                     current={r.sessionId === currentId}
                     unseen={unseen.has(r.sessionId)}
-                    onOpen={(newTab) => {
-                      onOpen(r, newTab);
+                    onOpen={() => {
+                      onOpen(r);
                     }}
                   />
                 </React.Fragment>

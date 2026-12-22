@@ -175,6 +175,7 @@ export interface CodexProxyParams {
 }
 
 export interface CodexProxyDeps {
+  contentInstructions?: string;
   queueStore?: QueueStore;
   /** Spawn `codex app-server` (not yet initialized). */
   dynamicTools?(): Promise<DynamicTool[]>;
@@ -488,9 +489,13 @@ export class CodexSessionProxy implements HarnessProxy {
     }
     this.registerServerRequests(app);
     await app.initialize();
-    const developerInstructions = this.p.resume
+    const forkInstructions = this.p.resume
       ? await this.d.developerInstructions?.()
       : undefined;
+    const developerInstructions =
+      [forkInstructions, this.d.contentInstructions]
+        .filter(Boolean)
+        .join('\n\n') || undefined;
     const resume = () =>
       app.call(
         'thread/resume',
@@ -528,6 +533,7 @@ export class CodexSessionProxy implements HarnessProxy {
       : await app.call(
           'thread/start',
           {
+            ...(developerInstructions ? { developerInstructions } : {}),
             cwd: this.p.cwd,
             ...(this.tools.length
               ? {

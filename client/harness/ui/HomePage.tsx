@@ -10,7 +10,7 @@ import React from 'react';
 import { Button, Input, Modal, Pressable, ScrollView } from 'ugly-app/client';
 import type { SessionRow } from '../../../shared/harness/types';
 import { harnessQuery } from '../../../shared/harness/harnessRoute';
-import { useRouter } from '../../router';
+import { Link, useRouter } from '../../router';
 import { PhoneAccessRow } from '../remote/PhoneAccessRow';
 import {
   codexArchiveViaTask,
@@ -46,7 +46,7 @@ import { useHeldOrder, useHold } from './heldOrder';
 import { openRename } from './RenamePopup';
 import { useFavorites } from './useFavorites';
 import { useMediaTools } from './useMediaTools';
-import { openSessionInNewTab } from './sessionUrl';
+
 import { ProofBrand, ProofRibbon, ThemeToggle } from './Proof';
 import { DISPLAY, SANS, themeVars, useHarnessMode, v } from './theme';
 
@@ -398,12 +398,7 @@ export default function HarnessHome(): React.ReactElement {
     });
   };
 
-  const rowMod = React.useRef(false);
-  const openSession = (r: SessionRow, newTab = false): void => {
-    if (newTab) {
-      openSessionInNewTab(r.sessionId, r.cwd, r.harness);
-      return;
-    }
+  const openSession = (r: SessionRow): void => {
     router.push('s/:sessionId', {
       sessionId: r.sessionId,
       cwd: r.cwd,
@@ -498,9 +493,6 @@ export default function HarnessHome(): React.ReactElement {
       role="row"
       className="h-row"
       data-id={`session-row-${r.sessionId}`}
-      onClickCapture={(e) => {
-        rowMod.current = e.metaKey || e.ctrlKey;
-      }}
       style={{
         display: 'flex',
         alignItems: 'center',
@@ -509,15 +501,18 @@ export default function HarnessHome(): React.ReactElement {
         padding: ROW_PAD,
       }}
     >
-      <Pressable
+      <Link
+        to="s/:sessionId"
+        params={{
+          sessionId: r.sessionId,
+          cwd: r.cwd,
+          ...harnessQuery(r.harness),
+        }}
         data-id={`open-${r.sessionId}`}
         aria-label={`Open ${r.title}`}
-        onPress={() => {
-          const newTab = rowMod.current;
-          rowMod.current = false;
-          openSession(r, newTab);
-        }}
         style={{
+          color: 'inherit',
+          textDecoration: 'none',
           flex: 1,
           minWidth: 0,
           display: 'flex',
@@ -608,7 +603,7 @@ export default function HarnessHome(): React.ReactElement {
         >
           {formatBytes(r.diskBytes)}
         </span>
-      </Pressable>
+      </Link>
       <span
         className="h-fav"
         data-on={favorites.ids.has(r.sessionId) ? '1' : '0'}

@@ -1,3 +1,4 @@
+import { UsageLimitsSchema } from './usageLimits';
 // Phone access relay protocol. A phone calls a method on a computer (or on one of
 // its sessions); the server checks the computer is the caller's and pushes the
 // frame to that same user's sockets; the computer link answers with a reply, and
@@ -315,6 +316,7 @@ export const ViewerPingSchema = z.object({
 export type ViewerPing = z.infer<typeof ViewerPingSchema>;
 
 export const RemoteSessionRowSchema = z.object({
+  limits: UsageLimitsSchema.optional(),
   /** Unread completion on the computer's clock, omitted for older hosts. */
   unreadAt: z.number().optional(),
   updatePreview: z.string().max(140).optional(),

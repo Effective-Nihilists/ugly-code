@@ -1,3 +1,4 @@
+import type { UsageLimits } from '../../../shared/harness/usageLimits';
 import { join } from 'node:path';
 import {
   findSubagentDir,
@@ -247,6 +248,7 @@ const fs: ComputerFs = {
 };
 
 export interface LiveStatus {
+  limits?: UsageLimits;
   updatePreview?: string;
   sessionId: string;
   state: ProxyState;
@@ -405,6 +407,7 @@ export function remoteRows(
         ? { updatePreview: s.updatePreview }
         : {}),
       pending: s?.pending ?? 0,
+      ...(s?.limits ? { limits: s.limits } : {}),
       harness: r.harness,
       ...(o.favorites !== undefined ? { favorite: starred(r) } : {}),
       ...(r.fork !== undefined
@@ -686,6 +689,7 @@ export function createHostTasks(o: {
               ? {
                   sessionId,
                   state: r.data.state,
+                  ...(r.data.limits ? { limits: r.data.limits } : {}),
                   pending: r.data.pending,
                   ...(r.data.updatePreview
                     ? { updatePreview: r.data.updatePreview }

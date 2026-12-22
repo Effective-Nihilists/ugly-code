@@ -66,35 +66,32 @@ export const SHADOW = {
 export type HarnessMode = 'light' | 'dark';
 
 function readMode(): HarnessMode {
-  if (typeof document !== 'undefined') {
-    const t = document.documentElement.dataset.theme;
-    if (t === 'dark' || t === 'vim') return 'dark';
-    if (t === 'light' || t === 'cosmic-latte') return 'light';
-  }
-  if (
-    typeof window !== 'undefined' &&
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- non-browser runtimes can lack matchMedia
-    window.matchMedia?.('(prefers-color-scheme: dark)').matches
-  ) {
-    return 'dark';
-  }
-  return 'light';
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function')
+    return window.matchMedia('(prefers-color-scheme: dark)').matches
+      ? 'dark'
+      : 'light';
+  const t =
+    typeof document === 'undefined'
+      ? undefined
+      : document.documentElement.dataset.theme;
+  return t === 'dark' || t === 'vim' ? 'dark' : 'light';
 }
 
-/** Current mode, live: tracks Studio's data-theme attribute. */
 export function useHarnessMode(): HarnessMode {
   const preference = usePreference('theme');
-  const [mode, setMode] = React.useState<HarnessMode>(readMode);
+  const [mode, setMode] = React.useState(readMode);
   React.useEffect(() => {
-    const obs = new MutationObserver(() => {
-      setMode(readMode());
-    });
-    obs.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ['data-theme'],
-    });
+    if (typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const sync = () => {
+      setMode(media.matches ? 'dark' : 'light');
+    };
+    sync();
+    media.addEventListener('change', sync);
+    window.addEventListener('focus', sync);
     return () => {
-      obs.disconnect();
+      media.removeEventListener('change', sync);
+      window.removeEventListener('focus', sync);
     };
   }, []);
   return preference === 'Auto'

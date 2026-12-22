@@ -253,6 +253,16 @@ async function installScriptedNative(page: Page): Promise<void> {
                   ],
                   more: false,
                 });
+              if (before === 'recent-0')
+                return Promise.resolve({
+                  items: Array.from({ length: 70 }, (_, i) => ({
+                    id: 'older-' + i,
+                    kind: 'assistant',
+                    turn: 1,
+                    text: 'Previous ' + i,
+                  })),
+                  more: false,
+                });
               if (before === 'trimmed')
                 return Promise.resolve({
                   items: [
@@ -2315,4 +2325,41 @@ test('chat search reads clipped messages and older pages and navigates matches',
   await expect(excerpt).toContainText('Latest searchword');
   await page.locator('[data-id="search-clear"]').click();
   await expect(page.getByText('Other conversation')).toBeVisible();
+});
+
+test('virtual chat loads another page on upward scroll and keeps the reading position', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.addInitScript(() =>
+    sessionStorage.setItem(
+      'choice',
+      JSON.stringify({
+        earlier: true,
+        pending: [],
+        state: 'idle',
+        items: Array.from({ length: 250 }, (_, i) => ({
+          id: 'recent-' + i,
+          kind: 'assistant',
+          turn: 2,
+          text: 'Recent ' + i,
+        })),
+      }),
+    ),
+  );
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  const list = page.locator('[data-id="chat-list"]');
+  await expect(
+    page.locator('[data-id="assistant-recent-249"]'),
+  ).toBeInViewport();
+  expect(await list.locator('[data-index]').count()).toBeLessThan(80);
+  await list.evaluate((el) => {
+    el.scrollTop = 50;
+  });
+  await expect(page.locator('[data-id="live-earlier"]')).toHaveCount(0);
+  await expect(page.locator('[data-id="assistant-recent-0"]')).toBeInViewport();
+  await list.evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await expect(page.locator('[data-id="assistant-older-0"]')).toBeInViewport();
 });

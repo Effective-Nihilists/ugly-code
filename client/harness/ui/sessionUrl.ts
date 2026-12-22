@@ -23,12 +23,3 @@ export function openNewSessionInNewTab(
     'noopener',
   );
 }
-
-/** Opens a session in a new browser or Studio tab. */
-export function openSessionInNewTab(
-  sessionId: string,
-  cwd: string,
-  harness?: HarnessKind,
-): void {
-  window.open(sessionUrl(sessionId, cwd, harness), '_blank', 'noopener');
-}

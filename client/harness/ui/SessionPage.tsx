@@ -49,11 +49,7 @@ import { openUndoConfirm, prefillRestored } from './undoFlow';
 import { useFavorites } from './useFavorites';
 import { useMediaTools } from './useMediaTools';
 import { SessionPanel } from './SessionPanel';
-import {
-  sessionUrl,
-  openNewSessionInNewTab,
-  openSessionInNewTab,
-} from './sessionUrl';
+import { sessionUrl, openNewSessionInNewTab } from './sessionUrl';
 import { withSessionWork } from './sessionWorkModel';
 import { useSessionWork } from './useSessionWork';
 import { readSessionWork } from '../index/indexClient';
@@ -276,11 +272,7 @@ function Frame({
             }}
             onCollapse={togglePanel}
             onNew={startNew}
-            onOpen={(r, newTab) => {
-              if (newTab) {
-                openSessionInNewTab(r.sessionId, r.cwd, r.harness);
-                return;
-              }
+            onOpen={(r) => {
               if (r.sessionId === sessionId) return;
               select({
                 sessionId: r.sessionId,

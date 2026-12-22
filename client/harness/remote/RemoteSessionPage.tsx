@@ -1,3 +1,4 @@
+import { budgetLines, usageDetailRows } from '../ui/usageModel';
 // A session on one of the user's computers, from the phone: chat, approvals,
 // questions, composer, undo and status over the relay, plus Changes (diffs and
 // commit) and a read-only Code view read from that computer. The session runs on
@@ -326,6 +327,7 @@ function PhoneSessionMenu({
 }
 
 function SessionPicker({
+  snap,
   computerId,
   sessionId,
   initial,
@@ -334,6 +336,7 @@ function SessionPicker({
 }: {
   computerId: string;
   sessionId: string;
+  snap: ProxySnapshot | null;
   initial: RemoteSessionRow[];
   onClose: () => void;
   onOpen: (id: string) => void;
@@ -356,6 +359,18 @@ function SessionPicker({
       alive = false;
     };
   }, [computerId, sessionId]);
+  const budgets = budgetLines(
+    rows.flatMap((r) =>
+      r.limits ? [{ harness: r.harness ?? 'claude', limits: r.limits }] : [],
+    ),
+  );
+  const details = snap
+    ? usageDetailRows(snap.usage).filter(
+        (r) =>
+          !budgets.some((b) => b.harness === snap.harness) ||
+          !['5-hour', 'Week'].includes(r.label),
+      )
+    : [];
   return (
     <Modal
       title="Sessions"
@@ -402,6 +417,41 @@ function SessionPicker({
             onClose={onClose}
           />
         </div>
+        {budgets.map((b) => (
+          <div
+            key={b.harness}
+            data-id={'picker-limit-' + b.harness}
+            title={b.title}
+            style={{ fontSize: 13, paddingBottom: 6 }}
+          >
+            {b.text}
+          </div>
+        ))}
+        {snap && (
+          <div
+            data-id="picker-usage"
+            style={{ fontSize: 13, paddingBottom: 10 }}
+          >
+            <strong>
+              {snap.harness === 'codex' ? 'Codex' : 'Claude'} usage
+            </strong>
+            {details.map(({ label, value }) => (
+              <div
+                key={label}
+                style={{
+                  display: 'flex',
+                  gap: 10,
+                  justifyContent: 'space-between',
+                  paddingTop: 4,
+                }}
+              >
+                <span>{label}</span>
+                <span>{value}</span>
+              </div>
+            ))}
+            {!details.length && <div>Usage unavailable</div>}
+          </div>
+        )}
         {error && (
           <Note id="picker-error" tone="del">
             {rows.length
@@ -791,6 +841,9 @@ function LiveTabs({
       <div
         style={{
           ...pads,
+          ...(handle && activeAgents.length && !keyboard.showing
+            ? { '--h-chat-tail-top': '6px', '--h-chat-end-gap': '6px' }
+            : {}),
           position: 'relative',
           flex: 1,
           minHeight: 0,
@@ -1330,6 +1383,7 @@ function Session({
   const openSessions = () => {
     const pop = router.openPopup(
       <SessionPicker
+        snap={snap}
         computerId={computerId}
         sessionId={sessionId}
         initial={sessionRows}

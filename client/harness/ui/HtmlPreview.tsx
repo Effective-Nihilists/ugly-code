@@ -21,16 +21,18 @@ async function readAsset(abs: string): Promise<Uint8Array | null> {
 export function HtmlPreview({
   path,
   html,
+  read = readAsset,
 }: {
   path: string;
   html: string;
+  read?: typeof readAsset;
 }): React.ReactElement {
   const [doc, setDoc] = React.useState<string | null>(null);
   React.useEffect(() => {
     let alive = true;
     // Typing in Source re-renders the preview; wait for a pause first.
     const t = setTimeout(() => {
-      void inlineHtmlAssets(html, path, readAsset).then((d) => {
+      void inlineHtmlAssets(html, path, read).then((d) => {
         if (alive) setDoc(d);
       });
     }, 250);
@@ -38,7 +40,7 @@ export function HtmlPreview({
       alive = false;
       clearTimeout(t);
     };
-  }, [html, path]);
+  }, [html, path, read]);
   if (doc === null) {
     return (
       <div

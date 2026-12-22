@@ -152,7 +152,7 @@ export function RunningAgentsStrip({
         maxWidth: 760,
         width: '100%',
         margin: '0 auto',
-        padding: `10px ${inset}px 0`,
+        padding: `0 ${inset}px 10px`,
         boxSizing: 'border-box',
       }}
     >

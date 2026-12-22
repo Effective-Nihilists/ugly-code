@@ -34,21 +34,7 @@ function Conversation({
     items: ChatItem[];
     more: boolean;
   }>();
-  const nav = React.useRef<HTMLDivElement>(null);
-  const anchor = React.useRef<
-    | {
-        el: HTMLElement;
-        height: number;
-        top: number;
-      }
-    | undefined
-  >(undefined);
-  React.useLayoutEffect(() => {
-    const before = anchor.current;
-    if (!before) return;
-    before.el.scrollTop = before.top + (before.el.scrollHeight - before.height);
-    anchor.current = undefined;
-  }, [page]);
+  const loading = React.useRef(false);
   const [busy, setBusy] = React.useState(false);
   const [search, setSearch] = React.useState<string>();
   const [error, setError] = React.useState('');
@@ -94,7 +80,8 @@ function Conversation({
   );
   async function older() {
     const first = items.at(0);
-    if (!handle?.history || !first) return;
+    if (loading.current || !handle?.history || !first) return;
+    loading.current = true;
     setBusy(true);
     setError('');
     try {
@@ -104,9 +91,6 @@ function Conversation({
         (!next.items.length || items.some((i) => i.id === next.items[0].id))
       )
         throw new Error('History changed. Reopen this session.');
-      const el = nav.current?.closest<HTMLElement>('[data-id="chat-list"]');
-      if (!query && el)
-        anchor.current = { el, top: el.scrollTop, height: el.scrollHeight };
       setPage((p) => ({
         items: [...next.items, ...(p?.items ?? [])],
         more: next.more,
@@ -116,6 +100,7 @@ function Conversation({
         e instanceof Error ? e.message : 'Could not load earlier messages.',
       );
     } finally {
+      loading.current = false;
       setBusy(false);
     }
   }
@@ -287,11 +272,22 @@ function Conversation({
               : {})}
             snap={{ ...snap, items }}
             visibleItems={visible}
+            onEarlier={() => {
+              if (
+                open ||
+                busy ||
+                error ||
+                savedPages?.busy ||
+                savedPages?.error
+              )
+                return;
+              if (savedPages) savedPages.more();
+              else if (earlierPages) void older();
+            }}
             earlier={
               <>
                 {earlier}
                 <div
-                  ref={nav}
                   style={{
                     display: 'flex',
                     alignItems: 'center',

@@ -88,6 +88,9 @@ import {
 import type { ForkRecord } from '../../../shared/harness/forks';
 import { existsSync } from 'node:fs';
 
+const CONTENT_POLICY =
+  'Do not automatically open webpages, files, or generated content on the user’s desktop, including via shell commands such as open, start, or xdg-open. Provide a clickable link in chat. Only launch a viewer or browser when the user explicitly asks or confirms. Use headless tools for verification.';
+
 const g = globalThis as typeof globalThis & { UglyNative?: unknown };
 g.UglyNative = createNodeUglyNative();
 
@@ -268,13 +271,17 @@ function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
 
   /** An active fork is kept in its own folder; a settled one is told it moved (ruling 18). */
   async function wireForkGuard(): Promise<void> {
+    const configured = deps.queryOptions?.bind(deps);
+    deps.queryOptions = () =>
+      withPromptNote(configured?.() ?? {}, CONTENT_POLICY);
+
     const own = await ownFork();
     if (own === undefined) return;
-    const prior = deps.queryOptions?.bind(deps);
+    const prior = deps.queryOptions.bind(deps);
     deps.queryOptions = () =>
       own.inWorktree
-        ? withForkGuard(prior?.() ?? {}, own.rec)
-        : withPromptNote(prior?.() ?? {}, forkMovedNote(own.rec));
+        ? withForkGuard(prior(), own.rec)
+        : withPromptNote(prior(), forkMovedNote(own.rec));
   }
 
   // Calls made before start finishes wait for it; a failed start rejects every call.
@@ -302,6 +309,7 @@ function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
 function startCodex(): { proxy: CodexSessionProxy; started: Promise<void> } {
   const { cwd } = params;
   const codexDeps: CodexProxyDeps = {
+    contentInstructions: CONTENT_POLICY,
     dynamicTools: () => readDynamicTools(homedir()),
     queueStore: queueStore(homedir(), 'codex'),
     appServer: () =>

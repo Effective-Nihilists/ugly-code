@@ -1,3 +1,6 @@
+import { isHtmlPath } from '../ui/fileViewMode';
+import { HtmlPreview } from '../ui/HtmlPreview';
+import { GlassTabs } from '../ui/GlassTabs';
 // A read-only file on the phone: numbered monospace lines, the @ai comments highlighted,
 // scrolled to the line the tray or a chat card pointed at. A long press (500 ms) on a line
 // offers "Add @ai comment"; the write is the host's narrow insert, never an editor.
@@ -18,7 +21,7 @@ const ASK_STYLE = 'How do comments start in this file?';
 type Load =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
-  | { kind: 'ready'; lines: string[]; truncated: boolean };
+  | { kind: 'ready'; text: string; lines: string[]; truncated: boolean };
 
 /** `\r?\n` lines; a final newline does not make an extra empty line. */
 export function fileLines(text: string): string[] {
@@ -40,6 +43,17 @@ export function PhoneFileView(p: {
   onAskInChat?(text: string): void;
 }): React.ReactElement {
   const [load, setLoad] = React.useState<Load>({ kind: 'loading' });
+  const [view, setView] = React.useState<'source' | 'preview'>('source');
+  const readAsset = React.useCallback(
+    async (path: string) => {
+      if (!/\.(css|js|mjs|svg)$/i.test(path)) return null;
+      const result = await p.api.readFile(path);
+      return result.ok && !result.truncated
+        ? new TextEncoder().encode(result.text)
+        : null;
+    },
+    [p.api],
+  );
   const [reload, setReload] = React.useState(0);
   const [picked, setPicked] = React.useState<number | null>(null);
   const [composing, setComposing] = React.useState<number | null>(null);
@@ -58,6 +72,7 @@ export function PhoneFileView(p: {
   const scrolledFor = React.useRef(0);
 
   React.useEffect(() => {
+    setView('source');
     let alive = true;
     p.api
       .readFile(p.path)
@@ -67,6 +82,7 @@ export function PhoneFileView(p: {
           r.ok
             ? {
                 kind: 'ready',
+                text: r.text,
                 lines: fileLines(r.text),
                 truncated: r.truncated === true,
               }
@@ -227,6 +243,26 @@ export function PhoneFileView(p: {
       )}
       {load.kind === 'ready' && (
         <>
+          {isHtmlPath(p.path) && !truncated && (
+            <div style={{ padding: '6px 12px' }}>
+              <GlassTabs
+                ariaLabel="HTML view"
+                idPrefix="phone-html-"
+                selected={view}
+                tabs={[
+                  { key: 'source', label: 'Source' },
+                  { key: 'preview', label: 'Preview' },
+                ]}
+                onSelect={(next) => {
+                  setView(next);
+                  setPicked(null);
+                }}
+                showTrack
+                height={36}
+                disabled={composing !== null}
+              />
+            </div>
+          )}
           {truncated && (
             <div
               data-id="phone-file-truncated"
@@ -236,82 +272,91 @@ export function PhoneFileView(p: {
             </div>
           )}
           <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
-            <ScrollView data-id="phone-file-lines">
-              <div style={{ fontFamily: MONO, fontSize: 12.5 }}>
-                {lines.map((text, i) => {
-                  const n = i + 1;
-                  const on = marked.has(n);
-                  const sel = picked === n;
-                  return (
-                    <div
-                      key={n}
-                      ref={(el) => {
-                        if (el === null) lineRefs.current.delete(n);
-                        else lineRefs.current.set(n, el);
-                      }}
-                      data-id={`phone-file-line-${n}`}
-                      aria-label={`Line ${n}`}
-                      data-ai={on ? 'true' : undefined}
-                      onPointerDown={(e) => {
-                        if (!pressable(n) || composing !== null) return;
-                        cancelPress();
-                        press.current = {
-                          x: e.clientX,
-                          y: e.clientY,
-                          timer: setTimeout(() => {
-                            press.current = null;
-                            setPicked(n);
-                          }, LONG_PRESS_MS),
-                        };
-                      }}
-                      onPointerMove={(e) => {
-                        const s = press.current;
-                        if (
-                          s !== null &&
-                          Math.hypot(e.clientX - s.x, e.clientY - s.y) >
-                            MOVE_SLOP_PX
-                        )
+            {view === 'preview' && !truncated ? (
+              <HtmlPreview
+                key={p.path}
+                path={p.path}
+                html={load.text}
+                read={readAsset}
+              />
+            ) : (
+              <ScrollView data-id="phone-file-lines">
+                <div style={{ fontFamily: MONO, fontSize: 12.5 }}>
+                  {lines.map((text, i) => {
+                    const n = i + 1;
+                    const on = marked.has(n);
+                    const sel = picked === n;
+                    return (
+                      <div
+                        key={n}
+                        ref={(el) => {
+                          if (el === null) lineRefs.current.delete(n);
+                          else lineRefs.current.set(n, el);
+                        }}
+                        data-id={`phone-file-line-${n}`}
+                        aria-label={`Line ${n}`}
+                        data-ai={on ? 'true' : undefined}
+                        onPointerDown={(e) => {
+                          if (!pressable(n) || composing !== null) return;
                           cancelPress();
-                      }}
-                      onPointerUp={cancelPress}
-                      onPointerCancel={cancelPress}
-                      onPointerLeave={cancelPress}
-                      onContextMenu={(e) => {
-                        // A long press raises the context menu on a phone: ours replaces it.
-                        e.preventDefault();
-                      }}
-                      style={{
-                        display: 'flex',
-                        gap: 10,
-                        padding: '1px 12px 1px 0',
-                        background: on
-                          ? v('accentSoft')
-                          : sel
-                            ? v('raised')
-                            : 'transparent',
-                        userSelect: 'none',
-                        WebkitUserSelect: 'none',
-                        WebkitTouchCallout: 'none',
-                      }}
-                    >
-                      <span
+                          press.current = {
+                            x: e.clientX,
+                            y: e.clientY,
+                            timer: setTimeout(() => {
+                              press.current = null;
+                              setPicked(n);
+                            }, LONG_PRESS_MS),
+                          };
+                        }}
+                        onPointerMove={(e) => {
+                          const s = press.current;
+                          if (
+                            s !== null &&
+                            Math.hypot(e.clientX - s.x, e.clientY - s.y) >
+                              MOVE_SLOP_PX
+                          )
+                            cancelPress();
+                        }}
+                        onPointerUp={cancelPress}
+                        onPointerCancel={cancelPress}
+                        onPointerLeave={cancelPress}
+                        onContextMenu={(e) => {
+                          // A long press raises the context menu on a phone: ours replaces it.
+                          e.preventDefault();
+                        }}
                         style={{
-                          flex: 'none',
-                          width: 44,
-                          textAlign: 'right',
-                          color: v('muted'),
+                          display: 'flex',
+                          gap: 10,
+                          padding: '1px 12px 1px 0',
+                          background: on
+                            ? v('accentSoft')
+                            : sel
+                              ? v('raised')
+                              : 'transparent',
+                          userSelect: 'none',
+                          WebkitUserSelect: 'none',
+                          WebkitTouchCallout: 'none',
                         }}
                       >
-                        {n}
-                      </span>
-                      <span style={{ whiteSpace: 'pre', minHeight: '1.4em' }}>
-                        {text}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </ScrollView>
+                        <span
+                          style={{
+                            flex: 'none',
+                            width: 44,
+                            textAlign: 'right',
+                            color: v('muted'),
+                          }}
+                        >
+                          {n}
+                        </span>
+                        <span style={{ whiteSpace: 'pre', minHeight: '1.4em' }}>
+                          {text}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </ScrollView>
+            )}
           </div>
           {picked !== null && composing === null && (
             <div

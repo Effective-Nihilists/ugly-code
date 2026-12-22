@@ -1000,3 +1000,40 @@ test('usage remains visible while the next session connects', async ({
   await expect(badge).toContainText('78%');
   await expect(badge).toBeDisabled();
 });
+
+test('sidebar gives Studio a trusted split link and Auto follows system appearance', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await open(page, 'cur-1', '/w/overhaul');
+  const link = page.locator('[data-id="panel-row-work-3"]');
+  await expect(link).toHaveAttribute('href', /\/s\/work-3\?cwd=/);
+  await expect(link).toHaveCSS('color-scheme', 'light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(link).toHaveCSS('color-scheme', 'dark');
+  await page.evaluate(() => {
+    window.addEventListener(
+      'click',
+      (e) => {
+        const a = e
+          .composedPath()
+          .find((el) => el instanceof HTMLAnchorElement);
+        if (
+          e.isTrusted &&
+          e.shiftKey &&
+          (e.metaKey || e.ctrlKey) &&
+          a instanceof HTMLAnchorElement
+        ) {
+          document.body.dataset.split = a.pathname;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
+      },
+      true,
+    );
+  });
+  await link.click({ modifiers: ['ControlOrMeta', 'Shift'] });
+  await expect(page.locator('body')).toHaveAttribute('data-split', '/s/work-3');
+  await expect(page).toHaveURL(/cur-1/);
+});
