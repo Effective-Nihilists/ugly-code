@@ -2371,7 +2371,7 @@ test('virtual chat loads another page on upward scroll and keeps the reading pos
   await expect(page.locator('[data-id="assistant-older-0"]')).toBeInViewport();
 });
 
-test('GitHub documents offer an in-app copy, the original URL and a destination tooltip', async ({
+test('GitHub documents open locally without an extra link and explicit URLs stay clickable', async ({
   page,
 }) => {
   await installScriptedNative(page);
@@ -2386,16 +2386,22 @@ test('GitHub documents offer an in-app copy, the original URL and a destination 
           kind: 'assistant',
           id: 'linked',
           turn: 1,
-          text: '[Migration plan](' + url + ')',
+          text: '[Migration plan](' + url + ') and <' + url + '>',
         },
       ],
     },
   ]);
   const link = page.getByRole('link', { name: 'Migration plan' });
-  await expect(page.locator('[data-id="md-github-original"]')).toHaveAttribute(
-    'href',
-    url,
+  await expect(link).toHaveAttribute(
+    'data-local-file',
+    '/w/overhaul/docs/plan.md',
   );
+  await expect(link).toHaveAttribute('href', url);
+  const message = page.locator('[data-id="assistant-linked"]');
+  await expect(message.getByRole('link')).toHaveCount(2);
+  const explicit = message.getByRole('link', { name: url, exact: true });
+  await expect(explicit).toHaveAttribute('href', url);
+  await expect(explicit).toHaveAttribute('target', '_blank');
   await link.hover();
   await expect(link).toHaveAttribute(
     'title',

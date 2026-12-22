@@ -76,7 +76,7 @@ function diff(text: string) {
   return { diff: text.slice(0, end), truncated: end < text.length };
 }
 let writes = Promise.resolve();
-// Resolve only tracked files in the session checkout or a direct child checkout.
+// Include new documents before staging, but never map ignored or internal files.
 // A GitHub link can point to a private repo the browser cannot authenticate to.
 async function resolveBlob(cwd: string, href: string): Promise<GitResult> {
   const url = new URL(href);
@@ -122,7 +122,16 @@ async function resolveBlob(cwd: string, href: string): Promise<GitResult> {
       const path = join(dir, file);
       if ((await realpath(path)) !== path || !(await stat(path)).isFile())
         continue;
-      await git('ls-files', '--error-unmatch', '--', file);
+      const files = await git(
+        'ls-files',
+        '-z',
+        '--cached',
+        '--others',
+        '--exclude-standard',
+        '--',
+        file,
+      );
+      if (!files.split('\0').includes(file)) continue;
       return { path };
     } catch {
       /* No matching local checkout. Keep the web destination. */

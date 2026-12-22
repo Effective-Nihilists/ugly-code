@@ -99,26 +99,23 @@ function GitHubDocument({
       active = false;
     };
   }, [computerId, cwd, href]);
-  const web = (
+  // Keep the agent's URL on the same anchor for copying and modified clicks.
+  if (local)
+    return (
+      <CheckoutLink path={local} cwd={cwd} href={href}>
+        {children}
+      </CheckoutLink>
+    );
+  return (
     <a
       className="h-md-link"
-      data-id={local ? 'md-github-original' : 'md-link'}
+      data-id="md-link"
       href={href}
       target="_blank"
       rel="noopener noreferrer"
     >
-      {local ? 'GitHub' : children}
+      {children}
     </a>
-  );
-  return local ? (
-    <>
-      <CheckoutLink path={local} cwd={cwd} href={href}>
-        {children}
-      </CheckoutLink>{' '}
-      · {web}
-    </>
-  ) : (
-    web
   );
 }
 
@@ -615,6 +612,7 @@ function Node({
       }
       if (
         !image &&
+        plainText(n).trim() !== href &&
         /^https:\/\/github\.com\/[^/]+\/[^/]+\/blob\//i.test(href)
       ) {
         return (

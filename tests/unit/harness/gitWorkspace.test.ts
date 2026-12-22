@@ -105,15 +105,23 @@ describe('repository workspace', () => {
     expect((await request({ op: 'list' })).paths).toEqual([second]);
     expect(git('rev-parse', 'HEAD')).toBe(head);
   });
-  it('offers local GitHub documents only from the matching checkout, ref and tracked path', async () => {
+  it('offers local GitHub documents from the matching checkout before and after staging', async () => {
     fixture();
     const url = 'https://github.com/example/widget/blob/main/hello';
     const resolve = (href: string) => request({ op: 'resolveBlob', url: href });
     expect((await resolve(url)).path).toBe(join(path, 'hello'));
+    await writeFile(join(path, 'plan.md'), 'Draft');
+    await writeFile(join(path, '.gitignore'), 'private.md\n');
+    await writeFile(join(path, 'private.md'), 'Private');
+    const draft = url.replace('hello', 'plan.md');
+    expect((await resolve(draft)).path).toBe(join(path, 'plan.md'));
+    git('add', 'plan.md');
+    expect((await resolve(draft)).path).toBe(join(path, 'plan.md'));
     for (const href of [
       url.replace('example', 'other'),
       url.replace('main', 'other'),
       url.replace('hello', '.git/config'),
+      url.replace('hello', 'private.md'),
       url.replace('hello', '..%2Fsecret'),
       url.replace('github.com', 'example.com'),
     ]) {
