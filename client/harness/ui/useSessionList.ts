@@ -57,17 +57,26 @@ async function refresh(): Promise<void> {
   }
 }
 
+function pollVisibleList(): void {
+  if (document.hidden) return;
+  if (!inFlight) void refresh();
+  // A linked phone can mark a completion read on the same computer.
+  reloadSeen();
+}
+
 function subscribe(cb: () => void): () => void {
   listeners.add(cb);
-  if (inFlight === 0) void refresh();
-  timer ??= setInterval(() => {
+  // All subscribers share the snapshot. Mounting another title or panel
+  // should not rescan every session on the host.
+  if (timer === null) {
     if (!inFlight) void refresh();
-    // A linked phone can mark a completion read on the same computer.
-    reloadSeen();
-  }, POLL_MS);
+    timer = setInterval(pollVisibleList, POLL_MS);
+    document.addEventListener('visibilitychange', pollVisibleList);
+  }
   return () => {
     listeners.delete(cb);
     if (listeners.size > 0 || timer === null) return;
+    document.removeEventListener('visibilitychange', pollVisibleList);
     clearInterval(timer);
     timer = null;
   };
