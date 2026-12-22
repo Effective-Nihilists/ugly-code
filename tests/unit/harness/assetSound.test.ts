@@ -351,12 +351,17 @@ describe('generate_sound / generate_music', () => {
         });
       });
 
-    // Real I/O (the spend file) needs real ticks between fake-time steps.
-    async function runFake(done: () => boolean): Promise<void> {
-      for (let i = 0; i < 2000 && !done(); i++) {
+    // Spend-file I/O runs on real ticks before submit. Start advancing
+    // simulated time only once the operation under test has begun.
+    async function runFake(
+      submitted: () => boolean,
+      timeout: number,
+    ): Promise<void> {
+      for (let i = 0; i < 2000 && !submitted(); i++) {
         await new Promise<void>((r) => setImmediate(r));
-        await vi.advanceTimersByTimeAsync(100);
       }
+      expect(submitted()).toBe(true);
+      await vi.advanceTimersByTimeAsync(timeout);
     }
 
     it('a hung cancel returns after SOUND_CANCEL_TIMEOUT_MS', async () => {
@@ -379,7 +384,10 @@ describe('generate_sound / generate_music', () => {
         end = Date.now();
         return o;
       });
-      await runFake(() => end !== 0);
+      await runFake(
+        () => request.mock.calls.some(([op]) => op === 'soundAssetSubmit'),
+        SOUND_CANCEL_TIMEOUT_MS,
+      );
       expect((await p).ok).toBe(false);
       // Not before the bound, and not long after it.
       expect(end - start).toBeGreaterThanOrEqual(SOUND_CANCEL_TIMEOUT_MS);
@@ -408,7 +416,10 @@ describe('generate_sound / generate_music', () => {
       void p.then(() => {
         end = Date.now();
       });
-      await runFake(() => end !== 0);
+      await runFake(
+        () => request.mock.calls.some(([op]) => op === 'soundAssetSubmit'),
+        timeoutMs,
+      );
       const out = await p;
       expect(end - start).toBeLessThan(timeoutMs + 2000);
       expect(!out.ok && out.message).toMatch(/too long/);
