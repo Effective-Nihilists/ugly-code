@@ -126,7 +126,10 @@ async function installScriptedNative(
               });
             if (payload.method === 'findRepos')
               return Promise.resolve({
-                repos: [],
+                repos: [
+                  { path: '/w', name: 'w', lastUsed: 10 },
+                  { path: '/w/detached', name: 'detached', mtime: 0 },
+                ],
                 scannedAt: 1,
                 refreshing: false,
               });
@@ -1020,6 +1023,8 @@ test('Git search and inline review keep feedback private until confirmation', as
   await page.goto('/');
   const byId = (id: string) => page.locator('[data-id="' + id + '"]');
   await expect(byId('git-repo-/w/scratchpad')).toBeVisible();
+  await expect(byId('git-repo-/w/detached')).toBeVisible();
+  await expect(byId('git-repo-/w')).toHaveCount(0);
   await byId('home-search').locator('input').fill('relay');
   await expect(byId('git-repo-/w/scratchpad')).toHaveCount(0);
   await byId('git-repo-/w/relay').click();
@@ -1089,6 +1094,7 @@ test('Git local overview resumes the linked session without GitHub tabs', async 
   page,
 }) => {
   await installScriptedNative(page, true);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   const favorite = page.locator('[data-id="git-favorite-/w/overhaul"]');
   await favorite.click();
@@ -1101,6 +1107,20 @@ test('Git local overview resumes the linked session without GitHub tabs', async 
   await page.reload();
   await expect(page.locator('[data-id="git-page"]')).toBeVisible();
   const repo = page.locator('[data-id="git-workspace"]');
+  const panel = page.locator('[data-id="session-panel"]');
+  await expect(panel).toBeVisible();
+  await expect(
+    panel.locator('[data-id="git-repo-/w/overhaul"]'),
+  ).toHaveAttribute('aria-current', 'page');
+  const star = page.locator('[data-id="git-header-favorite-/w/overhaul"]');
+  await expect(star).toHaveAttribute('aria-pressed', 'true');
+  await star.click();
+  await expect(favorite).toHaveAttribute('aria-pressed', 'false');
+  await page.screenshot({ path: test.info().outputPath('git-page.png') });
+  await panel.locator('[data-id="panel-collapse"]').click();
+  await expect(panel).toBeHidden();
+  await page.locator('[data-id="panel-toggle"]').click();
+  await expect(panel).toBeVisible();
   await expect(repo).toContainText('Local only');
   await expect(repo.locator('[data-id="git-tab-Pull requests"]')).toHaveCount(
     0,
@@ -1155,8 +1175,22 @@ test('GitHub picker fills the clone URL and waits for confirmation', async ({
   await page.goto('/');
   const id = (name: string) => page.locator('[data-id="' + name + '"]');
   await id('git-add').click();
+  const dialog = page.locator('.git-add-dialog');
+  await expect(dialog).toBeVisible();
+  const size = () => dialog.evaluate((el) => [el.clientWidth, el.clientHeight]);
+  const initial = await size();
   await id('git-clone').click();
   await expect(id('git-choose-folder')).toBeDisabled();
+  expect(await size()).toEqual(initial);
+  expect(
+    await id('git-choose-folder').evaluate((el: HTMLElement) => el.offsetTop),
+  ).toBe(
+    await id('git-clone-submit').evaluate((el: HTMLElement) => el.offsetTop),
+  );
+  await page.screenshot({
+    path: test.info().outputPath('git-add.png'),
+    animations: 'disabled',
+  });
   await id('git-search-toggle').click();
   await id('git-search-query').locator('input').fill('demo/relay');
   await id('git-search-submit').click();
@@ -1165,6 +1199,8 @@ test('GitHub picker fills the clone URL and waits for confirmation', async ({
     'https://github.com/demo/relay.git',
   );
   await id('git-choose-folder').click();
+  await expect(id('new-session-start')).toBeVisible();
+  expect(await size()).toEqual(initial);
   await id('new-session-start').click();
   await expect(id('clone-popup')).toContainText('/w/relay');
   await expect(id('git-clone-submit')).toBeEnabled();
@@ -1200,4 +1236,8 @@ test('Git aligns commit subjects and gives the branch field a full row on phones
   await input.fill('feature/test');
   await expect(id('git-operation-create')).toBeEnabled();
   await expect(id('git-home')).toHaveAttribute('href', '/');
+  await page.screenshot({
+    path: test.info().outputPath('git-mobile.png'),
+    animations: 'disabled',
+  });
 });

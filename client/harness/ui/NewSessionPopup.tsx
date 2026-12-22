@@ -295,6 +295,7 @@ export function NewSessionPopup({
       title={pickLabel ?? 'New session'}
       onClose={onClose}
       width={640}
+      className={pickLabel ? 'git-add-dialog' : ''}
       data-id="new-session-popup"
     >
       <style>{FIELD_CSS}</style>

@@ -172,6 +172,7 @@ function PanelRow({
 }
 
 export function SessionPanel({
+  repository,
   currentId,
   favorites,
   onToggleFavorite,
@@ -180,6 +181,7 @@ export function SessionPanel({
   usageBadge,
   onCollapse,
 }: {
+  repository?: string | undefined;
   currentId: string;
   favorites: ReadonlySet<string>;
   onToggleFavorite: (id: string) => void;
@@ -508,7 +510,7 @@ export function SessionPanel({
             </div>
           </div>
         </ScrollView>
-        <RepositoryList query={query} compact />
+        <RepositoryList query={query} compact current={repository} />
       </div>
     </nav>
   );

@@ -1,12 +1,11 @@
 import React from 'react';
 import { nativePlatform } from 'ugly-app/native';
 import { isDesktopShell } from '../lib/homeView';
-import { Link } from '../router';
+import { Frame } from '../harness/ui/SessionPage';
+import { Link, useRouter } from '../router';
 import { Repository } from '../harness/ui/GitWorkspace';
 import { useSessionList } from '../harness/ui/useSessionList';
-import { repoName } from '../../shared/harness/paths';
 import { themeVars, useHarnessMode, v, SANS } from '../harness/ui/theme';
-import { ThemeToggle } from '../harness/ui/Proof';
 
 interface Props extends Record<string, unknown> {
   path: string;
@@ -14,7 +13,9 @@ interface Props extends Record<string, unknown> {
   sha?: string;
 }
 
-function DesktopRepository(props: Props) {
+function DesktopRepository(
+  props: Props & { onInspected: (root: string) => void },
+) {
   const { model } = useSessionList();
   return (
     <Repository
@@ -26,13 +27,15 @@ function DesktopRepository(props: Props) {
 
 export default function RepositoryPage({ path, computerId, sha }: Props) {
   const mode = useHarnessMode();
+  const router = useRouter();
+  const [inspected, setInspected] = React.useState<string>();
   const desktop = isDesktopShell(nativePlatform());
   const valid =
     typeof path === 'string' &&
     path.startsWith('/') &&
     (desktop || !!computerId);
   const target = { path, ...(sha ? { sha } : {}) };
-  return (
+  const page = (
     <main
       key={JSON.stringify([path, computerId, sha])}
       data-id="git-page"
@@ -42,54 +45,41 @@ export default function RepositoryPage({ path, computerId, sha }: Props) {
         color: v('text'),
         fontFamily: SANS,
         height: '100%',
+        flex: 1,
+        minWidth: 0,
         overflow: 'auto',
         padding:
-          'max(12px, var(--safe-area-inset-top,0px)) 16px max(24px, var(--safe-area-inset-bottom,0px))',
+          'var(--safe-area-inset-top,0px) clamp(10px,2vw,24px) max(24px, var(--safe-area-inset-bottom,0px))',
         boxSizing: 'border-box',
       }}
     >
-      <div style={{ maxWidth: 1120, margin: '0 auto' }}>
-        <header
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 14,
-            marginBottom: 14,
-          }}
-        >
-          <Link
-            data-id="git-home"
-            to={computerId ? 'remote' : ''}
-            params={{}}
-            style={{ color: v('accent') }}
-          >
-            Home
-          </Link>
-          <h1
-            style={{
-              flex: 1,
-              minWidth: 0,
-              overflowWrap: 'anywhere',
-              fontSize: 22,
-            }}
-          >
-            {valid ? repoName(path) : 'Repository'}
-          </h1>
-          <ThemeToggle />
-        </header>
-        {valid ? (
-          computerId ? (
-            <Repository {...target} computerId={computerId} />
-          ) : (
-            <DesktopRepository {...target} />
-          )
+      {valid ? (
+        computerId ? (
+          <Repository {...target} computerId={computerId} />
         ) : (
-          <p>
-            Open a repository on its computer or select a linked computer from
-            Home.
-          </p>
-        )}
-      </div>
+          <DesktopRepository {...target} onInspected={setInspected} />
+        )
+      ) : (
+        <p>
+          <Link to={computerId ? 'remote' : ''} params={{}}>
+            Home
+          </Link>{' '}
+          · Open a repository on its computer or select a linked computer from
+          Home.
+        </p>
+      )}
     </main>
+  );
+  if (!valid || computerId) return page;
+  return (
+    <Frame
+      sessionId={null}
+      {...(inspected === path ? { repository: path } : {})}
+      select={(next) => {
+        router.push('s/:sessionId', next);
+      }}
+    >
+      {page}
+    </Frame>
   );
 }

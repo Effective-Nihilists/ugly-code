@@ -1,7 +1,18 @@
 import { FavoriteStar } from './FavoriteStar';
 import { GitSearch } from './GitSearch';
 import React from 'react';
-import { ChevronDown, ChevronRight, GitBranch, FolderGit2 } from 'lucide-react';
+import { SessionFrameContext } from './sessionFrame';
+import { ThemeToggle } from './Proof';
+import {
+  ChevronLeft,
+  PanelLeft,
+  Plus,
+  RefreshCw,
+  ChevronDown,
+  ChevronRight,
+  GitBranch,
+  FolderGit2,
+} from 'lucide-react';
 import { Button, Input, Modal, Pressable } from 'ugly-app/client';
 import { z } from 'zod';
 import {
@@ -34,7 +45,7 @@ import {
   TreeEntrySchema,
 } from '../../../shared/harness/remote';
 import { localFileSource, type FileSource, localFolderSource } from './sources';
-import { SANS, themeVars, useHarnessMode, v } from './theme';
+import { DISPLAY, SANS, themeVars, useHarnessMode, v } from './theme';
 
 interface Computer {
   computerId?: string | undefined;
@@ -266,7 +277,12 @@ export function RepositoryList({
   computerId,
   query = '',
   compact = false,
-}: Computer & { query?: string; compact?: boolean }) {
+  current,
+}: Computer & {
+  current?: string | undefined;
+  query?: string;
+  compact?: boolean;
+}) {
   const router = useRouter();
   const { favorites, toggleFavorite } = useRepoFavorites(computerId);
   const [expanded, toggle] = React.useState(!computerId);
@@ -290,7 +306,12 @@ export function RepositoryList({
         if (!isLive()) return;
         fail('');
         const paths = new Set(saved.paths);
-        const branches = new Map(found.repos.map((r) => [r.path, r.branch]));
+        // Recent session folders also appear here. Only scanned checkouts carry mtime.
+        const branches = new Map(
+          found.repos
+            .filter((r) => r.mtime !== undefined)
+            .map((r) => [r.path, r.branch]),
+        );
         set(
           [...new Set([...paths, ...branches.keys()])].map((path) => ({
             path,
@@ -324,12 +345,20 @@ export function RepositoryList({
       { mode: 'transient' },
     );
   }
-  const matched = repos
+  // A validated deep link can point outside the scan roots.
+  const choices =
+    current && !repos.some((r) => r.path === current)
+      ? [{ path: current, branch: undefined, saved: false }, ...repos]
+      : repos;
+  const matched = choices
     .filter((r) => r.path.toLowerCase().includes(query.trim().toLowerCase()))
     .sort(
       (a, b) => Number(favorites.has(b.path)) - Number(favorites.has(a.path)),
     );
   const limit = compact ? 4 : 8;
+  const visible = more ? matched : matched.slice(0, limit);
+  const selected = matched.find((r) => r.path === current);
+  if (selected && !visible.includes(selected)) visible[limit - 1] = selected;
   return (
     <section
       className="git-library"
@@ -379,13 +408,21 @@ export function RepositoryList({
           {repos.length > 0 && !matched.length && (
             <div style={muted}>No matching repositories</div>
           )}
-          {matched.slice(0, more ? undefined : limit).map((r) => (
+          {visible.map((r) => (
             <div
               key={r.path}
-              style={{ ...entry, flexWrap: 'nowrap', boxSizing: 'border-box' }}
+              style={{
+                ...entry,
+                flexWrap: 'nowrap',
+                boxSizing: 'border-box',
+                ...(current === r.path
+                  ? { background: v('accentSoft'), borderRadius: 10 }
+                  : {}),
+              }}
             >
               <Link
                 data-id={'git-repo-' + r.path}
+                aria-current={current === r.path ? 'page' : undefined}
                 aria-label={'Open ' + r.path}
                 to="git"
                 params={{ path: r.path, ...(computerId ? { computerId } : {}) }}
@@ -498,10 +535,14 @@ function AddRepository({
     <Modal
       title="Add repository"
       data-id="clone-popup"
-      width={530}
+      width={640}
+      className="git-add-dialog"
       onClose={close}
     >
-      <div style={{ ...themeVars(mode), ...stack, color: v('text') }}>
+      <div
+        className="git-add-body"
+        style={{ ...themeVars(mode), color: v('text') }}
+      >
         <style>{gitInputs}</style>
         <GlassTabs
           tabs={[
@@ -519,94 +560,115 @@ function AddRepository({
           disabled={busy}
           showTrack
         />
-        {clone && (
-          <>
-            <GitSearch
-              computerId={computerId}
-              onSelect={(value) => {
-                setUrl(value);
-                setName('');
-                setBranch('');
-                fail('');
-              }}
-            />
-            <Input
-              data-id="git-url"
-              label="Repository URL"
-              placeholder="HTTPS or SSH URL"
-              value={url}
-              onChange={setUrl}
-            />
-            <Input
-              data-id="git-directory"
-              label="Directory name"
-              placeholder={dir || 'Directory name'}
-              value={name}
-              onChange={setName}
-            />
-            <Input
-              data-id="git-branch"
-              label="Branch (optional)"
-              placeholder="Default branch"
-              value={branch}
-              onChange={setBranch}
-            />
-          </>
-        )}
-        <Button
-          data-id="git-choose-folder"
-          disabled={busy || (clone && !url.trim())}
-          variant="secondary"
-          onClick={() => {
-            pick(true);
-            fail('');
-          }}
-        >
-          {clone ? 'Choose destination folder' : 'Choose repository folder'}
-        </Button>
-        {path && (
-          <span style={{ overflowWrap: 'anywhere' }}>
-            {clone ? path.replace(/\/$/, '') + '/' + dir : path}
-          </span>
-        )}
-        {error && <span role="alert">{error}</span>}
-        <Button
-          data-id={clone ? 'git-clone-submit' : 'git-local-submit'}
-          disabled={busy || !path || (clone && (!url.trim() || !dir))}
-          onClick={() => {
-            wait(true);
-            void request(
-              computerId,
-              clone
-                ? {
-                    op: 'clone',
-                    url: url.trim(),
-                    path,
-                    name: dir,
-                    branch: branch.trim() || undefined,
-                  }
-                : { op: 'save', path },
-            )
-              .then((r) => {
-                if (clone && !r.path)
-                  throw new Error('Clone did not return a repository path.');
-                close();
-                open({ computerId, path: r.path ?? path });
-              })
-              .catch((e: unknown) => {
-                fail(errorText(e));
-                wait(false);
-              });
-          }}
-        >
-          {busy ? (
-            <ActivitySpinner size={16} />
-          ) : clone ? (
-            'Clone repository'
-          ) : (
-            'Add repository'
+        <div className="git-add-fields">
+          {clone && (
+            <>
+              <GitSearch
+                computerId={computerId}
+                onSelect={(value) => {
+                  setUrl(value);
+                  setName('');
+                  setBranch('');
+                  fail('');
+                }}
+              />
+              <Input
+                data-id="git-url"
+                label="Repository URL"
+                placeholder="HTTPS or SSH URL"
+                value={url}
+                onChange={setUrl}
+              />
+              <Input
+                data-id="git-directory"
+                label="Directory name"
+                placeholder={dir || 'Directory name'}
+                value={name}
+                onChange={setName}
+              />
+              <Input
+                data-id="git-branch"
+                label="Branch (optional)"
+                placeholder="Default branch"
+                value={branch}
+                onChange={setBranch}
+              />
+            </>
           )}
-        </Button>
+          {!clone && (
+            <div
+              style={{
+                ...stack,
+                justifyItems: 'center',
+                textAlign: 'center',
+                margin: 'auto',
+                padding: 24,
+              }}
+            >
+              <FolderGit2 size={36} color={v('accent')} />
+              <strong>Open a local repository</strong>
+              <span style={muted}>
+                Choose the folder containing your Git checkout.
+              </span>
+            </div>
+          )}
+          {path && (
+            <span style={{ overflowWrap: 'anywhere' }}>
+              {clone ? path.replace(/\/$/, '') + '/' + dir : path}
+            </span>
+          )}
+          {error && <span role="alert">{error}</span>}
+        </div>
+        <div className="git-add-actions">
+          <Button
+            data-id="git-choose-folder"
+            disabled={busy || (clone && !url.trim())}
+            variant="secondary"
+            onClick={() => {
+              pick(true);
+              fail('');
+            }}
+          >
+            {clone ? 'Choose destination folder' : 'Choose repository folder'}
+          </Button>
+          <Button
+            data-id={clone ? 'git-clone-submit' : 'git-local-submit'}
+            disabled={busy || !path || (clone && (!url.trim() || !dir))}
+            onClick={() => {
+              wait(true);
+              void request(
+                computerId,
+                clone
+                  ? {
+                      op: 'clone',
+                      url: url.trim(),
+                      path,
+                      name: dir,
+                      branch: branch.trim() || undefined,
+                    }
+                  : { op: 'save', path },
+              )
+                .then((r) => {
+                  if (clone && !r.path)
+                    throw new Error('Clone did not return a repository path.');
+                  close();
+                  open({ computerId, path: r.path ?? path });
+                })
+                .catch((e: unknown) => {
+                  fail(errorText(e));
+                  wait(false);
+                });
+            }}
+          >
+            {busy ? (
+              <ActivitySpinner size={16} />
+            ) : clone ? (
+              'Clone repository'
+            ) : (
+              'Add repository'
+            )}
+          </Button>
+        </div>
       </div>
     </Modal>
   );
@@ -625,6 +687,7 @@ export function Repository({
   computerId,
   path,
   close,
+  onInspected,
   sha,
   number,
   head,
@@ -634,10 +697,12 @@ export function Repository({
   creation,
   baseSha,
   draft,
-}: Target & { close?: () => void }) {
+}: Target & { close?: () => void; onInspected?: (root: string) => void }) {
   const mode = useHarnessMode();
   const router = useRouter();
   const open = useOpen();
+  const frame = React.useContext(SessionFrameContext);
+  const { favorites, toggleFavorite } = useRepoFavorites(computerId);
   const [remote, setRemote] = React.useState(initialRemote);
   const [headRemote, setHeadRemote] = React.useState(initialHead);
   const [info, setInfo] = React.useState<GitResult>({});
@@ -718,6 +783,7 @@ export function Repository({
       ]);
       if (!live) return;
       setInfo(repo);
+      if (repo.path) onInspected?.(repo.path);
       mark(list.paths?.includes(path) ?? false);
       let q: GitAction | undefined;
       const from = repo.remotes?.find((r) => r.name === headRemote);
@@ -764,6 +830,7 @@ export function Repository({
     path,
     computerId,
     version,
+    onInspected,
     detail,
     tab,
     pr,
@@ -1044,63 +1111,125 @@ export function Repository({
       }}
     >
       <style>{gitInputs}</style>
-      <div style={row}>
-        <span style={{ ...muted, flex: 1 }}>
-          {path}
-          <br />
-          {info.host} · {info.branch}
-        </span>
-        {remotes.length > 1 && (
-          <div style={{ width: '100%', ...stack }}>
-            <span style={muted}>Repository remote</span>
-            <div style={{ overflowX: 'auto' }}>
-              <div style={{ minWidth: remotes.length * 130 }}>
-                <GlassTabs
-                  tabs={remotes.map((r) => ({ key: r.name, label: r.name }))}
-                  selected={info.selectedRemote ?? ''}
-                  onSelect={(name) => {
-                    if (name !== info.selectedRemote) {
-                      go('Overview');
-                      setRemote(name);
-                    }
-                  }}
-                  ariaLabel="Repository remote"
-                  idPrefix="git-remote-"
-                  height={34}
-                  showTrack
-                  disabled={busy || !!pending || detail !== undefined}
-                />
-              </div>
+      <header className="git-header" data-id="git-header">
+        <div className="git-heading">
+          {!close && (
+            <>
+              {frame?.desktop && !frame.panelOpen && (
+                <Pressable
+                  data-id="panel-toggle"
+                  aria-label="Show session list"
+                  onPress={frame.togglePanel}
+                >
+                  <PanelLeft size={16} />
+                </Pressable>
+              )}
+              <Link
+                data-id="git-home"
+                aria-label="Home"
+                to={computerId ? 'remote' : ''}
+                params={{}}
+                className="git-icon"
+              >
+                <ChevronLeft size={16} />
+              </Link>
+            </>
+          )}
+          <div style={{ minWidth: 0 }} title={path}>
+            <h1
+              style={{
+                fontFamily: DISPLAY,
+                fontSize: 22,
+                fontWeight: 500,
+                letterSpacing: '-.03em',
+                margin: 0,
+              }}
+            >
+              {repoName(path)}
+            </h1>
+            <div style={{ ...muted, fontSize: 12.5 }}>
+              {[info.host, info.branch].filter(Boolean).join(' · ') || path}
             </div>
           </div>
-        )}
-        {action('New session', () => {
-          start();
-        })}
-        {action(
-          'Refresh',
-          () => {
-            reload();
-          },
-          comments.length > 0 || !!body,
-        )}
-      </div>
-      <div style={{ overflowX: 'auto' }}>
-        <div style={{ minWidth: info.github ? 720 : 460 }}>
-          <GlassTabs
-            tabs={tabs.map((k) => ({ key: k, label: k }))}
-            selected={tab}
-            onSelect={(k) => {
-              go(k);
-            }}
-            ariaLabel="Repository"
-            idPrefix="git-tab-"
-            showTrack
-            height={36}
-            disabled={busy || !!pending}
-          />
+          {!close && (
+            <FavoriteStar
+              idPrefix="git-header-favorite"
+              sessionId={path}
+              on={favorites.has(path)}
+              onToggle={() => {
+                toggleFavorite(path);
+              }}
+            />
+          )}
         </div>
-      </div>
+        <div className="git-view-tabs">
+          <div style={{ minWidth: info.github ? 700 : 460 }}>
+            <GlassTabs
+              tabs={tabs.map((k) => ({ key: k, label: k }))}
+              selected={tab}
+              onSelect={(k) => {
+                go(k);
+              }}
+              ariaLabel="Repository"
+              idPrefix="git-tab-"
+              showTrack
+              height={36}
+              disabled={busy || !!pending}
+            />
+          </div>
+        </div>
+        <div className="git-header-actions">
+          <Button
+            data-id="git-new-session"
+            style={{ padding: 0, width: 36, height: 36 }}
+            variant="ghost"
+            aria-label="New session"
+            disabled={busy}
+            onClick={() => {
+              start();
+            }}
+          >
+            <Plus size={18} aria-hidden="true" />
+          </Button>
+          <Button
+            data-id="git-refresh"
+            style={{ padding: 0, width: 36, height: 36 }}
+            variant="ghost"
+            aria-label="Refresh"
+            disabled={busy || comments.length > 0 || !!body}
+            onClick={() => {
+              reload();
+            }}
+          >
+            <RefreshCw size={16} aria-hidden="true" />
+          </Button>
+          {!close && <ThemeToggle />}
+        </div>
+      </header>
+      {remotes.length > 1 && (
+        <div style={{ width: '100%', ...stack }}>
+          <span style={muted}>Repository remote</span>
+          <div style={{ overflowX: 'auto' }}>
+            <div style={{ minWidth: remotes.length * 130 }}>
+              <GlassTabs
+                tabs={remotes.map((r) => ({ key: r.name, label: r.name }))}
+                selected={info.selectedRemote ?? ''}
+                onSelect={(name) => {
+                  if (name !== info.selectedRemote) {
+                    go('Overview');
+                    setRemote(name);
+                  }
+                }}
+                ariaLabel="Repository remote"
+                idPrefix="git-remote-"
+                height={34}
+                showTrack
+                disabled={busy || !!pending || detail !== undefined}
+              />
+            </div>
+          </div>
+        </div>
+      )}
       {detail !== undefined && (
         <div>
           {action(
@@ -1228,7 +1357,10 @@ export function Repository({
           {tab === 'Overview' && info.path && (
             <>
               <div style={row}>
-                <strong>{info.github ?? info.host}</strong>
+                <div>
+                  <strong>{info.github ?? info.host}</strong>
+                  <div style={muted}>{info.path}</div>
+                </div>
                 {action(saved ? 'Unsave' : 'Save repository', () => {
                   submit({ op: saved ? 'remove' : 'save', path });
                 })}

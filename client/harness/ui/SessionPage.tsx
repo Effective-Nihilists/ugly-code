@@ -182,12 +182,14 @@ type Selection = z.infer<typeof ParamsSchema>;
  * outside the per-session state, so switching sessions keeps the list (and its
  * search and scroll) in place.
  */
-function Frame({
+export function Frame({
+  repository,
   select,
   sessionId,
   at,
   children,
 }: {
+  repository?: string;
   select: (next: Selection) => void;
   sessionId: string | null;
   /** The open session's folder and agent: where New session starts. */
@@ -214,8 +216,12 @@ function Frame({
     }
     const popup = router.openPopup(
       <NewSessionPopup
-        root={at?.cwd ?? null}
-        {...(at !== undefined ? { initial: at } : {})}
+        root={at?.cwd ?? repository ?? null}
+        {...(at !== undefined
+          ? { initial: at }
+          : repository
+            ? { initial: { cwd: repository } }
+            : {})}
         onClose={() => {
           popup.hide();
         }}
@@ -264,6 +270,7 @@ function Frame({
         {panelOpen && (
           <SessionPanel
             usageBadge={badge && <UsageBadge {...badge} desktop />}
+            repository={repository}
             currentId={sessionId ?? ''}
             favorites={favorites.ids}
             onToggleFavorite={favorites.toggle}
