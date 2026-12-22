@@ -548,6 +548,7 @@ export async function openProxy(o: {
 }
 
 export interface LiveProxyStatus {
+  updatePreview?: string;
   cursor?: ChatCursor;
   /** The session the task runs: for Codex the thread id it reports, else the id in the task id. */
   sessionId: string;

@@ -18,6 +18,7 @@ export const pages = definePages({
   's/:sessionId': definePage<{
     sessionId: string;
     cwd?: string;
+    fromUpdate?: string;
     new?: string;
     tab?: string;
     agent?: string;
@@ -56,6 +57,7 @@ export const pages = definePages({
   ':computerId/:sessionId': definePage<{
     computerId: string;
     sessionId: string;
+    fromUpdate?: string;
   }>(),
 });
 

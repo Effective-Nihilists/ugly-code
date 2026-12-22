@@ -71,7 +71,12 @@ import type { WorkReader } from '../index/sessionWorkQueries';
 import { scanAiComments } from '../index/aiCommentScan';
 import { insertedRecord } from '../index/aiInserted';
 import { mainFolderOf } from '../ui/compareModel';
-import { applyLive, forkDoneRows, rowRepo } from '../ui/homeModel';
+import {
+  applyLive,
+  forkDoneRows,
+  rowRepo,
+  unreadCompletion,
+} from '../ui/homeModel';
 import type { SeenState } from '../ui/sessionMarks';
 import { listTree } from '../native/listTree';
 import {
@@ -239,6 +244,7 @@ const fs: ComputerFs = {
 };
 
 export interface LiveStatus {
+  updatePreview?: string;
   sessionId: string;
   state: ProxyState;
   pending: number;
@@ -364,10 +370,18 @@ export function remoteRows(
   const older = sorted.filter((r) => !kept.has(r));
   return [
     ...sorted.filter((r) => kept.has(r)),
-    ...older.filter((r) => done.has(r.sessionId)).slice(0, MAX_DONE_EXTRA),
-    ...older.filter((r) => r.sessionId === o.include && !done.has(r.sessionId)),
+    ...older
+      .filter((r) => r.status === 'needs_you' && r.sessionId !== o.include)
+      .slice(0, MAX_DONE_EXTRA),
+    ...older
+      .filter((r) => done.has(r.sessionId) && r.sessionId !== o.include)
+      .slice(0, MAX_DONE_EXTRA),
+    ...older.filter((r) => r.sessionId === o.include),
   ].map((r) => {
     const s = byId.get(r.sessionId);
+    const unreadAt = indexed.has(r.sessionId)
+      ? unreadCompletion(r, s, o.seen ?? null)
+      : undefined;
     const sourceTitle = r.fork?.sourceTitle?.slice(0, SOURCE_TITLE_MAX);
     return {
       sessionId: r.sessionId,
@@ -382,6 +396,11 @@ export function remoteRows(
         : {}),
       lastActive: r.lastActive,
       status: r.status,
+      ...(unreadAt !== undefined ? { unreadAt } : {}),
+      ...((unreadAt !== undefined || r.status === 'needs_you') &&
+      s?.updatePreview
+        ? { updatePreview: s.updatePreview }
+        : {}),
       pending: s?.pending ?? 0,
       harness: r.harness,
       ...(o.favorites !== undefined ? { favorite: starred(r) } : {}),
@@ -665,6 +684,9 @@ export function createHostTasks(o: {
                   sessionId,
                   state: r.data.state,
                   pending: r.data.pending,
+                  ...(r.data.updatePreview
+                    ? { updatePreview: r.data.updatePreview }
+                    : {}),
                   harness: t.harness,
                   ...(r.data.agentNames
                     ? { agentNames: r.data.agentNames }

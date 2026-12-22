@@ -378,6 +378,7 @@ function SendIcon(): React.ReactElement {
 }
 
 export function Composer({
+  updates,
   computerId,
   startAndSend,
   sessionId,
@@ -387,6 +388,7 @@ export function Composer({
   canPickModel = false,
   inset = 32,
 }: {
+  updates?: React.ReactNode;
   computerId?: string;
   sessionId: string;
   snap: ProxySnapshot;
@@ -879,6 +881,7 @@ export function Composer({
         </div>
       )}
       <div
+        data-composer-box=""
         onDragOver={(e) => {
           if (e.dataTransfer.types.includes('Files')) e.preventDefault();
         }}
@@ -1006,6 +1009,7 @@ export function Composer({
           </div>
         )}
         <div
+          className="h-composer-actions"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -1106,6 +1110,7 @@ export function Composer({
               />
             )}
           <span style={{ flexGrow: 1 }} />
+          {updates}
           {socket && (
             <Dictation
               key={snap.sessionId || sessionId}

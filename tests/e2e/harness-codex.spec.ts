@@ -957,7 +957,21 @@ test('a phone opens desktop links with top tabs and a title below the composer u
               computer: { id: computerId, name: 'Mac' },
               sessions: [
                 { ...CODEX_ROW, repo: 'payments', pending: 0 },
-                { ...CLAUDE_ROW, repo: 'overhaul', pending: 0 },
+                {
+                  ...CLAUDE_ROW,
+                  repo: 'overhaul',
+                  pending: 0,
+                  unreadAt: CLAUDE_ROW.lastActive,
+                },
+                {
+                  ...CLAUDE_ROW,
+                  sessionId: 'ask-3',
+                  title: 'Update the checkout',
+                  repo: 'payments',
+                  status: 'needs_you',
+                  pending: 1,
+                  updatePreview: 'Which payment methods should be available?',
+                },
                 ...Array.from({ length: 30 }, (_, i) => ({
                   ...CLAUDE_ROW,
                   sessionId: 'extra-' + i,
@@ -1126,6 +1140,30 @@ test('a phone opens desktop links with top tabs and a title below the composer u
   expect(await firstPaint).toBeLessThanOrEqual(2);
   const activeBox = (await composer.boundingBox())!;
   expect(Math.abs(activeBox.y + 16 - box.y)).toBeLessThan(3);
+  const updates = page.locator('[data-id="session-updates"]');
+  await expect(updates).toHaveAccessibleName(
+    'Other sessions, 1 question, 1 finished',
+  );
+  await expect(updates.locator('.su-word').first()).toBeHidden();
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const mic = (await page
+      .locator('[data-id="composer-dictate"]')
+      .boundingBox())!;
+    const badge = (await updates.boundingBox())!;
+    const send = (await page
+      .locator('[data-id="composer-send"]')
+      .boundingBox())!;
+    expect(badge.x + badge.width).toBeLessThanOrEqual(mic.x);
+    expect(send.x + send.width).toBeLessThanOrEqual(width - 10);
+  }
+  await updates.click();
+  await expect(
+    page.getByRole('dialog', { name: 'Other sessions' }),
+  ).toContainText('Which payment methods');
+  await page.locator('[data-id="updates-mark-read"]').click();
+  await expect(updates).toHaveAccessibleName('Other sessions, 1 question');
+  await page.locator('[data-id="close-updates"]').click();
   const refresh = () =>
     page.evaluate(() => {
       for (const value of ['hidden', 'visible']) {

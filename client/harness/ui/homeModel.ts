@@ -10,9 +10,10 @@ import type { ForkStatus } from '../../../shared/harness/forks';
 import { harnessLabel } from '../../../shared/harness/harnessRoute';
 import { repoName } from '../../../shared/harness/paths';
 import type { UsageLimits } from '../../../shared/harness/usageLimits';
-import { isNew, type SeenState } from './sessionMarks';
+import { isNew, lastFinishedAt, type SeenState } from './sessionMarks';
 
 export interface LiveStatus {
+  updatePreview?: string;
   cursor?: ChatCursor;
   sessionId: string;
   state: ProxyState;
@@ -87,6 +88,17 @@ function hasRun(r: SessionRow, live: LiveStatus | undefined): boolean {
   if (live?.lastTurnEndedAt !== undefined) return true;
   const made = r.fork?.createdAt;
   return made !== undefined && r.lastActive > made;
+}
+
+/** A copied fork has no completion until it runs its own turn. */
+export function unreadCompletion(
+  row: SessionRow,
+  live: LiveStatus | undefined,
+  seen: SeenState | null,
+): number | undefined {
+  if (live?.state === 'error' || (row.fork && !hasRun(row, live)))
+    return undefined;
+  return isNew(row, live, seen) ? lastFinishedAt(row, live) : undefined;
 }
 
 /**

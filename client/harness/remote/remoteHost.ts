@@ -54,6 +54,7 @@ import {
   ProxySnapshotSchema,
   RenameSessionPayloadSchema,
   SetFavoritePayloadSchema,
+  MarkSeenPayloadSchema,
   StatusSchema,
 } from '../../../shared/harness/schemas';
 import { aiCommentsMessage } from '../../../shared/harness/aiCommentsMessage';
@@ -187,6 +188,7 @@ export interface HostWorkspace {
 
 /** What this computer keeps about its sessions beside their transcripts. */
 export interface HostShelf {
+  markSessionsSeen?(marks: { sessionId: string; at: number }[]): Promise<void>;
   /** Favorite session ids. */
   favorites(): Promise<string[]>;
   setFavorite(sessionId: string, favorite: boolean): Promise<void>;
@@ -197,6 +199,7 @@ export interface HostShelf {
 /** Computer methods beyond list and start: the New session folder picker, favorites and names. */
 const PICKER_METHODS = new Set<string>([
   'setFavorite',
+  'markSessionsSeen',
   'renameSession',
   'pickerStart',
   'listDir',
@@ -1163,6 +1166,17 @@ export function createRemoteHost(o: {
         const listing = await ws.folders.listDir(p.data.cwd);
         return ws.newSession(listing.path, p.data.harness ?? 'claude');
       }
+      case 'markSessionsSeen': {
+        const p = MarkSeenPayloadSchema.array()
+          .min(1)
+          .max(100)
+          .safeParse(f.payload);
+        if (!p.success || p.data.some((m) => m.at < 0 || m.at > o.now()))
+          throw new Error('Bad markSessionsSeen request');
+        if (!o.shelf?.markSessionsSeen) throw new Error('Not available here.');
+        await o.shelf.markSessionsSeen(p.data);
+        return { ok: true };
+      }
       case 'setFavorite': {
         const p = SetFavoritePayloadSchema.safeParse(f.payload);
         if (!p.success) throw new Error('Bad setFavorite request');
@@ -1193,13 +1207,17 @@ export function createRemoteHost(o: {
         const c = o.computer();
         const p = ListPayloadSchema.safeParse(f.payload);
         if (!p.success) throw new Error('Bad list request');
+        const sessions = await o.listRows(p.data?.include);
+        // Preserve navigation and read markers ahead of optional snippets.
+        if (jsonBytes(sessions) > MAX_FRAME_BYTES - 4096)
+          for (const row of sessions) delete row.updatePreview;
         result = {
           computer: {
             id: c.id,
             name: c.name,
             ...(ws.history ? { history: true } : {}),
           },
-          sessions: await o.listRows(p.data?.include),
+          sessions,
         };
       } else if (f.method === 'start') {
         const p = StartPayloadSchema.safeParse(f.payload);

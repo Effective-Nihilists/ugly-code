@@ -1,0 +1,231 @@
+.h-composer-actions {
+  container-type: inline-size;
+}
+.su-anchor {
+  flex: none;
+}
+.su-anchor[hidden] {
+  display: none;
+}
+.su-anchor > button,
+.su-dialog button,
+button[data-id='return-to-session'] {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  border-radius: 9px;
+  color: var(--h-text);
+}
+.su-anchor > button {
+  height: 40px;
+  min-width: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12.5px;
+  font-weight: 550;
+  padding: 0 5px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.su-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.su-count + .su-count {
+  margin-left: 10px;
+  padding-left: 10px;
+  border-left: 1px solid var(--h-line);
+}
+.su-mark {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--h-accentSoft);
+  color: var(--h-accent);
+  font: bold 13px Arial;
+}
+.su-question {
+  background: var(--h-warnSoft);
+  color: var(--h-warn);
+}
+.su-dialog {
+  position: fixed;
+  inset: auto var(--su-right, 12px) var(--su-bottom, 80px) auto;
+  width: min(354px, calc(100vw - 24px));
+  max-height: calc(100dvh - var(--su-bottom, 80px) - 12px);
+  box-sizing: border-box;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid var(--h-line);
+  box-shadow:
+    0 16px 54px #32192530,
+    0 2px 5px #32192514;
+  background: var(--h-surface);
+  color: var(--h-text);
+  font:
+    14px/1.45 'Helvetica Neue',
+    Arial,
+    sans-serif;
+  white-space: normal;
+}
+.su-dialog::backdrop {
+  background: transparent;
+}
+.su-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.su-dialog h2 {
+  font: 600 21px/1.2 var(--font-heading, Georgia, serif);
+  letter-spacing: -0.04em;
+  margin: 0 6px;
+}
+.su-dialog h3 {
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--h-muted);
+  margin: 12px 6px 6px;
+}
+.su-head button {
+  color: var(--h-accent);
+  font-size: 12px;
+  padding: 8px;
+  min-height: 36px;
+}
+.su-head [data-id='close-updates'] {
+  font-size: 21px;
+  line-height: 1;
+  width: 40px;
+  text-align: center;
+  color: var(--h-muted);
+}
+.su-dialog [data-id^='update-'] {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  gap: 10px;
+  text-align: left;
+  padding: 10px 7px;
+  margin-bottom: 2px;
+}
+[data-id^='update-']:has(.su-question) {
+  background: color-mix(in srgb, var(--h-warnSoft) 47%, transparent);
+}
+.su-copy {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.su-copy strong,
+.su-copy small,
+.su-preview {
+  display: block;
+}
+.su-copy strong {
+  font-weight: 550;
+}
+.su-copy small,
+.su-dialog footer,
+.su-dialog p {
+  font-size: 12px;
+  color: var(--h-muted);
+}
+.su-preview {
+  font-size: 13px;
+  color: var(--h-muted);
+  margin-top: 4px;
+}
+.su-dialog footer {
+  padding: 11px 6px 0;
+  border-top: 1px solid var(--h-line);
+  margin-top: 10px;
+}
+button[data-id='return-to-session'] {
+  color: var(--h-accent);
+  font-size: 13px;
+  align-self: center;
+  padding: 7px 12px;
+  max-width: 90%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.su-anchor > button:hover,
+.su-anchor > button[aria-expanded='true'],
+.su-dialog button:hover,
+button[data-id='return-to-session']:hover {
+  background: var(--h-raised);
+}
+.su-anchor > button:focus-visible,
+.su-dialog button:focus-visible,
+button[data-id='return-to-session']:focus-visible {
+  outline: 2px solid var(--h-accent);
+  outline-offset: -2px;
+}
+@container (max-width:590px) {
+  .su-word {
+    display: none;
+  }
+  .su-anchor > button {
+    padding: 0 2px;
+  }
+  .su-count {
+    gap: 3px;
+  }
+  .su-count + .su-count {
+    margin-left: 5px;
+    padding-left: 5px;
+  }
+}
+@media (max-width: 720px) {
+  .su-dialog {
+    inset: auto 0 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 82dvh;
+    padding: 16px 16px calc(18px + var(--safe-area-inset-bottom, 0px));
+    border-radius: 22px 22px 0 0;
+    border: 0;
+  }
+  .su-dialog::backdrop {
+    background: #24111842;
+  }
+  .su-dialog [data-id^='update-'] {
+    padding: 14px 8px;
+    font-size: 15px;
+  }
+  .su-head button {
+    min-height: 44px;
+  }
+  .su-preview {
+    font-size: 14px;
+  }
+}
+@container (max-width: 300px) {
+  .su-mark {
+    width: 17px;
+    height: 17px;
+  }
+  .su-count + .su-count {
+    margin-left: 3px;
+    padding-left: 3px;
+  }
+  .su-count {
+    gap: 2px;
+  }
+  .su-anchor > button {
+    padding: 0;
+  }
+  span[data-id='composer-model']:has(~ .su-anchor:not([hidden])) {
+    padding-inline: 3px !important;
+  }
+}

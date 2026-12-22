@@ -31,6 +31,7 @@ export const COMPUTER_METHODS = [
   'findRepos',
   'newSession',
   'setFavorite',
+  'markSessionsSeen',
   'renameSession',
 ] as const;
 /** Calls on one session: its proxy, or its folder (Changes and Code, resolved on the
@@ -309,6 +310,9 @@ export const ViewerPingSchema = z.object({
 export type ViewerPing = z.infer<typeof ViewerPingSchema>;
 
 export const RemoteSessionRowSchema = z.object({
+  /** Unread completion on the computer's clock, omitted for older hosts. */
+  unreadAt: z.number().optional(),
+  updatePreview: z.string().max(140).optional(),
   agents: z.number().optional(),
   agentNames: z.array(z.string()).optional(),
   sessionId: SessionIdSchema,

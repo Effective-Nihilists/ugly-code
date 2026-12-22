@@ -1,3 +1,4 @@
+import { updatePreview } from '../proxy/updatePreview';
 import { cleanInput } from '../../../shared/harness/richOutput';
 import {
   type DynamicTool,
@@ -640,6 +641,15 @@ export class CodexSessionProxy implements HarnessProxy {
       this.runningTurnId = last.id;
       this.turnActive = true;
     }
+  }
+
+  updatePreview(): string | undefined {
+    const first = this.pending.values().next().value;
+    return updatePreview(
+      this.state,
+      this.adapter.items.values(),
+      first?.approval,
+    );
   }
 
   status(): {

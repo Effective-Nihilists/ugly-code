@@ -1,3 +1,4 @@
+import { updatePreview } from './updatePreview';
 import { messageDiagnostics } from './messageDiagnostics';
 import { agentActivity } from '../proxy/agentActivity';
 import { type QueueEdit } from '../../../shared/harness/queueEdit';
@@ -437,6 +438,15 @@ export class SessionProxy implements HarnessProxy {
       // Claude Code keeps none of these across processes: every start re-applies the pick.
       ...startOptions(this.choice),
     };
+  }
+
+  updatePreview(): string | undefined {
+    const first = this.pending.values().next().value;
+    return updatePreview(
+      this.state,
+      this.adapter.items.values(),
+      first?.approval,
+    );
   }
 
   /**

@@ -2149,6 +2149,7 @@ describe('favorites and names from a phone', () => {
   it('are written on this computer', async () => {
     const shelf = {
       favorites: vi.fn(async () => []),
+      markSessionsSeen: vi.fn(async () => undefined),
       setFavorite: vi.fn(async () => undefined),
       rename: vi.fn(async (_id: string, t: string) => t),
     };
@@ -2158,6 +2159,16 @@ describe('favorites and names from a phone', () => {
       payload: { sessionId: 's9', favorite: true },
     });
     expect(shelf.setFavorite).toHaveBeenCalledWith('s9', true);
+    const marks = [{ sessionId: 's9', at: 100 }];
+    await h.call({ method: 'markSessionsSeen', payload: marks });
+    expect(shelf.markSessionsSeen).toHaveBeenCalledWith(marks);
+    await h.call({
+      method: 'markSessionsSeen',
+      payload: [{ sessionId: 's9', at: 1000001 }],
+    });
+    expect(shelf.markSessionsSeen).toHaveBeenCalledTimes(1);
+    expect(lastReply(h)).toMatchObject({ ok: false });
+    await h.call({ method: 'markSessionsSeen', payload: marks });
     expect(lastReply(h)).toMatchObject({ ok: true });
     await h.call({
       method: 'renameSession',
@@ -2408,6 +2419,7 @@ describe('remoteRows: forks', () => {
       ['src', 60, undefined],
       ['new', 50, undefined],
     ]);
+    expect(out.map((r) => r.unreadAt)).toEqual([undefined, 70, 60, undefined]);
     expect(out[1]?.fork).toEqual({
       sourceSessionId: 'src',
       sourceTitle: 'The source',

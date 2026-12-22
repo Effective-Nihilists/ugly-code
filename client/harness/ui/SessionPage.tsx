@@ -33,6 +33,7 @@ import { desktopAiApi } from './aiCommentsApi';
 import { useAiComments } from './useAiComments';
 import { noteAiCommentViaTask } from '../index/indexClient';
 import { Composer } from './Composer';
+import { LocalSessionUpdates, ReturnToSession } from './SessionUpdates';
 import { ForkPopup } from './ForkPopup';
 import type { FamilyTarget } from './ForksPill';
 import { memberCwd, sourceSide, useForks, type FamilySide } from './useForks';
@@ -97,6 +98,11 @@ const ParamsSchema = z.object({
     .string()
     .min(1)
     .refine((s) => !s.includes('\0')),
+  fromUpdate: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,80}$/)
+    .optional()
+    .catch(undefined),
   new: z.string().optional(),
   tab: z.enum(['chat', 'code', 'changes']).optional(),
   /** A sub-agent's read-only history (its Agent tool_use id). */
@@ -347,6 +353,7 @@ function useIsPhone(): boolean {
 }
 
 function Loaded({
+  fromUpdate,
   sessionId,
   cwd,
   harness,
@@ -367,6 +374,7 @@ function Loaded({
   initialTab: SessionTab;
   /** Show this sub-agent's history in place of the chat. */
   agent?: string;
+  fromUpdate: string | undefined;
   diskBytes?: number;
   /** Start (or attach to) the proxy again: after Stop, or after a hand-off to a terminal. */
   onReopen: () => void;
@@ -664,6 +672,7 @@ function Loaded({
 
   // The name every list shows; the first message stands in until the session is listed.
   const listed = useListedTitle(sessionId);
+  const previousTitle = useListedTitle(fromUpdate ?? '');
   const firstWords = React.useMemo(
     () =>
       titleFromUserTexts(
@@ -1034,6 +1043,9 @@ function Loaded({
                 />
               </div>
             </div>
+            {fromUpdate && (
+              <ReturnToSession title={previousTitle ?? 'previous session'} />
+            )}
             <RunningAgentsStrip
               agents={agents}
               onOpen={openAgent}
@@ -1045,6 +1057,11 @@ function Loaded({
                 sessionId={sessionId}
                 snap={snap}
                 handle={handle}
+                updates={
+                  <LocalSessionUpdates
+                    sessionId={snap.sessionId || sessionId}
+                  />
+                }
                 canPickModel
               />
             )}
@@ -1140,6 +1157,7 @@ function Loaded({
 }
 
 function Resolving({
+  fromUpdate,
   sessionId,
   cwd,
   harness,
@@ -1152,6 +1170,7 @@ function Resolving({
   harness: HarnessKind;
   isNew: boolean;
   tab: SessionTab;
+  fromUpdate: string | undefined;
   agent?: string;
 }): React.ReactElement {
   // A live view handed over by the page that opened this session under another id
@@ -1228,6 +1247,7 @@ function Resolving({
   }
   return (
     <Loaded
+      fromUpdate={fromUpdate}
       key={`${sessionId}:${attempt}`}
       sessionId={sessionId}
       cwd={resolved.cwd ?? cwd}
@@ -1289,6 +1309,7 @@ export default function SessionPage(
         at={{ cwd, harness: harnessFromQuery(h) }}
       >
         <Resolving
+          fromUpdate={parsed.data.fromUpdate}
           key={sessionId}
           sessionId={sessionId}
           cwd={cwd}

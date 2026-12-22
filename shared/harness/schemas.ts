@@ -329,6 +329,7 @@ export function paramsCliPath(p: {
 
 /** `lastTurnEndedAt`: epoch ms the proxy's last turn ended (absent until one does). */
 export const StatusSchema = z.object({
+  updatePreview: z.string().max(140).optional(),
   cursor: ChatCursorSchema.optional(),
   state: ProxyStateSchema,
   pending: z.number(),

@@ -3,6 +3,7 @@
 import React from 'react';
 import type { SessionRow } from '../../../shared/harness/types';
 import { listSessionRowsFromTask } from '../index/indexClient';
+import { reloadSeen } from './useSeen';
 import { liveProxyStatuses } from '../proxy/proxyClient';
 import { buildHomeModel, type HomeModel, type LiveStatus } from './homeModel';
 
@@ -61,6 +62,8 @@ function subscribe(cb: () => void): () => void {
   if (inFlight === 0) void refresh();
   timer ??= setInterval(() => {
     if (!inFlight) void refresh();
+    // A linked phone can mark a completion read on the same computer.
+    reloadSeen();
   }, POLL_MS);
   return () => {
     listeners.delete(cb);

@@ -370,6 +370,9 @@ const link = startComputerLink({
   },
   // This computer's favorites and names are the only copy; phones read and write them here.
   shelf: {
+    markSessionsSeen: async (marks) => {
+      await markManySeen(favFs, deps.home, marks, Date.now());
+    },
     favorites: () => readFavorites(favFs, deps.home),
     setFavorite: async (id, on) => {
       await setFavorite(favFs, deps.home, id, on);

@@ -466,10 +466,15 @@ defineTask({
       } = proxy.status();
       const began = proxy.lastTurnStartedAt();
       const ended = proxy.lastTurnEndedAt();
+      const preview =
+        s.pending || (ended && s.state === 'idle' && !s.agents)
+          ? proxy.updatePreview()
+          : undefined;
       return {
         cursor: cursor(),
         state: s.state,
         pending: s.pending,
+        ...(preview ? { updatePreview: preview } : {}),
         ...(s.agentNames ? { agentNames: s.agentNames } : {}),
         ...(s.agents !== undefined ? { agents: s.agents } : {}),
         ...(began !== undefined ? { turnStartedAt: began } : {}),

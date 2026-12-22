@@ -31,6 +31,7 @@ export interface HarnessProxy {
     agentNames?: string[];
     agents?: number;
   };
+  updatePreview(): string | undefined;
   attach(): ProxySnapshot;
   history?(
     before: string,

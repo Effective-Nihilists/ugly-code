@@ -47,6 +47,7 @@ import { SessionCode } from '../ui/SessionCode';
 import { SessionTurnActions } from '../ui/SessionTurnActions';
 import { useOutgoing, type Outgoing } from '../ui/useOutgoing';
 import { Composer } from '../ui/Composer';
+import { SessionUpdates, ReturnToSession } from '../ui/SessionUpdates';
 import { FavoriteStar } from '../ui/FavoriteStar';
 import {
   OpeningSession,
@@ -84,6 +85,7 @@ import { phoneForksApi } from './phoneForksApi';
 import { pageRelay } from './remoteClient';
 import {
   listRemoteSessions,
+  markRemoteSessionsSeen,
   openRemoteProxy,
   renameRemoteSession,
   setRemoteFavorite,
@@ -103,9 +105,10 @@ import { Note, PhoneShell, StatusPill, type PhoneVars } from './phoneUi';
 const ParamsSchema = z.object({
   computerId: ComputerIdSchema,
   sessionId: SessionIdSchema,
+  fromUpdate: SessionIdSchema.optional().catch(undefined),
 });
 /** How often an open session asks its computer for its name and star. */
-const ROW_REFRESH_MS = 15_000;
+const ROW_REFRESH_MS = 5000;
 
 type Info =
   | { kind: 'loading' }
@@ -476,6 +479,8 @@ function SessionPicker({
 
 /** Shared by saved and live sessions so starting the agent preserves the composer. */
 function LiveTabs({
+  updates,
+  previousTitle,
   startAndSend,
   earlier,
   savedPages,
@@ -497,6 +502,8 @@ function LiveTabs({
   startAndSend?: (text: string) => Promise<void>;
   earlier?: React.ReactNode;
   savedPages?: React.ComponentProps<typeof PagedChat>['savedPages'];
+  updates: React.ReactNode;
+  previousTitle: string | undefined;
   resolveFiles: boolean;
   openSessions: () => void;
   outgoing: Outgoing[];
@@ -899,8 +906,10 @@ function LiveTabs({
               </Note>
             </div>
           )}
+          {previousTitle && <ReturnToSession title={previousTitle} />}
           {(handle !== null || startAndSend) && (
             <Composer
+              updates={updates}
               computerId={computerId}
               {...(startAndSend ? { startAndSend } : {})}
               sessionId={sessionId}
@@ -1016,7 +1025,9 @@ function LiveTabs({
 function Session({
   computerId,
   sessionId,
+  fromUpdate,
 }: {
+  fromUpdate: string | undefined;
   computerId: string;
   sessionId: string;
 }): React.ReactElement {
@@ -1024,14 +1035,14 @@ function Session({
   const routerRef = useRouterRef();
   const { keyboard } = useSafeAreaInsets();
   const [info, setInfo] = React.useState<Info>({ kind: 'loading' });
-  const sessionRows = React.useRef<RemoteSessionRow[]>([]);
+  const [sessionRows, setSessionRows] = React.useState<RemoteSessionRow[]>([]);
   const [starting, setStarting] = React.useState(false);
   const [startError, setStartError] = React.useState<string | null>(null);
 
   const load = React.useCallback(() => {
     listRemoteSessions(pageRelay(), computerId, { include: sessionId })
       .then((r) => {
-        sessionRows.current = r.sessions;
+        setSessionRows(r.sessions);
         const row = r.sessions.find((s) => s.sessionId === sessionId);
         setInfo(
           row === undefined
@@ -1107,10 +1118,10 @@ function Session({
       if (document.visibilityState !== 'visible') return;
       loading = true;
       const at = edits.current;
-      listRemoteSessions(pageRelay(), computerId)
+      listRemoteSessions(pageRelay(), computerId, { include: sessionId })
         .then((r) => {
           if (disposed) return;
-          sessionRows.current = r.sessions;
+          setSessionRows(r.sessions);
           const row = r.sessions.find((s) => s.sessionId === sessionId);
           if (row !== undefined && at === edits.current)
             patchRow({
@@ -1128,12 +1139,10 @@ function Session({
     };
     // A stopped transcript has no live event stream. Recheck on wake so a
     // desktop turn and its queue become visible without another navigation.
-    const t = setInterval(refresh, stopped ? 5000 : ROW_REFRESH_MS);
-    if (stopped) {
-      document.addEventListener('visibilitychange', refresh);
-      window.addEventListener('focus', refresh);
-      window.addEventListener('online', refresh);
-    }
+    const t = setInterval(refresh, ROW_REFRESH_MS);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
     return () => {
       disposed = true;
       document.removeEventListener('visibilitychange', refresh);
@@ -1202,6 +1211,35 @@ function Session({
       },
     });
   }, [isFork, turnEnds, forksApi, sessionId]);
+
+  const markRead = React.useCallback(
+    async (marks: { sessionId: string; at: number }[]) => {
+      await markRemoteSessionsSeen(computerId, pageRelay(), marks);
+      const times = new Map(marks.map((m) => [m.sessionId, m.at]));
+      setSessionRows((rows) =>
+        rows.map((row) => {
+          if (
+            row.unreadAt === undefined ||
+            (times.get(row.sessionId) ?? -1) < row.unreadAt
+          )
+            return row;
+          return { ...row, unreadAt: undefined };
+        }),
+      );
+    },
+    [computerId],
+  );
+  const unreadAt = sessionRows.find((r) => r.sessionId === sessionId)?.unreadAt;
+  const displayed = snap !== null;
+  React.useEffect(() => {
+    if (!displayed || unreadAt === undefined) return;
+    const read = () => {
+      if (documentLooking.now())
+        void markRead([{ sessionId, at: unreadAt }]).catch(() => undefined);
+    };
+    read();
+    return documentLooking.subscribe(read);
+  }, [displayed, sessionId, unreadAt, markRead]);
 
   const openSession = (id: string): void => {
     router.push(':computerId/:sessionId', { computerId, sessionId: id });
@@ -1272,7 +1310,7 @@ function Session({
       <SessionPicker
         computerId={computerId}
         sessionId={sessionId}
-        initial={sessionRows.current}
+        initial={sessionRows}
         onClose={() => {
           pop.hide();
         }}
@@ -1499,6 +1537,28 @@ function Session({
   return (
     <>
       <LiveTabs
+        previousTitle={
+          fromUpdate
+            ? (sessionRows.find((r) => r.sessionId === fromUpdate)?.title ??
+              'previous session')
+            : undefined
+        }
+        updates={
+          <SessionUpdates
+            rows={sessionRows.filter(
+              (r) =>
+                r.sessionId !== sessionId && r.sessionId !== snap.sessionId,
+            )}
+            markRead={markRead}
+            onOpen={(id) => {
+              router.push(':computerId/:sessionId', {
+                computerId,
+                sessionId: id,
+                fromUpdate: sessionId,
+              });
+            }}
+          />
+        }
         resolveFiles={supportsHistory}
         {...(!view.snap && saved.page
           ? {
@@ -1552,6 +1612,7 @@ export default function RemoteSessionPage(
     <PhoneShell id="remote-session">
       {parsed.success ? (
         <Session
+          fromUpdate={parsed.data.fromUpdate}
           key={`${parsed.data.computerId}/${parsed.data.sessionId}`}
           computerId={parsed.data.computerId}
           sessionId={parsed.data.sessionId}

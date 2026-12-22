@@ -278,6 +278,19 @@ export function listRemoteSessions(
   );
 }
 
+export async function markRemoteSessionsSeen(
+  computerId: string,
+  relay: PageRelay,
+  marks: { sessionId: string; at: number }[],
+): Promise<void> {
+  await relay.call(
+    computerId,
+    'markSessionsSeen',
+    { payload: marks },
+    OkSchema,
+  );
+}
+
 /** Star or unstar a session on its computer (the one list every device shows). */
 export async function setRemoteFavorite(
   relay: PageRelay,

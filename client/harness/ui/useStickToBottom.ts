@@ -46,6 +46,20 @@ export interface StickToBottom {
   pin: () => void;
 }
 
+/** Keep a reading position on this history entry only when following an update. */
+export function saveUpdatePosition(): void {
+  const list = document.querySelector<HTMLElement>('[data-id="chat-list"]');
+  if (!list) return;
+  const top =
+    list.scrollHeight - list.clientHeight - list.scrollTop > AT_BOTTOM_PX
+      ? list.scrollTop
+      : undefined;
+  window.history.replaceState(
+    { ...window.history.state, updateScrollTop: top },
+    '',
+  );
+}
+
 /** `boxRef` wraps the scrolling list (its first `[role="list"]` child). */
 export function useStickToBottom(
   boxRef: React.RefObject<HTMLElement | null>,
@@ -117,7 +131,16 @@ export function useStickToBottom(
     el.addEventListener('touchstart', onTouchStart, { passive: true });
     el.addEventListener('touchend', onTouchEnd, { passive: true });
     el.addEventListener('touchcancel', onTouchEnd, { passive: true });
-    toBottom();
+    const historyEntry = window.history.state as {
+      updateScrollTop?: unknown;
+    } | null;
+    const top = historyEntry?.updateScrollTop;
+    if (typeof top === 'number' && el.scrollHeight - el.clientHeight > top) {
+      el.scrollTop = top;
+      lastTop = el.scrollTop;
+      stuck = false;
+      setAway(true);
+    } else toBottom();
     return () => {
       ro.disconnect();
       mo.disconnect();

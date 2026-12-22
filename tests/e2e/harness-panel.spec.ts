@@ -80,6 +80,7 @@ const LIVE: Record<
   {
     state: string;
     pending: number;
+    updatePreview?: string;
     agents?: number;
     turnStartedAt?: number;
     lastTurnEndedAt?: number;
@@ -91,7 +92,11 @@ const LIVE: Record<
     turnStartedAt: NOW - 95000,
     lastTurnEndedAt: NOW - 30000,
   },
-  'ask-2': { state: 'needs_you', pending: 1 },
+  'ask-2': {
+    state: 'needs_you',
+    pending: 1,
+    updatePreview: 'Should I apply the migration to staging?',
+  },
   'work-3': { state: 'running', pending: 0, turnStartedAt: NOW - 5000 },
   'bg-6': { state: 'idle', pending: 0, agents: 1 },
 };
@@ -107,6 +112,9 @@ async function installScriptedNative(page: Page): Promise<void> {
         string,
         { state: string; pending: number }
       >;
+      w['finishWork'] = () => {
+        liveMap['work-3'] = { state: 'idle', pending: 0 };
+      };
       const allRows = rows as {
         sessionId: string;
         cwd: string;
@@ -215,6 +223,14 @@ async function installScriptedNative(page: Page): Promise<void> {
                 harness: 'claude',
                 state: st.state === 'needs_you' ? 'running' : st.state,
                 items: [
+                  ...(sid === 'cur-1' && sessionStorage.getItem('longChat')
+                    ? Array.from({ length: 40 }, (_, i) => ({
+                        kind: 'user',
+                        id: 'old-' + i,
+                        text: 'Previous message ' + i,
+                        turn: 0,
+                      }))
+                    : []),
                   {
                     kind: 'user',
                     id: `u-${sid}`,
@@ -881,4 +897,75 @@ test('dragging sessions reorders the sidebar across reloads without opening them
     'data-id',
     'panel-row-work-3',
   );
+});
+
+test('composer updates keep questions and return to the draft', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('longChat', '1');
+  });
+  await installScriptedNative(page);
+  await open(page, 'cur-1', '/w/overhaul');
+  const input = page.locator('[data-id="composer-input"]');
+  await input.fill('Check the changes before committing');
+  const button = page.locator('[data-id="session-updates"]');
+  await expect(button).toHaveAccessibleName(
+    'Other sessions, 1 question, 1 finished',
+  );
+  const list = page.locator('[data-id="chat-list"]');
+  await list.evaluate((el) => {
+    el.scrollTop = 170;
+  });
+  await expect(list).toHaveJSProperty('scrollTop', 170);
+  await button.click();
+  const dialog = page.getByRole('dialog', { name: 'Other sessions' });
+  await expect(dialog).toContainText(
+    'Should I apply the migration to staging?',
+  );
+  await dialog.locator('[data-id="updates-mark-read"]').click();
+  await expect(page.locator('[data-id="new-done-4"]')).toHaveCount(0);
+  await expect(button).toHaveAccessibleName('Other sessions, 1 question');
+  await dialog.locator('[data-id="update-ask-2"]').click();
+  await switchedTo(page, 'ask-2');
+  await page.locator('[data-id="return-to-session"]').click();
+  await switchedTo(page, 'cur-1');
+  await expect(input).toHaveValue('Check the changes before committing');
+  await expect(list).toHaveJSProperty('scrollTop', 170);
+});
+
+test('composer updates arrive without moving controls or interrupting typing', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await open(page, 'cur-1', '/w/overhaul');
+  const input = page.locator('[data-id="composer-input"]');
+  const button = page.locator('[data-id="session-updates"]');
+  await expect(button).toHaveAccessibleName(
+    'Other sessions, 1 question, 1 finished',
+  );
+  await input.fill('Still typing');
+  const positions = () =>
+    page
+      .locator(
+        '[data-id="composer-input"],[data-id="composer-send"],[data-id="composer-dictate"],[data-id="chat-list"]',
+      )
+      .evaluateAll((nodes) =>
+        nodes.map((n) => [
+          n.getBoundingClientRect().x,
+          n.getBoundingClientRect().y,
+          n.scrollTop,
+        ]),
+      );
+  const before = await positions();
+  await page.evaluate(() => {
+    (window as unknown as { finishWork: () => void }).finishWork();
+  });
+  await expect(button).toHaveAccessibleName(
+    'Other sessions, 1 question, 2 finished',
+    { timeout: 10000 },
+  );
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('Still typing');
+  expect(await positions()).toEqual(before);
 });
