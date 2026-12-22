@@ -1,6 +1,6 @@
 # Git in Ugly Code
 
-Git is a top-level destination from Home and Sessions on desktop and phone. Keep the existing coding tabs. The [interactive Git demo](github-review.html) opens the repository library. Select relay and open #248 for the review workflow. Try inventory for a non-GitHub remote or scratchpad for a local-only checkout. All data and actions are simulated.
+Git is a top-level destination from Home and Sessions on desktop and phone. Keep the existing coding tabs. The [interactive Git demo](github-review.html) opens Home with recent sessions and Git repositories. Search across both lists or narrow them to one computer. The sidebar keeps both groups available while coding or browsing Git, with independent collapse controls. In a PR review, use the sidebar icon next to GitHub to switch between review files and the workspace. Select relay and open #248 for the review workflow. Try inventory for a non-GitHub remote or scratchpad for a local-only checkout. All data and actions are simulated.
 
 ## Moving between Code and Git
 

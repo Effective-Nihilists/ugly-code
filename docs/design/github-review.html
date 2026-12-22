@@ -1235,6 +1235,485 @@
           display: none;
         }
       }
+      .dashboard {
+        max-width: 1330px;
+        margin: auto;
+        padding: clamp(26px, 3.5vw, 56px) clamp(24px, 5vw, 75px) 50px;
+      }
+      .dashboard h1 {
+        font-size: 38px;
+      }
+      .dashboard h2 {
+        font-size: 24px;
+      }
+      .dashboard .primary {
+        padding: 10px 16px;
+      }
+      .dashboard .filters {
+        margin: 24px 0 20px;
+      }
+      .filters {
+        display: flex;
+        gap: 10px;
+      }
+      .filters.compact {
+        flex-direction: column;
+        gap: 7px;
+      }
+      .searchbox {
+        display: flex;
+        align-items: center;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        padding: 0 12px;
+        color: var(--muted);
+        flex: 1;
+        min-width: 0;
+      }
+      .searchbox input {
+        border: 0;
+        color: var(--ink);
+        background: none;
+        padding: 10px;
+        outline: 0;
+        font-size: 14px;
+      }
+      .searchbox:focus-within {
+        outline: 2px solid var(--accent);
+      }
+      .filters select {
+        padding: 7px 12px;
+        background: var(--surface);
+        font-size: 13px;
+      }
+      .spot {
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 13px;
+        padding: 19px 22px;
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 26px;
+      }
+      .spot > .row {
+        gap: 17px;
+      }
+      .pricon {
+        display: grid;
+        place-items: center;
+        background: var(--soft);
+        color: var(--accent);
+        width: 46px;
+        height: 46px;
+        border-radius: 13px;
+        flex: none;
+      }
+      .pricon svg {
+        width: 24px;
+        height: 24px;
+      }
+      .spot strong {
+        font-size: 18px;
+        line-height: 1.45;
+        letter-spacing: -0.3px;
+      }
+      .caption {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--accent);
+        margin-bottom: 2px;
+      }
+      .spot .outline {
+        color: var(--accent);
+        font-weight: 600;
+        padding: 9px 13px;
+        gap: 4px;
+      }
+      .spot .outline svg {
+        margin-left: 6px;
+      }
+      .columns {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: clamp(20px, 3.1vw, 46px);
+      }
+      .columns > section {
+        min-width: 0;
+      }
+      .groupbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 7px;
+        min-height: 43px;
+        margin-bottom: 10px;
+        flex-wrap: wrap;
+      }
+      .groupbar .link {
+        font-size: 13px;
+      }
+      .worklist {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 13px;
+        overflow: hidden;
+      }
+      .worklist .workrow + .workrow {
+        border-top: 1px solid var(--line);
+      }
+      .worklink {
+        display: flex;
+        justify-content: flex-start;
+        width: 100%;
+        text-align: left;
+        gap: 13px;
+        border-radius: 0;
+        padding: 17px 16px;
+        min-height: 81px;
+      }
+      .workicon {
+        display: grid;
+        place-items: center;
+        width: 32px;
+        height: 32px;
+        flex: none;
+        border-radius: 9px;
+        background: var(--bg);
+      }
+      .workicon svg {
+        width: 18px;
+        height: 18px;
+      }
+      .running {
+        color: var(--ok);
+      }
+      .attention {
+        color: var(--amber);
+      }
+      .done {
+        color: var(--muted);
+      }
+      .workicon.running {
+        background: var(--add);
+      }
+      @keyframes liveSpin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .workicon.running svg {
+          animation: liveSpin 2s linear infinite;
+        }
+      }
+      .workicon.attention {
+        background: var(--honey);
+      }
+      .giticon {
+        color: var(--accent);
+        background: var(--soft);
+      }
+      .clip strong,
+      .detail {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .clip strong {
+        font-size: 15px;
+        letter-spacing: -0.18px;
+      }
+      .detail,
+      .endstate small {
+        margin-top: 6px;
+        font-size: 12px;
+        color: var(--muted);
+        font-weight: 400;
+      }
+      .endstate {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        font-size: 12px;
+      }
+      .empty {
+        padding: 23px 10px;
+        text-align: center;
+        color: var(--muted);
+      }
+      .sessionDash {
+        max-width: 910px;
+      }
+      .single h2 {
+        display: none;
+      }
+      .single .groupbar {
+        display: none;
+      }
+      .gitShell.homeShell,
+      .gitShell.collapsed {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .homeShell .library,
+      .collapsed .library {
+        display: none;
+      }
+      .homeShell .library.show {
+        display: block;
+        position: fixed;
+        top: 57px;
+        bottom: 0;
+        left: 0;
+        width: min(92%, 344px);
+        z-index: 10;
+        box-shadow: var(--shadow);
+      }
+      .homeShell .shade {
+        position: fixed;
+        inset: 57px 0 0;
+        background: #24151f45;
+        z-index: 9;
+      }
+      .library {
+        padding: 18px 12px;
+      }
+      .library .worklink {
+        gap: 8px;
+        min-height: 54px;
+        padding: 8px 7px;
+        border-radius: 8px;
+      }
+      .library .workrow {
+        border-radius: 8px;
+      }
+      .library .workicon {
+        width: 19px;
+        height: 20px;
+        background: none;
+      }
+      .library .workicon svg {
+        width: 16px;
+        height: 16px;
+      }
+      .library .clip strong {
+        font-size: 13px;
+      }
+      .library .detail {
+        font-size: 11.5px;
+        margin-top: 3px;
+      }
+      .library .endstate {
+        font-size: 11px;
+      }
+      .library .railhead {
+        padding: 0 6px 12px;
+      }
+      .sidegroup {
+        margin-top: 16px;
+      }
+      .sidegroup + .sidegroup {
+        border-top: 1px solid var(--line);
+        padding-top: 13px;
+      }
+      .groupTitle {
+        font-size: 13px;
+        font-weight: 600;
+        padding: 7px 4px;
+        color: var(--muted);
+      }
+      .sidegroup [aria-label^='Hide'] svg {
+        color: var(--accent);
+      }
+      @media (min-width: 1161px) {
+        .gitShell.collapsed .library {
+          display: none;
+        }
+      }
+      @media (max-width: 1160px) {
+        .collapsed .library.show {
+          display: block;
+        }
+        .columns {
+          gap: 18px;
+        }
+        .dashboard {
+          padding: 28px 24px;
+        }
+        .worklink {
+          gap: 8px;
+          padding: 14px 10px;
+        }
+        .clip strong {
+          font-size: 14px;
+        }
+        .dashboard h2 {
+          font-size: 21px;
+        }
+        .groupbar .outline {
+          padding: 7px;
+        }
+        .homeShell .library.show {
+          top: 56px;
+        }
+      }
+      @media (max-width: 880px) {
+        .columns {
+          grid-template-columns: 1fr;
+          gap: 22px;
+        }
+        .dashboard {
+          max-width: 720px;
+        }
+        .worklink {
+          min-height: 70px;
+          padding: 12px 14px;
+        }
+        .groupbar {
+          margin-bottom: 6px;
+        }
+        .dashboard .filters {
+          margin: 16px 0;
+        }
+        .spot {
+          padding: 14px;
+          margin-bottom: 16px;
+        }
+        .homeShell .library.show,
+        .homeShell .shade {
+          top: 52px;
+        }
+      }
+      @media (max-width: 600px) {
+        .dashboard {
+          padding: 19px 14px 34px;
+        }
+        .dashboard h1 {
+          font-size: 30px;
+        }
+        .dashboard .primary {
+          padding: 8px 11px;
+        }
+        .dashboard .filters {
+          gap: 6px;
+        }
+        .filters:not(.compact) select {
+          width: 105px;
+          padding: 6px;
+          font-size: 12px;
+        }
+        .searchbox {
+          padding: 0 8px;
+        }
+        .searchbox input {
+          padding: 10px 6px;
+          font-size: 13px;
+        }
+        .spot {
+          gap: 6px;
+          padding: 12px;
+        }
+        .spot > .row {
+          gap: 8px;
+        }
+        .spot strong {
+          font-size: 14px;
+          display: block;
+        }
+        .spot .outline {
+          font-size: 12px;
+          padding: 7px;
+        }
+        .spot .outline svg {
+          display: none;
+        }
+        .spot .small,
+        .caption {
+          font-size: 11px;
+        }
+        .pricon {
+          display: none;
+        }
+        .worklink {
+          min-height: 64px;
+          padding: 11px 10px;
+        }
+        .workicon {
+          width: 26px;
+          height: 28px;
+        }
+        .workicon svg {
+          width: 16px;
+          height: 16px;
+        }
+        .detail,
+        .endstate small {
+          font-size: 11px;
+          margin-top: 4px;
+        }
+        .endstate {
+          font-size: 11px;
+        }
+        .groupbar .outline {
+          font-size: 12px;
+        }
+        .groupbar .outline svg {
+          width: 14px;
+          height: 14px;
+        }
+        .appnav {
+          gap: 0;
+        }
+        .appnav .demo span {
+          display: none;
+        }
+        .appnav .demo {
+          margin: 0 2px;
+        }
+        .appnav .icon {
+          padding: 6px;
+        }
+        .appnav .icon svg {
+          width: 15px;
+        }
+        .dashboard h2 {
+          font-size: 20px;
+        }
+      }
+      @media (max-width: 385px) {
+        .groupbar .outline svg {
+          display: none;
+        }
+        .groupbar .outline {
+          padding: 6px 5px;
+        }
+        .worklink {
+          gap: 6px;
+        }
+        .dashboard {
+          padding-inline: 10px;
+        }
+        .dashboard h2 {
+          font-size: 19px;
+        }
+        .appnav .demo {
+          display: none;
+        }
+        .appnav button {
+          padding: 6px;
+        }
+        .library .endstate {
+          font-size: 10px;
+        }
+      }
+      @media (max-width: 600px) {
+        .columns .recent .workrow:nth-child(n + 4) {
+          display: none;
+        }
+      }
     </style>
   </head>
   <body>
@@ -1962,6 +2441,68 @@ SOFTWARE.
             d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
           ></path>
         </symbol>
+        <symbol
+          id="iPanelLeft"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-panel-left"
+          aria-hidden="true"
+        >
+          <rect width="18" height="18" x="3" y="3" rx="2"></rect>
+          <path d="M9 3v18"></path>
+        </symbol>
+        <symbol
+          id="iSearch"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-search"
+          aria-hidden="true"
+        >
+          <path d="m21 21-4.34-4.34"></path>
+          <circle cx="11" cy="11" r="8"></circle>
+        </symbol>
+        <symbol
+          id="iMessageCircleQuestion"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-message-circle-question-mark"
+          aria-hidden="true"
+        >
+          <path
+            d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"
+          ></path>
+          <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path>
+          <path d="M12 17h.01"></path>
+        </symbol>
+        <symbol
+          id="iLoaderCircle"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-loader-circle"
+          aria-hidden="true"
+        >
+          <path d="M21 12a9 9 0 1 1-6.219-8.56"></path>
+        </symbol>
       </defs>
     </svg>
     <div id="root"></div>
@@ -2204,8 +2745,10 @@ SOFTWARE.
         timer = setTimeout(() => ($('#toast').textContent = ''), 3400);
       }
       function nav() {
+        if (reviewWorkspace)
+          return `<div class="stack">${btn('git:toggleReview', 'Back to review', 'ArrowLeft', 'outline')}${controls(true)}<div id="sideLists">${sideLists()}</div></div>`;
         const list = rail === 'pr' ? prs : issues;
-        return `<div class="row railhead split"><h2>GitHub</h2>${ib('drawer', 'X', 'Close navigation', 'narrow')}</div>
+        return `<div class="row railhead split"><h2>GitHub</h2><span class="grow"></span>${ib('git:toggleReview', 'PanelLeft', 'Show sessions and repositories')}${ib('drawer', 'X', 'Close navigation', 'narrow')}</div>
  <div class="switch">${btn('rail:pr', 'Pull requests', 'GitPullRequest', rail === 'pr' ? 'chosen' : '')}${btn('rail:issue', 'Issues', 'CircleDot', rail === 'issue' ? 'chosen' : '')}</div>
  <div class="row split" style="margin:16px 4px 7px"><strong>${rail === 'pr' ? 'Pull requests' : 'Issues'} <span class="badge">${list.length}</span></strong>${btn(rail === 'pr' ? 'create' : 'issue', 'New', 'Plus', 'outline')}</div>
  ${list.map((x) => btn(`open:${rail}:${x.id}`, `${icon(rail === 'issue' ? (x.closed ? 'CircleCheck' : 'CircleDot') : x.merged ? 'GitMerge' : 'GitPullRequest')}<span>${esc(x.title)}<small>#${x.id} · ${rail === 'issue' ? (x.closed ? 'Closed' : x.pr ? 'Linked PR' : 'Open') : x.merged ? 'Merged' : x.wip ? 'Draft' : x.approved ? 'Approved' : x.history.some((h) => h.head === x.head && h.verdict === 'Request changes') ? 'Changes requested' : '@' + x.author}</small></span>`, '', 'entry ' + (x === item ? 'active' : ''))).join('')}
@@ -2484,7 +3027,7 @@ SOFTWARE.
         ['relay', 'github.com'],
       ];
       let repo = library[0],
-        screen = 'git',
+        screen = 'home',
         section = 'Overview',
         search = '',
         filter = 'All',
@@ -2498,7 +3041,7 @@ SOFTWARE.
       const isOffline = (r) => r.machine === 2;
       function topbar() {
         const reviewing = screen === 'review';
-        return `<header class="appnav">${reviewing ? ib('drawer', 'Menu', 'Browse pull requests and issues', 'narrow') : ''}
+        return `<header class="appnav">${reviewing ? ib('drawer', 'Menu', 'Browse pull requests and issues', 'narrow') : ib('git:sidebar', 'PanelLeft', 'Toggle workspace sidebar')}
  <div class="row brand"><span class="logo">${icon('Terminal')}</span>Ugly Code</div>
  ${
    reviewing
@@ -2538,47 +3081,230 @@ SOFTWARE.
         go('git');
       }
       function openReview(type, id) {
+        if (screen === 'home') {
+          repo = relay;
+          prs = relay.prs;
+          issues = relay.issues;
+          section = 'Overview';
+        }
         screen = 'review';
         openItem(type, id);
       }
-      function libraryList() {
+      const sessions = [
+        {
+          title: 'Preserve chat drafts',
+          r: relay,
+          agent: 'Codex',
+          status: 'Running',
+          time: 'Now',
+          task: 'Checking draft restoration across sessions.',
+        },
+        {
+          title: 'Reconcile inventory counts',
+          r: library[1],
+          agent: 'Claude',
+          status: 'Needs you',
+          tab: 'Chat',
+          time: '4m',
+          task: 'Should the import skip rows with missing product IDs?',
+        },
+        {
+          title: 'Review button focus states',
+          r: library[3],
+          agent: 'Codex',
+          status: 'Ready',
+          time: '18m',
+          task: 'The keyboard focus review is ready.',
+        },
+        {
+          title: 'Add a webhook replay test',
+          r: relay,
+          agent: 'Claude',
+          status: 'Ready',
+          time: '1h',
+          task: 'The replay test covers duplicate deliveries.',
+        },
+        {
+          title: 'Explore local search',
+          r: library[2],
+          agent: 'Codex',
+          status: 'Ready',
+          time: 'Yesterday',
+          task: 'The search comparison is ready.',
+        },
+      ];
+      let reviewWorkspace = false,
+        current = sessions[0],
+        homeQuery = '',
+        homeComputer = 'All',
+        sideCollapsed = false;
+      const folded = new Set();
+      function matches(r, query, computer, extra = '') {
         return (
-          computers
-            .map((name, m) => {
-              const group = library.filter(
-                (r) =>
-                  r.machine === m &&
-                  (filter === 'All' || filter === name) &&
-                  [r.name, r.path, addr(r), r.branch]
-                    .join(' ')
-                    .toLowerCase()
-                    .includes(search.toLowerCase()),
-              );
-              return group.length
-                ? `<div class="row eyebrow">${icon('Laptop')}${name}${m === 2 ? pill('Offline') : ''}</div>` +
-                    group
-                      .map((r) =>
-                        btn(
-                          'git:pick:' + library.indexOf(r),
-                          `<div class="grow"><div class="row split"><strong>${esc(r.name)}</strong><small>${esc(addr(r))}</small></div>
- <div class="row small split">${branchLabel(r)}${r.edits.length ? `${r.edits.length} changed` : r.ahead ? `${r.ahead} ahead` : isOffline(r) ? 'Last known' : 'Clean'}</div>
- ${library.some((o) => o !== r && o.machine === r.machine && o.name === r.name) ? `<small>${esc(r.path)}</small>` : ''}</div>`,
-                          '',
-                          'entry librow ' + (r === repo ? 'active' : ''),
-                        ),
-                      )
-                      .join('')
-                : '';
+          (computer === 'All' || computers[r.machine] === computer) &&
+          [r.name, r.path, r.branch, addr(r), computers[r.machine], extra]
+            .join(' ')
+            .toLowerCase()
+            .includes(query.trim().toLowerCase())
+        );
+      }
+      const smallScreen = matchMedia('(max-width: 480px)');
+      const searchHint = () =>
+        smallScreen.matches
+          ? 'Search…'
+          : 'Search sessions, repositories or branches…';
+      smallScreen.addEventListener('change', () => {
+        const input = $('#homeLookup');
+        if (input) input.placeholder = searchHint();
+      });
+      function controls(side) {
+        const q = side ? search : homeQuery,
+          device = side ? filter : homeComputer;
+        return `<div class="filters ${side ? 'compact' : ''}"><div class="searchbox">${icon('Search')}<input id="${side ? 'lookup' : 'homeLookup'}" type="search" placeholder="${side ? 'Find sessions or repos…' : searchHint()}" aria-label="Search ${side ? 'sidebar' : 'workspace'}" value="${esc(q)}"></div>
+ <select id="${side ? 'computerFilter' : 'homeDevice'}" aria-label="Filter ${side ? 'sidebar' : 'workspace'} by computer">${['All', ...computers].map((x) => `<option value="${x}" ${device === x ? 'selected' : ''}>${x === 'All' ? 'All computers' : x}</option>`).join('')}</select></div>`;
+      }
+      function sessionsList(side = false, r = null) {
+        const result = sessions.filter((x) =>
+          r
+            ? x.r === r
+            : matches(
+                x.r,
+                side ? search : homeQuery,
+                side ? filter : homeComputer,
+                [x.title, x.agent, x.status].join(' '),
+              ),
+        );
+        return (
+          result
+            .map((s) => {
+              const j = sessions.indexOf(s);
+              const state =
+                s.status === 'Needs you'
+                  ? 'attention'
+                  : s.status === 'Running'
+                    ? 'running'
+                    : 'done';
+              const action = 'git:resume:' + j;
+              return `<div class="workrow ${side && screen === 'code' && s === current ? 'active' : ''}">
+ ${btn(
+   action,
+   `<span class="workicon ${state}" title="${s.status}">${icon(state === 'attention' ? 'MessageCircleQuestion' : state === 'running' ? 'LoaderCircle' : 'CircleCheck')}</span><span class="grow clip"><strong>${esc(s.title)}</strong>
+ <span class="detail">${s.agent} · ${esc(s.r.name)}${side ? '' : ' · ' + computers[s.r.machine]}</span></span>
+ <span class="endstate"><span class="${state}">${s.status}</span>${side ? '' : `<small>${s.time}</small>`}</span>`,
+   '',
+   'worklink',
+ )}
+ </div>`;
             })
-            .join('') || '<p class="notice">No matching repositories.</p>'
+            .join('') || '<p class="empty">No matching sessions.</p>'
+        );
+      }
+      function repositoriesList(side = false) {
+        return (
+          library
+            .filter((r) =>
+              matches(
+                r,
+                side ? search : homeQuery,
+                side ? filter : homeComputer,
+              ),
+            )
+            .map((r) => {
+              const k = library.indexOf(r),
+                offline = isOffline(r),
+                open = r.prs.filter((p) => !p.merged).length;
+              const state = offline
+                ? 'Offline'
+                : r.edits.length
+                  ? r.edits.length + ' changed'
+                  : r.ahead
+                    ? r.ahead + ' ahead'
+                    : open
+                      ? open + ' open PRs'
+                      : 'Clean';
+              const details = side
+                ? computers[r.machine] + ' · ' + r.branch
+                : r.branch + ' · ' + computers[r.machine];
+              return `<div class="workrow ${side && screen === 'git' && r === repo ? 'active' : ''}">${btn(
+                'git:pick:' + k,
+                `<span class="workicon giticon">${icon(offline ? 'Laptop' : 'GitBranch')}</span><span class="grow clip"><strong>${esc(r.name)}</strong><span class="detail">${esc(details)}</span></span><span class="endstate"><span class="${offline ? 'muted' : r.edits.length ? 'attention' : open ? 'wine' : 'muted'}">${state}</span>${side ? '' : `<small>${esc(addr(r))}</small>`}</span>`,
+                '',
+                'worklink',
+                r.path + ' on ' + computers[r.machine],
+              )}</div>`;
+            })
+            .join('') || '<p class="empty">No matching repositories.</p>'
+        );
+      }
+      function sideGroup(id, title, rows) {
+        const closed = folded.has(id);
+        return `<section class="sidegroup"><div class="row split">${btn('git:foldGroup:' + id, title, closed ? 'ChevronRight' : 'ChevronDown', 'groupTitle', (closed ? 'Show ' : 'Hide ') + title)}
+ ${id === 'sessions' ? ib('git:new', 'Plus', 'New session') : `<span>${ib('git:add', 'FolderPlus', 'Add local repository')}${ib('git:clone', 'Download', 'Clone repository')}</span>`}</div>${closed ? '' : rows}</section>`;
+      }
+      function sideLists() {
+        return (
+          sideGroup('sessions', 'Sessions', sessionsList(true)) +
+          sideGroup('repos', 'Git repositories', repositoriesList(true))
         );
       }
       function libraryView() {
-        return `<aside class="library ${drawer ? 'show' : ''}"><div class="row split railhead"><h2>Repositories</h2>${ib('drawer', 'X', 'Close repositories', 'narrow')}</div>
- <div class="stack"><div class="row tight">${btn('git:add', 'Add local', 'FolderPlus', 'outline grow')}${btn('git:clone', 'Clone', 'Download', 'primary grow')}</div>
- <input id="lookup" type="search" placeholder="Find a repository…" aria-label="Find a repository" value="${esc(search)}">
- <select id="computerFilter" aria-label="Filter computers">${['All', ...computers].map((x) => `<option value="${x}" ${filter === x ? 'selected' : ''}>${x === 'All' ? 'All computers' : x}</option>`).join('')}</select></div><div id="repoList">${libraryList()}</div></aside>`;
+        return `<aside class="library ${drawer ? 'show' : ''}"><div class="row split railhead"><h2>Workspace</h2>${ib('drawer', 'X', 'Close sidebar', screen === 'home' ? '' : 'narrow')}</div>
+ ${controls(true)}<div id="sideLists">${sideLists()}</div></aside>`;
       }
+      function board() {
+        const full = screen === 'home';
+        const review = relay.prs.find((p) => p.id === 248 && !p.merged);
+        const recent =
+          review &&
+          full &&
+          matches(relay, homeQuery, homeComputer, review.title + ' #248');
+        return `${recent ? `<div class="spot"><div class="row"><span class="pricon">${icon('GitPullRequest')}</span><div class="grow"><div class="caption">Pull request · ${review.approved ? 'Approved' : review.history.length ? 'Reviewed' : 'Review requested'}</div><strong>${esc(review.title)}</strong><div class="small">relay #248 · @maya · 3 checks passed</div></div></div>${btn('git:pr:248', 'Review<span class="desktop"> pull request</span>' + icon('ArrowRight'), '', 'outline')}</div>` : ''}
+ <div class="${full ? 'columns' : 'single'}"><section><div class="groupbar"><h2>${full ? 'Recent sessions' : 'Sessions'}</h2>${full ? btn('git:page:sessions', 'View all' + icon('ArrowRight'), '', 'link') : ''}</div>
+ <div class="worklist ${!homeQuery && homeComputer === 'All' ? 'recent' : ''}">${sessionsList()}</div></section>
+ ${
+   full
+     ? `<section><div class="groupbar"><h2>Git repositories</h2><div class="row tight">${btn('git:add', 'Add local', 'FolderPlus', 'outline')}${btn('git:clone', 'Clone', 'Download', 'outline')}</div></div>
+ <div class="worklist">${repositoriesList()}</div></section>`
+     : ''
+ }</div>`;
+      }
+      function pageView() {
+        if (screen === 'git') return gitPage();
+        const home = screen === 'home';
+        const body =
+          screen === 'code'
+            ? codePage()
+            : `<main><div class="dashboard ${home ? '' : 'sessionDash'}"><div class="row split"><h1>${home ? 'Home' : 'Sessions'}</h1>${btn('git:new', 'New session', 'Plus', 'primary')}</div>
+ ${controls(false)}<div id="board">${board()}</div></div></main>`;
+        return `<div class="shell gitShell ${home ? 'homeShell' : ''} ${sideCollapsed ? 'collapsed' : ''}">${drawer ? '<div class="shade" data-do="drawer"></div>' : ''}${libraryView()}${body}</div>`;
+      }
+      function resume(s) {
+        if (current !== s) {
+          current.tab = codeTab;
+          current.file = sourceFile;
+          current = s;
+          codeTab = s.tab || 'Code';
+          sourceFile = s.file || 0;
+        }
+        sessionRepo = s.r;
+        go('code');
+      }
+      function forRepo(r) {
+        const existing =
+          current.r === r ? current : sessions.find((s) => s.r === r);
+        if (existing) return resume(existing);
+        newSession(r);
+      }
+      function newSession(r) {
+        drawer = false;
+        render();
+        dialog(
+          'New session',
+          `<label>Repository<select id="newRepo">${library.map((o, k) => `<option value="${k}" ${o === r ? 'selected' : ''} ${isOffline(o) ? 'disabled' : ''}>${esc(o.name)} · ${computers[o.machine]}${isOffline(o) ? ' (offline)' : ''}</option>`).join('')}</select></label><label>Agent<select id="provider"><option>Codex</option><option>Claude</option></select></label><label>Session title<input placeholder="What are you working on?" id="sessionName"></label><small>Demo only · Starts a local sample session without running an agent.</small>`,
+          btn('git:start', 'Create session', 'Plus', 'primary'),
+        );
+      }
+
       function githubList() {
         const issuesTab = section === 'Issues';
         const group = issuesTab ? issues : prs,
@@ -2615,15 +3341,7 @@ SOFTWARE.
           return `<div class="stack"><h2>Working tree</h2>${repo.edits.length ? `${repo.edits.map(simpleDiff).join('')}${btn('git:commit', 'Commit changes', 'GitCommitHorizontal', 'primary')}` : pill('Working tree clean', 'Check', 'good')}${repo.remote && repo.ahead ? btn('git:push', 'Push to origin', 'ArrowUp', 'outline') : ''}${btn('git:session', 'Review with a coding session', 'Sparkles', 'outline')}</div>`;
         return `<div class="row wrap split card"><div class="stack" style="gap:4px"><b>${repo.edits.length ? repo.edits.length + ' uncommitted files' : repo.ahead ? repo.ahead + ' commit ahead' : 'Working tree clean'}</b><small>${repo.remote ? 'origin · ' + esc(repo.remote) : 'No remote configured'}</small></div><div class="row wrap">${repo.remote ? btn('git:fetch', 'Fetch', 'Download', 'outline') : btn('git:remote', 'Add remote', 'Plus', 'outline')}${btn('git:section:' + (repo.edits.length ? 'Changes' : 'History'), repo.edits.length ? 'View changes' : 'View history', 'ArrowRight', 'outline')}</div></div>
  ${repo.gh ? githubList() : historyView()}
- <div class="stack"><h2>Coding session</h2>${sessionRow(repo)}</div>`;
-      }
-      function sessionRow(r) {
-        return btn(
-          'git:code:' + library.indexOf(r),
-          `<div class="grow"><strong>${r === relay ? 'Preserve chat drafts' : 'Review ' + esc(r.name)}</strong><small>${r.agent} · ${esc(r.name)} · ${computers[r.machine]}</small></div>${icon('ChevronRight')}`,
-          'Terminal',
-          'entry card',
-        );
+ <div class="stack"><div class="row split"><h2>Sessions</h2>${btn('git:new', 'New session', 'Plus', 'outline')}</div><div class="worklist">${sessionsList(false, repo)}</div></div>`;
       }
       function simpleDiff(f) {
         return `<section class="diff"><div class="row diffhead"><span class="mono grow">${esc(f.path)}</span>${stats([f])}</div>${f.lines.map((l) => `<div class="mono ${l[0] === '+' ? 'add' : 'remove'}" style="padding:5px 12px;white-space:pre-wrap">${syntax(l)}</div>`).join('')}</section>`;
@@ -2636,9 +3354,9 @@ SOFTWARE.
           'Branches',
           ...(repo.gh ? ['Pull requests', 'Issues'] : []),
         ];
-        return `<div class="shell gitShell">${drawer ? '<div class="shade" data-do="drawer"></div>' : ''}${libraryView()}
+        return `<div class="shell gitShell ${sideCollapsed ? 'collapsed' : ''}">${drawer ? '<div class="shade" data-do="drawer"></div>' : ''}${libraryView()}
  <main><div class="gitinner stack">
- <div class="row wrap narrow">${btn('drawer', 'Repositories', 'Menu', 'outline')}<span class="grow"></span>${btn('git:add', 'Add local', 'FolderPlus', 'outline')}${btn('git:clone', 'Clone', 'Download', 'primary')}</div>
+ <div class="row wrap narrow"><span class="grow"></span>${btn('git:add', 'Add local', 'FolderPlus', 'outline')}${btn('git:clone', 'Clone', 'Download', 'primary')}</div>
  <div class="row wrap small">${icon('Laptop')}${computers[repo.machine]}<span>·</span><span class="mono grow">${esc(repo.path)}</span></div>
  <div class="row wrap"><h1 class="grow">${esc(repo.name)}</h1>${isOffline(repo) ? pill('Offline') : btn('git:session', sessionRepo === repo ? 'Back to session' : 'Open session', 'Terminal', 'outline')}</div>
  <div class="row wrap">${branchLabel(repo)}${pill(esc(addr(repo)), 'BookOpen')}${repo.gh && !isOffline(repo) ? pill('Connected', 'Check', 'good') : ''}</div>
@@ -2648,25 +3366,16 @@ SOFTWARE.
       }
       function codePage() {
         const r = sessionRepo;
-        return `<main><div class="gitinner stack"><div class="row split wrap"><h1>${r === relay ? 'Preserve chat drafts' : 'Review ' + esc(r.name)}</h1>${pill(r.agent, 'Sparkles')}</div>
+        return `<main><div class="gitinner stack"><div class="row split wrap"><h1>${esc(current.title)}</h1>${pill(current.agent, 'Sparkles')}</div>
  <div class="switch">${['Chat', 'Code'].map((t) => btn('git:codeTab:' + t, t, t === 'Chat' ? 'MessagesSquare' : 'FileCode2', codeTab === t ? 'chosen' : '')).join('')}</div>
  ${
    codeTab === 'Code'
      ? `<div class="row split wrap">${btn('git:fromCode', `<b>${esc(r.name)}</b>${icon('ArrowRight')}`, 'GitBranch', 'link', 'Open ' + r.name + ' in Git')}${branchLabel(r)}</div>
  ${r.edits.length ? `<div class="row wrap">${r.edits.map((f, i) => btn('git:source:' + i, esc(f.path), 'FileCode2', i === sourceFile ? 'active' : 'outline')).join('')}</div>${simpleDiff(r.edits[sourceFile] || r.edits[0])}` : '<p class="notice">No uncommitted changes in this checkout.</p>'}`
-     : `${agentLabel(r.agent)}<p>${r.edits.length ? 'The draft changes are ready to inspect in Code.' : 'This working tree is clean. You can inspect the repository from Code.'}</p><label>Session draft<textarea id="sessionDraft" placeholder="Try typing a draft, then open Code…">${esc(r.draft)}</textarea></label>`
+     : `${agentLabel(current.agent)}<p>${esc(current.task)}</p><label>Session draft<textarea id="sessionDraft" placeholder="Try typing a draft, then open Code…">${esc(current.draft)}</textarea></label>`
  }
  </div></main>`;
       }
-      function pageView() {
-        if (screen === 'code') return codePage();
-        if (screen === 'git') return gitPage();
-        return `<main><div class="gitinner stack"><h1>${screen === 'sessions' ? 'Sessions' : 'Home'}</h1>${btn('git:page:git', 'Git · Browse repositories', 'GitBranch', 'outline start')}<h2>Recent sessions</h2>${library
-          .filter((r) => !isOffline(r))
-          .map(sessionRow)
-          .join('')}</div></main>`;
-      }
-
       function host(url) {
         const ssh = url.match(/^git@([\w.-]+):[\w./-]+$/);
         if (ssh) return ssh[1].toLowerCase();
@@ -2805,6 +3514,8 @@ SOFTWARE.
         const i = Number(v);
         switch (a) {
           case 'page':
+            homeQuery = '';
+            homeComputer = 'All';
             go(v);
             break;
           case 'pick':
@@ -2817,19 +3528,58 @@ SOFTWARE.
             section = v;
             render();
             break;
+
           case 'session':
-            if (sessionRepo !== repo) {
-              sourceFile = 0;
-              codeTab = 'Code';
-            }
-            sessionRepo = repo;
-            go('code');
+            forRepo(repo);
             break;
-          case 'code':
-            if (sessionRepo !== library[i]) sourceFile = 0;
-            sessionRepo = library[i];
-            codeTab = 'Code';
-            go('code');
+
+          case 'resume':
+            resume(sessions[i]);
+            break;
+          case 'new':
+            newSession(
+              screen === 'code'
+                ? sessionRepo
+                : screen === 'git' && !isOffline(repo)
+                  ? repo
+                  : relay,
+            );
+            break;
+          case 'start': {
+            const r = library[Number($('#newRepo').value)];
+            const title = $('#sessionName').value.trim();
+            if (!title) return error('Enter a session title.');
+            const s = {
+              title,
+              r,
+              agent: $('#provider').value,
+              time: 'Now',
+              status: 'Ready',
+              task: 'Ready for your first message.',
+              tab: 'Chat',
+            };
+            sessions.unshift(s);
+            search = '';
+            filter = 'All';
+            homeQuery = '';
+            homeComputer = 'All';
+            folded.delete('sessions');
+            resume(s);
+            break;
+          }
+          case 'foldGroup':
+            if (folded.has(v)) folded.delete(v);
+            else folded.add(v);
+            $('#sideLists').innerHTML = sideLists();
+            break;
+          case 'toggleReview':
+            reviewWorkspace = !reviewWorkspace;
+            render();
+            break;
+          case 'sidebar':
+            if (screen === 'home' || innerWidth <= 1160) drawer = !drawer;
+            else sideCollapsed = !sideCollapsed;
+            render();
             break;
           case 'source':
             sourceFile = i;
@@ -2938,12 +3688,16 @@ SOFTWARE.
       }
       document.addEventListener('input', (e) => {
         const t = e.target;
+        if (t.id === 'homeLookup') {
+          homeQuery = t.value;
+          $('#board').innerHTML = board();
+        }
         if (t.id === 'lookup') {
           search = t.value;
-          $('#repoList').innerHTML = libraryList();
+          $('#sideLists').innerHTML = sideLists();
         }
-        if (t.id === 'sessionDraft') sessionRepo.draft = t.value;
-        if ($('#dest')) {
+        if (t.id === 'sessionDraft') current.draft = t.value;
+        if (modal.open && $('#dest')) {
           if (t.id === 'picker')
             $('#url').value = t.value
               ? 'https://github.com/' + t.value + '.git'
@@ -2959,15 +3713,21 @@ SOFTWARE.
         }
       });
       document.addEventListener('change', (e) => {
+        if (e.target.id === 'homeDevice') {
+          homeComputer = e.target.value;
+          $('#board').innerHTML = board();
+        }
         if (e.target.id === 'computerFilter') {
           filter = e.target.value;
-          $('#repoList').innerHTML = libraryList();
+          $('#sideLists').innerHTML = sideLists();
         }
       });
 
       function render(top = false, end = false) {
         if (screen !== 'review') {
+          const y = top ? 0 : $('main')?.scrollTop || 0;
           root.innerHTML = topbar() + pageView();
+          $('main').scrollTop = y;
           return;
         }
         let scroll = top ? 0 : $('main')?.scrollTop || 0,
@@ -2975,7 +3735,7 @@ SOFTWARE.
         root.innerHTML =
           topbar() +
           `
- <div class="shell">${drawer ? '<div class="shade" data-do="drawer"></div>' : ''}<aside class="${drawer ? 'show' : ''}">${nav()}</aside><main class="${pane === 'work' ? '' : 'hide'}">${main()}</main><section class="session ${pane === 'chat' ? '' : 'hide'}">${session()}</section></div>
+ <div class="shell">${drawer ? '<div class="shade" data-do="drawer"></div>' : ''}<aside class="${reviewWorkspace ? 'library' : ''} ${drawer ? 'show' : ''}">${nav()}</aside><main class="${pane === 'work' ? '' : 'hide'}">${main()}</main><section class="session ${pane === 'chat' ? '' : 'hide'}">${session()}</section></div>
  <div class="mobile bar">${btn('pane:work', isPR() ? 'PR' : 'Issue', isPR() ? 'GitPullRequest' : 'CircleDot', pane === 'work' ? 'active' : '')}${btn('pane:chat', item.agent, 'Sparkles', pane === 'chat' ? 'active' : '')}${previewAction()}</div>`;
         $('main').scrollTop = scroll;
         $('.feed').scrollTop = end ? $('.feed').scrollHeight : chat;
@@ -2986,6 +3746,7 @@ SOFTWARE.
       }
       function openItem(type, id) {
         screen = 'review';
+        reviewWorkspace = false;
         item = (type === 'pr' ? prs : issues).find((x) => x.id === id);
         rail = kind = type;
         tab = 'files';

@@ -82,12 +82,12 @@ for (const width of [1420, 390]) {
       await page.locator(`[data-do="${id}"]:visible`).first().click();
     };
     const menu = async () => {
-      if (width < 1161) await click('drawer');
+      if (width < 1161) await click('git:sidebar');
     };
     const main = page.locator('main');
     const github = main.locator('[data-do="git:section:Pull requests"]');
     await click('git:page:sessions');
-    await click('git:code:0');
+    await click('git:resume:0');
     await click('git:codeTab:Chat');
     await page.fill('#sessionDraft', 'Keep my work');
     await click('git:codeTab:Code');
@@ -131,5 +131,55 @@ for (const width of [1420, 390]) {
     await click('git:repo');
     await expect(main).toContainText('Document the development setup');
     await expect(main).not.toContainText('Retry failed webhook deliveries');
+  });
+}
+
+for (const width of [1420, 390, 320]) {
+  test(`Home and sidebar at ${width}px share session and repository navigation`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.goto(url);
+    const main = page.locator('main'),
+      side = page.locator('aside');
+    const toggle = page.locator('[data-do="git:sidebar"]');
+    await expect(main.getByText('Recent sessions')).toBeVisible();
+    await expect(main.getByText('Git repositories')).toBeVisible();
+    await page.fill('#homeLookup', 'relay');
+    await expect(main.locator('[data-do^="git:resume:"]')).toHaveCount(2);
+    await expect(main.locator('[data-do^="git:pick:"]')).toHaveCount(2);
+    await page.selectOption('#homeDevice', 'Office PC');
+    await expect(main.getByText('Offline')).toBeVisible();
+    await expect(main.getByText('No matching sessions.')).toBeVisible();
+    await toggle.click();
+    await expect(side.getByText('Sessions', { exact: true })).toBeVisible();
+    await side.locator('[data-do="git:foldGroup:sessions"]').click();
+    await expect(side.getByText('Preserve chat drafts')).toHaveCount(0);
+    await side.locator('[data-do="git:foldGroup:sessions"]').click();
+    await page.fill('#lookup', 'inventory');
+    await side.getByText('Reconcile inventory counts').click();
+    await page.fill('#sessionDraft', 'Please skip missing IDs');
+    if (width < 1161) await toggle.click();
+    await side.locator('[data-do="git:pick:1"]').click();
+    await expect(main.locator('h1')).toHaveText('inventory');
+    await main.locator('[data-do="git:session"]').click();
+    await expect(main.locator('#sessionDraft')).toHaveValue(
+      'Please skip missing IDs',
+    );
+    await page.locator('[data-do="git:page:home"]').click();
+    await main.locator('[data-do="git:new"]').click();
+    await page.selectOption('#provider', 'Claude');
+    await page.fill('#sessionName', 'Test a new session');
+    await page.locator('[data-do="git:start"]').click();
+    await expect(main.locator('h1')).toHaveText('Test a new session');
+    await expect(main.locator('#sessionDraft')).toHaveValue('');
+    await page.locator('[data-do="git:page:home"]').click();
+    await main.locator('[data-do="git:pr:248"]').click();
+    if (width < 1161) await page.locator('header [data-do="drawer"]').click();
+    await side.locator('[data-do="git:toggleReview"]').click();
+    await expect(side.getByText('Test a new session')).toBeVisible();
+    await expect(side.getByText('Git repositories')).toBeVisible();
+    await side.locator('[data-do="git:toggleReview"]').click();
+    await expect(side.getByText('GitHub', { exact: true })).toBeVisible();
   });
 }
