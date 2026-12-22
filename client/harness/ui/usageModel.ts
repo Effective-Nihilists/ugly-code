@@ -66,6 +66,7 @@ export interface BudgetLine {
   harness: HarnessKind;
   /** "Codex: 42% of 5-hour · 61% of week". */
   text: string;
+  compact: string;
   /** When each window resets, for the line's tooltip; '' when unknown. */
   title: string;
 }
@@ -84,8 +85,17 @@ function windowsText(l: UsageLimits): string | null {
  */
 export function budgetLines(
   live: { harness?: HarnessKind; limits?: UsageLimits }[],
+  session?: { harness: HarnessKind; usage: UsageInfo } | null,
 ): BudgetLine[] {
   const latest = latestLimits(live);
+  // The active session can report a window missing from the session list.
+  if (session) {
+    latest[session.harness] = {
+      at: 0,
+      ...session.usage,
+      ...latest[session.harness],
+    };
+  }
   const out: BudgetLine[] = [];
   for (const h of ['claude', 'codex'] as const) {
     const l = latest[h];
@@ -94,6 +104,12 @@ export function budgetLines(
     out.push({
       harness: h,
       text: `${harnessLabel(h)}: ${text}`,
+      compact: [
+        l.fiveHourPct !== undefined ? `5h ${pct(l.fiveHourPct)}` : '',
+        l.weekPct !== undefined ? `Week ${pct(l.weekPct)}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
       title: [
         l.fiveHourResetsAt !== undefined
           ? `5-hour${resetText(l.fiveHourResetsAt)}`

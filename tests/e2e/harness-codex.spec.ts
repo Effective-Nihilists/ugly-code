@@ -994,7 +994,12 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
                   ? {
                       computer: { id: computerId, name: 'Mac' },
                       sessions: [
-                        { ...CODEX_ROW, repo: 'payments', pending: 0 },
+                        {
+                          ...CODEX_ROW,
+                          repo: 'payments',
+                          pending: 0,
+                          limits: { at: 1, fiveHourPct: 36 },
+                        },
                         {
                           ...CLAUDE_ROW,
                           repo: 'overhaul',
@@ -1489,8 +1494,9 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
   await page.locator('[data-id="phone-sessions"]').click();
   const picker = page.locator('[data-id="phone-session-picker"]');
   await expect(picker).toBeVisible();
-  await expect(picker.locator('[data-id="picker-usage"]')).toContainText('12%');
   const usage = picker.locator('[data-id="picker-usage"]');
+  await expect(usage).toContainText('5h 36% · Week 28%');
+  await expect(usage).not.toContainText('12%');
   const home = picker.getByRole('link', { name: 'Home', exact: true });
   const gear = picker.getByRole('button', { name: 'App settings' });
   for (const action of [home, gear]) {
@@ -1508,9 +1514,9 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
     animations: 'disabled',
   });
   await usage.click();
-  await expect(picker).toContainText('28%');
+  await expect(picker).toContainText('12%');
   await usage.click();
-  await expect(picker).not.toContainText('28%');
+  await expect(picker).not.toContainText('12%');
   const last = picker.locator('[data-id="phone-switch-extra-29"]');
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport();

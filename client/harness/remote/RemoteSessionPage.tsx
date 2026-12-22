@@ -360,20 +360,20 @@ function SessionPicker({
     };
   }, [computerId, sessionId]);
   const [expanded, setExpanded] = React.useState(false);
+  const activeHarness =
+    snap?.harness ?? rows.find((r) => r.sessionId === sessionId)?.harness;
   const budgets = budgetLines(
     rows.flatMap((r) =>
       r.limits ? [{ harness: r.harness ?? 'claude', limits: r.limits }] : [],
     ),
+    snap,
   );
-  const details = snap
+  const current = budgets.find((b) => b.harness === activeHarness);
+  const extra = snap
     ? usageDetailRows(snap.usage).filter(
-        (r) =>
-          !budgets.some((b) => b.harness === snap.harness) ||
-          !['5-hour', 'Week'].includes(r.label),
+        (r) => !['5-hour', 'Week'].includes(r.label),
       )
     : [];
-  const context = details.find((row) => row.label === 'Context');
-  const extra = details.filter((row) => row !== context);
   const hasDetails = budgets.length > 0 || extra.length > 0;
   return (
     <Modal
@@ -400,6 +400,7 @@ function SessionPicker({
         >
           <Button
             data-id="picker-usage"
+            aria-label={current?.text ?? 'Usage unavailable'}
             variant="ghost"
             aria-expanded={hasDetails ? expanded : undefined}
             disabled={!hasDetails}
@@ -413,12 +414,7 @@ function SessionPicker({
               setExpanded(!expanded);
             }}
           >
-            {snap ? harnessLabel(snap.harness) + ' ' : ''}
-            {context
-              ? 'context ' + context.value
-              : hasDetails
-                ? 'Usage'
-                : 'Usage unavailable'}
+            {current?.compact ?? 'Usage unavailable'}
             {hasDetails && (
               <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
             )}

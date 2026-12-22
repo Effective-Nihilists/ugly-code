@@ -66,6 +66,10 @@ describe('budget lines', () => {
       'Claude: 78% of week',
       'Codex: 42% of 5-hour · 61% of week',
     ]);
+    expect(lines.map((l) => l.compact)).toEqual([
+      'Week 78%',
+      '5h 42% · Week 61%',
+    ]);
     expect(lines[1]?.title).toMatch(/^Week \(resets /);
     expect(lines[0]?.title).toBe('');
   });
