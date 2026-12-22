@@ -286,6 +286,7 @@ describe('phone methods for new session, Changes, Code and undo', () => {
       'readFile',
       'generatedImage',
       'uploadChunk',
+      'attachDesktopFile',
       'settingsRead',
       'undoTurn',
       'undoPreview',

@@ -1575,6 +1575,7 @@ test('tool steps fold into one small line; open shows every step in full; failur
         tool('g2', 'Read', { file_path: 'server/leads/dedupe.ts' }),
         {
           ...tool('g3', 'Bash', { command: 'pnpm test' }),
+          clipped: true,
           resultText: 'Details at https://example.net/run/1',
           blocks: [
             { kind: 'text', text: 'Details at https://example.net/run/1' },
@@ -1627,7 +1628,9 @@ test('tool steps fold into one small line; open shows every step in full; failur
     await expect(failures).toHaveAttribute('aria-expanded', 'false');
     await page.locator('[data-id="tools-g1-toggle"]').click();
     await expect(links).toHaveCount(0);
+    await expect(group.locator('[data-id="load-full-message"]')).toHaveCount(0);
     await page.locator('[data-id="tool-g3-toggle"]').click();
+    await expect(group.locator('[data-id="load-full-message"]')).toHaveCount(1);
     await expect(links).toHaveAttribute('href', 'https://example.net/run/1');
     await expect(page.locator('[data-id="tool-g3-full"]')).toContainText(
       'Details at https://example.net/run/1',

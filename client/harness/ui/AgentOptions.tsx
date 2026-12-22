@@ -3,6 +3,8 @@ import { Pressable } from 'ugly-app/client';
 import type { HarnessKind } from '../../../shared/harness/types';
 import { harnessLabel } from '../../../shared/harness/harnessRoute';
 import { AgentSection, type AgentTarget } from './AgentSettings';
+import { useRouter } from '../../router';
+import { openAnchoredMenu, MenuItem } from './AnchoredMenu';
 import { GlassTabs } from './GlassTabs';
 import { useSessionList } from './useSessionList';
 
@@ -45,20 +47,19 @@ export function AgentOptions({
   choose: (t: AgentTarget) => void;
 }): React.ReactElement {
   const { model } = useSessionList();
-  const [expanded, expand] = React.useState(false);
+  const router = useRouter();
+  const anchor = React.useRef<HTMLDivElement>(null);
   const { harness, cwd, sessionId } = target;
   const sessions = model.rows.filter(
     (row) => row.harness === harness && row.status !== 'not_running',
   );
   const current = sessions.find((row) => row.sessionId === sessionId);
-  const pick = (next: AgentTarget) => {
-    expand(false);
-    choose(next);
-  };
+
   return (
     <>
       <div className="uc-agent-scope">
         <GlassTabs
+          showTrack
           tabs={
             [
               { key: 'codex', label: 'Codex' },
@@ -69,52 +70,77 @@ export function AgentOptions({
           idPrefix="settings-agent-"
           ariaLabel="Agent"
           onSelect={(next: HarnessKind) => {
-            if (next !== harness) pick({ harness: next });
+            if (next !== harness) choose({ harness: next });
           }}
         />
-        <Pressable
-          as="button"
-          data-id="settings-scope"
-          aria-label="Choose settings scope"
-          aria-expanded={expanded}
-          onPress={() => {
-            expand(!expanded);
-          }}
-        >
-          <span>{cwd ? (current?.title ?? cwd) : 'Personal settings'}</span>
-          <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
-        </Pressable>
-        {expanded && (
-          <div className="uc-agent-list">
-            <Pressable
-              as="button"
-              data-id="settings-personal"
-              aria-pressed={!cwd}
-              onPress={() => {
-                pick({ harness });
-              }}
-            >
-              Personal settings
-            </Pressable>
-            {sessions.map((row) => (
-              <Pressable
-                as="button"
-                key={row.sessionId}
-                aria-pressed={row.sessionId === sessionId}
-                data-id={'settings-session-' + row.sessionId}
-                onPress={() => {
-                  pick({ harness, sessionId: row.sessionId, cwd: row.cwd });
-                }}
-              >
-                <span>{row.title}</span>
-                <small>{row.cwd}</small>
-              </Pressable>
-            ))}
-            {!sessions.length && (
-              <p>No running {harnessLabel(harness)} sessions.</p>
-            )}
-          </div>
-        )}
+        <div ref={anchor} className="uc-scope-anchor">
+          <Pressable
+            as="button"
+            data-id="settings-scope"
+            aria-label="Choose settings scope"
+            aria-haspopup="menu"
+            onPress={() => {
+              openAnchoredMenu(
+                router,
+                anchor.current,
+                (close) => {
+                  const pick = (next: AgentTarget) => {
+                    close();
+                    choose(next);
+                  };
+                  return (
+                    <>
+                      <MenuItem
+                        data-id="settings-personal"
+                        label="Personal settings"
+                        aria-pressed={!cwd}
+                        trailing={!cwd ? '✓' : null}
+                        onPress={() => {
+                          pick({ harness });
+                        }}
+                      />
+                      {sessions.map((row) => (
+                        <MenuItem
+                          key={row.sessionId}
+                          data-id={'settings-session-' + row.sessionId}
+                          label={row.title}
+                          hint={row.cwd}
+                          aria-pressed={row.sessionId === sessionId}
+                          trailing={row.sessionId === sessionId ? '✓' : null}
+                          onPress={() => {
+                            pick({
+                              harness,
+                              sessionId: row.sessionId,
+                              cwd: row.cwd,
+                            });
+                          }}
+                        />
+                      ))}
+                      {!sessions.length && (
+                        <MenuItem
+                          disabled
+                          data-id="settings-no-sessions"
+                          label={
+                            'No running ' + harnessLabel(harness) + ' sessions.'
+                          }
+                          onPress={close}
+                        />
+                      )}
+                    </>
+                  );
+                },
+                {
+                  'data-id': 'settings-scope-menu',
+                  'align': 'start',
+                  'width': anchor.current?.clientWidth ?? 320,
+                },
+              );
+            }}
+          >
+            <span>{cwd ? (current?.title ?? cwd) : 'Personal settings'}</span>
+            <span aria-hidden="true">▾</span>
+          </Pressable>
+        </div>
         {cwd && <p>{cwd}</p>}
       </div>
       <AgentSection

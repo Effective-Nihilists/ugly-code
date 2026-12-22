@@ -28,13 +28,33 @@ export interface FilePickerProps {
   onResult: (path: string | null) => void;
 }
 
-export function FilePicker({
+export function FilePicker(props: FilePickerProps) {
+  return (
+    <Modal
+      open
+      onClose={() => {
+        props.onResult(null);
+      }}
+      size={560}
+      ariaLabel="File picker"
+      cardStyle={{ padding: 0, gap: 0 }}
+    >
+      <FilePickerContent {...props} />
+    </Modal>
+  );
+}
+
+/** An injected source stays rooted at startPath and never falls back to the device filesystem. */
+export function FilePickerContent({
   mode,
   extensions,
   startPath,
   title,
   onResult,
-}: FilePickerProps) {
+  readDirectory,
+}: FilePickerProps & {
+  readDirectory?: (dir: string) => Promise<HostDirent[]>;
+}) {
   const [path, setPath] = useState(() => resolveStart(startPath));
   const [raw, setRaw] = useState<HostDirent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -42,40 +62,46 @@ export function FilePicker({
   const [showHidden, setShowHidden] = useState(false);
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
 
-  const load = useCallback(async (dir: string): Promise<boolean> => {
-    setLoading(true);
-    setError(null);
-    setSelectedFile(null);
-    try {
-      const ents = await native.fs.readdir(dir);
-      setRaw(ents);
-      setPath(dir);
-      return true;
-    } catch (e) {
-      // console.error is captured to the project's server error_log (ugly-app Logger),
-      // so proxied readdir failures are diagnosable without the webview console.
-      console.error('[FilePicker] readdir failed', {
-        dir,
-        message: e instanceof Error ? e.message : String(e),
-      });
-      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- a thrown value can be null/undefined despite the `as Error` cast
-      setError((e as Error)?.message || 'Could not open this folder');
-      return false;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const load = useCallback(
+    async (dir: string): Promise<boolean> => {
+      setLoading(true);
+      setError(null);
+      setSelectedFile(null);
+      try {
+        const ents = await (readDirectory
+          ? readDirectory(dir)
+          : native.fs.readdir(dir));
+        setRaw(ents);
+        setPath(dir);
+        return true;
+      } catch (e) {
+        // console.error is captured to the project's server error_log (ugly-app Logger),
+        // so proxied readdir failures are diagnosable without the webview console.
+        console.error('[FilePicker] readdir failed', {
+          dir,
+          message: e instanceof Error ? e.message : String(e),
+        });
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- a thrown value can be null/undefined despite the `as Error` cast
+        setError((e as Error)?.message || 'Could not open this folder');
+        return false;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [readDirectory],
+  );
 
   useEffect(() => {
     // Open the requested default (e.g. ~/Documents/Ugly Studio); if it doesn't exist, fall
     // back to the host home, then root, so the picker always lands somewhere navigable.
     void (async () => {
-      for (const dir of [resolveStart(startPath), '~', '/']) {
+      for (const dir of readDirectory
+        ? [resolveStart(startPath)]
+        : [resolveStart(startPath), '~', '/']) {
         if (await load(dir)) return;
       }
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [load, readDirectory, startPath]);
 
   const entries = useMemo(
     () => filterEntries(raw, mode, extensions, showHidden),
@@ -94,15 +120,7 @@ export function FilePicker({
   };
 
   return (
-    <Modal
-      open
-      onClose={() => {
-        onResult(null);
-      }}
-      size={560}
-      ariaLabel="File picker"
-      cardStyle={{ padding: 0, gap: 0 }}
-    >
+    <>
       <div
         style={{
           padding: '16px 18px 10px',
@@ -124,7 +142,10 @@ export function FilePicker({
           <button
             data-id="file-picker-up"
             onClick={() => void load(parentPath(path))}
-            disabled={loading}
+            disabled={
+              loading ||
+              (readDirectory !== undefined && path === resolveStart(startPath))
+            }
             aria-label="Up one folder"
             style={iconBtn}
           >
@@ -227,6 +248,7 @@ export function FilePicker({
           display: 'flex',
           alignItems: 'center',
           gap: 10,
+          flexWrap: 'wrap',
           padding: '12px 16px',
           borderTop: '1px solid var(--border)',
         }}
@@ -271,10 +293,10 @@ export function FilePicker({
             cursor: primaryDisabled ? 'default' : 'pointer',
           }}
         >
-          {primaryLabel}
+          {readDirectory ? 'Select' : primaryLabel}
         </button>
       </div>
-    </Modal>
+    </>
   );
 }
 

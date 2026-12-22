@@ -38,7 +38,7 @@ import { ForkPopup } from './ForkPopup';
 import type { FamilyTarget } from './ForksPill';
 import { memberCwd, sourceSide, useForks, type FamilySide } from './useForks';
 import { openInTerminal } from './openInTerminal';
-import { SessionHeader, type SessionTab } from './SessionHeader';
+import { SessionHeader, UsageBadge, type SessionTab } from './SessionHeader';
 import {
   resolveSession,
   shouldResume,
@@ -238,7 +238,9 @@ function Frame({
       { mode: 'transient' },
     );
   };
-  const [usageSlot, setUsageSlot] = React.useState<HTMLDivElement | null>(null);
+  // Keep the last badge mounted during route lookup. Details belong to the live session only.
+  const [badge, setUsage] =
+    React.useState<Parameters<SessionFrame['setUsage']>[0]>(null);
   const frame = React.useMemo<SessionFrame>(
     () => ({
       desktop,
@@ -246,9 +248,9 @@ function Frame({
       togglePanel,
       favorites,
       tabRef,
-      usageSlot,
+      setUsage,
     }),
-    [desktop, panelOpen, togglePanel, favorites, usageSlot],
+    [desktop, panelOpen, togglePanel, favorites],
   );
   return (
     <SessionFrameContext.Provider value={frame}>
@@ -267,7 +269,7 @@ function Frame({
       >
         {panelOpen && (
           <SessionPanel
-            usageRef={setUsageSlot}
+            usageBadge={badge && <UsageBadge {...badge} desktop />}
             currentId={sessionId ?? ''}
             favorites={favorites.ids}
             onToggleFavorite={favorites.toggle}

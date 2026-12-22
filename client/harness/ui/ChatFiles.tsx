@@ -1,8 +1,11 @@
 import React from 'react';
-import { Button } from 'ugly-app/client';
+import { Paperclip } from 'lucide-react';
+import { FilePickerContent } from '../../studio/components/FilePicker';
+import { Button, Modal } from 'ugly-app/client';
 import { z } from 'zod';
 import {
   ChatFile,
+  attachmentName,
   CHUNK_BYTES,
   MAX_CHAT_BYTES,
   MAX_CHAT_FILES,
@@ -14,11 +17,10 @@ import {
 import { uploadChatFile } from '../index/indexClient';
 import { pageRelay } from '../remote/remoteClient';
 import { remoteFileSource } from '../remote/remoteSources';
-import { localFileSource, type FileSource } from './sources';
-import type { TreeEntry } from '../native/listTree';
+import { localFileSource } from './sources';
 import { useRouter } from '../../router';
 import { MenuItem, openAnchoredMenu } from './AnchoredMenu';
-import { v } from './theme';
+import { themeVars, useHarnessMode, v } from './theme';
 
 type Staged = ChatFile & {
   file?: File;
@@ -71,10 +73,7 @@ export function useChatDraft(
     }
   }, [files, key, text]);
   function upload(file: File, retryId?: string) {
-    const name = file.name
-      .normalize()
-      .replace(/[^\p{L}\p{N}_. -]/gu, '_')
-      .replace(/^[. ]+/, '_');
+    const name = attachmentName(file.name);
     const parsed = ChatFile.safeParse({
       id: crypto.randomUUID(),
       name,
@@ -148,6 +147,35 @@ export function useChatDraft(
     }
     for (const file of incoming) upload(file);
   };
+  const attachDesktop = (path: string) => {
+    if (!computerId) return;
+    if (files.length >= MAX_CHAT_FILES) {
+      onError('Too many attachments. Remove one first.');
+      return;
+    }
+    onError(null);
+    const id = crypto.randomUUID();
+    setFiles((cur) => [
+      ...cur,
+      { id, name: path.split('/').pop() ?? path, size: 0, progress: 0 },
+    ]);
+    void pageRelay()
+      .call(
+        computerId,
+        'attachDesktopFile',
+        { sessionId: session, payload: { path }, timeoutMs: 30000 },
+        ChatFile,
+      )
+      .then((file) => {
+        setFiles((cur) => cur.map((f) => (f.id === id ? file : f)));
+      })
+      .catch(() => {
+        setFiles((cur) => cur.filter((f) => f.id !== id));
+        onError(
+          'Could not attach this file. Choose a file up to 64 MiB inside the session folder or reference its path.',
+        );
+      });
+  };
   const restore = (messages: string[]) => {
     const parts = messages.map(splitFiles);
     setFiles((cur) => [...parts.flatMap((p) => p.files), ...cur]);
@@ -161,6 +189,7 @@ export function useChatDraft(
     files,
     setFiles,
     add,
+    attachDesktop,
     restore,
     upload,
     blocked: files.some(
@@ -336,81 +365,16 @@ export function UserMessage({ text }: { text: string }) {
   );
 }
 
-function ProjectFiles({
-  source,
-  root,
-  select,
-}: {
-  source: FileSource;
-  root: string;
-  select: (path: string) => void;
-}) {
-  const [dirs, setDirs] = React.useState([root]);
-  const dir = dirs[dirs.length - 1];
-  const [entries, setEntries] = React.useState<TreeEntry[]>();
-  const [error, setError] = React.useState(false);
-  React.useEffect(() => {
-    let live = true;
-    setEntries(undefined);
-    setError(false);
-    source
-      .tree(dir, root)
-      .then((rows) => {
-        if (live) setEntries(rows);
-      })
-      .catch(() => {
-        if (live) setError(true);
-      });
-    return () => {
-      live = false;
-    };
-  }, [dir, source, root]);
-  return (
-    <div
-      style={{
-        maxHeight: 'min(260px, 38vh)',
-        overflowY: 'auto',
-        overflowWrap: 'anywhere',
-      }}
-    >
-      {dirs.length > 1 && (
-        <MenuItem
-          label="↑ Parent folder"
-          data-id="attach-parent"
-          onPress={() => {
-            setDirs(dirs.slice(0, -1));
-          }}
-        />
-      )}
-      {error
-        ? 'Folder unavailable'
-        : !entries
-          ? 'Loading…'
-          : !entries.length
-            ? 'Empty folder'
-            : entries.map((e) => (
-                <MenuItem
-                  key={e.path}
-                  data-id="attach-reference"
-                  label={e.name + (e.isDir ? '/' : '')}
-                  onPress={() => {
-                    if (e.isDir) setDirs([...dirs, e.path]);
-                    else select(e.path);
-                  }}
-                />
-              ))}
-    </div>
-  );
-}
-
 export function AttachButton({
   add,
+  attachDesktop,
   reference,
   computerId,
   session,
   cwd,
 }: {
   add: (files: FileList) => void;
+  attachDesktop: (path: string) => void;
   reference: (path: string) => void;
   computerId?: string;
   session: string;
@@ -424,6 +388,64 @@ export function AttachButton({
     if (e.target.files?.length) add(e.target.files);
     e.target.value = '';
   };
+  const mode = useHarnessMode();
+  const browse = (attach: boolean) => {
+    const source = computerId
+      ? remoteFileSource(pageRelay(), computerId, session)
+      : localFileSource;
+    const close = () => {
+      popup.hide();
+    };
+    const popup = router.openPopup(
+      <Modal
+        data-id="reference-menu"
+        title={attach ? 'Attach from computer' : 'Reference project file'}
+        onClose={close}
+        width={540}
+      >
+        <div
+          style={
+            {
+              ...themeVars(mode),
+              '--border': v('line'),
+              '--accent': v('accent'),
+              '--accent-dim': v('accentSoft'),
+              '--text-primary': v('text'),
+              '--text-secondary': v('text'),
+              '--text-muted': v('muted'),
+              '--bg-primary': v('surface'),
+              '--bg-secondary': v('raised'),
+              '--error': v('del'),
+              'display': 'flex',
+              'flexDirection': 'column',
+              'maxHeight': '65dvh',
+            } as React.CSSProperties
+          }
+        >
+          <FilePickerContent
+            mode="file"
+            startPath={cwd}
+            title="Session folder"
+            readDirectory={async (dir) =>
+              (await source.tree(dir, cwd)).map((e) => ({
+                name: e.name,
+                isDirectory: e.isDir,
+                isFile: !e.isDir,
+              }))
+            }
+            onResult={(path) => {
+              close();
+              if (path) {
+                if (attach) attachDesktop(path);
+                else reference(path);
+              }
+            }}
+          />
+        </div>
+      </Modal>,
+      { mode: 'transient' },
+    );
+  };
   const open = () => {
     openAnchoredMenu(
       router,
@@ -432,7 +454,7 @@ export function AttachButton({
         <>
           <MenuItem
             data-id="attach-files"
-            label="Attach files"
+            label={computerId ? 'Files on this device' : 'Attach files'}
             onPress={() => {
               files.current?.click();
               close();
@@ -448,29 +470,23 @@ export function AttachButton({
               }}
             />
           )}
+          {computerId && (
+            <MenuItem
+              data-id="attach-desktop"
+              label="Files on computer"
+              hint="Session folder"
+              onPress={() => {
+                close();
+                browse(true);
+              }}
+            />
+          )}
           <MenuItem
             data-id="reference-file"
             label="Reference project file"
             onPress={() => {
               close();
-              const source = computerId
-                ? remoteFileSource(pageRelay(), computerId, session)
-                : localFileSource;
-              openAnchoredMenu(
-                router,
-                anchor.current,
-                (hide) => (
-                  <ProjectFiles
-                    root={cwd}
-                    source={source}
-                    select={(path) => {
-                      reference(path);
-                      hide();
-                    }}
-                  />
-                ),
-                { 'data-id': 'reference-menu', 'align': 'start' },
-              );
+              browse(false);
             }}
           />
         </>
@@ -513,7 +529,7 @@ export function AttachButton({
           border: '1px solid ' + v('line'),
         }}
       >
-        +
+        <Paperclip size={20} strokeWidth={1.8} aria-hidden="true" />
       </Button>
     </span>
   );

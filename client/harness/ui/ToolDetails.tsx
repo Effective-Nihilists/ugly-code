@@ -289,18 +289,10 @@ export function ToolSummaryExtras({ tools }: { tools: ToolItem[] }) {
   for (const t of tools) {
     media += t.blocks?.filter((b) => b.mime).length ?? 0;
   }
+  if (!media) return null;
   return (
-    <div style={{ fontSize: 12, overflowWrap: 'anywhere', color: v('muted') }}>
-      {media > 0 && (
-        <span>
-          {media} media {media === 1 ? 'file' : 'files'}
-        </span>
-      )}
-      {tools
-        .filter((t) => t.clipped)
-        .map((t) => (
-          <FullMessage item={t} key={t.id} />
-        ))}
-    </div>
+    <span style={{ fontSize: 12, color: v('muted') }}>
+      {media} media {media === 1 ? 'file' : 'files'}
+    </span>
   );
 }

@@ -176,7 +176,7 @@ export function SessionPanel({
   onToggleFavorite,
   onOpen,
   onNew,
-  usageRef,
+  usageBadge,
   onManage,
   onCollapse,
 }: {
@@ -186,7 +186,7 @@ export function SessionPanel({
   onOpen: (row: SessionRow, newTab: boolean) => void;
   /** New session; `newTab`: Cmd or Ctrl was held. */
   onNew: (newTab: boolean) => void;
-  usageRef: React.Ref<HTMLDivElement>;
+  usageBadge: React.ReactNode;
   onManage: () => void;
   onCollapse: () => void;
 }): React.ReactElement {
@@ -483,7 +483,7 @@ export function SessionPanel({
                 </React.Fragment>
               ))}
             </div>
-            <div ref={usageRef} data-id="panel-usage" />
+            <div data-id="panel-usage">{usageBadge}</div>
           </div>
         </ScrollView>
       </div>

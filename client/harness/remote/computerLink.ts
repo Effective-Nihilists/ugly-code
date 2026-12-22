@@ -6,7 +6,7 @@ import {
 } from '../index/subagentHistory';
 import { rolloutOf } from '../index/codexSubagents';
 import { CODEX_ROLLOUT } from '../index/codexRolloutItems';
-import { uploadChunk } from '../index/chatUploads';
+import { attachDesktopFile, uploadChunk } from '../index/chatUploads';
 // The computer link inside the harness-index task: this desktop's identity, the
 // relay connection, and the remote host over the per-session proxy tasks. Phone
 // access is OFF until the user switches it on (~/.ugly-code/remote.json). It runs
@@ -903,6 +903,7 @@ export function createHostWorkspace(o: {
     commit: (root, paths, message) =>
       commitFiles(root, paths, message, { exact: true }),
     tree: (dir) => listTree(fs, dir),
+    attachDesktopFile,
     uploadChunk,
     generatedImage: readGeneratedImage,
     readFile: (path, cwd) => readCodeFile(fs, path, cwd),

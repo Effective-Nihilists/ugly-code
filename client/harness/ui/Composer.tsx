@@ -1020,6 +1020,7 @@ export function Composer({
         >
           <AttachButton
             add={draft.add}
+            attachDesktop={draft.attachDesktop}
             computerId={computerId}
             session={snap.sessionId || sessionId}
             cwd={snap.cwd}
@@ -1132,6 +1133,9 @@ export function Composer({
               variant="ghost"
               style={{
                 flexShrink: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
                 padding: 0,
                 width: 40,
                 height: 40,
@@ -1140,7 +1144,22 @@ export function Composer({
               }}
               onClick={stop}
             >
-              ■
+              <svg
+                aria-hidden="true"
+                width="14"
+                height="14"
+                viewBox="0 0 14 14"
+                style={{ display: 'block' }}
+              >
+                <rect
+                  x="1"
+                  y="1"
+                  width="12"
+                  height="12"
+                  rx="2"
+                  fill="currentColor"
+                />
+              </svg>
             </Button>
           )}
           <Button

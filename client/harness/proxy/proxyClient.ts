@@ -655,8 +655,12 @@ export function applyProxyEvent(
     }
     case 'suggestion':
       return { ...s, promptSuggestion: e.text };
-    case 'warning':
-      return { ...s, warning: e.text };
+    case 'warning': {
+      if (e.text) return { ...s, warning: e.text };
+      const next = { ...s };
+      delete next.warning;
+      return next;
+    }
     case 'usage':
       return { ...s, usage: { ...s.usage, ...e.usage } };
     case 'meta': {

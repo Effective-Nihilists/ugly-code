@@ -123,6 +123,11 @@ function setup(
     ...(opts.harnessOf ? { harnessOf: opts.harnessOf } : {}),
   };
   const workspace: HostWorkspace = {
+    attachDesktopFile: vi.fn(async () => ({
+      id: 'file',
+      name: 'notes.txt',
+      size: 3,
+    })),
     sessionCwd: vi.fn(async (id: string) => (id === 's1' ? '/w' : null)),
     sessionRunning: vi.fn(async () => false),
     folders: {
@@ -1148,6 +1153,28 @@ describe('remote host: new session, Changes, Code and undo', () => {
       payload: { path: '/w/../another' },
     });
     expect(lastReply(h)).toMatchObject({ ok: false });
+  });
+
+  it('only stages files inside the connected session', async () => {
+    const h = setup({ links: { '/w/link': '/outside/file' } });
+    for (const path of ['/w/link', '/w/../file', '/outside/file']) {
+      await h.call({
+        method: 'attachDesktopFile',
+        sessionId: 's1',
+        payload: { path },
+      });
+      expect(lastReply(h)).toMatchObject({ ok: false });
+    }
+    expect(h.workspace.attachDesktopFile).not.toHaveBeenCalled();
+    await h.call({
+      method: 'attachDesktopFile',
+      sessionId: 's1',
+      payload: { path: '/w/notes.txt' },
+    });
+    expect(h.workspace.attachDesktopFile).toHaveBeenCalledWith(
+      's1',
+      '/w/notes.txt',
+    );
   });
 
   it('readFile outside the session is blocked: .. and a symlink out are never read', async () => {

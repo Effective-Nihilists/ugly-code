@@ -8,7 +8,6 @@ import { sessionRunningAgents } from '../ui/subagentModel';
 import { RunningAgentsStrip, useRunningAgentsPopup } from '../ui/RunningAgents';
 import { PhoneAgent } from './PhoneAgent';
 import { agentSummary } from '../ui/homeModel';
-import { useBarHeight } from '../ui/useBarHeight';
 import { ImageHost } from '../ui/GeneratedImage';
 import { RemoteFileContext } from '../ui/FileLink';
 import { useSavedHistory } from './useSavedHistory';
@@ -480,6 +479,7 @@ function SessionPicker({
 /** Shared by saved and live sessions so starting the agent preserves the composer. */
 function LiveTabs({
   updates,
+  details,
   previousTitle,
   startAndSend,
   earlier,
@@ -503,6 +503,7 @@ function LiveTabs({
   earlier?: React.ReactNode;
   savedPages?: React.ComponentProps<typeof PagedChat>['savedPages'];
   updates: React.ReactNode;
+  details: React.ReactNode;
   previousTitle: string | undefined;
   resolveFiles: boolean;
   openSessions: () => void;
@@ -513,11 +514,10 @@ function LiveTabs({
   onRename?: () => void;
 }): React.ReactElement {
   const router = useRouter();
-  const bar = useBarHeight();
-  const { keyboard } = useSafeAreaInsets();
+  const { keyboard, top } = useSafeAreaInsets();
   // The footer takes care of the bottom inset until the keyboard replaces it.
   const pads: PhoneVars = {
-    '--h-pad-top': `${bar.height}px`,
+    paddingTop: `max(${top}px,var(--safe-area-inset-top,0px))`,
     ...(!keyboard.showing ? { '--h-pad-bottom': '0px' } : {}),
   };
   const [tab, setTab] = React.useState<PhoneTab>('chat');
@@ -781,244 +781,246 @@ function LiveTabs({
   };
 
   return (
-    <div
-      style={{
-        ...pads,
-        position: 'relative',
-        flex: 1,
-        minHeight: 0,
-        display: 'flex',
-        flexDirection: 'column',
-      }}
-    >
-      <PhoneBar
-        barRef={bar.ref}
-        tab={tab}
-        select={select}
-        openSessions={openSessions}
-        openMenu={openMenu}
-        error={error}
-      />
-      {/* Changes and Code have controls of their own on top: they start below the bar. */}
-      {tab !== 'chat' && (
-        <div style={{ flex: 'none', height: 'var(--h-pad-top, 0px)' }} />
-      )}
-      {tab === 'chat' && (
-        <>
-          <div
-            style={{
-              flex: 1,
-              minHeight: 0,
-              display: 'flex',
-              padding: '0 14px',
-            }}
-          >
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <ImageHost.Provider value={{ computerId, sessionId }}>
-                <RemoteFileContext.Provider value={openChatFile}>
-                  <PagedChat
-                    handle={handle}
-                    savedReader={(id) =>
-                      readChunks(
-                        (chunk) =>
-                          pageRelay().call(
-                            computerId,
-                            'sessionHistory',
-                            { sessionId, payload: { chunk } },
-                            HistoryChunk,
-                          ),
-                        id,
-                        true,
-                      )
-                    }
-                    onOpenAgentItem={openAgent}
-                    earlier={earlier}
-                    savedPages={savedPages}
-                    outgoing={outgoing}
-                    snap={snap}
-                    ai={{
-                      scan: aiComments.scan,
-                      onOpenFile: (path, line) => {
-                        setTrayOpen(false);
-                        setFile({ path, line });
-                      },
-                    }}
-                    onAnswer={async (id, d) => {
-                      if (handle === null) return { ok: false };
-                      return handle.answer(id, d);
-                    }}
-                    onReview={(turn) => {
-                      setScopeTurn(turn);
-                      setChangesTick((n) => n + 1);
-                      setTab('changes');
-                    }}
-                    {...(onFork !== undefined ? { onFork } : {})}
-                  />
-                </RemoteFileContext.Provider>
-              </ImageHost.Provider>
+    <>
+      <div
+        style={{
+          ...pads,
+          position: 'relative',
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          flexDirection: 'column',
+        }}
+      >
+        {error}
+        {tab === 'chat' && (
+          <>
+            <div
+              style={{
+                flex: 1,
+                minHeight: 0,
+                display: 'flex',
+                padding: '0 14px',
+              }}
+            >
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <ImageHost.Provider value={{ computerId, sessionId }}>
+                  <RemoteFileContext.Provider value={openChatFile}>
+                    <PagedChat
+                      handle={handle}
+                      savedReader={(id) =>
+                        readChunks(
+                          (chunk) =>
+                            pageRelay().call(
+                              computerId,
+                              'sessionHistory',
+                              { sessionId, payload: { chunk } },
+                              HistoryChunk,
+                            ),
+                          id,
+                          true,
+                        )
+                      }
+                      onOpenAgentItem={openAgent}
+                      earlier={earlier}
+                      savedPages={savedPages}
+                      outgoing={outgoing}
+                      snap={snap}
+                      ai={{
+                        scan: aiComments.scan,
+                        onOpenFile: (path, line) => {
+                          setTrayOpen(false);
+                          setFile({ path, line });
+                        },
+                      }}
+                      onAnswer={async (id, d) => {
+                        if (handle === null) return { ok: false };
+                        return handle.answer(id, d);
+                      }}
+                      onReview={(turn) => {
+                        setScopeTurn(turn);
+                        setChangesTick((n) => n + 1);
+                        setTab('changes');
+                      }}
+                      {...(onFork !== undefined ? { onFork } : {})}
+                    />
+                  </RemoteFileContext.Provider>
+                </ImageHost.Provider>
+              </div>
             </div>
-          </div>
-          {handle && activeAgents.length > 0 && !keyboard.showing && (
-            <RunningAgentsStrip
-              agents={activeAgents}
-              onOpen={openActive}
-              onShowAll={showAgents}
-              inset={14}
-            />
-          )}
-          {current && (
-            <PhoneAgent
-              key={current.id}
-              fallback={current}
-              open={openAgent}
-              computerId={computerId}
-              snap={snap}
-              handle={handle}
-              close={() => {
-                setAgents((prev) => prev.slice(0, -1));
+            {handle && activeAgents.length > 0 && !keyboard.showing && (
+              <RunningAgentsStrip
+                agents={activeAgents}
+                onOpen={openActive}
+                onShowAll={showAgents}
+                inset={14}
+              />
+            )}
+            {current && (
+              <PhoneAgent
+                key={current.id}
+                fallback={current}
+                open={openAgent}
+                computerId={computerId}
+                snap={snap}
+                handle={handle}
+                close={() => {
+                  setAgents((prev) => prev.slice(0, -1));
+                }}
+              />
+            )}
+            {fileNote && <Note id="phone-file-note">{fileNote}</Note>}
+            <AiTray
+              scan={aiComments.scan}
+              scanError={aiComments.error}
+              api={aiApi}
+              items={snap.items}
+              cwd={snap.cwd}
+              open={trayOpen}
+              onToggle={() => {
+                setTrayOpen((o) => !o);
+              }}
+              onOpenFile={(path, line) => {
+                setTrayOpen(false);
+                setFile({ path, line });
+              }}
+              onSend={openSendSheet}
+              onChanged={() => {
+                aiComments.refresh();
               }}
             />
-          )}
-          {fileNote && <Note id="phone-file-note">{fileNote}</Note>}
-          <AiTray
-            scan={aiComments.scan}
-            scanError={aiComments.error}
+            {sendNote !== null && (
+              <div style={{ padding: '0 14px 8px' }}>
+                <Note id="phone-send-note" tone="del">
+                  {sendNote}
+                </Note>
+              </div>
+            )}
+            {previousTitle && <ReturnToSession title={previousTitle} />}
+            {(handle !== null || startAndSend) && (
+              <Composer
+                updates={updates}
+                computerId={computerId}
+                {...(startAndSend ? { startAndSend } : {})}
+                sessionId={sessionId}
+                snap={snap}
+                handle={handle}
+                inset={14}
+                onSent={() => {
+                  setSendNote(null);
+                }}
+              />
+            )}
+          </>
+        )}
+        {file !== null && (
+          // The Code tab is read-only; this view is where an @ai comment is added.
+          <PhoneFileView
             api={aiApi}
-            items={snap.items}
+            path={file.path}
+            line={file.line}
+            scan={aiComments.scan}
             cwd={snap.cwd}
-            open={trayOpen}
-            onToggle={() => {
-              setTrayOpen((o) => !o);
+            onClose={() => {
+              setFile(null);
             }}
-            onOpenFile={(path, line) => {
-              setTrayOpen(false);
-              setFile({ path, line });
-            }}
-            onSend={openSendSheet}
             onChanged={() => {
               aiComments.refresh();
             }}
+            onAskInChat={(text) => {
+              setFile(null);
+              setPendingPrefill(text);
+              setTab('chat');
+            }}
           />
-          {sendNote !== null && (
-            <div style={{ padding: '0 14px 8px' }}>
-              <Note id="phone-send-note" tone="del">
-                {sendNote}
+        )}
+        {tab === 'changes' && (
+          <Button
+            data-id="phone-back-to-code"
+            variant="ghost"
+            onClick={() => {
+              select('code');
+            }}
+          >
+            Back to Code
+          </Button>
+        )}
+        {tab === 'changes' &&
+          (reposError !== null ? (
+            <div style={{ padding: 16 }}>
+              <Note id="phone-changes-error" tone="del">
+                {reposError}
               </Note>
             </div>
-          )}
-          {previousTitle && <ReturnToSession title={previousTitle} />}
-          {(handle !== null || startAndSend) && (
-            <Composer
-              updates={updates}
-              computerId={computerId}
-              {...(startAndSend ? { startAndSend } : {})}
+          ) : (
+            <ChangesView
               sessionId={sessionId}
-              snap={snap}
-              handle={handle}
-              inset={14}
-              onSent={() => {
-                setSendNote(null);
-              }}
+              source={changesSource}
+              // One repo: diffs and commits run at its root, which the computer accepts.
+              cwd={repos?.kind === 'single' ? repos.root : cwd}
+              repos={repos}
+              running={running}
+              onPrefill={toChat}
+              {...(scopeTurn !== undefined ? { scopeTurn } : {})}
+              written={written}
+              work={work}
+              agent={harnessLabel(snap.harness)}
+              onAskClaudeToCommit={toChat}
             />
-          )}
+          ))}
+        {/* Mounted from the first visit and hidden after, so the open file and scroll survive. */}
+        {(codeOpened || tab === 'code') && (
+          <div
+            data-id="phone-code-tab"
+            style={{
+              display: tab === 'code' ? 'flex' : 'none',
+              flex: 1,
+              minHeight: 0,
+              flexDirection: 'column',
+            }}
+          >
+            {reposError ? (
+              <Note id="phone-code-error" tone="del">
+                {reposError}
+              </Note>
+            ) : (
+              <SessionCode
+                reviewSource={reviewSource}
+                repos={repos}
+                sessionId={sessionId}
+                running={running}
+                written={written}
+                refresh={turnEnds * 1000 + changesTick}
+                onRefresh={() => {
+                  setChangesTick((n) => n + 1);
+                }}
+                cwd={cwd}
+                assets={assets}
+                work={work}
+                compact
+                active={tab === 'code'}
+                files={fileSource}
+                readOnly
+                // Like the desktop: the question goes into the composer for the user to
+                // review and send. Nothing reaches Claude unseen.
+                onAsk={toChat}
+              />
+            )}
+          </div>
+        )}
+      </div>
+      {!keyboard.showing && (
+        <>
+          {details}
+          <PhoneBar
+            tab={tab}
+            select={select}
+            openSessions={openSessions}
+            openMenu={openMenu}
+          />
         </>
       )}
-      {file !== null && (
-        // The Code tab is read-only; this view is where an @ai comment is added.
-        <PhoneFileView
-          api={aiApi}
-          path={file.path}
-          line={file.line}
-          scan={aiComments.scan}
-          cwd={snap.cwd}
-          onClose={() => {
-            setFile(null);
-          }}
-          onChanged={() => {
-            aiComments.refresh();
-          }}
-          onAskInChat={(text) => {
-            setFile(null);
-            setPendingPrefill(text);
-            setTab('chat');
-          }}
-        />
-      )}
-      {tab === 'changes' && (
-        <Button
-          data-id="phone-back-to-code"
-          variant="ghost"
-          onClick={() => {
-            select('code');
-          }}
-        >
-          Back to Code
-        </Button>
-      )}
-      {tab === 'changes' &&
-        (reposError !== null ? (
-          <div style={{ padding: 16 }}>
-            <Note id="phone-changes-error" tone="del">
-              {reposError}
-            </Note>
-          </div>
-        ) : (
-          <ChangesView
-            sessionId={sessionId}
-            source={changesSource}
-            // One repo: diffs and commits run at its root, which the computer accepts.
-            cwd={repos?.kind === 'single' ? repos.root : cwd}
-            repos={repos}
-            running={running}
-            onPrefill={toChat}
-            {...(scopeTurn !== undefined ? { scopeTurn } : {})}
-            written={written}
-            work={work}
-            agent={harnessLabel(snap.harness)}
-            onAskClaudeToCommit={toChat}
-          />
-        ))}
-      {/* Mounted from the first visit and hidden after, so the open file and scroll survive. */}
-      {(codeOpened || tab === 'code') && (
-        <div
-          data-id="phone-code-tab"
-          style={{
-            display: tab === 'code' ? 'flex' : 'none',
-            flex: 1,
-            minHeight: 0,
-            flexDirection: 'column',
-          }}
-        >
-          {reposError ? (
-            <Note id="phone-code-error" tone="del">
-              {reposError}
-            </Note>
-          ) : (
-            <SessionCode
-              reviewSource={reviewSource}
-              repos={repos}
-              sessionId={sessionId}
-              running={running}
-              written={written}
-              refresh={turnEnds * 1000 + changesTick}
-              onRefresh={() => {
-                setChangesTick((n) => n + 1);
-              }}
-              cwd={cwd}
-              assets={assets}
-              work={work}
-              compact
-              active={tab === 'code'}
-              files={fileSource}
-              readOnly
-              // Like the desktop: the question goes into the composer for the user to
-              // review and send. Nothing reaches Claude unseen.
-              onAsk={toChat}
-            />
-          )}
-        </div>
-      )}
-    </div>
+    </>
   );
 }
 
@@ -1033,7 +1035,6 @@ function Session({
 }): React.ReactElement {
   const router = useRouter();
   const routerRef = useRouterRef();
-  const { keyboard } = useSafeAreaInsets();
   const [info, setInfo] = React.useState<Info>({ kind: 'loading' });
   const [sessionRows, setSessionRows] = React.useState<RemoteSessionRow[]>([]);
   const [starting, setStarting] = React.useState(false);
@@ -1537,6 +1538,7 @@ function Session({
   return (
     <>
       <LiveTabs
+        details={details}
         previousTitle={
           fromUpdate
             ? (sessionRows.find((r) => r.sessionId === fromUpdate)?.title ??
@@ -1599,7 +1601,6 @@ function Session({
         error={error}
         {...(favorite !== undefined ? { onRename: rename } : {})}
       />
-      {!keyboard.showing && details}
     </>
   );
 }

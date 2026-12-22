@@ -1481,6 +1481,17 @@ export class CodexSessionProxy implements HarnessProxy {
       cwd: this.p.cwd,
     });
     this.adapter = r.state;
+    // A retry describes a temporary gap. Clear it on actual progress, including in future snapshots.
+    if (
+      this.warning?.startsWith('Codex is retrying. ') &&
+      (note.method === 'turn/completed' ||
+        r.events.some(
+          (e) => e.type === 'items' || (e.type === 'streaming' && e.text),
+        ))
+    ) {
+      this.warning = undefined;
+      this.d.emit({ type: 'warning', text: '' });
+    }
     for (const e of r.events) {
       if (e.type === 'usage') this.usage = { ...this.usage, ...e.usage };
       else if (e.type === 'warning') this.warning = e.text;

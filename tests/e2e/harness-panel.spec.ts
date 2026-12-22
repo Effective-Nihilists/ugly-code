@@ -215,6 +215,12 @@ async function installScriptedNative(page: Page): Promise<void> {
             const st = liveMap[sid] ?? { state: 'idle', pending: 0 };
             if (payload.method === 'status') return Promise.resolve(st);
             if (payload.method === 'ping') return Promise.resolve({ ok: true });
+            if (
+              payload.method === 'attach' &&
+              sid === 'work-3' &&
+              w['holdAttach']
+            )
+              return new Promise(() => {});
             if (payload.method === 'attach') {
               const r = allRows.find((x) => x.sessionId === sid);
               return Promise.resolve({
@@ -968,4 +974,20 @@ test('composer updates arrive without moving controls or interrupting typing', a
   await expect(input).toBeFocused();
   await expect(input).toHaveValue('Still typing');
   expect(await positions()).toEqual(before);
+});
+
+test('usage remains visible while the next session connects', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await open(page, 'cur-1', '/w/overhaul');
+  const badge = page.locator('[data-id="usage-badge"]');
+  await expect(badge).toContainText('78%');
+  await page.evaluate(() => {
+    Reflect.set(window, 'holdAttach', true);
+  });
+  await page.locator('[data-id="panel-row-work-3"]').click();
+  await switchedTo(page, 'work-3');
+  await expect(badge).toContainText('78%');
+  await expect(badge).toBeDisabled();
 });

@@ -2,7 +2,6 @@
 import { ActivitySpinner } from '../../ActivitySpinner';
 import { openAppSettings } from './AppSettings';
 import React from 'react';
-import { createPortal } from 'react-dom';
 import { Pressable } from 'ugly-app/client';
 import type {
   ProxySnapshot,
@@ -241,84 +240,29 @@ export function SessionHeader({
     );
   };
 
-  const badge =
-    usage === null ? null : (
-      <Pressable
-        data-id="usage-badge"
-        aria-label="Usage details"
-        onPress={openUsage}
-        style={{
-          height: 36,
-          whiteSpace: 'nowrap',
-          borderRadius: 8,
-          border: `1px solid ${v('line')}`,
-          color: v('muted'),
-          display: 'flex',
-          alignItems: 'center',
-          ...(frame?.desktop
-            ? {
-                boxSizing: 'border-box',
-                margin: '10px 8px',
-                padding: '0 8px',
-                gap: 6,
-                fontSize: 11.5,
-                background:
-                  'color-mix(in srgb, var(--h-surface) 74%, transparent)',
-                backdropFilter: 'blur(16px)',
-                WebkitBackdropFilter: 'blur(16px)',
-              }
-            : {
-                padding: '0 14px',
-                gap: 8,
-                fontSize: 12.5,
-                background: v('surface'),
-              }),
-        }}
-      >
-        {week !== undefined && (
-          <svg
-            style={{ flexShrink: 0 }}
-            width="16"
-            height="16"
-            viewBox="0 0 36 36"
-            aria-hidden="true"
-          >
-            <circle
-              cx="18"
-              cy="18"
-              r="14"
-              fill="none"
-              stroke="var(--h-line)"
-              strokeWidth="5"
-            />
-            <circle
-              cx="18"
-              cy="18"
-              r="14"
-              fill="none"
-              stroke="var(--h-accent)"
-              strokeWidth="5"
-              strokeDasharray={`${Math.min(100, Math.max(0, week)) * 0.88} 88`}
-              transform="rotate(-90 18 18)"
-            />
-          </svg>
-        )}
-        {/* No week ring (Codex before its first rate-limit report): keep the words, or the pill is empty. */}
-        <span
-          className={
-            !frame?.desktop && week !== undefined ? 'h-usage-text' : undefined
-          }
-          style={
-            frame?.desktop
-              ? { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }
-              : undefined
-          }
-          title={usage}
-        >
-          {usage}
-        </span>
-      </Pressable>
-    );
+  const setUsage = frame?.setUsage;
+  const openRef = React.useRef(openUsage);
+  React.useLayoutEffect(() => {
+    openRef.current = openUsage;
+  });
+  const attached = snap !== null;
+  React.useLayoutEffect(() => {
+    if (!setUsage || !attached) return;
+    if (usage === null) {
+      setUsage(null);
+      return;
+    }
+    setUsage({
+      usage,
+      week,
+      open: () => {
+        openRef.current();
+      },
+    });
+    return () => {
+      setUsage({ usage, week, open: null });
+    };
+  }, [setUsage, attached, usage, week]);
   return (
     <header
       data-id="session-header"
@@ -469,11 +413,14 @@ export function SessionHeader({
           </Pressable>
         )}
         {forks !== undefined && <ForksPill {...forks} />}
-        {frame?.desktop
-          ? frame.panelOpen &&
-            frame.usageSlot &&
-            createPortal(badge, frame.usageSlot)
-          : badge}
+        {!frame?.desktop && usage !== null && (
+          <UsageBadge
+            usage={usage}
+            week={week}
+            open={openUsage}
+            desktop={false}
+          />
+        )}
         {handle !== null && (
           <span ref={menuAnchor} style={{ display: 'flex', flexShrink: 0 }}>
             <Pressable
@@ -498,5 +445,99 @@ export function SessionHeader({
         )}
       </div>
     </header>
+  );
+}
+
+export function UsageBadge({
+  usage,
+  week,
+  open,
+  desktop,
+}: {
+  usage: string;
+  week: number | undefined;
+  open: (() => void) | null;
+  desktop: boolean;
+}) {
+  return (
+    <Pressable
+      as="button"
+      data-id="usage-badge"
+      aria-label="Usage details"
+      disabled={!open}
+      onPress={() => {
+        open?.();
+      }}
+      style={{
+        fontFamily: 'inherit',
+        cursor: open ? 'pointer' : 'default',
+        height: 36,
+        whiteSpace: 'nowrap',
+        borderRadius: 8,
+        border: `1px solid ${v('line')}`,
+        color: v('muted'),
+        display: 'flex',
+        alignItems: 'center',
+        ...(desktop
+          ? {
+              boxSizing: 'border-box',
+              margin: '10px 8px',
+              padding: '0 8px',
+              gap: 6,
+              fontSize: 11.5,
+              background:
+                'color-mix(in srgb, var(--h-surface) 74%, transparent)',
+              backdropFilter: 'blur(16px)',
+              WebkitBackdropFilter: 'blur(16px)',
+            }
+          : {
+              padding: '0 14px',
+              gap: 8,
+              fontSize: 12.5,
+              background: v('surface'),
+            }),
+      }}
+    >
+      {week !== undefined && (
+        <svg
+          style={{ flexShrink: 0 }}
+          width="16"
+          height="16"
+          viewBox="0 0 36 36"
+          aria-hidden="true"
+        >
+          <circle
+            cx="18"
+            cy="18"
+            r="14"
+            fill="none"
+            stroke="var(--h-line)"
+            strokeWidth="5"
+          />
+          <circle
+            cx="18"
+            cy="18"
+            r="14"
+            fill="none"
+            stroke="var(--h-accent)"
+            strokeWidth="5"
+            strokeDasharray={`${Math.min(100, Math.max(0, week)) * 0.88} 88`}
+            transform="rotate(-90 18 18)"
+          />
+        </svg>
+      )}
+      {/* No week ring (Codex before its first rate-limit report): keep the words, or the pill is empty. */}
+      <span
+        className={!desktop && week !== undefined ? 'h-usage-text' : undefined}
+        style={
+          desktop
+            ? { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }
+            : undefined
+        }
+        title={usage}
+      >
+        {usage}
+      </span>
+    </Pressable>
   );
 }

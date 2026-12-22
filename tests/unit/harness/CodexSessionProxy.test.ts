@@ -646,6 +646,26 @@ describe('CodexSessionProxy turns', () => {
     expect(() => h.proxy.setFullAccess(true)).toThrow(/queued/);
   });
 
+  it('clears a retry notice on resumed output for active and reconnecting viewers', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('hello');
+    h.app.note('error', {
+      threadId: THREAD,
+      turnId: 'turn-1',
+      error: { message: 'Reconnecting…' },
+      willRetry: true,
+    });
+    expect(h.proxy.attach().warning).toContain('retrying');
+    h.app.note('item/completed', {
+      threadId: THREAD,
+      turnId: 'turn-1',
+      item: { type: 'agentMessage', id: 'a', text: 'Back online' },
+    });
+    expect(h.proxy.attach().warning).toBeUndefined();
+    expect(h.events).toContainEqual({ type: 'warning', text: '' });
+  });
+
   it('snapshots, starts the turn, and ends it with a turnEnd row', async () => {
     const h = harness();
     await h.proxy.start();

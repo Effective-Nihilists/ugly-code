@@ -902,7 +902,7 @@ test('the queue shows multiline messages and sends a selected message now', asyn
   await expect(input).toHaveValue('From the agent');
 });
 
-test('a phone opens desktop links with top tabs and a title below the composer until typing', async ({
+test('a phone opens desktop links with bottom navigation that stays behind the keyboard', async ({
   page,
 }, info) => {
   await page.addInitScript(() => {
@@ -950,140 +950,150 @@ test('a phone opens desktop links with top tabs and a title below the composer u
       await sendGate;
     }
     const result =
-      input.method === 'uploadChunk'
-        ? { offset: 3 }
-        : input.method === 'list'
+      input.method === 'tree'
+        ? [{ name: 'receipt.pdf', isDir: false, path: CWD + '/receipt.pdf' }]
+        : input.method === 'attachDesktopFile'
           ? {
-              computer: { id: computerId, name: 'Mac' },
-              sessions: [
-                { ...CODEX_ROW, repo: 'payments', pending: 0 },
-                {
-                  ...CLAUDE_ROW,
-                  repo: 'overhaul',
-                  pending: 0,
-                  unreadAt: CLAUDE_ROW.lastActive,
-                },
-                {
-                  ...CLAUDE_ROW,
-                  sessionId: 'ask-3',
-                  title: 'Update the checkout',
-                  repo: 'payments',
-                  status: 'needs_you',
-                  pending: 1,
-                  updatePreview: 'Which payment methods should be available?',
-                },
-                ...Array.from({ length: 30 }, (_, i) => ({
-                  ...CLAUDE_ROW,
-                  sessionId: 'extra-' + i,
-                  title: 'Extra ' + i,
-                  repo: 'overhaul',
-                  pending: 0,
-                  lastActive: 1000 - i,
-                })),
-              ],
+              name: 'receipt.pdf',
+              size: 3,
+              id: '9331a8e4-8540-4e08-91ee-a50434534434',
             }
-          : input.method === 'attach'
-            ? {
-                snap: {
-                  ...SNAPSHOT,
-                  state: finished ? 'idle' : 'running',
-                  queued: showQueue && !finished ? ['Review next'] : [],
-                  steerToken: showQueue && !finished ? 'active/3' : undefined,
-                  pending: [],
-                  items: finished
-                    ? [
-                        ...SNAPSHOT.items,
-                        {
-                          kind: 'user',
-                          id: 'steered',
-                          turn: 1,
-                          text: 'Review next',
-                        },
-                        {
-                          kind: 'subagent',
-                          id: 'reviewer',
-                          turn: 1,
-                          description: 'Review receipts',
-                          prompt: 'Check tests',
-                          status: 'running',
-                          activity: 'Reading tests',
-                          background: true,
-                          toolUses: 1,
-                        },
-                        {
-                          kind: 'assistant',
-                          id: 'a2',
-                          turn: 1,
-                          text: 'All payment tests passed.',
-                        },
-                        { kind: 'turnEnd', id: 'end', turn: 1, paths: [] },
-                        ...(sends
-                          ? [
-                              {
-                                kind: 'user',
-                                id: 'confirmed',
-                                turn: 2,
-                                text: 'Keep this draft',
-                              },
-                            ]
-                          : []),
-                      ]
-                    : [
-                        ...Array.from({ length: 40 }, (_, i) => ({
-                          kind: 'user',
-                          id: 'history-' + i,
-                          turn: 1,
-                          text: 'Earlier message ' + i,
-                        })),
-                        ...SNAPSHOT.items,
-                      ],
-                },
-                seq: 0,
-                run: 'run-1',
-                trimmed: false,
-              }
-            : input.method === 'agentHistory'
+          : input.method === 'uploadChunk'
+            ? { offset: 3 }
+            : input.method === 'list'
               ? {
-                  token: 'disk',
-                  done: true,
-                  text: JSON.stringify({
-                    more: false,
-                    items: [
-                      {
-                        kind: 'user',
-                        id: 'saved-agent',
-                        turn: 1,
-                        text: 'Saved request for the reviewer.',
-                      },
-                    ],
-                  }),
+                  computer: { id: computerId, name: 'Mac' },
+                  sessions: [
+                    { ...CODEX_ROW, repo: 'payments', pending: 0 },
+                    {
+                      ...CLAUDE_ROW,
+                      repo: 'overhaul',
+                      pending: 0,
+                      unreadAt: CLAUDE_ROW.lastActive,
+                    },
+                    {
+                      ...CLAUDE_ROW,
+                      sessionId: 'ask-3',
+                      title: 'Update the checkout',
+                      repo: 'payments',
+                      status: 'needs_you',
+                      pending: 1,
+                      updatePreview:
+                        'Which payment methods should be available?',
+                    },
+                    ...Array.from({ length: 30 }, (_, i) => ({
+                      ...CLAUDE_ROW,
+                      sessionId: 'extra-' + i,
+                      title: 'Extra ' + i,
+                      repo: 'overhaul',
+                      pending: 0,
+                      lastActive: 1000 - i,
+                    })),
+                  ],
                 }
-              : input.method === 'historyChunk'
+              : input.method === 'attach'
                 ? {
-                    token: 'read',
-                    done: true,
-                    text: JSON.stringify({
-                      more: false,
-                      items: [
-                        {
-                          id: 'test-agent',
-                          kind: 'assistant',
-                          text: 'Receipt checks are running.',
-                          turn: 1,
-                        },
-                      ],
-                    }),
+                    snap: {
+                      ...SNAPSHOT,
+                      state: finished ? 'idle' : 'running',
+                      queued: showQueue && !finished ? ['Review next'] : [],
+                      steerToken:
+                        showQueue && !finished ? 'active/3' : undefined,
+                      pending: [],
+                      items: finished
+                        ? [
+                            ...SNAPSHOT.items,
+                            {
+                              kind: 'user',
+                              id: 'steered',
+                              turn: 1,
+                              text: 'Review next',
+                            },
+                            {
+                              kind: 'subagent',
+                              id: 'reviewer',
+                              turn: 1,
+                              description: 'Review receipts',
+                              prompt: 'Check tests',
+                              status: 'running',
+                              activity: 'Reading tests',
+                              background: true,
+                              toolUses: 1,
+                            },
+                            {
+                              kind: 'assistant',
+                              id: 'a2',
+                              turn: 1,
+                              text: 'All payment tests passed.',
+                            },
+                            { kind: 'turnEnd', id: 'end', turn: 1, paths: [] },
+                            ...(sends
+                              ? [
+                                  {
+                                    kind: 'user',
+                                    id: 'confirmed',
+                                    turn: 2,
+                                    text: 'Keep this draft',
+                                  },
+                                ]
+                              : []),
+                          ]
+                        : [
+                            ...Array.from({ length: 40 }, (_, i) => ({
+                              kind: 'user',
+                              id: 'history-' + i,
+                              turn: 1,
+                              text: 'Earlier message ' + i,
+                            })),
+                            ...SNAPSHOT.items,
+                          ],
+                    },
+                    seq: 0,
+                    run: 'run-1',
+                    trimmed: false,
                   }
-                : input.method === 'settingsRead'
-                  ? [
-                      {
-                        name: 'Project notes',
-                        detail: 'Personal',
-                        status: 'connected',
-                        tools: ['Search notes'],
-                      },
-                    ]
-                  : { ok: true };
+                : input.method === 'agentHistory'
+                  ? {
+                      token: 'disk',
+                      done: true,
+                      text: JSON.stringify({
+                        more: false,
+                        items: [
+                          {
+                            kind: 'user',
+                            id: 'saved-agent',
+                            turn: 1,
+                            text: 'Saved request for the reviewer.',
+                          },
+                        ],
+                      }),
+                    }
+                  : input.method === 'historyChunk'
+                    ? {
+                        token: 'read',
+                        done: true,
+                        text: JSON.stringify({
+                          more: false,
+                          items: [
+                            {
+                              id: 'test-agent',
+                              kind: 'assistant',
+                              text: 'Receipt checks are running.',
+                              turn: 1,
+                            },
+                          ],
+                        }),
+                      }
+                    : input.method === 'settingsRead'
+                      ? [
+                          {
+                            name: 'Project notes',
+                            detail: 'Personal',
+                            status: 'connected',
+                            tools: ['Search notes'],
+                          },
+                        ]
+                      : { ok: true };
     await page.evaluate(
       (frame) => {
         window.dispatchEvent(
@@ -1201,6 +1211,16 @@ test('a phone opens desktop links with top tabs and a title below the composer u
     token: 'active/3',
   });
   await page.locator('[data-id="composer-attach"]').click();
+  await page.locator('[data-id="attach-desktop"]').click();
+  await expect(page.locator('[data-id="file-picker-up"]')).toBeDisabled();
+  await page.locator('[data-id="file-picker-file"]').click();
+  await page.locator('[data-id="file-picker-confirm"]').click();
+  await expect(page.locator('[data-id="attachment-chip"]')).toContainText(
+    'receipt.pdf',
+  );
+  await expect(page.locator('[data-id="composer-send"]')).toBeEnabled();
+  await page.locator('[data-id="attachment-remove"]').click();
+  await page.locator('[data-id="composer-attach"]').click();
   const photo = page.waitForEvent('filechooser');
   await page.locator('[data-id="attach-photo"]').click();
   await (
@@ -1274,8 +1294,7 @@ test('a phone opens desktop links with top tabs and a title below the composer u
     )
     .toBe(544);
   await expect(title).toBeHidden();
-  expect(await top('phone-tabs')).toBeGreaterThanOrEqual(40);
-  await expect(tabs).toBeVisible();
+  await expect(tabs).toBeHidden();
   await page.evaluate(() => {
     window.dispatchEvent(
       new CustomEvent('keyboard-height', { detail: { height: 0 } }),
@@ -1290,6 +1309,13 @@ test('a phone opens desktop links with top tabs and a title below the composer u
   expect(await top('remote-session-title')).toBeGreaterThanOrEqual(
     await composer.evaluate((el) => el.getBoundingClientRect().bottom),
   );
+  await expect(tabs).toBeVisible();
+  expect(await top('phone-tabs')).toBeGreaterThan(
+    await top('remote-session-title'),
+  );
+  expect(
+    await tabs.evaluate((el) => el.getBoundingClientRect().bottom),
+  ).toBeLessThanOrEqual(802);
   const glass = page.locator('[data-id="phone-glass-bar"]');
   await expect(glass.locator('[data-id="remote-back"]')).toHaveCount(0);
   await expect(glass.locator('[data-id="phone-session-menu"]')).toBeVisible();
@@ -1436,6 +1462,14 @@ test('app settings use the active session for MCP and skills', async ({
   await expect(byId('settings-toggle-notes')).toHaveText('Off');
   await byId('settings-section-Skills').click();
   await expect(byId('settings-toggle-Design')).toBeVisible();
+  await expect(page.locator('.uc-agent-scope .gt-track')).toBeVisible();
+  const before = await byId('settings-toggle-Design').boundingBox();
+  await byId('settings-scope').click();
+  await expect(byId('settings-scope-menu')).toBeVisible();
+  expect(await byId('settings-toggle-Design').boundingBox()).toEqual(before);
+  await byId('settings-personal').click();
+  await expect(byId('settings-scope')).toContainText('Personal settings');
+  await expect(byId('settings-scope-menu')).toHaveCount(0);
 });
 
 test('app settings find personal MCP and skills from Home', async ({

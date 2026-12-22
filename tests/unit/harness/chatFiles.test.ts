@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
+import { writeFile, mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -12,6 +12,7 @@ import {
 } from '../../../client/harness/claude/adapter';
 import {
   uploadChunk,
+  attachDesktopFile,
   uploadDirectory,
 } from '../../../client/harness/index/chatUploads';
 import {
@@ -38,6 +39,17 @@ beforeEach(async () => {
 afterEach(async () => rm(home, { recursive: true, force: true }));
 
 describe('chat uploads', () => {
+  it('copies a selected desktop file into the session attachment store', async () => {
+    const path = join(home, 'receipt.pdf');
+    await writeFile(path, 'abc');
+    const file = await attachDesktopFile('session', path);
+    await writeFile(path, 'changed');
+    expect(file).toMatchObject({ name: 'receipt.pdf', size: 3 });
+    expect(
+      await readFile(join(uploadDirectory('session', file), file.name), 'utf8'),
+    ).toBe('abc');
+    await expect(attachDesktopFile('session', home)).rejects.toThrow();
+  });
   it('preserves an attachment across disk queue reload, editing, and stop', async () => {
     const file = { id: randomUUID(), name: 'photo.png', size: 3 };
     await uploadChunk('session', { ...file, offset: 0, data: 'YWJj' });

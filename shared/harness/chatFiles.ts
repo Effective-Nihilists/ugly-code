@@ -37,6 +37,12 @@ export const ChatFile = z.object({
   size: z.number().int().positive().max(MAX_CHAT_BYTES),
 });
 export type ChatFile = z.infer<typeof ChatFile>;
+export function attachmentName(name: string): string {
+  return name
+    .normalize()
+    .replace(/[^\p{L}\p{N}_. -]/gu, '_')
+    .replace(/^[. ]+/, '_');
+}
 export const FileChunk = ChatFile.extend({
   offset: z.number().int().nonnegative().max(MAX_CHAT_BYTES),
   data: z

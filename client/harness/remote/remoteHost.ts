@@ -115,6 +115,10 @@ export interface HostTasks {
  * the same code the desktop page calls does the work.
  */
 export interface HostWorkspace {
+  attachDesktopFile?(
+    sessionId: string,
+    path: string,
+  ): Promise<import('../../../shared/harness/chatFiles').ChatFile>;
   uploadChunk?(sessionId: string, part: unknown): Promise<{ offset: number }>;
   generatedImage?(
     sessionId: string,
@@ -223,6 +227,7 @@ const WORKSPACE_METHODS = new Set<string>([
   'readFile',
   'generatedImage',
   'uploadChunk',
+  'attachDesktopFile',
   'aiComments.list',
   'aiComments.insert',
   'aiComments.edit',
@@ -937,6 +942,15 @@ export function createRemoteHost(o: {
         if (await ws.sessionRunning(sessionId))
           throw new Error(COMMIT_WHILE_RUNNING);
         return ws.commit(p.data.root, p.data.paths, p.data.message);
+      }
+      case 'attachDesktopFile': {
+        const { path } = ReadFilePayloadSchema.parse(f.payload);
+        const resolved = await inside(path, cwd);
+        if (!resolved || !ws.attachDesktopFile)
+          throw new Error(
+            'Cannot attach this file. Choose a file inside the session folder.',
+          );
+        return ws.attachDesktopFile(sessionId, resolved);
       }
       case 'tree': {
         const p = TreePayloadSchema.safeParse(f.payload);

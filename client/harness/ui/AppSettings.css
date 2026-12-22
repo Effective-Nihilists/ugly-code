@@ -227,7 +227,7 @@
   margin: 8px 0 14px;
   overflow-wrap: anywhere;
 }
-.uc-agent-scope > button,
+.uc-scope-anchor > button,
 .uc-settings button[data-id^='settings-result-'] {
   display: flex;
   align-items: center;
@@ -241,37 +241,11 @@
   background: var(--h-bg);
   border-radius: 8px;
 }
-.uc-agent-scope > button span:first-child,
-.uc-agent-list span,
-.uc-agent-list small {
+.uc-scope-anchor > button span:first-child {
   display: block;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.uc-agent-list {
-  padding: 4px;
-  max-height: 190px;
-  overflow-y: auto;
-  box-shadow: var(--h-shadow);
-  border: 1px solid var(--h-line);
-  border-radius: 8px;
-}
-.uc-agent-list button {
-  width: 100%;
-  text-align: left;
-  min-height: 44px;
-  padding: 6px 10px;
-  border-radius: 6px;
-}
-.uc-agent-list small {
-  color: var(--h-muted);
-}
-.uc-agent-list button[aria-pressed='true'] {
-  background: var(--h-accentSoft);
-}
-.uc-agent-list p {
-  padding: 8px 10px;
 }
 .uc-settings nav {
   overflow-y: auto;

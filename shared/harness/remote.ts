@@ -61,6 +61,7 @@ export const SESSION_METHODS = [
   'readFile',
   'generatedImage',
   'uploadChunk',
+  'attachDesktopFile',
   'settingsRead',
   'undoTurn',
   'undoPreview',

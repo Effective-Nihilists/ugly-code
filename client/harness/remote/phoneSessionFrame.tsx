@@ -59,10 +59,8 @@ export function SessionInfo({
         flexShrink: 0,
         ...(footer
           ? {
-              // Share the home indicator inset with the title, leaving the bottom edge clear.
               minHeight: 44,
-              padding:
-                '0 14px max(4px, calc(var(--h-pad-bottom, 0px) - 24px)) 24px',
+              padding: '0 14px 0 24px',
             }
           : {
               padding: 'calc(8px + var(--safe-area-inset-top)) 12px 8px',
@@ -110,102 +108,87 @@ export function SessionInfo({
 }
 
 export function PhoneBar({
-  barRef,
   tab = 'chat',
   select,
   openMenu,
   openSessions,
-  error,
 }: {
-  barRef?: React.RefObject<HTMLDivElement | null>;
   tab?: PhoneTab;
   select?: (k: PhoneTab) => void;
   openMenu?: () => void;
   openSessions: () => void;
-  error?: React.ReactNode;
 }): React.ReactElement {
   const mode = useHarnessMode();
-  const { top } = useSafeAreaInsets();
   return (
-    <>
-      {/* Glass over the page: the chat scrolls under it, up to the top edge. */}
+    <div
+      data-id="phone-header-bar"
+      style={{
+        flexShrink: 0,
+        padding: '4px 10px max(6px,var(--h-pad-bottom,0px))',
+      }}
+    >
       <div
-        ref={barRef}
-        data-id="phone-header-bar"
+        data-id="phone-glass-bar"
         style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          zIndex: 10,
-          padding: `calc(6px + max(${top}px, var(--safe-area-inset-top, 0px))) 10px 6px`,
-          pointerEvents: 'none',
+          ...glassBand(mode),
+          display: 'flex',
+          alignItems: 'center',
+          borderRadius: 12,
+          pointerEvents: 'auto',
+          padding: '2px',
         }}
       >
-        <div
-          data-id="phone-glass-bar"
-          style={{
-            ...glassBand(mode),
-            display: 'flex',
-            alignItems: 'center',
-            borderRadius: 12,
-            pointerEvents: 'auto',
-            padding: '2px',
-          }}
+        <Button
+          data-id="phone-sessions"
+          aria-label="Home and sessions"
+          variant="ghost"
+          style={{ minHeight: 44, minWidth: 44, padding: 0 }}
+          onClick={openSessions}
         >
-          <Button
-            data-id="phone-sessions"
-            aria-label="Home and sessions"
-            variant="ghost"
-            style={{ minHeight: 44, minWidth: 44, padding: 0 }}
-            onClick={openSessions}
-          >
-            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-              <path
-                d="M2 4h14M2 9h14M2 14h14"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                strokeLinecap="round"
-              />
-            </svg>
-          </Button>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <GlassTabs
-              showTrack
-              embedded
-              data-id="phone-tabs"
-              ariaLabel="Session views"
-              idPrefix="phone-tab-"
-              height={44}
-              tabs={[
-                { key: 'chat', label: 'Chat' },
-                { key: 'code', label: 'Code' },
-              ]}
-              selected={tab === 'changes' ? 'code' : tab}
-              disabled={!select}
-              onSelect={(k: PhoneTab) => select?.(k)}
+          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+            <path
+              d="M2 4h14M2 9h14M2 14h14"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
             />
-          </div>
-          <Button
-            data-id="phone-session-menu"
-            aria-label="Session menu"
-            variant="ghost"
-            disabled={!openMenu}
-            style={{
-              minHeight: 44,
-              minWidth: 44,
-              width: 44,
-              padding: 0,
-              fontSize: 20,
-            }}
-            onClick={() => openMenu?.()}
-          >
-            ⋯
-          </Button>
+          </svg>
+        </Button>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <GlassTabs
+            showTrack
+            embedded
+            data-id="phone-tabs"
+            ariaLabel="Session views"
+            idPrefix="phone-tab-"
+            height={44}
+            tabs={[
+              { key: 'chat', label: 'Chat' },
+              { key: 'code', label: 'Code' },
+            ]}
+            selected={tab === 'changes' ? 'code' : tab}
+            disabled={!select}
+            onSelect={(k: PhoneTab) => select?.(k)}
+          />
         </div>
-        {error}
+        <Button
+          data-id="phone-session-menu"
+          aria-label="Session menu"
+          variant="ghost"
+          disabled={!openMenu}
+          style={{
+            minHeight: 44,
+            minWidth: 44,
+            width: 44,
+            padding: 0,
+            fontSize: 20,
+          }}
+          onClick={() => openMenu?.()}
+        >
+          ⋯
+        </Button>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -232,7 +215,6 @@ export function OpeningSession({
           flexDirection: 'column',
         }}
       >
-        <PhoneBar openSessions={openSessions} />
         <div
           style={{
             flex: 1,
@@ -240,7 +222,7 @@ export function OpeningSession({
             alignContent: 'center',
             justifyItems: 'center',
             gap: 12,
-            padding: 'calc(70px + var(--safe-area-inset-top, 0px)) 16px 0',
+            padding: 'calc(8px + var(--safe-area-inset-top, 0px)) 16px 0',
             overflowY: 'auto',
             minHeight: 0,
           }}
@@ -283,7 +265,12 @@ export function OpeningSession({
           </div>
         )}
       </div>
-      {!keyboard.showing && details}
+      {!keyboard.showing && (
+        <>
+          {details}
+          <PhoneBar openSessions={openSessions} />
+        </>
+      )}
     </>
   );
 }
