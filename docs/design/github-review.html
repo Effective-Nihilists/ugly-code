@@ -1,0 +1,3009 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>GitHub review · Ugly Code</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        --bg: #fcf9f3;
+        --surface: #fffdf9;
+        --raised: #f3eee6;
+        --line: #e3dbd0;
+        --ink: #331b22;
+        --muted: #766467;
+        --accent: #931d35;
+        --soft: #f5e4e3;
+        --on: #fff7e9;
+        --ok: #226543;
+        --add: #e9f4e6;
+        --del: #a33837;
+        --minus: #fbe7e3;
+        --amber: #8b530f;
+        --honey: #fbefd7;
+        --blue: #365b8b;
+        --violet: #795092;
+        --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+        --display: Georgia, Cambria, serif;
+        --shadow: 0 7px 28px #32192512, 0 1px 4px #32192510;
+      }
+      body.dark {
+        color-scheme: dark;
+        --bg: #1c191a;
+        --surface: #242122;
+        --raised: #312a2c;
+        --line: #493f40;
+        --ink: #f7eade;
+        --muted: #c5afae;
+        --accent: #f2a3ad;
+        --soft: #462c32;
+        --on: #30131a;
+        --ok: #99d6a8;
+        --add: #20372d;
+        --del: #ff9586;
+        --minus: #422626;
+        --amber: #efc18c;
+        --honey: #382e24;
+        --blue: #93bbef;
+        --violet: #d9aef3;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        background: var(--bg);
+        font:
+          14px/1.48 'Helvetica Neue',
+          Arial,
+          sans-serif;
+      }
+      button,
+      input,
+      textarea,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      button,
+      select {
+        cursor: pointer;
+      }
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        border: 1px solid transparent;
+        background: none;
+        font-size: 13px;
+        line-height: 1.35;
+        font-weight: 500;
+        padding: 7px 10px;
+        border-radius: 8px;
+        transition:
+          background 0.14s,
+          border-color 0.14s,
+          color 0.14s;
+      }
+      button:hover {
+        background: var(--raised);
+      }
+      button:active {
+        transform: translateY(1px);
+      }
+      button:disabled {
+        opacity: 0.48;
+        cursor: default;
+      }
+      button:focus-visible,
+      select:focus-visible,
+      input:focus,
+      textarea:focus {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      svg {
+        vertical-align: middle;
+        flex-shrink: 0;
+        width: 16px;
+        height: 16px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1,
+      h2 {
+        font: normal 30px/1.16 var(--display);
+        letter-spacing: -0.75px;
+      }
+      h2 {
+        font-size: 24px;
+      }
+      h3 {
+        font-size: 15px;
+        line-height: 1.35;
+      }
+      p {
+        overflow-wrap: anywhere;
+      }
+      small,
+      .small {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .muted {
+        color: var(--muted);
+      }
+      strong,
+      b {
+        font-weight: 600;
+      }
+      .mono,
+      code {
+        font: 12px/1.5 var(--mono);
+        overflow-wrap: anywhere;
+      }
+      code {
+        background: var(--raised);
+        border-radius: 4px;
+        padding: 2px 4px;
+      }
+      .row,
+      header,
+      footer {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+      .wrap {
+        flex-wrap: wrap;
+      }
+      .grow {
+        flex: 1;
+        min-width: 0;
+      }
+      .stack {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        min-width: 0;
+      }
+      .split {
+        justify-content: space-between;
+      }
+      .wide {
+        width: 100%;
+      }
+      .start {
+        justify-content: flex-start;
+        text-align: left;
+      }
+      .between {
+        align-items: flex-start;
+      }
+      .tight {
+        gap: 5px;
+      }
+      .primary,
+      .primary:hover {
+        background: var(--accent);
+        color: var(--on);
+        font-weight: 600;
+        box-shadow: 0 1px 2px #43132125;
+      }
+      .primary:hover {
+        filter: brightness(1.1);
+      }
+      .outline {
+        border-color: var(--line);
+        background: var(--surface);
+        box-shadow: 0 1px 2px #34192308;
+      }
+      .link {
+        color: var(--accent);
+        padding: 3px 2px;
+        font-size: inherit;
+      }
+      .link:hover {
+        text-decoration: underline;
+        background: none;
+      }
+      .icon {
+        padding: 7px;
+        color: var(--muted);
+      }
+      .active {
+        background: var(--soft) !important;
+        color: var(--accent);
+        font-weight: 600;
+      }
+      .ok {
+        color: var(--ok);
+      }
+      .red {
+        color: var(--del);
+      }
+      .wine {
+        color: var(--accent);
+      }
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 3px 8px;
+        border-radius: 7px;
+        background: var(--raised);
+        color: var(--muted);
+      }
+      .tag svg {
+        width: 14px;
+        height: 14px;
+      }
+      .good {
+        background: var(--add);
+        color: var(--ok);
+      }
+      .warn {
+        color: var(--amber);
+        background: var(--honey);
+      }
+      .bad {
+        background: var(--minus);
+        color: var(--del);
+      }
+      #root {
+        height: 100vh;
+        height: 100dvh;
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+      }
+      header {
+        height: 57px;
+        padding: 0 20px;
+        gap: 14px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--line);
+      }
+      .brand {
+        font: bold 20px var(--display);
+        letter-spacing: -0.7px;
+        white-space: nowrap;
+      }
+      .logo {
+        display: grid;
+        place-items: center;
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        background: #931d35;
+        color: #fff7e9;
+      }
+      .logo svg {
+        width: 21px;
+        height: 21px;
+      }
+      .repo {
+        border-left: 1px solid var(--line);
+        padding-left: 17px;
+        gap: 8px;
+        font-size: 14px;
+      }
+      .demo {
+        font-size: 12px;
+        color: var(--muted);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 3px 8px;
+        white-space: nowrap;
+      }
+      .shell {
+        display: grid;
+        grid-template-columns: clamp(224px, 18vw, 287px) minmax(0, 1fr) clamp(
+            320px,
+            27vw,
+            445px
+          );
+        min-height: 0;
+      }
+      aside,
+      main,
+      .feed,
+      .modalbody {
+        overflow: auto;
+        scrollbar-width: thin;
+        scrollbar-color: var(--line) transparent;
+        overscroll-behavior: contain;
+      }
+      aside {
+        padding: 18px 12px;
+        background: var(--bg);
+        border-right: 1px solid var(--line);
+      }
+      .railhead {
+        padding: 0 6px 14px;
+      }
+      .railhead h2 {
+        font-size: 22px;
+      }
+      .switch {
+        display: flex;
+        padding: 3px;
+        border-radius: 9px;
+        background: var(--raised);
+        gap: 2px;
+        box-shadow: inset 0 1px 3px #34192312;
+      }
+      .switch button {
+        flex: 1;
+        color: var(--muted);
+        font-size: 12px;
+        white-space: nowrap;
+        padding: 6px;
+        gap: 5px;
+      }
+      .switch .chosen {
+        background: var(--surface);
+        color: var(--ink);
+        box-shadow: 0 1px 3px #32192521;
+        font-weight: 600;
+        border-radius: 7px;
+      }
+      .eyebrow {
+        font-size: 11px;
+        color: var(--muted);
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 1.1px;
+        margin: 23px 8px 8px;
+      }
+      .entry {
+        display: flex;
+        width: 100%;
+        text-align: left;
+        align-items: flex-start;
+        justify-content: flex-start;
+        font-size: 13px;
+        gap: 9px;
+        padding: 11px 10px;
+        line-height: 1.4;
+        margin: 2px 0;
+      }
+      .entry svg {
+        margin-top: 2px;
+      }
+      .entry small {
+        display: block;
+        font-size: 12px;
+        margin-top: 5px;
+        font-weight: 400;
+      }
+      .entry span {
+        overflow-wrap: anywhere;
+      }
+      .entry.active small {
+        color: var(--accent);
+        opacity: 0.85;
+      }
+      .filelink {
+        padding: 8px 9px;
+        justify-content: flex-start;
+        width: 100%;
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+      .filelink span:first-of-type {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        text-align: left;
+      }
+      .badge {
+        font:
+          600 11px/19px 'Helvetica Neue',
+          Arial,
+          sans-serif;
+        text-align: center;
+        border-radius: 6px;
+        min-width: 19px;
+        padding: 0 5px;
+        background: var(--raised);
+        color: var(--muted);
+      }
+      main {
+        background: var(--surface);
+        scroll-padding-top: 12px;
+        min-width: 0;
+      }
+      .summary {
+        padding: 25px 25px 0;
+      }
+      .meta {
+        margin: 12px 0 6px;
+        gap: 8px;
+        font-size: 13px;
+      }
+      .desc {
+        font-size: 14px;
+        color: var(--muted);
+        margin: 11px 0 19px;
+      }
+      .tabs {
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        gap: 20px;
+        align-items: center;
+      }
+      .tabs button {
+        padding: 11px 0;
+        border-radius: 0;
+        border: none;
+        border-bottom: 2px solid transparent;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .tabs button:hover {
+        color: var(--accent);
+        background: none;
+      }
+      .tabs .selected {
+        border-bottom-color: var(--accent);
+        color: var(--accent);
+        font-weight: 600;
+      }
+      .tabs .selected .badge {
+        background: var(--soft);
+        color: var(--accent);
+      }
+      .content {
+        padding: 17px 25px 32px;
+        display: flex;
+        flex-direction: column;
+        gap: 15px;
+      }
+      .toolbar {
+        gap: 6px;
+      }
+      .toolbar button {
+        font-size: 12px;
+      }
+      .toolbar .grow {
+        min-width: 80px;
+      }
+      .diff {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        overflow: hidden;
+        flex-shrink: 0;
+      }
+      .diffhead {
+        background: var(--bg);
+        padding: 9px 12px;
+        font-size: 12px;
+        gap: 8px;
+      }
+      .diffhead button {
+        font-size: 12px;
+        padding: 3px 5px;
+      }
+      .diffhead .mono {
+        font-weight: 600;
+      }
+      .hunk {
+        padding: 6px 14px 6px 60px;
+        background: var(--raised);
+        font: 11px var(--mono);
+        color: var(--muted);
+      }
+      .line {
+        width: 100%;
+        border: 0;
+        border-radius: 0;
+        display: grid;
+        grid-template-columns: 30px 30px 18px minmax(0, 1fr) 24px;
+        text-align: left;
+        font: 12px/1.65 var(--mono);
+        gap: 0;
+        padding: 2px 5px;
+        position: relative;
+        align-items: start;
+      }
+      .line:hover {
+        box-shadow: inset 3px 0 var(--accent);
+        background: var(--soft);
+      }
+      .line:hover .plus {
+        visibility: visible;
+      }
+      .plus {
+        visibility: hidden;
+        text-align: center;
+        color: var(--accent);
+      }
+      .source {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .num {
+        font-size: 11px;
+        color: var(--muted);
+        text-align: right;
+        padding: 1px 7px 0 0;
+        user-select: none;
+        opacity: 0.8;
+      }
+      .add {
+        background: var(--add);
+      }
+      .remove {
+        background: var(--minus);
+      }
+      .keyword {
+        color: var(--violet);
+      }
+      .str {
+        color: var(--ok);
+      }
+      .fn {
+        color: var(--blue);
+      }
+      .focus {
+        box-shadow: inset 3px 0 var(--accent);
+      }
+      .marker {
+        font: 600 11px/18px Arial;
+        background: var(--accent);
+        color: var(--on);
+        text-align: center;
+        border-radius: 6px;
+        width: 18px;
+      }
+      .note {
+        margin: 10px 13px 12px 48px;
+        padding: 13px 14px;
+        border-radius: 9px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        box-shadow: 0 2px 6px #35192309;
+        font-size: 13px;
+      }
+      .note p {
+        margin: 8px 0;
+      }
+      .note .row {
+        gap: 7px;
+      }
+      .note.ai {
+        border-left: 3px solid var(--accent);
+      }
+      .note .small {
+        font-size: 11px;
+      }
+      .session {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        border-left: 1px solid var(--line);
+        background: var(--bg);
+        min-width: 0;
+      }
+      .sessionbar {
+        padding: 16px 17px 14px;
+        border-bottom: 1px solid var(--line);
+      }
+      .sessionbar h2 {
+        font-size: 21px;
+      }
+      .sessionbar small {
+        display: block;
+        margin-top: 7px;
+      }
+      .feed {
+        flex: 1;
+        padding: 19px 17px 12px;
+        font-size: 14px;
+        line-height: 1.52;
+      }
+      .feed p {
+        margin: 9px 0;
+      }
+      .bubble {
+        background: var(--raised);
+        border-radius: 14px 14px 3px 14px;
+        padding: 11px 14px;
+        max-width: 92%;
+        width: fit-content;
+        margin: 0 0 19px auto;
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+      }
+      .agent {
+        font-weight: 600;
+        font-size: 13px;
+        gap: 7px;
+      }
+      .agent svg {
+        color: var(--accent);
+        width: 18px;
+        height: 18px;
+      }
+      .finding {
+        padding: 12px 0;
+        border-top: 1px solid var(--line);
+        margin-top: 12px;
+        font-size: 13px;
+      }
+      .finding button.start {
+        padding: 1px 0;
+        font-size: 14px;
+        width: 100%;
+      }
+      .finding button.start:hover {
+        background: none;
+        color: var(--accent);
+      }
+      .finding p {
+        margin: 5px 0 6px;
+      }
+      .finding .link {
+        font-size: 12px;
+      }
+      .finding .marker {
+        flex-shrink: 0;
+      }
+      .composer {
+        padding: 12px 15px 15px;
+      }
+      .box {
+        border: 1px solid var(--line);
+        border-radius: 13px;
+        background: var(--surface);
+        box-shadow: var(--shadow);
+        padding: 11px;
+      }
+      .box:focus-within {
+        border-color: var(--accent);
+      }
+      textarea,
+      input,
+      select {
+        font-size: 14px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 10px;
+        background: var(--surface);
+        width: 100%;
+        min-width: 0;
+      }
+      textarea {
+        resize: vertical;
+        min-height: 82px;
+        display: block;
+        line-height: 1.45;
+      }
+      select {
+        width: auto;
+        padding: 6px;
+        font-size: 13px;
+      }
+      .box textarea {
+        background: transparent;
+        border: 0;
+        resize: none;
+        outline: none;
+        padding: 0;
+        min-height: 47px;
+        max-height: 135px;
+      }
+      .box .primary {
+        padding: 7px;
+        color: var(--on);
+      }
+      .finding.current {
+        border-top-color: var(--accent);
+      }
+      .finding.current .marker {
+        box-shadow: 0 0 0 3px var(--soft);
+      }
+      .box select {
+        background: var(--raised);
+        border: none;
+      }
+      .question {
+        font-size: 12px;
+        padding: 6px 9px;
+      }
+      .card {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 16px;
+      }
+      .card p,
+      .text {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .avatar {
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        background: var(--soft);
+        font-size: 12px;
+        display: grid;
+        place-items: center;
+        color: var(--accent);
+        font-weight: 600;
+        flex: none;
+      }
+      .notice {
+        background: var(--raised);
+        border-radius: 9px;
+        padding: 12px;
+        font-size: 13px;
+      }
+      .notice.good {
+        background: var(--add);
+      }
+      .notice.warn {
+        background: var(--honey);
+      }
+      dialog {
+        padding: 0;
+        max-width: calc(100vw - 22px);
+        width: 560px;
+        max-height: 90dvh;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        color: var(--ink);
+        background: var(--surface);
+        border-radius: 16px;
+        box-shadow: 0 20px 90px #20091538;
+      }
+      dialog[open] {
+        display: flex;
+        flex-direction: column;
+        animation: appear 0.14s ease-out;
+      }
+      dialog::backdrop {
+        background: #27172055;
+        backdrop-filter: blur(3px);
+      }
+      .modalbody {
+        padding: 19px 22px;
+        gap: 16px;
+      }
+      .modalbody > * {
+        flex-shrink: 0;
+      }
+      dialog header {
+        height: auto;
+        padding: 16px 22px;
+      }
+      footer {
+        padding: 14px 22px;
+        border-top: 1px solid var(--line);
+        justify-content: flex-end;
+        flex-wrap: wrap;
+      }
+      label {
+        display: grid;
+        gap: 6px;
+        font-weight: 500;
+        font-size: 13px;
+      }
+      label textarea,
+      label input {
+        font-weight: 400;
+      }
+      #toast {
+        position: fixed;
+        bottom: 24px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: var(--ink);
+        color: var(--surface);
+        box-shadow: var(--shadow);
+        border-radius: 10px;
+        z-index: 20;
+        padding: 11px 17px;
+        font-size: 13px;
+        pointer-events: none;
+        max-width: 92%;
+        width: max-content;
+      }
+      #toast:empty {
+        display: none;
+      }
+      @keyframes appear {
+        from {
+          opacity: 0;
+          transform: translateY(5px);
+        }
+      }
+      .mobile,
+      .narrow {
+        display: none;
+      }
+      @media (max-width: 1160px) {
+        .shell {
+          grid-template-columns: minmax(0, 1fr) 338px;
+        }
+        .narrow {
+          display: flex;
+        }
+        aside {
+          display: none;
+        }
+        aside.show {
+          display: block;
+          position: fixed;
+          inset: 56px auto 0 0;
+          width: min(330px, 92%);
+          z-index: 9;
+          box-shadow: var(--shadow);
+        }
+        .shade {
+          position: fixed;
+          inset: 56px 0 0 0;
+          background: #24151f45;
+          z-index: 8;
+        }
+        .summary {
+          padding: 20px 17px 0;
+        }
+        .content {
+          padding: 15px 17px;
+        }
+        .tabs {
+          gap: 15px;
+        }
+      }
+      @media (max-width: 850px) {
+        .shell {
+          display: block;
+          min-height: 0;
+        }
+        main,
+        .session {
+          height: 100%;
+        }
+        .session {
+          border: 0;
+        }
+        .mobile {
+          display: flex;
+        }
+        .desktop,
+        main.hide,
+        .session.hide {
+          display: none;
+        }
+        header {
+          height: 52px;
+          padding: 0 10px;
+          gap: 6px;
+        }
+        .repo {
+          border: none;
+          padding-left: 3px;
+        }
+        .summary {
+          padding: 18px 14px 0;
+        }
+        h1 {
+          font-size: 26px;
+        }
+        .content {
+          padding: 14px 12px 30px;
+        }
+        .meta {
+          gap: 5px;
+          font-size: 12px;
+        }
+        .tabs {
+          gap: 14px;
+        }
+        .tabs button {
+          font-size: 12px;
+          gap: 4px;
+        }
+        .toolbar {
+          flex-wrap: wrap;
+        }
+        .line {
+          font-size: 11.5px;
+          grid-template-columns: 23px 23px 14px minmax(0, 1fr) 19px;
+          padding: 3px;
+        }
+        .num {
+          padding-right: 4px;
+          font-size: 10px;
+        }
+        .note {
+          margin: 9px;
+        }
+        .bar {
+          padding: 7px 10px max(7px, env(safe-area-inset-bottom));
+          border-top: 1px solid var(--line);
+          background: var(--surface);
+          justify-content: space-around;
+        }
+        .bar button {
+          font-size: 13px;
+          flex: 1;
+          gap: 4px;
+          padding: 10px 4px;
+        }
+        .bar button.primary {
+          flex: 1.35;
+        }
+        #toast {
+          bottom: 76px;
+        }
+        .feed {
+          padding: 16px;
+        }
+        .composer {
+          padding-bottom: 9px;
+        }
+        .diffhead {
+          padding: 8px;
+          gap: 4px;
+        }
+        .hunk {
+          padding-left: 46px;
+        }
+        .modalbody,
+        dialog header,
+        footer {
+          padding: 14px;
+        }
+        .desc {
+          margin-bottom: 11px;
+        }
+        .tag {
+          font-size: 11px;
+        }
+        .brand {
+          display: none;
+        }
+        .demo {
+          font-size: 11px;
+        }
+        .logo {
+          height: 26px;
+          width: 26px;
+        }
+        aside.show,
+        .shade {
+          top: 52px;
+        }
+      }
+      @media (max-width: 430px) {
+        .tabs svg,
+        .diffhead .stats,
+        .repo svg,
+        .tinyhide {
+          display: none;
+        }
+        .tabs {
+          gap: 10px;
+        }
+        .repo {
+          font-size: 13px;
+        }
+        .toolbar .grow {
+          min-width: 45px;
+        }
+        .bar button {
+          font-size: 12px;
+        }
+        .diffhead .mono {
+          font-size: 11px;
+        }
+        .bar svg {
+          width: 14px;
+        }
+        .brand {
+          display: none;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg style="position: absolute; width: 0; height: 0" aria-hidden="true">
+      <defs>
+        <!-- ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+—-
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+ -->
+        <symbol
+          id="iGitPullRequest"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-git-pull-request"
+          aria-hidden="true"
+        >
+          <circle cx="18" cy="18" r="3"></circle>
+          <circle cx="6" cy="6" r="3"></circle>
+          <path d="M13 6h3a2 2 0 0 1 2 2v7"></path>
+          <line x1="6" x2="6" y1="9" y2="21"></line>
+        </symbol>
+        <symbol
+          id="iCircleDot"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-circle-dot"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="10"></circle>
+          <circle cx="12" cy="12" r="1"></circle>
+        </symbol>
+        <symbol
+          id="iPlus"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-plus"
+          aria-hidden="true"
+        >
+          <path d="M5 12h14"></path>
+          <path d="M12 5v14"></path>
+        </symbol>
+        <symbol
+          id="iCircleCheck"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-circle-check"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="10"></circle>
+          <path d="m9 12 2 2 4-4"></path>
+        </symbol>
+        <symbol
+          id="iGitMerge"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-git-merge"
+          aria-hidden="true"
+        >
+          <circle cx="18" cy="18" r="3"></circle>
+          <circle cx="6" cy="6" r="3"></circle>
+          <path d="M6 21V9a9 9 0 0 0 9 9"></path>
+        </symbol>
+        <symbol
+          id="iFileCode2"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-file-code-corner"
+          aria-hidden="true"
+        >
+          <path
+            d="M4 12.15V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2h-3.35"
+          ></path>
+          <path d="M14 2v5a1 1 0 0 0 1 1h5"></path>
+          <path d="m5 16-3 3 3 3"></path>
+          <path d="m9 22 3-3-3-3"></path>
+        </symbol>
+        <symbol
+          id="iGitPullRequestCreate"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-git-pull-request-create"
+          aria-hidden="true"
+        >
+          <circle cx="6" cy="6" r="3"></circle>
+          <path d="M6 9v12"></path>
+          <path d="M13 6h3a2 2 0 0 1 2 2v3"></path>
+          <path d="M18 15v6"></path>
+          <path d="M21 18h-6"></path>
+        </symbol>
+        <symbol
+          id="iChevronRight"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-chevron-right"
+          aria-hidden="true"
+        >
+          <path d="m9 18 6-6-6-6"></path>
+        </symbol>
+        <symbol
+          id="iChevronDown"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-chevron-down"
+          aria-hidden="true"
+        >
+          <path d="m6 9 6 6 6-6"></path>
+        </symbol>
+        <symbol
+          id="iSquareCheck"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-square-check"
+          aria-hidden="true"
+        >
+          <rect width="18" height="18" x="3" y="3" rx="2"></rect>
+          <path d="m9 12 2 2 4-4"></path>
+        </symbol>
+        <symbol
+          id="iSquare"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-square"
+          aria-hidden="true"
+        >
+          <rect width="18" height="18" x="3" y="3" rx="2"></rect>
+        </symbol>
+        <symbol
+          id="iSparkles"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-sparkles"
+          aria-hidden="true"
+        >
+          <path
+            d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"
+          ></path>
+          <path d="M20 2v4"></path>
+          <path d="M22 4h-4"></path>
+          <circle cx="4" cy="20" r="2"></circle>
+        </symbol>
+        <symbol
+          id="iMessageSquarePlus"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-message-square-plus"
+          aria-hidden="true"
+        >
+          <path
+            d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"
+          ></path>
+          <path d="M12 8v6"></path>
+          <path d="M9 11h6"></path>
+        </symbol>
+        <symbol
+          id="iMessagesSquare"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-messages-square"
+          aria-hidden="true"
+        >
+          <path
+            d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"
+          ></path>
+          <path
+            d="M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1"
+          ></path>
+        </symbol>
+        <symbol
+          id="iPencil"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-pencil"
+          aria-hidden="true"
+        >
+          <path
+            d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"
+          ></path>
+          <path d="m15 5 4 4"></path>
+        </symbol>
+        <symbol
+          id="iCheck"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-check"
+          aria-hidden="true"
+        >
+          <path d="M20 6 9 17l-5-5"></path>
+        </symbol>
+        <symbol
+          id="iEdit"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-square-pen"
+          aria-hidden="true"
+        >
+          <path
+            d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"
+          ></path>
+          <path
+            d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"
+          ></path>
+        </symbol>
+        <symbol
+          id="iPlay"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-play"
+          aria-hidden="true"
+        >
+          <path
+            d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"
+          ></path>
+        </symbol>
+        <symbol
+          id="iMerge"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-merge"
+          aria-hidden="true"
+        >
+          <path d="m8 6 4-4 4 4"></path>
+          <path d="M12 2v10.3a4 4 0 0 1-1.172 2.872L4 22"></path>
+          <path d="m20 22-5-5"></path>
+        </symbol>
+        <symbol
+          id="iUsers"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-users"
+          aria-hidden="true"
+        >
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+          <path d="M16 3.128a4 4 0 0 1 0 7.744"></path>
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+          <circle cx="9" cy="7" r="4"></circle>
+        </symbol>
+        <symbol
+          id="iSend"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-send"
+          aria-hidden="true"
+        >
+          <path
+            d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"
+          ></path>
+          <path d="m21.854 2.147-10.94 10.939"></path>
+        </symbol>
+        <symbol
+          id="iLaptop"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-laptop"
+          aria-hidden="true"
+        >
+          <path
+            d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"
+          ></path>
+          <path d="M20.054 15.987H3.946"></path>
+        </symbol>
+        <symbol
+          id="iArrowLeft"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-arrow-left"
+          aria-hidden="true"
+        >
+          <path d="m12 19-7-7 7-7"></path>
+          <path d="M19 12H5"></path>
+        </symbol>
+        <symbol
+          id="iFiles"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-files"
+          aria-hidden="true"
+        >
+          <path
+            d="M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8"
+          ></path>
+          <path
+            d="M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z"
+          ></path>
+          <path
+            d="M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1"
+          ></path>
+        </symbol>
+        <symbol
+          id="iGitCommitHorizontal"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-git-commit-horizontal"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="3"></circle>
+          <line x1="3" x2="9" y1="12" y2="12"></line>
+          <line x1="15" x2="21" y1="12" y2="12"></line>
+        </symbol>
+        <symbol
+          id="iMessageSquare"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-message-square"
+          aria-hidden="true"
+        >
+          <path
+            d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"
+          ></path>
+        </symbol>
+        <symbol
+          id="iArrowRight"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-arrow-right"
+          aria-hidden="true"
+        >
+          <path d="M5 12h14"></path>
+          <path d="m12 5 7 7-7 7"></path>
+        </symbol>
+        <symbol
+          id="iArrowUp"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-arrow-up"
+          aria-hidden="true"
+        >
+          <path d="m5 12 7-7 7 7"></path>
+          <path d="M12 19V5"></path>
+        </symbol>
+        <symbol
+          id="iMenu"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-menu"
+          aria-hidden="true"
+        >
+          <path d="M4 5h16"></path>
+          <path d="M4 12h16"></path>
+          <path d="M4 19h16"></path>
+        </symbol>
+        <symbol
+          id="iTerminal"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-terminal"
+          aria-hidden="true"
+        >
+          <path d="M12 19h8"></path>
+          <path d="m4 17 6-6-6-6"></path>
+        </symbol>
+        <symbol
+          id="iBookOpen"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-book-open"
+          aria-hidden="true"
+        >
+          <path d="M12 7v14"></path>
+          <path
+            d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"
+          ></path>
+        </symbol>
+        <symbol
+          id="iSun"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-sun"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2"></path>
+          <path d="M12 20v2"></path>
+          <path d="m4.93 4.93 1.41 1.41"></path>
+          <path d="m17.66 17.66 1.41 1.41"></path>
+          <path d="M2 12h2"></path>
+          <path d="M20 12h2"></path>
+          <path d="m6.34 17.66-1.41 1.41"></path>
+          <path d="m19.07 4.93-1.41 1.41"></path>
+        </symbol>
+        <symbol
+          id="iMoon"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-moon"
+          aria-hidden="true"
+        >
+          <path
+            d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"
+          ></path>
+        </symbol>
+        <symbol
+          id="iRotateCcw"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-rotate-ccw"
+          aria-hidden="true"
+        >
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+          <path d="M3 3v5h5"></path>
+        </symbol>
+        <symbol
+          id="iTrash2"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-trash2 lucide-trash-2"
+          aria-hidden="true"
+        >
+          <path d="M10 11v6"></path>
+          <path d="M14 11v6"></path>
+          <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"></path>
+          <path d="M3 6h18"></path>
+          <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+        </symbol>
+        <symbol
+          id="iCircleAlert"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-circle-alert"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="12" x2="12" y1="8" y2="12"></line>
+          <line x1="12" x2="12.01" y1="16" y2="16"></line>
+        </symbol>
+      </defs>
+    </svg>
+    <div id="root"></div>
+    <dialog id="modal"></dialog>
+    <div role="status" id="toast"></div>
+    <script>
+      const $ = (s) => document.querySelector(s),
+        root = $('#root'),
+        modal = $('#modal');
+      const esc = (x) =>
+        String(x ?? '')
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;')
+          .replaceAll('"', '&quot;')
+          .replaceAll("'", '&#39;');
+      const icon = (n) =>
+        n ? `<svg aria-hidden="true"><use href="#i${n}"/></svg>` : '';
+      const btn = (
+        action,
+        label,
+        ico = '',
+        css = '',
+        hint = '',
+        disabled = false,
+      ) =>
+        `<button type="button" class="${css}" data-do="${esc(action)}" ${hint ? `title="${esc(hint)}" aria-label="${esc(hint)}"` : ''} ${disabled ? 'disabled' : ''}>${icon(ico)}${label}</button>`;
+      const ib = (a, i, h, c = '') => btn(a, '', i, 'icon ' + c, h);
+      const pill = (s, i = '', cls = '') =>
+        `<span class="tag ${cls}">${icon(i)}${s}</span>`;
+      const question = 'What’s wrong with this pull request?';
+      const issue = (id, title, body, branch) => ({
+        id,
+        title,
+        body,
+        branch,
+        notes: [],
+        agent: 'Codex',
+        chat: [],
+      });
+      let issues = [
+        issue(
+          239,
+          'Retry dropped webhook events',
+          'Retry transient failures up to three times, keep delivery IDs stable and never retry permanent client errors.',
+          'fix/webhook-retries',
+        ),
+        issue(
+          245,
+          'Remember the last active project',
+          'Restore the last project on launch. If it was removed, fall back to the home screen.',
+          'fix/restore-project',
+        ),
+        issue(
+          241,
+          'Filter sessions by branch',
+          'Narrow the session list to a branch without losing the current search.',
+          'feat/branch-filter',
+        ),
+      ];
+      issues[0].pr = 248;
+      const file = (path, start, lines) => ({ path, start, lines });
+      const finding = (
+        file,
+        line,
+        title,
+        reason,
+        comment,
+        blocking = false,
+      ) => ({ file, line, title, reason, comment, blocking });
+      function pr(
+        id,
+        title,
+        author,
+        branch,
+        summary,
+        files,
+        findings = [],
+        more = {},
+      ) {
+        return {
+          id,
+          title,
+          author,
+          branch,
+          summary,
+          files,
+          findings,
+          agent: 'Codex',
+          chat: [],
+          history: [],
+          drafts: [],
+          viewed: [],
+          folded: [],
+          head: ['a87c4f2', 'df35ad6', '9de34b7'][248 - id] || 'e09a318',
+          ...more,
+        };
+      }
+      let prs = [
+        pr(
+          248,
+          'Retry failed webhook deliveries',
+          'maya',
+          'fix/webhook-retries',
+          'Adds exponential backoff for transient failures and caps delivery attempts at three.',
+          [
+            file('src/webhooks/deliver.ts', 38, [
+              ' export async function deliver(event: Event) {',
+              '-  return send(event);',
+              '+  for (let attempt = 0; attempt < 3; attempt++) {',
+              '+    const result = await send(event);',
+              '+    if (result.ok) return result;',
+              '+    await sleep(500 * 2 ** attempt);',
+              '+  }',
+              "+  throw new Error('Delivery failed');",
+              ' }',
+            ]),
+            file('src/webhooks/request.ts', 12, [
+              ' export function headers(event: Event) {',
+              '   return {',
+              "     'Content-Type': 'application/json',",
+              "+    'Idempotency-Key': crypto.randomUUID(),",
+              '   };',
+              ' }',
+            ]),
+            file('tests/deliver.test.ts', 21, [
+              "+it('retries on service failure', async () => {",
+              '+  mockResponses(503, 200);',
+              '+  await deliver(example);',
+              '+  expect(send).toHaveBeenCalledTimes(2);',
+              '+});',
+            ]),
+          ],
+          [
+            finding(
+              0,
+              41,
+              'Permanent failures get retried',
+              'A 401 hits the same retry loop as a 503. That means three requests with the same invalid credentials.',
+              'Could we return immediately on permanent 4xx responses? Right now a 401 is sent three times. Please keep retries for 429 and 5xx responses and add a 401 regression test.',
+              true,
+            ),
+            finding(
+              1,
+              15,
+              'Retries lose their identity',
+              'Each attempt gets a fresh key. A timeout after a successful delivery could trigger the same action twice.',
+              'Please reuse event.id as the idempotency key across attempts. A new UUID on every retry defeats deduplication if the first response is lost.',
+              true,
+            ),
+            finding(
+              0,
+              42,
+              'Unnecessary final delay',
+              'The last failure waits two seconds even though the loop is about to exit.',
+              'Could we skip sleep after the last attempt? It adds two seconds to a failed delivery without helping recovery.',
+            ),
+          ],
+          { issue: 239, analysed: true },
+        ),
+        pr(
+          247,
+          'Cache project icons',
+          'noah',
+          'perf/icon-cache',
+          'Reuses icon requests when switching between sessions.',
+          [
+            file('src/projects/icons.ts', 8, [
+              ' export function icon(project: Project) {',
+              '-  return loadIcon(project);',
+              '+  if (!cache.has(project.id)) {',
+              '+    cache.set(project.id, loadIcon(project));',
+              '+  }',
+              '+  return cache.get(project.id);',
+              ' }',
+            ]),
+          ],
+          [
+            finding(
+              0,
+              10,
+              'A failed load stays cached',
+              'A rejected promise remains in the cache until the app reloads.',
+              'Could you evict the cached promise on rejection so the next visit retries the icon load?',
+              true,
+            ),
+          ],
+        ),
+        pr(
+          246,
+          'Clarify keyboard shortcuts',
+          'lena',
+          'docs/shortcuts',
+          'Documents how to send a message using a keyboard.',
+          [
+            file('docs/shortcuts.md', 9, [
+              ' ## Composer',
+              '-Press Enter to send.',
+              '+Press Cmd+Enter or Ctrl+Enter to send.',
+              '+Press Enter to insert a new line.',
+            ]),
+          ],
+          [],
+          { approved: true },
+        ),
+      ];
+      let item = prs[0],
+        kind = 'pr',
+        tab = 'files',
+        rail = 'pr',
+        pane = 'work',
+        drawer = false,
+        selected = 0,
+        context = '',
+        form = {},
+        timer,
+        next = 249;
+      const isPR = () => kind === 'pr',
+        files = () => item.files || [],
+        active = () => (item.analysed ? item.findings || [] : []);
+      const pathAt = (f) => files()[f]?.path || '',
+        base = (f) => pathAt(f).split('/').pop(),
+        loc = (x) =>
+          `${base(x.file)}:${Math.abs(x.line)}${x.line < 0 ? ' (removed)' : ''}`;
+      const hasDraft = (f) => item.drafts?.some((x) => x.source === f),
+        viewed = (f) => item.viewed.includes(f);
+      const changed = () =>
+        item.history?.some(
+          (x) => x.verdict === 'Request changes' && x.head === item.head,
+        ) && !item.approved;
+      const pass = () =>
+        item.approved && !item.wip && !changed() && !item.merged;
+      function stats(list) {
+        const lines = list.flatMap((f) => f.lines);
+        return `<span class="mono stats"><b class="ok">+${lines.filter((x) => x[0] === '+').length}</b> <b class="red">−${lines.filter((x) => x[0] === '-').length}</b></span>`;
+      }
+      function toast(text) {
+        clearTimeout(timer);
+        $('#toast').textContent = text;
+        timer = setTimeout(() => ($('#toast').textContent = ''), 3400);
+      }
+      function nav() {
+        const list = rail === 'pr' ? prs : issues;
+        return `<div class="row railhead split"><h2>GitHub</h2>${ib('drawer', 'X', 'Close navigation', 'narrow')}</div>
+ <div class="switch">${btn('rail:pr', 'Pull requests', 'GitPullRequest', rail === 'pr' ? 'chosen' : '')}${btn('rail:issue', 'Issues', 'CircleDot', rail === 'issue' ? 'chosen' : '')}</div>
+ <div class="row split" style="margin:16px 4px 7px"><strong>${rail === 'pr' ? 'Pull requests' : 'Issues'} <span class="badge">${list.length}</span></strong>${btn(rail === 'pr' ? 'create' : 'issue', 'New', 'Plus', 'outline')}</div>
+ ${list.map((x) => btn(`open:${rail}:${x.id}`, `${icon(rail === 'issue' ? (x.closed ? 'CircleCheck' : 'CircleDot') : x.merged ? 'GitMerge' : 'GitPullRequest')}<span>${esc(x.title)}<small>#${x.id} · ${rail === 'issue' ? (x.closed ? 'Closed' : x.pr ? 'Linked PR' : 'Open') : x.merged ? 'Merged' : x.wip ? 'Draft' : x.approved ? 'Approved' : x.history.some((h) => h.head === x.head && h.verdict === 'Request changes') ? 'Changes requested' : '@' + x.author}</small></span>`, '', 'entry ' + (x === item ? 'active' : ''))).join('')}
+ ${
+   isPR()
+     ? `<div class="eyebrow row split">Changed files <span>${item.viewed.length} / ${files().length}</span></div>
+ ${files()
+   .map((f, i) =>
+     btn(
+       'file:' + i,
+       `<span class="grow">${esc(base(i))}</span>${active().filter((x) => x.file === i).length ? `<span class="badge">${active().filter((x) => x.file === i).length}</span>` : ''}`,
+       viewed(i) ? 'CircleCheck' : 'FileCode2',
+       'filelink ' + (viewed(i) ? 'ok' : ''),
+       f.path,
+     ),
+   )
+   .join('')}
+ ${item.issue ? `<div class="eyebrow">Linked issue</div>${btn('open:issue:' + item.issue, '<span>#' + item.issue + ' ' + esc(issues.find((x) => x.id === item.issue)?.title) + '</span>', 'CircleDot', 'entry')}` : ''}`
+     : ''
+ }
+ <div class="eyebrow">Coding session</div>${btn('create', 'Create pull request', 'GitPullRequestCreate', 'outline wide start')}`;
+      }
+
+      function syntax(line) {
+        return line
+          .split(
+            /('[^']*'|\b(?:async|export|function|const|await|if|throw|new|for|let|return|true|false)\b|[a-zA-Z_]+(?=\())/g,
+          )
+          .map((s, i) =>
+            i % 2
+              ? `<span class="${s.startsWith("'") ? 'str' : /^(async|export|function|const|await|if|throw|new|for|let|return|true|false)$/.test(s) ? 'keyword' : 'fn'}">${esc(s)}</span>`
+              : esc(s),
+          )
+          .join('');
+      }
+      function diff(f, i) {
+        let a = f.start,
+          b = a;
+        return `<section class="diff" id="file${i}"><div class="diffhead row">${ib('fold:' + i, item.folded.includes(i) ? 'ChevronRight' : 'ChevronDown', 'Toggle file')}<span class="mono grow">${esc(f.path)}</span>${stats([f])}${btn('view:' + i, 'Viewed', viewed(i) ? 'SquareCheck' : 'Square', viewed(i) ? 'ok' : 'muted')}</div>${
+          item.folded.includes(i)
+            ? ''
+            : `<div class="hunk">@@ -${a},${f.lines.filter((s) => s[0] !== '+').length} +${b},${f.lines.filter((s) => s[0] !== '-').length} @@</div>` +
+              f.lines
+                .map((s) => {
+                  const op = s[0],
+                    left = op === '+' ? '' : a++,
+                    right = op === '-' ? '' : b++,
+                    n = right || -left;
+                  const k = active().findIndex(
+                      (x) => x.file === i && x.line === n,
+                    ),
+                    x = active()[k];
+                  const posted = item.history
+                    .flatMap((h) => (h.head === item.head ? h.comments : []))
+                    .filter((d) => d.file === i && d.line === n);
+                  const notes = item.drafts.filter(
+                    (d) => d.file === i && d.line === n,
+                  );
+                  return `<button class="line ${op === '+' ? 'add' : op === '-' ? 'remove' : ''} ${x && k === selected ? 'focus' : ''}" data-do="line:${i}:${n}" id="l${i}_${n}" title="Comment or ask about line ${Math.abs(n)}"><span class="num">${left}</span><span class="num">${right}</span><span class="${op === '+' ? 'ok' : 'red'}">${op}</span><span class="source">${syntax(s.slice(1))}</span>${x ? `<span class="marker">${k + 1}</span>` : `<span class="plus">+</span>`}</button>
+ ${x && selected === k && !hasDraft(x) && !posted.length ? `<div class="note ai"><div class="row wrap">${icon('Sparkles')}<strong>${esc(x.title)}</strong><span class="grow"></span>${pill(x.blocking ? 'Blocking' : 'Suggestion', '', x.blocking ? 'bad' : 'warn')}</div><p>${esc(x.reason)}</p><div class="row wrap">${!item.merged ? btn('draft:' + k, 'Draft comment', 'MessageSquarePlus', 'outline') : ''}${btn('askline:' + i + ':' + n, `Ask ${item.agent}`, 'MessagesSquare', 'link')}</div></div>` : ''}
+ ${[...posted, ...notes].map((d) => `<div class="note"><div class="row"><b>You</b>${notes.includes(d) ? pill('Pending', 'Pencil', 'warn') : pill('Posted', 'Check', 'good')}<span class="grow"></span>${notes.includes(d) ? btn('edit:' + item.drafts.indexOf(d), 'Edit', '', 'link') : ''}</div><p>${esc(d.body)}</p></div>`).join('')}`;
+                })
+                .join('')
+        }</section>`;
+      }
+      function previewAction() {
+        if (!isPR())
+          return item.pr
+            ? btn(
+                'open:pr:' + item.pr,
+                'PR #' + item.pr,
+                'GitPullRequest',
+                'primary',
+              )
+            : btn(
+                item.files ? 'create' : 'implement',
+                item.files ? 'Create PR' : 'Start work',
+                'Play',
+                'primary',
+                '',
+                item.closed,
+              );
+        if (item.merged) return pill('Merged', 'GitMerge', 'active');
+        if (item.wip)
+          return btn('ready', 'Ready for review', 'Check', 'primary');
+        if (item.author === 'you' && item.drafts.length)
+          return btn(
+            'review',
+            'Review · ' + item.drafts.length,
+            'Send',
+            'primary',
+          );
+        if (item.author === 'you')
+          return item.approved
+            ? btn('merge', 'Merge', 'GitMerge', 'primary')
+            : btn('peer', 'Get review', 'Users', 'primary');
+        return btn(
+          'review',
+          `Review${item.drafts.length ? ' · ' + item.drafts.length : ''}`,
+          'Send',
+          'primary',
+        );
+      }
+      function toolbar() {
+        return `<div class="row toolbar wrap">${stats(files())}<span class="grow small">${files().length} file${files().length === 1 ? '' : 's'}</span>${item.merged ? pill('Merged', 'GitMerge', 'active') : btn('apply', item.local ? 'Local copy' : 'Try locally', 'Laptop', 'outline')}${!item.merged ? btn('merge', 'Merge', 'GitMerge', pass() ? 'primary' : 'outline') : ''}</div>`;
+      }
+      function main() {
+        if (!isPR()) return issueView();
+        return `<div class="summary">
+ <div class="row split wrap">${pill(item.merged ? 'Merged' : item.wip ? 'Draft' : changed() ? 'Changes requested' : item.approved ? 'Approved' : 'Open', item.merged ? 'GitMerge' : 'GitPullRequest', item.merged ? 'active' : changed() ? 'warn' : 'good')}
+ <span class="small">#${item.id} by <b>@${item.author}</b></span><span class="grow"></span><div class="desktop">${previewAction()}</div></div>
+ <h1 style="margin-top:13px">${esc(item.title)}</h1>
+ <div class="row wrap meta"><code>main</code>${icon('ArrowLeft')}<code>${esc(item.branch)}</code><span class="small mono">${item.head}</span>${item.issue ? btn('open:issue:' + item.issue, '#' + item.issue, 'CircleDot', 'link') : ''}</div>
+ <p class="desc">${esc(item.summary)}</p>
+ <div class="tabs">${[
+   ['files', 'Files changed', 'Files', files().length],
+   ['thread', 'Conversation', 'MessagesSquare', item.history.length],
+   ['checks', 'Checks', 'CircleCheck', '3/3'],
+ ]
+   .map(([k, title, i, n]) =>
+     btn(
+       'tab:' + k,
+       `${title} <span class="badge ${k === 'checks' ? 'ok' : ''}">${n}</span>`,
+       i,
+       tab === k ? 'selected' : '',
+     ),
+   )
+   .join('')}</div></div>
+ <div class="content">${toolbar()}
+ ${item.local ? `<div class="notice row wrap"><span class="grow">${icon('Laptop')} Local copy · ${item.local} ${item.tested ? ' · ' + esc(item.tested) : ''}</span>${btn('tests', 'Run tests', 'Play', 'outline')}${btn('unapply', 'Remove', '', 'link')}</div>` : ''}
+ ${changed() ? `<div class="notice warn stack">You requested changes. The author can push a revision for another review.${btn('update', 'Simulate author update', 'GitCommitHorizontal', 'outline')}</div>` : ''}
+ ${item.updated && !item.approved && !changed() ? `<div class="notice good row wrap"><span class="grow">New commit · Previous comments are in Conversation.</span>${btn('analyse', 'Recheck changes', 'Sparkles', 'outline')}</div>` : ''}
+ ${tab === 'files' ? files().map(diff).join('') : tab === 'thread' ? thread() : checks()}</div>`;
+      }
+      function thread() {
+        return `<div class="stack"><div class="card stack"><b>@${item.author} opened #${item.id}</b><p>${esc(item.summary)}</p></div>${item.history.map((h) => `<div class="card stack"><div class="row wrap"><span class="avatar">${h.who === 'You' ? 'Y' : 'M'}</span><strong>${h.who} · ${h.verdict}</strong><small>${h.head}</small></div>${h.body ? `<p>${esc(h.body)}</p>` : ''}${h.comments.map((d) => `<div class="notice">${h.head === item.head ? btn('jump:' + d.file + ':' + d.line, esc(loc(d)), 'FileCode2', 'link') : esc(loc(d)) + ' · Outdated'}<p>${esc(d.body)}</p></div>`).join('')}</div>`).join('')}${item.merged ? pill('Merged into main', 'GitMerge', 'active') : btn('general', 'Leave a comment', 'MessageSquarePlus', 'outline')}</div>`;
+      }
+      function checks() {
+        return `<div class="card stack"><h3>Required checks · ${item.head}</h3>${['Type checking', 'Unit tests', 'Production build'].map((s, i) => `<div class="row">${icon('CircleCheck')}${s}<span class="grow"></span><span class="ok">Passed · ${[23, 48, 54][i]}s</span></div>`).join('')}<small>Results for this commit. Your local regression tests run separately.</small></div>`;
+      }
+
+      const blockers = () => active().filter((x) => x.blocking);
+      function issueView() {
+        return `<div class="summary stack"><div class="row">${pill(item.closed ? 'Closed' : 'Open', 'CircleDot', item.closed ? '' : 'good')}<small>Issue #${item.id}</small><span class="grow"></span><span class="desktop">${previewAction()}</span></div><h1>${esc(item.title)}</h1><p class="text">${esc(item.body)}</p></div>
+ <div class="content">${
+   item.pr
+     ? btn(
+         'open:pr:' + item.pr,
+         `Linked pull request #${item.pr}`,
+         'GitPullRequest',
+         'outline start',
+       )
+     : item.files
+       ? `<div class="card stack"><div class="row split"><strong>Session changes</strong>${stats(files())}</div><code>${esc(item.branch)}</code>${files()
+           .map(
+             (f) =>
+               `<div><b class="mono">${esc(f.path)}</b><p class="mono text ok">${esc(f.lines.join('\n'))}</p></div>`,
+           )
+           .join(
+             '',
+           )}${btn('create', 'Create pull request', 'GitPullRequest', 'primary')}</div>`
+       : `<div class="notice">Start work to give ${item.agent} this issue and a separate branch. Review the changes before creating a PR.</div>`
+ }
+ <h3>Discussion</h3>${item.notes.map((n) => `<div class="card"><b>You</b><p>${esc(n)}</p></div>`).join('')}
+ <textarea id="note" placeholder="Leave a comment…" aria-label="Issue comment">${esc(item.note)}</textarea><div class="row split">${btn('toggleIssue', item.closed ? 'Reopen issue' : 'Close issue', 'CircleCheck', 'outline')}${btn('commentIssue', 'Comment', 'MessageSquare', 'outline')}</div></div>`;
+      }
+      function agentLabel(name) {
+        return `<div class="row agent">${icon('Sparkles')}${name}<span class="grow"></span><small>Private</small></div>`;
+      }
+      function reviewReply() {
+        if (!item.analysed) return '';
+        return `<div class="bubble">${esc(item.prompt || question)}</div>${agentLabel(item.reviewer || 'Codex')}
+ <p>${item.updated && !active().length ? 'I checked the new commit against the previous findings. They’re addressed. Review the updated diff before approving.' : active().length ? `I’d request changes. ${item.id === 248 ? 'The happy path passes, but retries can duplicate a delivery.' : 'A failed request can break future loads.'}` : 'I found no blockers in the changed lines. All three checks pass.'}</p>
+ ${active()
+   .map(
+     (x, i) =>
+       `<div class="finding ${i === selected ? 'current' : ''}">${btn('finding:' + i, `<span class="marker">${i + 1}</span><strong>${esc(x.title)}</strong>`, '', 'start')}<div class="row wrap">${btn('finding:' + i, esc(loc(x)), '', 'link mono')}${pill(x.blocking ? 'Blocking' : 'Suggestion', '', x.blocking ? 'bad' : 'warn')}</div>${i === selected ? `<p class="muted mobile">${esc(x.reason)}</p>` : `<p class="muted">${esc(x.reason)}</p>`}</div>`,
+   )
+   .join('')}
+ ${!item.merged && active().length ? btn('all', item.drafts.length ? `Preview review · ${item.drafts.length}` : 'Draft feedback', 'Pencil', 'primary wide') : ''}`;
+      }
+      function session() {
+        const presets = isPR()
+          ? item.merged
+            ? [['askSummary', 'Summarize']]
+            : !item.analysed
+              ? [
+                  [
+                    'analyse',
+                    item.updated ? 'Recheck changes' : 'Find problems',
+                  ],
+                  ['askSummary', 'Summarize'],
+                ]
+              : changed()
+                ? [['update', 'Simulate author update']]
+                : item.drafts.length
+                  ? [
+                      ['short', 'Make concise'],
+                      ['review', 'Review & send'],
+                    ]
+                  : active().length
+                    ? [
+                        ['blockers', 'Draft blockers only'],
+                        ['testplan', 'Suggest tests'],
+                      ]
+                    : [['review', 'Review changes']]
+          : item.pr
+            ? [['open:pr:' + item.pr, 'Open linked PR']]
+            : item.files
+              ? [['create', 'Create pull request']]
+              : [
+                  ['implement', 'Start work'],
+                  ['askSummary', 'Plan a fix'],
+                ];
+        return `<div class="sessionbar"><div class="row"><h2 class="grow">${isPR() ? 'Review' : 'Coding'} session</h2>${pill('#' + item.id, isPR() ? 'GitPullRequest' : 'CircleDot')}</div><small>${isPR() ? `${files().length} files · ${item.head} · ` : ''}Private · Simulated AI</small></div>
+ <div class="feed">${item.analysed ? reviewReply() : `${agentLabel(item.agent)}<p>${isPR() ? `I have the diff, checks and discussion for #${item.id}. Ask me to review the changes or select a line to discuss it.` : `I can turn #${item.id} into a plan, prepare changes and draft a pull request.`}</p>`}
+ ${item.chat.map((m) => `<div style="margin-top:18px">${m.q ? `<div class="bubble">${esc(m.q)}</div>` : ''}${agentLabel(m.agent)}<p class="text">${esc(m.a)}</p>${m.action ? btn(m.action, m.label, 'ArrowRight', 'outline') : ''}</div>`).join('')}</div>
+ <div class="composer stack"><div class="row wrap tight">${presets.map(([a, l]) => btn(a, l, '', 'question outline')).join('')}</div>
+ <div class="box">${context ? `<div class="row small split">${esc(loc(context))}${ib('clear', 'X', 'Clear line')}</div>` : ''}<textarea id="prompt" rows="2" placeholder="Ask ${item.agent} about ${isPR() ? 'this PR' : 'this issue'}…" aria-label="Ask the agent">${esc(item.input)}</textarea>
+ <div class="row split"><select aria-label="Coding agent" id="agent">${['Codex', 'Claude'].map((n) => `<option ${n === item.agent ? 'selected' : ''}>${n}</option>`).join('')}</select>${ib('ask', 'ArrowUp', 'Send to ' + item.agent, 'primary')}</div></div></div>`;
+      }
+      function render(top = false, end = false) {
+        let scroll = top ? 0 : $('main')?.scrollTop || 0,
+          chat = top ? 0 : $('.feed')?.scrollTop || 0;
+        root.innerHTML = `<header>${ib('drawer', 'Menu', 'Browse pull requests and issues', 'narrow')}<div class="row brand"><span class="logo">${icon('Terminal')}</span>Ugly Code</div><div class="row repo">${icon('BookOpen')}<span class="desktop muted">studio /</span> <b>relay</b></div><span class="grow"></span><span class="demo" title="Sample data only. No GitHub requests or model calls.">Interactive demo</span>${ib('theme', document.body.classList.contains('dark') ? 'Sun' : 'Moon', 'Switch theme')}${btn('reset', '<span class="desktop">Reset</span>', 'RotateCcw', 'icon', 'Reset demo')}</header>
+ <div class="shell">${drawer ? '<div class="shade" data-do="drawer"></div>' : ''}<aside class="${drawer ? 'show' : ''}">${nav()}</aside><main class="${pane === 'work' ? '' : 'hide'}">${main()}</main><section class="session ${pane === 'chat' ? '' : 'hide'}">${session()}</section></div>
+ <div class="mobile bar">${btn('pane:work', isPR() ? 'PR' : 'Issue', isPR() ? 'GitPullRequest' : 'CircleDot', pane === 'work' ? 'active' : '')}${btn('pane:chat', item.agent, 'Sparkles', pane === 'chat' ? 'active' : '')}${previewAction()}</div>`;
+        $('main').scrollTop = scroll;
+        $('.feed').scrollTop = end ? $('.feed').scrollHeight : chat;
+      }
+      function dialog(title, body, actions) {
+        modal.innerHTML = `<header><h2 class="grow">${title}</h2>${ib('close', 'X', 'Close dialog')}</header><div class="stack modalbody">${body}<span class="red small" id="err" role="alert"></span></div><footer>${btn('close', 'Cancel')}${actions}</footer>`;
+        if (!modal.open) modal.showModal();
+      }
+      function openItem(type, id) {
+        item = (type === 'pr' ? prs : issues).find((x) => x.id === id);
+        rail = kind = type;
+        tab = 'files';
+        pane = 'work';
+        selected = 0;
+        context = '';
+        drawer = false;
+        modal.close();
+        render(true);
+      }
+      function jump(f, n) {
+        modal.close();
+        pane = 'work';
+        drawer = false;
+        tab = 'files';
+        item.folded = item.folded.filter((y) => y !== f);
+        selected = active().findIndex(
+          (x) => x.file === f && (!n || x.line === n),
+        );
+        render();
+        const el = $(n ? `#l${f}_${n}` : `#file${f}`);
+        el?.scrollIntoView({ block: 'center' });
+        el?.animate(
+          [
+            { outline: '2px solid var(--accent)', outlineOffset: '-2px' },
+            { outline: '2px solid transparent', outlineOffset: '-2px' },
+          ],
+          900,
+        );
+      }
+      function reply(q, a, action, label) {
+        item.chat.push({ q, a, action, label, agent: item.agent });
+        pane = 'chat';
+        render(false, true);
+      }
+      function draft(x) {
+        if (!hasDraft(x))
+          item.drafts.push({
+            file: x.file,
+            line: x.line,
+            body: x.comment,
+            source: x,
+          });
+      }
+      function edit(file, line, idx = -1) {
+        form = { file, line, idx };
+        const f = active().find((x) => x.file === file && x.line === line);
+        dialog(
+          'Line comment',
+          `<code>${esc(pathAt(file))} · ${Math.abs(line)}${line < 0 ? ' removed' : ''}</code><label>Pending review<textarea id="body" rows="5" placeholder="Write feedback…">${esc(item.drafts[idx]?.body)}</textarea></label><div class="row wrap">${btn(`askline:${file}:${line}`, `Ask ${item.agent}`, 'Sparkles', 'outline')}${f ? btn('suggest', 'Draft with ' + item.agent, 'Pencil', 'outline') : ''}</div>`,
+          (idx >= 0 ? btn('delete', 'Remove', 'Trash2', 'red') : '') +
+            btn('save', 'Save draft', 'Check', 'primary'),
+        );
+      }
+      function summaryFor(verdict) {
+        if (verdict === 'Approve')
+          return item.updated
+            ? 'Thanks for the revision. The changes address my earlier feedback.'
+            : 'Reviewed the changes and checks. Looks good to me.';
+        if (verdict === 'Request changes')
+          return 'Thanks for the work here. Please address the blocking comments before we merge.';
+        return '';
+      }
+      function review() {
+        const self = item.author === 'you';
+        const options =
+          self || item.wip
+            ? ['Comment']
+            : ['Comment', 'Request changes', 'Approve'];
+        const verdict = options.includes(item.verdict)
+          ? item.verdict
+          : item.drafts.some((d) => d.source?.blocking) && options.length > 1
+            ? 'Request changes'
+            : 'Comment';
+        form = { head: item.head };
+        dialog(
+          'Review & send',
+          `<div class="row split wrap"><b>relay #${item.id} · @${item.author}</b><code>${item.head}</code></div>
+ <label>Review decision<select id="verdict">${options.map((v) => `<option ${v === verdict ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+ <label>Summary<textarea id="summary" placeholder="Leave an overall review…">${esc(item.reviewText ?? summaryFor(verdict))}</textarea></label>
+ <div class="row split"><b>${item.drafts.length} line comments</b>${item.drafts.length ? btn('short', 'Make concise', 'Sparkles', 'link') : active().length ? btn('all', 'Draft with ' + item.agent, 'Sparkles', 'link') : ''}</div>
+ ${item.drafts.map((d, i) => `<div class="stack"><div class="row split">${btn(`jump:${d.file}:${d.line}`, esc(loc(d)), 'FileCode2', 'link')}${ib('remove:' + i, 'Trash2', 'Remove comment')}</div><textarea aria-label="Comment ${i + 1}" data-index="${i}" rows="3">${esc(d.body)}</textarea></div>`).join('')}
+ <div class="notice">Only this review will be visible to the author. The session stays private. This demo simulates posting to GitHub.</div>`,
+          btn('post', 'Submit review', 'Send', 'primary'),
+        );
+      }
+
+      function ask(q) {
+        item.input = '';
+        const f =
+          context &&
+          item.findings?.find(
+            (x) => x.file === context.file && x.line === context.line,
+          );
+        const on = context;
+        context = '';
+        if (!isPR()) {
+          if (item.closed)
+            return reply(
+              q,
+              'This issue is closed. Reopen it to start new work.',
+            );
+          if (item.pr)
+            return reply(
+              q,
+              `Pull request #${item.pr} already tracks this issue. I’d check its diff against the acceptance criteria.`,
+              `open:pr:${item.pr}`,
+              'Open pull request',
+            );
+          if (item.files) return create();
+          if (/fix|implement|create|start|work/i.test(q)) return implement();
+          return reply(
+            q,
+            `I’d reproduce the issue first, work on ${item.branch}, and add a regression test for this requirement.\n\n${item.body}`,
+            'implement',
+            'Prepare changes',
+          );
+        }
+        if (/shorter|concise|shorten|brief/i.test(q) && item.drafts.length) {
+          shorten();
+          reply(
+            q,
+            'I shortened the generated comments and kept your edits.',
+            'review',
+            'Preview review',
+          );
+          review();
+          return;
+        }
+        if (
+          /what.s wrong|review this|find (problems|bugs)|check this/i.test(q) &&
+          item.analysed &&
+          !on
+        ) {
+          const report = active()
+            .map((x, j) => j + 1 + '. ' + x.reason + ' (' + loc(x) + ')')
+            .join('\n\n');
+          return reply(
+            q,
+            report ||
+              'The current diff has no remaining blockers in this demo.',
+            !item.merged && active().length ? 'all' : 'tab:checks',
+            !item.merged && active().length
+              ? 'Draft feedback'
+              : 'Check results',
+          );
+        }
+        if (/merge|land\b/i.test(q) && !item.merged) return merge();
+        if (
+          item.drafts.length &&
+          !/draft/i.test(q) &&
+          /send|post/i.test(q) &&
+          !on &&
+          !item.merged
+        ) {
+          reply(
+            q,
+            'Here is the final review. Confirm the decision and comments to post as yourself.',
+            'review',
+            'Review & send',
+          );
+          review();
+          return;
+        }
+        if (
+          /draft|feedback|send|post|comment|write.*review/i.test(q) &&
+          !item.merged
+        ) {
+          item.analysed = true;
+          if (on && !f) {
+            render();
+            return edit(on.file, on.line);
+          }
+          const picks = f
+            ? [f]
+            : /block|critical|important/i.test(q)
+              ? blockers()
+              : active();
+          picks.forEach(draft);
+          if (/short|concise/i.test(q)) shorten();
+          if (!picks.length && !item.drafts.length)
+            item.reviewText =
+              'I checked the diff and the passing checks. I have no blocking feedback.';
+          reply(
+            q,
+            `I prepared ${item.drafts.length} inline comments for ${item.head}. You can edit the wording and select the review decision before posting.`,
+            'review',
+            'Review & send',
+          );
+          if (/send|post/i.test(q)) review();
+          return;
+        }
+        if (on) {
+          const s = $(`#l${on.file}_${on.line} .source`)?.textContent;
+          return reply(
+            q,
+            `${loc(on)}\n${f ? f.reason + '\n\n' + f.comment : 'This line is part of the change to ' + item.title.toLowerCase() + '. ' + (s || '') + ' I don’t see a separate blocker on this line.'}`,
+            `jump:${on.file}:${on.line}`,
+            'Show line',
+          );
+        }
+        if (/test|verify|repro/i.test(q))
+          return reply(
+            q,
+            item.id === 248
+              ? 'Stub the server with 401 and expect one call. Then return 503 followed by 200 and assert that both calls use the same key. Finally, exhaust all three attempts and count only two waits.'
+              : 'Run the existing checks, then exercise the failure path and a successful retry in an isolated worktree.',
+            item.merged ? 'tab:checks' : item.local ? 'tests' : 'apply',
+            item.merged
+              ? 'View checks'
+              : item.local
+                ? 'Run tests'
+                : 'Try locally',
+          );
+        if (/summar|what does|explain/i.test(q))
+          return reply(
+            q,
+            `${item.summary}\n\n${files()
+              .map((f) => f.path)
+              .join('\n')}\n\nAll three required checks pass on ${item.head}.`,
+            'tab:checks',
+            'Inspect checks',
+          );
+        if (/fix|patch|apply/i.test(q) && !item.merged) return apply();
+        if (!item.analysed) {
+          item.analysed = true;
+          item.prompt = q;
+          item.reviewer = item.agent;
+          selected = 0;
+          pane = 'chat';
+          tab = 'files';
+          render(true);
+          return;
+        }
+        const focus = /key|duplicate|idempoten/i.test(q)
+          ? active()[1]
+          : /delay|sleep/i.test(q)
+            ? active()[2]
+            : active()[0];
+        reply(
+          q,
+          focus
+            ? `${focus.title}. ${focus.reason}\n\n${focus.comment}`
+            : 'I found no open blockers in this revision. Review the diff and confirm that the checks match the latest commit.',
+          focus ? 'finding:' + active().indexOf(focus) : 'tab:files',
+          focus ? 'Inspect line' : 'Inspect changes',
+        );
+      }
+      function shorten() {
+        for (const d of item.drafts)
+          if (d.source && d.body === d.source.comment) {
+            d.body = d.body.split(/(?<=[.?]) /)[0];
+          }
+      }
+      function post() {
+        const verdict = $('#verdict').value,
+          body = $('#summary').value.trim();
+        if (form.head !== item.head)
+          return error('The commit changed. Review the latest diff.');
+        if (!body && !item.drafts.length && verdict !== 'Approve')
+          return error('Add a summary or line comment first.');
+        if (item.drafts.some((d) => !d.body.trim()))
+          return error('Remove or fill empty comments.');
+        if (
+          verdict === 'Approve' &&
+          item.drafts.some((d) => d.source?.blocking)
+        )
+          return error('Remove the blocking drafts or request changes.');
+        if (verdict === 'Approve') item.approved = true;
+        if (verdict === 'Request changes') item.approved = false;
+        item.history.push({
+          who: 'You',
+          head: item.head,
+          verdict,
+          body,
+          comments: item.drafts,
+        });
+        item.chat.push({
+          agent: item.agent,
+          a:
+            'Posted your review on ' +
+            item.head +
+            ' · ' +
+            verdict +
+            ' · ' +
+            item.drafts.length +
+            ' line comments. The rest of this session is private.',
+          action: 'tab:thread',
+          label: 'View posted review',
+        });
+        item.drafts = [];
+        item.reviewText = undefined;
+        item.verdict = undefined;
+        tab = 'thread';
+        pane = 'work';
+        modal.close();
+        render(true);
+        toast('Review posted · Demo only');
+      }
+      function update() {
+        if (item.drafts.length)
+          return toast('Finish or remove pending comments first.');
+        if (item.id === 248 && !item.updated) {
+          item.files[0].lines.splice(
+            4,
+            2,
+            '+    if (result.ok) return result;',
+            '+    if (result.status !== 429 && result.status < 500) {',
+            '+      return result;',
+            '+    }',
+            '+    if (attempt < 2) await sleep(500 * 2 ** attempt);',
+          );
+          item.files[1].lines[3] = "+    'Idempotency-Key': event.id,";
+          item.files[2].lines.push(
+            "+it('stops on unauthorized', async () => {",
+            '+  mockResponses(401);',
+            '+  await deliver(example);',
+            '+  expect(send).toHaveBeenCalledTimes(1);',
+            '+});',
+            "+it('keeps the same key', async () => {",
+            '+  mockResponses(503, 200);',
+            '+  await deliver(example);',
+            '+  expect(sentKeys[0]).toEqual(sentKeys[1]);',
+            '+});',
+          );
+        } else if (item.id === 247 && !item.updated)
+          item.files[0].lines.splice(
+            3,
+            1,
+            '+    cache.set(project.id, loadIcon(project).catch(err => {',
+            '+      cache.delete(project.id);',
+            '+      throw err;',
+            '+    }));',
+          );
+        item.head = 'b42d' + String(item.history.length).padStart(3, '0');
+        item.viewed = [];
+        item.folded = [];
+        item.updated = true;
+        item.analysed = false;
+        item.findings = [];
+        item.chat = item.chat.filter((m) => m.action === 'tab:thread');
+        item.prompt = '';
+        item.approved = false;
+        item.reviewText = undefined;
+        item.verdict = undefined;
+        context = '';
+        tab = 'files';
+        pane = 'work';
+        item.history.push({
+          who: '@' + item.author,
+          verdict: 'Pushed a revision',
+          head: item.head,
+          body: 'Please take another look.',
+          comments: [],
+        });
+        render(true);
+        toast('New commit · Review the updated diff');
+      }
+      function apply() {
+        dialog(
+          'Try locally',
+          `<p>Check out <code>${esc(item.branch)}</code> at <code>${item.head}</code> in a separate worktree. Your current project and the author’s branch stay untouched.</p><div class="notice"><b>relay-pr-${item.id}</b><p>${item.local ? 'Existing local copy · ' + item.local : 'New local copy'} · No scripts will run until you choose Run tests.</p></div>`,
+          btn(
+            'checkout',
+            item.local ? 'Refresh local copy' : 'Apply locally',
+            'Laptop',
+            'primary',
+          ),
+        );
+      }
+      function merge() {
+        const gates = [
+          ['All required checks passed', true],
+          ['Ready for review', !item.wip],
+          ['One approving review', item.approved],
+          ['No changes requested', !changed()],
+          ['No pending comments', !item.drafts.length],
+        ];
+        const ready = pass() && !item.drafts.length;
+        form = { head: item.head };
+        dialog(
+          ready ? 'Merge pull request' : 'Before merging',
+          `<b>#${item.id} · ${esc(item.title)}</b><div class="row wrap"><code>main</code>${icon('ArrowLeft')}<code>${esc(item.branch)}</code><small>${item.head}</small></div>${gates.map(([s, ok]) => `<div class="row ${ok ? 'ok' : 'red'}">${icon(ok ? 'CircleCheck' : 'CircleAlert')}${s}</div>`).join('')}
+ ${ready ? `<label>Merge method<select id="method"><option>Squash and merge</option><option>Create a merge commit</option><option>Rebase and merge</option></select></label><p>Land this revision on main${item.issue ? ' and close #' + item.issue : ''}. This is a simulation.</p>` : '<p>Resolve the remaining items before landing this pull request.</p>'}`,
+          ready
+            ? btn('land', 'Confirm merge', 'GitMerge', 'primary')
+            : previewAction(),
+        );
+      }
+      function implement() {
+        dialog(
+          'Start a coding session',
+          `<b>#${item.id} · ${esc(item.title)}</b><p>${esc(item.body)}</p><label>Working branch<input id="branch" value="${esc(item.branch)}"></label><div class="notice">${item.agent} will prepare a sample change and tests in a separate worktree. Nothing is published.</div>`,
+          btn('work', 'Prepare changes', 'Sparkles', 'primary'),
+        );
+      }
+      function samples(x) {
+        if (x?.id === 245)
+          return [
+            file('src/home.ts', 8, [
+              '-return home();',
+              "+const last = store.get('lastProject');",
+              '+return projects.find(p => p.id === last) ?? home();',
+            ]),
+            file('tests/home.test.ts', 19, [
+              '+expect(restore(missing)).toEqual(home());',
+            ]),
+          ];
+        if (x?.id === 241)
+          return [
+            file('src/sessions.ts', 6, [
+              '-return matches;',
+              '+return matches.filter(s => !branch || s.branch === branch);',
+            ]),
+            file('tests/sessions.test.ts', 7, [
+              "+expect(filter(query, 'main')).toEqual(onMain);",
+            ]),
+          ];
+        if (x)
+          return [
+            file('acceptance.md', 1, [
+              '+# ' + x.title,
+              ...x.body.split('\n').map((l) => '+' + l),
+            ]),
+          ];
+        return [
+          file('src/chat/draft.ts', 18, [
+            '-store.set(text);',
+            '+store.set(session.id, text);',
+          ]),
+          file('tests/draft.test.ts', 8, [
+            "+expect(read(otherSession)).toBe('');",
+          ]),
+        ];
+      }
+      function create() {
+        drawer = false;
+        render();
+        const source = !isPR() && item.files && !item.pr ? item : null;
+        form = { source };
+        dialog(
+          'Create pull request',
+          `<div class="row wrap"><code>main</code>${icon('ArrowLeft')}<code>${esc(source?.branch || 'fix/session-drafts')}</code></div><small>From ${source ? esc(source.agent) + ' session · #' + source.id : 'existing session · Preserve chat drafts'} · ${(source?.files || samples()).length} changed files</small>
+ <label>Title<input id="title" value="${esc(source?.title || 'Keep drafts separate across sessions')}"></label>
+ <label>Description<textarea id="body" rows="5" placeholder="What changed and how did you test it?"></textarea></label>
+ <div class="row wrap">${btn('describe', `Draft with ${source?.agent || item.agent}`, 'Sparkles', 'outline')}${btn('preview', 'View changes', 'Files', 'link')}</div><div id="preview" hidden></div>
+ <label>Publish as<select id="mode"><option>Ready for review</option><option>Draft</option></select></label><small>Demo only · No branch will be pushed to GitHub.</small>`,
+          btn('publish', 'Create pull request', 'GitPullRequest', 'primary'),
+        );
+      }
+      function error(msg) {
+        $('#err').textContent = msg;
+        $('#err').scrollIntoView({ block: 'nearest' });
+      }
+
+      function act(action) {
+        const [a, b, c] = action.split(':'),
+          i = Number(b),
+          n = Number(c);
+        switch (a) {
+          case 'theme':
+            document.body.classList.toggle('dark');
+            render();
+            break;
+          case 'reset':
+            dialog(
+              'Reset the demo?',
+              '<p>Clear the sample reviews, session messages and new issues from this page.</p>',
+              btn('reload', 'Reset demo', 'RotateCcw', 'primary'),
+            );
+            break;
+          case 'reload':
+            location.reload();
+            break;
+          case 'drawer':
+            drawer = !drawer;
+            render();
+            break;
+          case 'close':
+            modal.close();
+            break;
+          case 'pane':
+            pane = b;
+            render();
+            break;
+          case 'rail':
+            rail = b;
+            render();
+            break;
+          case 'open':
+            openItem(b, n);
+            break;
+          case 'tab':
+            pane = 'work';
+            tab = b;
+            render(true);
+            break;
+          case 'finding':
+            jump(active()[i].file, active()[i].line);
+            break;
+          case 'file':
+            jump(i);
+            break;
+          case 'jump':
+            jump(i, n);
+            break;
+          case 'fold':
+          case 'view': {
+            const arr = a === 'fold' ? item.folded : item.viewed;
+            if (arr.includes(i)) arr.splice(arr.indexOf(i), 1);
+            else arr.push(i);
+            render();
+            break;
+          }
+          case 'line':
+            if (item.merged) act(`askline:${i}:${n}`);
+            else edit(i, n);
+            break;
+          case 'edit':
+            edit(item.drafts[i].file, item.drafts[i].line, i);
+            break;
+          case 'suggest':
+            $('#body').value = active().find(
+              (x) => x.file === form.file && x.line === form.line,
+            ).comment;
+            form.suggested = true;
+            break;
+          case 'delete':
+            item.drafts.splice(form.idx, 1);
+            modal.close();
+            render();
+            break;
+          case 'save': {
+            const body = $('#body').value.trim();
+            if (!body) return error('Write a comment first.');
+            const { file, line, idx } = form;
+            const source = form.suggested
+              ? active().find((x) => x.file === file && x.line === line)
+              : item.drafts[idx]?.source;
+            item.drafts[idx < 0 ? item.drafts.length : idx] = {
+              file,
+              line,
+              body,
+              source,
+            };
+            modal.close();
+            render();
+            toast('Saved to pending review');
+            break;
+          }
+          case 'draft':
+            draft(active()[i]);
+            render();
+            toast('Draft added · Edit it inline or open Review');
+            break;
+          case 'all':
+            if (item.merged) break;
+            if (!item.drafts.length) {
+              active().forEach(draft);
+              item.verdict = undefined;
+            }
+            render();
+            review();
+            break;
+          case 'blockers':
+            blockers().forEach(draft);
+            render();
+            review();
+            break;
+          case 'short':
+            shorten();
+            render();
+            review();
+            break;
+          case 'remove':
+            item.drafts.splice(i, 1);
+            render();
+            review();
+            break;
+          case 'general':
+            item.verdict = 'Comment';
+            review();
+            break;
+          case 'review':
+            if (!isPR() || item.merged) break;
+            review();
+            break;
+          case 'post':
+            post();
+            break;
+          case 'update':
+            if (changed()) update();
+            break;
+          case 'merge':
+            merge();
+            break;
+          case 'land': {
+            if (form.head !== item.head || !pass() || item.drafts.length)
+              return error('Check the latest revision first.');
+            item.merged = true;
+            item.history.push({
+              who: 'You',
+              verdict: 'Merged into main',
+              body: $('#method').value,
+              head: item.head,
+              comments: [],
+            });
+            if (item.issue)
+              issues.find((x) => x.id === item.issue).closed = true;
+            modal.close();
+            pane = 'work';
+            tab = 'thread';
+            render(true);
+            toast('Merged into main · Demo only');
+            break;
+          }
+          case 'apply':
+            apply();
+            break;
+          case 'checkout':
+            item.local = item.head;
+            item.localBroken = !!item.findings.length;
+            item.tested = '';
+            modal.close();
+            pane = 'work';
+            render(true);
+            toast('Local worktree ready · Demo only');
+            break;
+          case 'unapply':
+            item.local = null;
+            item.tested = '';
+            render();
+            break;
+          case 'tests':
+            if (!item.local) return apply();
+            item.tested = item.localBroken
+              ? 'Regression failed'
+              : 'All tests passed';
+            reply(
+              'Run regression tests',
+              `Local copy ${item.local} · ${item.tested}. ` +
+                (item.localBroken
+                  ? item.id === 248
+                    ? 'Expected one call on 401, received three. The retry keys also differ.'
+                    : 'A rejected promise was reused on the next request.'
+                  : 'The sample checks passed.'),
+              item.local !== item.head ? 'apply' : 'tab:files',
+              item.local !== item.head ? 'Refresh local copy' : 'View diff',
+            );
+            break;
+          case 'askline':
+            context = { file: i, line: n };
+            modal.close();
+            pane = 'chat';
+            item.input = 'What could go wrong here?';
+            render();
+            $('#prompt').focus();
+            $('#prompt').select();
+            break;
+          case 'clear':
+            context = '';
+            render();
+            break;
+          case 'analyse':
+            ask(item.updated ? 'Recheck the latest commit' : question);
+            break;
+          case 'askSummary':
+            ask(isPR() ? 'Summarize this pull request' : 'Plan a fix');
+            break;
+          case 'testplan':
+            ask('What tests would catch this?');
+            break;
+          case 'ask':
+            if ($('#prompt').value.trim()) ask($('#prompt').value.trim());
+            else $('#prompt').focus();
+            break;
+          case 'issue':
+            drawer = false;
+            render();
+            dialog(
+              'New issue',
+              '<label>Title<input id="title" placeholder="What needs to change?"></label><label>Details<textarea id="body" rows="5" placeholder="Describe the problem and expected behavior"></textarea></label>',
+              btn('addIssue', 'Create issue', 'CircleDot', 'primary'),
+            );
+            break;
+          case 'addIssue': {
+            const title = $('#title').value.trim();
+            if (!title) return error('Give the issue a title.');
+            const id = next++;
+            issues.unshift(
+              issue(id, title, $('#body').value.trim(), 'issue/' + id),
+            );
+            openItem('issue', id);
+            break;
+          }
+          case 'toggleIssue':
+            item.closed = !item.closed;
+            render();
+            break;
+          case 'commentIssue':
+            if (!item.note?.trim()) return toast('Write a comment first.');
+            item.notes.push(item.note);
+            item.note = '';
+            render();
+            break;
+          case 'implement':
+            if (item.closed || item.pr || item.files)
+              return toast('This issue already has work or is closed.');
+            implement();
+            break;
+          case 'work': {
+            let branch = $('#branch').value.trim();
+            if (
+              !/^[a-z0-9][\w/-]*$/i.test(branch) ||
+              branch === 'main' ||
+              branch.includes('//') ||
+              branch.endsWith('/')
+            )
+              return error('Use a short branch name other than main.');
+            item.branch = branch;
+            item.files = samples(item);
+            modal.close();
+            reply(
+              'Work on #' + item.id,
+              item.id === 245 || item.id === 241
+                ? 'I prepared the sample implementation and a regression test. Inspect the changes, then draft the PR.'
+                : 'I wrote up the acceptance criteria in a sample documentation change. Review it before opening a PR.',
+              'create',
+              'Create pull request',
+            );
+            pane = 'work';
+            render(true);
+            break;
+          }
+          case 'create':
+            create();
+            break;
+          case 'describe': {
+            const x = form.source;
+            $('#body').value = x
+              ? `${x.body}\n\n${x.files.length > 1 ? 'Includes a regression test.' : 'Adds acceptance criteria for the proposed change.'}\n\nCloses #${x.id}`
+              : 'Store each draft under its session ID so switching conversations keeps unfinished messages private to their session.\n\nVerified by opening two sessions and restoring both drafts.';
+            break;
+          }
+          case 'preview': {
+            const p = $('#preview');
+            p.hidden = !p.hidden;
+            p.innerHTML = (form.source?.files || samples())
+              .map(
+                (f) =>
+                  `<p class="mono text">${esc(f.path + '\n' + f.lines.join('\n'))}</p>`,
+              )
+              .join('<br>');
+            break;
+          }
+          case 'publish': {
+            const title = $('#title').value.trim(),
+              x = form.source;
+            if (!title) return error('Give the pull request a title.');
+            if (
+              prs.some(
+                (p) =>
+                  p.branch === (x?.branch || 'fix/session-drafts') && !p.merged,
+              )
+            )
+              return error(
+                'This session already has an open pull request. Start from a different issue.',
+              );
+            const id = next++;
+            prs.unshift(
+              pr(
+                id,
+                title,
+                'you',
+                x?.branch || 'fix/session-drafts',
+                $('#body').value.trim(),
+                x?.files || samples(),
+                [],
+                {
+                  agent: x?.agent || item.agent,
+                  wip: $('#mode').value === 'Draft',
+                  issue: x?.id,
+                },
+              ),
+            );
+            if (x) x.pr = id;
+            openItem('pr', id);
+            toast('Created #' + id + ' · Demo only');
+            break;
+          }
+          case 'ready':
+            item.wip = false;
+            modal.close();
+            render();
+            break;
+          case 'peer':
+            if (item.drafts.length) return review();
+            dialog(
+              'Request a review',
+              '<p>Ask @maya to review the latest commit. In the demo, she’ll respond with an approval.</p>',
+              btn('approved', 'Simulate approval', 'Check', 'primary'),
+            );
+            break;
+          case 'approved':
+            item.approved = true;
+            item.history.push({
+              who: '@maya',
+              verdict: 'Approved',
+              head: item.head,
+              body: 'Looks good to me.',
+              comments: [],
+            });
+            modal.close();
+            pane = 'work';
+            tab = 'thread';
+            render(true);
+            break;
+        }
+      }
+      document.addEventListener('click', (e) => {
+        const el = e.target.closest('[data-do]');
+        if (el && !el.disabled) act(el.dataset.do);
+      });
+      document.addEventListener('input', (e) => {
+        const t = e.target;
+        if (t.id === 'prompt') item.input = t.value;
+        if (t.id === 'note') item.note = t.value;
+        if (t.id === 'summary') item.reviewText = t.value;
+        if (t.dataset.index !== undefined)
+          item.drafts[Number(t.dataset.index)].body = t.value;
+      });
+      document.addEventListener('change', (e) => {
+        if (e.target.id === 'agent') {
+          item.agent = e.target.value;
+          render();
+        }
+        if (e.target.id === 'verdict') {
+          item.verdict = e.target.value;
+          if (item.reviewText === undefined)
+            $('#summary').value = summaryFor(item.verdict);
+        }
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && drawer && !modal.open) {
+          drawer = false;
+          render();
+        }
+        if (
+          e.key === 'Enter' &&
+          !e.shiftKey &&
+          e.target.id === 'prompt' &&
+          !e.isComposing
+        ) {
+          e.preventDefault();
+          act('ask');
+        }
+      });
+      render();
+    </script>
+  </body>
+</html>
