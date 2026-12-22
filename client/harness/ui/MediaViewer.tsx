@@ -3,6 +3,7 @@
 // file while it shows. Over the cap, or on the phone, it says so and offers the nearest
 // alternative.
 import React from 'react';
+import { ImageViewer } from './ImageViewer';
 import { Button } from 'ugly-app/client';
 import { native } from 'ugly-app/native';
 import { openInStudioTab } from '../native/openInStudio';
@@ -15,9 +16,6 @@ type State =
   | { kind: 'ready'; url: string }
   | { kind: 'big'; mb: number }
   | { kind: 'failed' };
-
-const CHECKER =
-  'repeating-conic-gradient(#8884 0% 25%, transparent 0% 50%) 50% / 16px 16px';
 
 export function MediaViewer({
   path,
@@ -169,16 +167,11 @@ export function MediaViewer({
       }}
     >
       {kind === 'image' && (
-        <img
-          data-id="code-media-image"
-          alt={path.slice(path.lastIndexOf('/') + 1)}
+        <ImageViewer
+          key={path}
+          id="code-media-image"
           src={state.url}
-          style={{
-            maxWidth: '100%',
-            maxHeight: '100%',
-            objectFit: 'contain',
-            background: CHECKER,
-          }}
+          alt={path.slice(path.lastIndexOf('/') + 1)}
         />
       )}
       {kind === 'video' && (

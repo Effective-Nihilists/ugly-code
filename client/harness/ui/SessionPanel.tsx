@@ -31,13 +31,13 @@ const scrollStore = {
 
 const PANEL_CSS = `
 [data-id="panel-manage"]:hover{color:var(--h-accent)!important;text-decoration:underline}
-.h-pnew>button{all:unset;box-sizing:border-box;width:100%;height:34px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:10px;cursor:pointer;font-size:13.5px;font-weight:500;color:var(--h-accent)}
+.h-pnew>button{all:unset;box-sizing:border-box;width:32px;height:32px;display:grid;place-items:center;border-radius:8px;cursor:pointer;color:var(--h-accent)}
 .h-pnew>button:hover{background:var(--h-raised)}
 .h-pnew>button:focus-visible{outline:2px solid var(--h-accent);outline-offset:-2px}
 .h-psearch input{width:100%;height:32px;box-sizing:border-box;padding:0 12px;border-radius:6px;border:1px solid var(--h-line);background:var(--h-bg);color:var(--h-text);font:inherit;font-size:13px;outline:none;transition:border-color .15s,box-shadow .15s}
 .h-psearch input::placeholder{color:var(--h-muted)}
 .h-psearch input:focus{border-color:var(--h-accent);box-shadow:0 0 0 3px var(--h-accentSoft)}
-.h-prow{display:flex;align-items:center;border-radius:10px;padding:0 4px}
+.h-prow{position:relative;display:flex;align-items:center;border-radius:10px;padding:0 4px}
 .h-prow>button{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:8px 4px 8px 8px;border-radius:10px;cursor:pointer}
 .h-panel-mark{display:flex;align-items:center;justify-content:center;pointer-events:none}
 @media (hover:hover){
@@ -55,7 +55,9 @@ const PANEL_CSS = `
 [data-id="panel-usage"]{position:sticky;bottom:0;margin-top:auto;pointer-events:none}
 [data-id="panel-usage"] [data-id="usage-badge"]{pointer-events:auto}
 .h-prow:hover{background:var(--h-raised)}
-.h-prow:has(>button[aria-current="page"]){background:var(--h-accentSoft)}
+.h-prow:has(>button[aria-current="page"]){background:transparent}
+.h-selection{transition:none;position:absolute;inset:0 8px auto;border-radius:10px;background:var(--h-accentSoft);pointer-events:none}
+@media(prefers-reduced-motion:no-preference){.h-selection{transition:transform 210ms cubic-bezier(.23,1,.32,1)}}
 .h-prow>button:focus-visible{outline:2px solid var(--h-accent);outline-offset:-2px}
 `;
 
@@ -279,6 +281,28 @@ export function SessionPanel({
     [model.rows, live, seen],
   );
   const listRef = React.useRef<HTMLDivElement>(null);
+  const selection = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    const marker = selection.current;
+    const list = listRef.current;
+    if (!list || !marker) return;
+    const row = list.querySelector<HTMLElement>(
+      '.h-prow:has(>button[aria-current="page"])',
+    );
+    marker.hidden = !row;
+    if (!row) return;
+    const position = () => {
+      marker.style.height = String(row.offsetHeight) + 'px';
+      marker.style.transform = 'translateY(' + String(row.offsetTop) + 'px)';
+    };
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(list);
+    observer.observe(row);
+    return () => {
+      observer.disconnect();
+    };
+  }, [currentId, rows]);
   const newMod = React.useRef(false);
 
   // Up / Down move between rows; Enter (a native button) opens the focused one.
@@ -352,6 +376,37 @@ export function SessionPanel({
         >
           Sessions
         </Pressable>
+        <div
+          className="h-pnew"
+          onClickCapture={(e) => {
+            newMod.current = e.metaKey || e.ctrlKey;
+          }}
+        >
+          <Pressable
+            as="button"
+            data-id="panel-new"
+            aria-label="New session"
+            onPress={() => {
+              const newTab = newMod.current;
+              newMod.current = false;
+              onNew(newTab);
+            }}
+            activeOpacity={0.7}
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </Pressable>
+        </div>
         <SettingsButton id="panel-settings" initial={current} />
         <Pressable
           data-id="panel-collapse"
@@ -370,49 +425,6 @@ export function SessionPanel({
           <PanelToggleIcon />
         </Pressable>
       </div>
-      <div
-        className="h-pnew"
-        style={{ padding: '0 8px 8px' }}
-        onClickCapture={(e) => {
-          newMod.current = e.metaKey || e.ctrlKey;
-        }}
-      >
-        <Pressable
-          as="button"
-          data-id="panel-new"
-          aria-label="New session"
-          onPress={() => {
-            const newTab = newMod.current;
-            newMod.current = false;
-            onNew(newTab);
-          }}
-          activeOpacity={0.7}
-        >
-          <svg
-            width="14"
-            height="14"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            aria-hidden="true"
-          >
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          New session
-        </Pressable>
-      </div>
-      <div style={{ padding: '0 12px 8px' }}>
-        <Input
-          data-id="panel-search"
-          className="h-psearch"
-          placeholder="Search"
-          aria-label="Search sessions"
-          value={query}
-          onChange={setQuery}
-        />
-      </div>
       <div className="h-panel-body">
         <ScrollView data-id="panel-scroll" pageDataStore={scrollStore}>
           <div className="h-panel-content">
@@ -422,12 +434,14 @@ export function SessionPanel({
               data-id="panel-list"
               onKeyDown={onKeyDown}
               style={{
+                position: 'relative',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 2,
                 padding: '0 8px 4px',
               }}
             >
+              <div className="h-selection" ref={selection} aria-hidden="true" />
               {error !== null && rawRows === null && (
                 <div style={{ padding: 12, color: v('del'), fontSize: 13 }}>
                   Could not load sessions.
@@ -472,6 +486,16 @@ export function SessionPanel({
             <div ref={usageRef} data-id="panel-usage" />
           </div>
         </ScrollView>
+      </div>
+      <div style={{ padding: '8px 12px 12px' }}>
+        <Input
+          data-id="panel-search"
+          className="h-psearch"
+          placeholder="Search"
+          aria-label="Search sessions"
+          value={query}
+          onChange={setQuery}
+        />
       </div>
     </nav>
   );

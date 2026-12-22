@@ -544,6 +544,31 @@ test('the usage badge stays over scrolling sessions and leaves the last row acce
   await switchedTo(page, 'bg-6');
 });
 
+test('the session highlight slides only when motion is enabled', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await installScriptedNative(page);
+  await open(page, 'cur-1', '/w/overhaul');
+  const highlight = page.locator('.h-selection');
+  await expect(highlight).toBeVisible();
+  const row = page.locator('[data-id="panel-row-work-3"]');
+  await row.click();
+  await switchedTo(page, 'work-3');
+  await expect(highlight).toHaveCSS('transition-property', 'transform');
+  await expect
+    .poll(async () =>
+      Math.abs(
+        (await highlight.boundingBox())!.y - (await row.boundingBox())!.y,
+      ),
+    )
+    .toBeLessThan(1);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.locator('[data-id="panel-row-cur-1"]').click();
+  await switchedTo(page, 'cur-1');
+  await expect(highlight).toHaveCSS('transition-property', 'none');
+});
+
 test('switching sessions from the panel keeps the tab, and the keyboard moves through the list', async ({
   page,
 }) => {
@@ -774,7 +799,16 @@ test("New session opens the picker on this session's folder and agent; Cmd or Ct
   await open(page, 'cur-1', '/w/overhaul');
   await expect(page.locator('[data-id="assistant-a-cur-1"]')).toBeVisible();
   const btn = page.locator('[data-id="panel-new"]');
-  await expect(btn).toHaveText('New session');
+  await expect(btn).toHaveAccessibleName('New session');
+  await expect(btn.locator('svg')).toBeVisible();
+  const settings = page.locator('[data-id="panel-settings"]');
+  const search = page.locator('[data-id="panel-search"] input');
+  expect(
+    Math.abs((await btn.boundingBox())!.y - (await settings.boundingBox())!.y),
+  ).toBeLessThan(5);
+  expect((await search.boundingBox())!.y).toBeGreaterThan(
+    (await page.locator('[data-id="panel-usage"]').boundingBox())!.y,
+  );
   await page.screenshot({ path: 'test-results/harness-panel-new.png' });
   await expectSessionLayout(page);
 

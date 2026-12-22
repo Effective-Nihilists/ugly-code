@@ -428,16 +428,48 @@ export function Composer({
     [snap.harness, sendOnEnter],
   );
 
-  // Grow with the text: measure at auto height, cap, scroll past the cap.
+  const measure = React.useRef<(() => void) | null>(null);
+  // Measuring the live textarea at auto height briefly expands the chat,
+  // clamping its scrollTop and making it look like the reader scrolled up.
   React.useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.style.height = 'auto';
-    const h = Math.min(el.scrollHeight, MAX_INPUT_PX);
-    el.style.height = `${h}px`;
-    el.style.overflowY = el.scrollHeight > MAX_INPUT_PX ? 'auto' : 'hidden';
+    const mirror = el.cloneNode(false) as HTMLTextAreaElement;
+    mirror.removeAttribute('data-id');
+    mirror.removeAttribute('aria-label');
+    mirror.setAttribute('aria-hidden', 'true');
+    mirror.tabIndex = -1;
+    Object.assign(mirror.style, {
+      position: 'fixed',
+      top: '0',
+      left: '0',
+      visibility: 'hidden',
+      height: 'auto',
+      overflow: 'hidden',
+      pointerEvents: 'none',
+    });
+    el.after(mirror);
+    const resize = () => {
+      if (!el.clientWidth) return;
+      mirror.style.width = String(el.clientWidth) + 'px';
+      mirror.value = el.value;
+      const height = mirror.scrollHeight;
+      el.style.height = String(Math.min(height, MAX_INPUT_PX)) + 'px';
+      el.style.overflowY = height > MAX_INPUT_PX ? 'auto' : 'hidden';
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(el);
+    measure.current = resize;
+    return () => {
+      observer.disconnect();
+      measure.current = null;
+      mirror.remove();
+    };
+  }, []);
+  React.useLayoutEffect(() => {
+    measure.current?.();
   }, [text]);
-
   React.useEffect(
     () =>
       subscribePrefill(sessionId, (t, mode) => {

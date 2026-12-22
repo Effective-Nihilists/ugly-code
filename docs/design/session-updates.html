@@ -1,0 +1,948 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Ugly Code · Session updates</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      --page: #ede8e0;
+      --bg: #fcf9f3;
+      --surface: #fffdf9;
+      --raised: #f3eee6;
+      --line: #ded6ca;
+      --ink: #331b22;
+      --muted: #735e61;
+      --accent: #931d35;
+      --soft: #f4e3e2;
+      --amber: #865013;
+      --honey: #fbefd7;
+      --wine: #931d35;
+      --shadow: 0 10px 40px #32192518, 0 2px 4px #3219250c;
+      background: var(--page);
+      color: var(--ink);
+      font:
+        14px/1.45 'Helvetica Neue',
+        Arial,
+        sans-serif;
+      margin: 0;
+    }
+    body.dark {
+      color-scheme: dark;
+      --page: #131112;
+      --bg: #1c191a;
+      --surface: #242122;
+      --raised: #2e292a;
+      --line: #453b3d;
+      --ink: #f7eade;
+      --muted: #c5afae;
+      --accent: #f2a3ad;
+      --soft: #462c32;
+      --honey: #382e24;
+      --amber: #efc18c;
+      --wine: #a52e49;
+      --shadow: 0 8px 40px #0005;
+    }
+    button,
+    textarea {
+      font: inherit;
+      color: inherit;
+      border: none;
+      background: none;
+    }
+    button {
+      cursor: pointer;
+      padding: 0;
+    }
+    button:focus-visible,
+    textarea:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+    button:hover {
+      background: var(--raised);
+    }
+    button:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+    .flex,
+    .bar,
+    .summary,
+    .meta,
+    .demo,
+    .tabs,
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .spacer {
+      flex: 1;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1,
+    h2 {
+      font:
+        600 22px/1.2 Georgia,
+        serif;
+      letter-spacing: -0.04em;
+    }
+    .demo {
+      max-width: 1300px;
+      margin: auto;
+      padding: 16px 24px;
+      flex-wrap: wrap;
+      font-size: 13px;
+    }
+    .demo strong {
+      letter-spacing: -0.025em;
+      font-size: 15px;
+    }
+    .demo button,
+    .outline {
+      padding: 8px 12px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--surface);
+    }
+    .demo button:hover {
+      border-color: var(--muted);
+    }
+    .demo button[aria-pressed='true'] {
+      background: var(--ink);
+      color: var(--surface);
+    }
+    .frame {
+      container-type: inline-size;
+      isolation: isolate;
+      position: relative;
+      display: flex;
+      max-width: 1250px;
+      width: calc(100% - 48px);
+      height: clamp(610px, calc(100dvh - 132px), 850px);
+      margin: auto;
+      background: var(--bg);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      border: 1px solid var(--line);
+      overflow: hidden;
+    }
+    .frame.phone {
+      max-width: 390px;
+      height: min(810px, calc(100dvh - 124px));
+      min-height: 540px;
+      border-radius: 24px;
+    }
+    aside {
+      flex: none;
+      width: 260px;
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--line);
+      padding: 0 10px 12px;
+    }
+    .bar {
+      padding: 0 8px;
+      height: 68px;
+      flex: none;
+      gap: 13px;
+    }
+    .icons {
+      font-size: 19px;
+      color: var(--muted);
+      letter-spacing: 3px;
+    }
+    small,
+    .meta,
+    .cap,
+    .hint {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .cap {
+      margin: 9px 10px 5px;
+      font-weight: 600;
+    }
+    .rows {
+      min-height: 0;
+      overflow: auto;
+      flex: 1;
+    }
+    .row,
+    .entry {
+      display: flex;
+      text-align: left;
+      width: 100%;
+      padding: 9px 11px;
+      gap: 10px;
+      align-items: center;
+      border-radius: 10px;
+    }
+    .row strong,
+    .entry strong {
+      font-size: 13.5px;
+      display: block;
+      font-weight: 550;
+    }
+    .row small,
+    .entry small {
+      display: block;
+      margin-top: 2px;
+    }
+    .row.active {
+      background: var(--soft);
+    }
+    .row.active strong {
+      font-weight: 650;
+    }
+    .mark {
+      display: inline-grid;
+      place-items: center;
+      flex: none;
+      width: 20px;
+      height: 20px;
+      color: var(--accent);
+      background: var(--soft);
+      border-radius: 6px;
+      font: bold 13px Arial;
+    }
+    .mark.q {
+      color: var(--amber);
+      background: var(--honey);
+    }
+    .summary {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      min-height: 44px;
+      font-size: 12.5px;
+      font-weight: 550;
+      justify-content: center;
+      gap: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    .summary span + span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .summary .pair {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .summary .pair + .pair {
+      margin-left: 3px;
+      padding-left: 9px;
+      border-left: 1px solid var(--line);
+    }
+    .usage,
+    .search {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      color: var(--muted);
+      font-size: 12px;
+      background: var(--bg);
+      border: 1px solid var(--line);
+    }
+    .usage {
+      white-space: nowrap;
+      font-size: 11.5px;
+      letter-spacing: -0.015em;
+      padding: 8px;
+      background: none;
+      font-variant-numeric: tabular-nums;
+    }
+    .ring {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border: 2px solid var(--accent);
+      border-bottom-color: var(--line);
+      border-radius: 50%;
+      vertical-align: -2px;
+      margin-right: 6px;
+    }
+    main {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+    header {
+      display: grid;
+      grid-template-columns: 1fr minmax(190px, 32%) 1fr;
+      gap: 8px;
+      align-items: center;
+      padding: 12px 20px;
+      min-height: 68px;
+    }
+    .title {
+      min-width: 0;
+    }
+    .title h2 {
+      font-size: 20px;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .tabs {
+      border-radius: 8px;
+      background: var(--raised);
+      box-shadow: inset 0 1px 3px #30101836;
+      overflow: hidden;
+      gap: 0;
+      padding: 2px 3px 4px;
+      font-size: 13px;
+      color: var(--muted);
+      font-weight: 550;
+    }
+    .tabs span {
+      flex: 1;
+      padding: 8px 0;
+      text-align: center;
+    }
+    .tabs span:first-child,
+    .primary {
+      background: var(--wine);
+      color: #fff7e9;
+      border-radius: 8px;
+      box-shadow:
+        inset 0 1px 0 #fff3,
+        0 1px 2px #350c19a6,
+        0 3px 6px #350c1961;
+    }
+    .more {
+      justify-self: end;
+    }
+    .phoneOnly {
+      display: none;
+    }
+    .thread,
+    .write {
+      width: min(696px, calc(100% - 48px));
+      margin: 0 auto;
+    }
+    .thread {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      padding: 26px 0;
+      font-size: 15px;
+      line-height: 1.65;
+    }
+    .thread p {
+      margin-bottom: 16px;
+    }
+    .bubble {
+      background: var(--raised);
+      padding: 12px 16px;
+      max-width: 87%;
+      margin-left: auto;
+      width: fit-content;
+      border-radius: 17px 17px 4px 17px;
+    }
+    .thread .meta {
+      margin-bottom: 18px;
+      font-size: 13px;
+    }
+    code {
+      font-size: 13px;
+      background: var(--raised);
+      padding: 2px 4px;
+      border-radius: 4px;
+    }
+    .write {
+      margin-bottom: 24px;
+      padding: 13px 14px 10px;
+      background: var(--surface);
+      border-radius: 20px;
+      box-shadow: 0 4px 20px #30121c09;
+      border: 1px solid var(--line);
+    }
+    textarea {
+      resize: none;
+      width: 100%;
+      height: 70px;
+      outline: none;
+      font-size: 15px;
+      padding: 4px;
+    }
+    textarea:focus-visible {
+      outline: none;
+    }
+    .write:focus-within {
+      border-color: var(--muted);
+    }
+    .actions {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .actions span {
+      padding: 5px 8px;
+      border-radius: 7px;
+      background: var(--raised);
+    }
+    .actions span:nth-child(3) {
+      color: var(--accent);
+      background: var(--soft);
+    }
+    .send {
+      background: var(--wine);
+      color: white;
+      border-radius: 9px;
+      font-size: 21px;
+      width: 36px;
+      text-align: center;
+    }
+    .drawer {
+      position: absolute;
+      bottom: 146px;
+      left: 10px;
+      width: 354px;
+      max-height: calc(100% - 158px);
+      overflow: auto;
+      padding: 14px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      box-shadow:
+        0 16px 54px #32192530,
+        0 2px 5px #32192514;
+      border-radius: 16px;
+      z-index: 4;
+    }
+    .drawer h2 {
+      font-size: 21px;
+    }
+    .drawer .flex {
+      padding: 0 6px;
+    }
+    .close {
+      height: 36px;
+      width: 36px;
+      font-size: 21px;
+      color: var(--muted);
+      border-radius: 9px;
+    }
+    .drawer h3 {
+      font-size: 12px;
+      color: var(--muted);
+      margin: 16px 6px 6px;
+    }
+    .entry {
+      align-items: flex-start;
+      padding: 10px 7px;
+      gap: 10px;
+    }
+    .entry p {
+      font-size: 13px;
+      margin-top: 4px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+    .entry .mark {
+      margin-top: 1px;
+    }
+    .entry .arrow {
+      color: var(--muted);
+      font-size: 20px;
+    }
+    .entry.question {
+      background: color-mix(in srgb, var(--honey) 47%, transparent);
+    }
+    .entry.question:hover {
+      background: var(--honey);
+    }
+    .entry.question .mark {
+      border: 1px solid color-mix(in srgb, var(--amber) 28%, transparent);
+    }
+    .clear {
+      font-size: 12px;
+      color: var(--accent);
+      padding: 6px;
+      border-radius: 6px;
+    }
+    .foot {
+      border-top: 1px solid var(--line);
+      padding: 11px 5px 0;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 10px;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    .backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+    }
+    .hint {
+      text-align: center;
+      font-size: 13px;
+      max-width: 840px;
+      padding: 15px 16px;
+      margin: auto;
+    }
+    .back {
+      display: block;
+      color: var(--accent);
+      margin-bottom: 24px;
+      font-weight: 550;
+      font-size: 13px;
+      padding: 6px 0;
+    }
+    .primary {
+      padding: 9px 16px;
+    }
+    .primary:hover {
+      background: var(--wine);
+      filter: brightness(110%);
+    }
+    @container (max-width:830px) {
+      aside,
+      header .title {
+        display: none;
+      }
+      .phoneOnly {
+        display: flex;
+      }
+      header {
+        display: flex;
+        min-height: 0;
+        margin: 12px 10px 0;
+        padding: 4px;
+        gap: 4px;
+        border-radius: 13px;
+        background: var(--surface);
+        box-shadow: var(--shadow);
+      }
+      .tabs {
+        flex: 1;
+      }
+      .tabs span {
+        padding: 10px 0;
+      }
+      .more,
+      .hamb {
+        font-size: 18px;
+        width: 34px;
+        text-align: center;
+        padding: 0;
+        border: none;
+      }
+      .summary {
+        border: none;
+        gap: 3px;
+        padding: 0 4px;
+        width: 80px;
+      }
+      .summary .pair + .pair {
+        margin: 0;
+        padding-left: 4px;
+      }
+      .summary .pair {
+        gap: 3px;
+      }
+      .summary .word {
+        display: none;
+      }
+      .thread,
+      .write {
+        width: calc(100% - 26px);
+      }
+      .thread {
+        padding: 24px 5px 0;
+        font-size: 14px;
+      }
+      .write {
+        margin-bottom: 10px;
+        padding: 10px;
+      }
+      .write textarea {
+        height: 56px;
+        font-size: 16px;
+      }
+      .phoneTitle {
+        padding: 0 14px 12px;
+        font: 600 17px Georgia;
+        justify-content: center;
+      }
+      .drawer {
+        bottom: 0;
+        left: 0;
+        width: 100%;
+        max-height: 85%;
+        border-radius: 22px 22px 0 0;
+        border: 0;
+        padding: 16px 16px 22px;
+      }
+      .backdrop {
+        background: #24111842;
+      }
+      .drawer .close {
+        height: 44px;
+        width: 44px;
+      }
+      .drawer .entry {
+        padding: 14px 8px;
+      }
+      .drawer .entry strong {
+        font-size: 15px;
+      }
+      .drawer .entry p {
+        font-size: 14px;
+      }
+      .drawer .clear {
+        padding: 10px;
+      }
+    }
+    @media (max-width: 830px) {
+      .demo {
+        padding: 8px;
+        gap: 5px;
+      }
+      .demo strong,
+      .demo .device,
+      .demo > span {
+        display: none;
+      }
+      .frame,
+      .frame.phone {
+        width: 100%;
+        border-radius: 0;
+        height: calc(100dvh - 58px);
+        min-height: 400px;
+        max-width: none;
+      }
+      .hint {
+        font-size: 12px;
+      }
+      .demo button {
+        padding: 8px;
+      }
+      .demo .spacer {
+        display: none;
+      }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .drawer {
+        animation: lift 0.18s ease-out;
+      }
+      @keyframes lift {
+        from {
+          opacity: 0;
+          transform: translateY(6px);
+        }
+      }
+    }
+  </style>
+  <div class="demo">
+    <strong>Ugly Code</strong> <span>Session updates</span
+    ><span class="spacer"></span>
+    <button class="device" id="desktop" aria-pressed="true">Desktop</button
+    ><button class="device" id="mobile" aria-pressed="false">Mobile</button>
+    <button id="theme">Dark</button
+    ><button id="simulate">Simulate activity</button
+    ><button id="reset">Reset</button>
+  </div>
+  <div class="frame" id="frame">
+    <aside>
+      <div class="bar">
+        <h1 class="spacer">Sessions</h1>
+        <span class="icons">＋ ⚙ ◫</span>
+      </div>
+      <div class="rows" id="rows"></div>
+      <button class="summary" aria-label="Other sessions"></button>
+      <div class="usage">
+        <i class="ring"></i>78% of week · 42% context · 977 KB
+      </div>
+      <div class="search">Search sessions</div>
+    </aside>
+    <main>
+      <header>
+        <div class="title">
+          <h2 id="title"></h2>
+          <small id="byline"></small>
+        </div>
+        <div class="phoneOnly hamb">☰</div>
+        <div class="tabs"><span>Chat</span><span>Code</span></div>
+        <button class="summary phoneOnly" aria-label="Other sessions"></button>
+        <div class="outline more">•••</div>
+      </header>
+      <div class="thread" id="thread"></div>
+      <div class="write">
+        <textarea
+          id="draft"
+          aria-label="Message draft"
+          placeholder="Message Codex"
+        ></textarea>
+        <div class="actions">
+          <span>＋</span><span>GPT-5.3</span><span>Full access</span>
+          <div class="spacer"></div>
+          <div class="send">↑</div>
+        </div>
+      </div>
+      <div class="phoneOnly phoneTitle" id="phoneTitle"></div>
+    </main>
+    <div class="backdrop" hidden></div>
+    <section class="drawer" hidden aria-label="Other sessions" role="dialog">
+      <div class="flex">
+        <h2 class="spacer">Other sessions</h2>
+        <button class="close" aria-label="Close updates">×</button>
+      </div>
+      <div id="updates"></div>
+      <div class="foot">Questions stay here until you answer them.</div>
+    </section>
+  </div>
+  <p class="hint">
+    Try typing a draft, then simulate activity. Open the counts to review
+    another session and return to your draft.
+  </p>
+  <script>
+    const $ = (s) => document.querySelector(s),
+      all = (s) => document.querySelectorAll(s);
+    const sessions = [
+      [
+        'Water reflections',
+        'all-mine-sky',
+        'Soften the reflections without losing the ripples.',
+        'I lowered the reflection strength in <code>water.wgsl</code> and kept the ripple normals intact.',
+        'The dock stays sharp in daylight. At dusk, the sky now blends into the water more gradually.',
+      ],
+      [
+        'Invoice migration',
+        'ugly-bot',
+        'Prepare the migration for existing invoices.',
+        'Should I backfill existing invoices or apply this only to new ones?',
+        'Both paths preserve invoice numbers. Backfilling will update 842 records.',
+      ],
+      [
+        'Chat search',
+        'ugly-code',
+        'Make search find older messages.',
+        'Search now includes earlier messages. All 24 tests passed.',
+        'The search index updates as older history loads.',
+      ],
+      [
+        'Release checklist',
+        'ugly-studio',
+        'Review the macOS release checklist.',
+        'All 8 checks passed. The build is ready to sign.',
+        'I left the signing step for you.',
+      ],
+      [
+        'Upload limits',
+        'ugly-file',
+        'Check the upload limits.',
+        'Should I keep the limit at 50 MB or allow larger uploads?',
+        'The mobile client still enforces 50 MB.',
+      ],
+      [
+        'Theme contrast',
+        'ugly-code',
+        'Check contrast in dark mode.',
+        'Updated the dimmed labels and checked both themes.',
+        'The sidebar and footer now use the same muted ink.',
+      ],
+    ];
+    let current, previous, status, drafts, positions, timer;
+    const marker = (k) =>
+      '<span class="mark ' + k + '">' + (k === 'q' ? '?' : '✓') + '</span>';
+    function reset() {
+      clearTimeout(timer);
+      $('#simulate').disabled = false;
+      $('#simulate').textContent = 'Simulate activity';
+      current = 0;
+      previous = null;
+      status = ['', 'q', 'd', 'd', '', ''];
+      drafts = ['Can you show me the dusk version before committing?'];
+      positions = [];
+      closeUpdates();
+      render();
+    }
+    function refresh() {
+      const ids = (k) =>
+        sessions
+          .map((s, i) => i)
+          .filter((i) => i !== current && status[i] === k);
+      let q = ids('q'),
+        d = ids('d');
+      const pair = (list, k, word) =>
+        list.length
+          ? '<span class="pair">' +
+            marker(k) +
+            '<b>' +
+            list.length +
+            '</b><span class="word">' +
+            word +
+            '</span></span>'
+          : '';
+      all('.summary').forEach((el) => {
+        el.innerHTML =
+          pair(q, 'q', q.length === 1 ? 'question' : 'questions') +
+            pair(d, 'd', 'finished') || 'All clear';
+        el.setAttribute(
+          'aria-label',
+          'Other sessions, ' + q.length + ' waiting, ' + d.length + ' finished',
+        );
+        el.setAttribute('aria-expanded', String(!$('.drawer').hidden));
+      });
+      $('#rows').innerHTML = sessions
+        .map(
+          ([name, repo], i) =>
+            (i === 0
+              ? '<div class="cap">Favorites</div>'
+              : i === 1
+                ? '<div class="cap">Other sessions</div>'
+                : '') +
+            '<button class="row ' +
+            (i === current ? 'active' : '') +
+            '" data-open="' +
+            i +
+            '"><span class="spacer"><strong>' +
+            name +
+            '</strong><small>Codex · ' +
+            repo +
+            '</small></span>' +
+            (status[i] ? marker(status[i]) : '') +
+            '</button>',
+        )
+        .join('');
+      const entry = (i) =>
+        '<button class="entry ' +
+        (status[i] === 'q' ? 'question' : '') +
+        '" data-open="' +
+        i +
+        '">' +
+        marker(status[i]) +
+        '<div class="spacer"><strong>' +
+        sessions[i][0] +
+        '</strong><small>' +
+        sessions[i][1] +
+        '</small><p>' +
+        sessions[i][3] +
+        '</p></div><span class="arrow">›</span></button>';
+      $('#updates').innerHTML =
+        (q.length ? '<h3>Waiting for you</h3>' + q.map(entry).join('') : '') +
+          (d.length
+            ? '<div class="flex"><h3 class="spacer">Finished</h3><button class="clear" id="read">Mark finished as read</button></div>' +
+              d.map(entry).join('')
+            : '') || '<p class="hint">You’re caught up.</p>';
+    }
+    function render() {
+      const [name, repo, prompt, reply, detail] = sessions[current];
+      $('#title').textContent = $('#phoneTitle').textContent = name;
+      $('#byline').textContent = repo + ' · Codex';
+      $('#thread').innerHTML =
+        (previous !== null
+          ? '<button class="back" id="back">‹ Return to ' +
+            sessions[previous][0] +
+            '</button>'
+          : '') +
+        '<p class="bubble">' +
+        prompt +
+        '</p><div class="meta">› &nbsp; Ran 3 commands</div><p>' +
+        reply +
+        '</p><p>' +
+        detail +
+        '</p>' +
+        (status[current] === 'q'
+          ? '<button class="primary" id="answer">Send draft as reply</button>'
+          : '');
+      $('#draft').value = drafts[current] || '';
+      $('#thread').scrollTop = positions[current] || 0;
+      refresh();
+    }
+    function go(i, back = false) {
+      if (i === current) return;
+      drafts[current] = $('#draft').value;
+      positions[current] = $('#thread').scrollTop;
+      previous = back ? null : current;
+      current = i;
+      if (status[i] === 'd') status[i] = '';
+      closeUpdates();
+      render();
+    }
+    function closeUpdates() {
+      const restore = $('.drawer').contains(document.activeElement);
+      $('.drawer').hidden = $('.backdrop').hidden = true;
+      all('.summary').forEach((el) => {
+        el.setAttribute('aria-expanded', 'false');
+        if (restore && el.offsetWidth) el.focus({ preventScroll: true });
+      });
+    }
+    function toggle() {
+      if (!$('.drawer').hidden) {
+        closeUpdates();
+        return;
+      }
+      $('.drawer').hidden = $('.backdrop').hidden = false;
+      refresh();
+      $('.close').focus();
+    }
+    all('.summary').forEach((el) => (el.onclick = toggle));
+    $('.close').onclick = $('.backdrop').onclick = closeUpdates;
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeUpdates();
+    });
+    document.addEventListener('click', (e) => {
+      const dest = e.target.closest('[data-open]');
+      if (dest) go(Number(dest.dataset.open));
+      if (e.target.id === 'back') go(previous, true);
+      if (e.target.id === 'read') {
+        status = status.map((s) => (s === 'd' ? '' : s));
+        refresh();
+      }
+      if (e.target.id === 'answer') {
+        if (!$('#draft').value.trim()) {
+          $('#draft').focus();
+          return;
+        }
+        status[current] = '';
+        drafts[current] = '';
+        $('#draft').value = '';
+        e.target.textContent = 'Reply sent in preview';
+        e.target.disabled = true;
+        refresh();
+      }
+    });
+    function device(phone) {
+      $('#frame').classList.toggle('phone', phone);
+      $('#desktop').setAttribute('aria-pressed', String(!phone));
+      $('#mobile').setAttribute('aria-pressed', String(phone));
+    }
+    $('#desktop').onclick = () => device(false);
+    $('#mobile').onclick = () => device(true);
+    $('#theme').onclick = (e) => {
+      e.target.textContent = document.body.classList.toggle('dark')
+        ? 'Light'
+        : 'Dark';
+    };
+    $('#reset').onclick = reset;
+    $('#simulate').onclick = () => {
+      closeUpdates();
+      $('#draft').focus();
+      $('#simulate').disabled = true;
+      $('#simulate').textContent = 'Working…';
+      timer = setTimeout(() => {
+        status[4] = 'q';
+        status[5] = 'd';
+        refresh();
+        $('#simulate').textContent = 'Updates arrived';
+      }, 2400);
+    };
+    reset();
+  </script>
+</html>

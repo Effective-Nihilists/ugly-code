@@ -2,6 +2,7 @@
 // text (first lines or whole capped text) or an image from an object URL that is
 // revoked when the preview unmounts.
 import React from 'react';
+import { ImageViewer } from './ImageViewer';
 import { Button } from 'ugly-app/client';
 import { openInStudioTab } from '../native/openInStudio';
 import { type AssetKind } from '../assets/sessionAssets';
@@ -131,6 +132,17 @@ export function PreviewBody({
     );
   }
   if (pv.type === 'image') {
+    if (lines === undefined)
+      return (
+        <div style={{ height: 'min(63dvh, 820px)' }}>
+          <ImageViewer
+            key={pv.url}
+            id="file-preview-image"
+            src={pv.url}
+            alt={path.split('/').pop() ?? path}
+          />
+        </div>
+      );
     return (
       <img
         data-id="file-preview-image"

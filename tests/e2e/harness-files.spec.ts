@@ -15,6 +15,7 @@ const LONG = `${CWD}/lib/src/a-very-long-file-name-that-would-wrap-across-lines-
 const OUTSIDE = '/private/tmp/scratch/canvas/project/AiMoments.dc.html';
 const SPEC = `${CWD}/app/docs/spec.md`;
 const PATHS = [
+  `${CWD}/app/docs/img/logo.svg`,
   SPEC,
   `${CWD}/app/server/a.ts`,
   `${CWD}/app/page.html`,
@@ -660,4 +661,55 @@ test('changing session appearance preserves unsaved Code edits and undo history'
   await page.keyboard.press('ControlOrMeta+z');
   await expect(editor).not.toContainText('draft');
   await expect(dirty).toHaveCount(0);
+});
+
+test('image previews resize, pinch around the fingers and reset to fit', async ({
+  page,
+  browserName,
+}) => {
+  await page.locator('[data-id="session-menu-open"]').click();
+  await page.locator('[data-id="assets-button"]').click();
+  await page
+    .getByRole('button', { name: `Preview ${CWD}/app/docs/img/logo.svg` })
+    .click();
+  const popup = page.locator('[data-id="file-preview-popup"]');
+  const image = popup.locator('[data-id="file-preview-image"]');
+  await expect(image).toBeVisible();
+  const width = async () => (await image.boundingBox())!.width;
+  const original = await image.evaluate(
+    (el) => (el as HTMLImageElement).offsetWidth,
+  );
+  await popup.getByRole('button', { name: 'Zoom in' }).click();
+  await expect.poll(width).toBeCloseTo(original * 1.25);
+  await popup.getByRole('button', { name: 'Fit image' }).click();
+  await page.setViewportSize({ width: 390, height: 740 });
+  const area = popup.locator('[data-id="image-viewport"]');
+  if (browserName === 'chromium') {
+    const session = await page.context().newCDPSession(page);
+    const box = (await area.boundingBox())!;
+    const fingers = (distance: number) =>
+      [-1, 1].map((sign, id) => ({
+        id,
+        x: box.x + box.width / 2 + sign * distance,
+        y: box.y + box.height / 2,
+      }));
+    await session.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: fingers(30),
+    });
+    await session.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: fingers(60),
+    });
+    await session.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+    await expect(popup.getByRole('slider')).toHaveValue('200');
+  } else {
+    await area.dblclick();
+    await expect(popup.getByRole('slider')).toHaveValue('200');
+  }
+  await popup.getByRole('button', { name: 'Fit image' }).click();
+  await expect(popup.getByRole('slider')).toHaveValue('100');
 });

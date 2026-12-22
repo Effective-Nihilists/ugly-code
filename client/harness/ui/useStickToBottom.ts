@@ -69,7 +69,11 @@ export function useStickToBottom(
       lastTop = pinnedTop;
     };
     const follow = (): void => {
-      if (stuck && !touching) toBottom();
+      if (!stuck || touching) return;
+      // WebKit can expose a wheel movement before it delivers the scroll
+      // event. Don't let a new message erase that movement in the meantime.
+      if (el.scrollTop < pinnedTop - 1 && gapNow() > AT_BOTTOM_PX) return;
+      toBottom();
     };
     const onScroll = (): void => {
       const top = el.scrollTop;

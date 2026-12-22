@@ -1760,6 +1760,13 @@ test('the chat follows new and streaming messages at the bottom, and offers a ju
 
   const activity = page.locator('[data-id="working-indicator"]');
   await expect(activity).toHaveText('Working…');
+  const input = page.locator('[data-id="composer-input"]');
+  await input.fill('First line\nSecond line\nThird line\nFourth line');
+  await input.pressSequentially(' of my draft', { delay: 20 });
+  await expect.poll(gap).toBeLessThan(4);
+  await expect(page.locator('[data-id="chat-jump-latest"]')).toHaveCount(0);
+  await input.fill('');
+
   // A reply streams in fast, many updates per frame: the view stays pinned.
   for (let i = 1; i <= 40; i++) {
     await emitFromPage(page, [{ type: 'streaming', text: para(i) }]);

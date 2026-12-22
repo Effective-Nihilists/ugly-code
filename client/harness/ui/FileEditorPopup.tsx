@@ -579,7 +579,9 @@ export function FileEditorPopup({
     <Modal
       title={name}
       onClose={close}
-      width={media ? 640 : 'min(1100px, calc(100vw - 2rem))'}
+      width={
+        media && kind !== 'image' ? 640 : 'min(1100px, calc(100vw - 2rem))'
+      }
       data-id="file-preview-popup"
     >
       <div
