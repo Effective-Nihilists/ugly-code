@@ -1,7 +1,7 @@
 import React from 'react';
 
-// Three cuts of ink, widening toward the leading edge. The SVG stays fixed
-// so the rotating artwork never changes a row's bounds or its hit target.
+// The chevrons exchange places around a stationary point. Each half-turn
+// ends on the same glyph, so the loop has no visible reset.
 export function ActivitySpinner({
   size = 14,
   color = 'currentColor',
@@ -11,9 +11,9 @@ export function ActivitySpinner({
   color?: string;
   label?: string;
 }) {
-  const ring = React.useRef<SVGGElement>(null);
+  const brackets = React.useRef<SVGGElement>(null);
   React.useLayoutEffect(() => {
-    const node = ring.current;
+    const node = brackets.current;
     if (!node?.animate) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     let rotation: Animation | undefined;
@@ -21,8 +21,12 @@ export function ActivitySpinner({
       rotation?.cancel();
       if (reduced.matches || !node) return;
       rotation = node.animate(
-        [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }],
-        { duration: 1200, iterations: Infinity },
+        [
+          { transform: 'rotate(0deg)', easing: 'cubic-bezier(.65,0,.25,1)' },
+          { transform: 'rotate(180deg)', offset: 0.8 },
+          { transform: 'rotate(180deg)' },
+        ],
+        { duration: 1100, iterations: Infinity },
       );
       // Use the origin of the document timeline, even for late mounts.
       rotation.startTime = 0;
@@ -46,15 +50,13 @@ export function ActivitySpinner({
       fill="none"
       style={{ stroke: color, display: 'block', flexShrink: 0 }}
     >
-      <g ref={ring} style={{ transformOrigin: '12px 12px' }}>
+      <g ref={brackets} style={{ transformOrigin: '12px 12px' }}>
         <path
-          d="M20.46 15.08A9 9 0 0 1 15.08 20.46"
-          strokeWidth="2"
-          opacity=".4"
+          d="M8.5 4.5 2.5 12l6 7.5M15.5 4.5l6 7.5-6 7.5"
+          strokeWidth="3.25"
         />
-        <path d="M12 21A9 9 0 0 1 3 12" strokeWidth="3" opacity=".7" />
-        <path d="M3.54 8.92A9 9 0 0 1 21 12" strokeWidth="4" />
       </g>
+      <path d="M10 10h4v4h-4z" style={{ fill: color }} stroke="none" />
     </svg>
   );
 }

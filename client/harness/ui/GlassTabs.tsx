@@ -8,13 +8,18 @@ const STYLE = `
 .gt-pill>span{display:block;height:100%;border-radius:${TAB_RADIUS}px;background:var(--h-tab-bg)}
 .gt-track{
   background:var(--h-raised);
+  isolation:isolate;
   border-radius:${TAB_RADIUS}px;
-  box-shadow:inset 0 1px 3px light-dark(#34192326,#0008),inset 0 0 0 1px light-dark(#3419230a,#0002),0 1px 0 light-dark(#fff9,#ffffff12);
+  box-shadow:inset 0 1px 3px light-dark(#34192326,#0008),inset 0 0 0 1px light-dark(#3419230a,#0002);
 }
 .gt-track>.gt-pill>span{
-  margin:2px;
-  height:calc(100% - 4px);
-  box-shadow:inset 0 1px 0 #ffffff26,0 1px 3px light-dark(#34192342,#0009);
+  margin:2px 3px 4px;
+  height:calc(100% - 6px);
+  box-shadow:
+    inset 0 1px 0 #ffffff38,
+    inset 0 -1px 0 #45051866,
+    0 1px 2px light-dark(#350c19a6,#000c),
+    0 3px 6px light-dark(#350c1961,#000a);
 }
 .gt-tab{transition:color .25s}
 @keyframes gt-flow{from{scale:1 1}25%{scale:1.18 .86}55%{scale:.96 1.05}78%{scale:1.02 .98}to{scale:1 1}}

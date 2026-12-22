@@ -57,9 +57,9 @@ export function SessionMarkIcon({
   return (
     <span
       {...common}
-      style={{ display: 'inline-block', width: 12, height: 12, flexShrink: 0 }}
+      style={{ display: 'inline-block', width: 14, height: 14, flexShrink: 0 }}
     >
-      <ActivitySpinner size={12} color={v('accent')} />
+      <ActivitySpinner size={14} color={v('accent')} />
     </span>
   );
 }

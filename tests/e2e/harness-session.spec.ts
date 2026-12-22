@@ -2210,7 +2210,8 @@ test('the rounded session indicator follows selection and honors reduced motion'
   await expect(tabs).toHaveCSS('background-color', 'rgb(243, 238, 230)');
   await expect(tabs).toHaveCSS('border-radius', '8px');
   await expect(tabs).toHaveCSS('box-shadow', /inset/);
-  await expect(track.locator('span')).toHaveCSS('box-shadow', /inset/);
+  await expect(tabs).toHaveCSS('overflow', 'clip');
+  await expect(track.locator('span')).toHaveCSS('box-shadow', /0px 3px 6px/);
   await expect(track).toHaveCSS('transition-property', 'transform');
   await expect(track.locator('span')).toHaveCSS('border-radius', '8px');
   await expect(track.locator('span')).toHaveCSS(

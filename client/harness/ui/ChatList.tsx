@@ -652,7 +652,7 @@ export function ChatList({
             color: v('muted'),
           }}
         >
-          <ActivitySpinner size={16} color={v('accent')} />
+          <ActivitySpinner size={18} color={v('accent')} />
           {snap.streamingText ? 'Writing…' : 'Working…'}
         </div>
       )}
