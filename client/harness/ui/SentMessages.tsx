@@ -40,6 +40,13 @@ export function SentMessages({ items, select }: Props) {
   );
 }
 
+/** Newest first. A clipped message cannot be safely resent. */
+export function sentMessages(items: ChatItem[]) {
+  return items
+    .flatMap((item) => (item.kind === 'user' && !item.clipped ? [item] : []))
+    .reverse();
+}
+
 function HistoryPicker({
   items,
   select,
@@ -49,21 +56,14 @@ function HistoryPicker({
   const mode = useHarnessMode();
   const messages = React.useMemo(
     () =>
-      items
-        .flatMap((item) => {
-          if (item.kind !== 'user' || item.clipped) return [];
-          const { text, files } = splitFiles(item.text);
-          return [
-            {
-              id: item.id,
-              raw: item.text,
-              label: [text, ...files.map((f) => f.name)]
-                .filter(Boolean)
-                .join('\n'),
-            },
-          ];
-        })
-        .reverse(),
+      sentMessages(items).map((item) => {
+        const { text, files } = splitFiles(item.text);
+        return {
+          id: item.id,
+          raw: item.text,
+          label: [text, ...files.map((f) => f.name)].filter(Boolean).join('\n'),
+        };
+      }),
     [items],
   );
   const shown = messages.filter((m) =>

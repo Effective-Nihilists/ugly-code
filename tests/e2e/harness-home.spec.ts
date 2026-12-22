@@ -935,6 +935,22 @@ test('Proof appearance persists across reloads and keeps session actions visible
   await expect(page.locator('[data-id="new-session"]')).toBeInViewport();
   await page.screenshot({ path: info.outputPath('dark.png') });
   await toggle.click();
+  const dialog = page.locator('.proof-theme-dialog');
+  await expect(dialog).toHaveCSS('background-color', 'rgb(36, 33, 34)');
+  await expect(dialog.getByRole('heading')).toHaveCSS(
+    'color',
+    'rgb(247, 234, 222)',
+  );
+  for (const choice of ['Auto', 'Light', 'Dark']) {
+    await expect(dialog.locator(`[data-id="theme-${choice}"]`)).toHaveCSS(
+      'color',
+      'rgb(247, 234, 222)',
+    );
+  }
+  await page.screenshot({
+    path: info.outputPath('theme-picker-dark.png'),
+    animations: 'disabled',
+  });
   await page.locator('[data-id="theme-Auto"]').click();
   await expect(home).toHaveCSS('color-scheme', 'light');
 });

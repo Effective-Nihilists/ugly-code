@@ -34,7 +34,7 @@ import { MenuItem, openAnchoredMenu } from './AnchoredMenu';
 import { useCommandChoices } from './useCommandChoices';
 import { Trash2 } from 'lucide-react';
 import { ActivitySpinner } from '../../ActivitySpinner';
-import { SentMessages } from './SentMessages';
+import { SentMessages, sentMessages } from './SentMessages';
 import { ConfirmPopup } from './ConfirmPopup';
 import { ModelPicker } from './ModelPicker';
 import { MONO, v } from './theme';
@@ -515,6 +515,31 @@ export function Composer({
     [snap.harness, sendOnEnter],
   );
 
+  // Freeze the list while browsing so live turns cannot shift the cursor.
+  interface Entry {
+    text: string;
+    files: typeof files;
+  }
+  const recall = React.useRef<{
+    session: string;
+    original: Entry;
+    messages: ReturnType<typeof sentMessages>;
+    index: number;
+    shown: Entry;
+  } | null>(null);
+  const session = snap.sessionId || sessionId;
+  React.useLayoutEffect(() => {
+    const r = recall.current;
+    if (
+      r &&
+      (r.session !== session ||
+        r.shown.text !== text ||
+        r.shown.files !== files)
+    ) {
+      recall.current = null;
+    }
+  }, [session, text, files]);
+  const firstLine = React.useRef<((prefix: string) => boolean) | null>(null);
   const measure = React.useRef<(() => void) | null>(null);
   // Measuring the live textarea at auto height briefly expands the chat,
   // clamping its scrollTop and making it look like the reader scrolled up.
@@ -548,8 +573,20 @@ export function Composer({
     const observer = new ResizeObserver(resize);
     observer.observe(el);
     measure.current = resize;
+    firstLine.current = (prefix) => {
+      if (prefix.includes('\n')) return false;
+      // Respect soft wraps as well as explicit newlines.
+      mirror.rows = 1;
+      mirror.value = '';
+      const line = mirror.scrollHeight;
+      mirror.value = prefix;
+      const fits = mirror.scrollHeight <= line;
+      mirror.rows = el.rows;
+      return fits;
+    };
     return () => {
       observer.disconnect();
+      firstLine.current = null;
       measure.current = null;
       mirror.remove();
     };
@@ -793,6 +830,45 @@ export function Composer({
         setMenuOpen(false);
         return;
       }
+    }
+    if (
+      (e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
+      !e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.shiftKey &&
+      !dictating &&
+      !draft.blocked
+    ) {
+      const { selectionStart, selectionEnd } = e.currentTarget;
+      if (selectionStart !== selectionEnd) return;
+      const older = e.key === 'ArrowUp';
+      if (
+        older
+          ? !firstLine.current?.(text.slice(0, selectionStart))
+          : selectionEnd !== text.length
+      )
+        return;
+      if (!older && !recall.current) return;
+      const original = { text, files };
+      const cursor = recall.current ?? {
+        session,
+        original,
+        messages: sentMessages(snap.items),
+        index: -1,
+        shown: original,
+      };
+      const index = cursor.index + (older ? 1 : -1);
+      if (index >= cursor.messages.length) return;
+      e.preventDefault();
+      cancelVoice();
+      const shown =
+        index < 0 ? cursor.original : splitFiles(cursor.messages[index].text);
+      recall.current = index < 0 ? null : { ...cursor, index, shown };
+      setMenuOpen(false);
+      setText(shown.text);
+      draft.setFiles(shown.files);
+      return;
     }
     if (e.key === 'Escape' && running) {
       e.preventDefault();

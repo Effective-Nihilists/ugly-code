@@ -832,6 +832,11 @@ test('attachments survive reload and send without text or reuploading', async ({
   ).toHaveLength(2);
   await page.reload();
   await expect(chip).toContainText('receipt.pdf');
+  const input = page.locator('[data-id="composer-input"]');
+  await input.press('ArrowUp');
+  await expect(chip).toHaveCount(0);
+  await input.press('ArrowDown');
+  await expect(chip).toContainText('receipt.pdf');
   await send.click();
   await expect(chip).toHaveCount(0);
   const calls = await callsOf(page);
@@ -843,6 +848,53 @@ test('attachments survive reload and send without text or reuploading', async ({
   ).toMatchObject({
     text: expect.stringContaining('receipt.pdf (31000 bytes)'),
   });
+});
+
+test('arrow history browses complete user messages and restores drafts at the text boundaries', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  const input = page.locator('[data-id="composer-input"]');
+  await input.fill('Current draft');
+  await page.evaluate(() => {
+    (window as unknown as { __emit: (event: unknown) => void }).__emit({
+      type: 'items',
+      items: [
+        { kind: 'user', id: 'u2', turn: 2, text: 'Second message' },
+        { kind: 'user', id: 'u3', turn: 3, text: 'Partial', clipped: true },
+      ],
+    });
+  });
+  await expect(page.locator('[data-id="user-u2"]')).toBeVisible();
+  await input.press('ArrowUp');
+  await expect(input).toHaveValue('Second message');
+  await input.press('ArrowUp');
+  await expect(input).toHaveValue('Wire the payments API and run its tests.');
+  await input.press('ArrowDown');
+  await expect(input).toHaveValue('Second message');
+  await input.press('ArrowLeft');
+  await input.press('ArrowDown');
+  await expect(input).toHaveValue('Second message');
+  await input.press('End');
+  await input.press('ArrowDown');
+  await expect(input).toHaveValue('Current draft');
+  const wrapped = 'Long draft with soft wraps '.repeat(24);
+  await input.fill(wrapped);
+  await input.press('ArrowUp');
+  await expect(input).toHaveValue(wrapped);
+  await input.fill('first line\nsecond line');
+  await input.press('ArrowUp');
+  await expect(input).toHaveValue('first line\nsecond line');
+  await input.press('ArrowUp');
+  await expect(input).toHaveValue('Second message');
+  await input.press('ArrowDown');
+  await expect(input).toHaveValue('first line\nsecond line');
+  await input.fill('');
+  await input.press('ArrowUp');
+  await expect(input).toHaveValue('Second message');
+  await input.press('ArrowDown');
+  await expect(input).toHaveValue('');
 });
 
 test('sent history searches user messages and keeps the existing draft', async ({

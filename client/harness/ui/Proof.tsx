@@ -2,7 +2,7 @@ import React from 'react';
 import { Modal, Pressable } from 'ugly-app/client';
 import { useRouter } from '../../router';
 import { choices, usePreference, savePreference } from './preferences';
-import { DISPLAY, themeVars, useHarnessMode, v } from './theme';
+import { DISPLAY, harnessColors, themeVars, useHarnessMode, v } from './theme';
 
 export function ProofBrand(): React.ReactElement {
   return (
@@ -60,7 +60,9 @@ export function ProofRibbon(): React.ReactElement {
 }
 
 export function ThemeToggle(): React.ReactElement {
-  const dark = useHarnessMode() === 'dark';
+  const mode = useHarnessMode();
+  const dark = mode === 'dark';
+  const colors = harnessColors[mode];
   const router = useRouter();
   const preference = usePreference('theme');
   return (
@@ -72,14 +74,23 @@ export function ThemeToggle(): React.ReactElement {
           <Modal
             title="Theme"
             data-id="theme-picker"
+            className="proof-theme-dialog"
             width={340}
             onClose={() => {
               popup.hide();
             }}
           >
+            {/* The portal is outside the page's theme scope. Paint the entire
+                dialog, including the title and close button, with the same palette. */}
+            <style>{`.proof-theme-dialog {
+              background: ${colors.surface};
+              color: ${colors.text};
+              --app-border: ${colors.line};
+              color-scheme: ${mode};
+            }`}</style>
             <div
               style={{
-                ...themeVars(dark ? 'dark' : 'light'),
+                ...themeVars(mode),
                 display: 'grid',
                 gap: 4,
               }}
@@ -99,6 +110,8 @@ export function ThemeToggle(): React.ReactElement {
                     justifyContent: 'space-between',
                     padding: '12px 14px',
                     borderRadius: 10,
+                    border: 0,
+                    boxShadow: 'none',
                     color: v('text'),
                     background:
                       value === preference ? v('accentSoft') : 'transparent',
