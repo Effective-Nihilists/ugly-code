@@ -21,6 +21,7 @@ export interface LiveStatus {
   turnStartedAt?: number;
   lastTurnEndedAt?: number;
   /** Sub-agents running now: a background one keeps the session working after the turn. */
+  agentNames?: string[];
   agents?: number;
   /** Absent: Claude. */
   harness?: HarnessKind;
@@ -44,6 +45,12 @@ export function applyLive(
   live: LiveStatus | undefined,
 ): SessionRow {
   if (!live) return { ...row, status: 'not_running' };
+  if (live.agents)
+    row = {
+      ...row,
+      agents: live.agents,
+      ...(live.agentNames ? { agentNames: live.agentNames } : {}),
+    };
   const start = live.turnStartedAt;
   if (start !== undefined) {
     const end = live.lastTurnEndedAt;
@@ -223,12 +230,21 @@ export function forkOfText(f: {
   return f.status === 'discarded' ? `Discarded fork${of}` : `Fork${of}`;
 }
 
-/**
- * A row's second line: repo, agent, branch. The agent comes before the branch so a
- * narrow row's ellipsis keeps it; Claude is named only when Codex sessions are listed too.
- */
-export function rowSubtitle(r: SessionRow, bothKinds: boolean): string {
-  const agent =
-    r.harness === 'codex' || bothKinds ? ` · ${harnessLabel(r.harness)}` : '';
-  return `${rowRepo(r)}${agent}${r.branch !== undefined ? ` · ${r.branch}` : ''}`;
+export function agentSummary(r: {
+  agents?: number | undefined;
+  agentNames?: string[] | undefined;
+}) {
+  if (!r.agents) return '';
+  return (
+    ' · ' +
+    String(r.agents) +
+    (r.agents === 1 ? ' subagent' : ' subagents') +
+    (r.agentNames?.length ? ' · ' + r.agentNames.join(', ') : '')
+  );
+}
+
+// Put agents before the branch so their names stay visible on narrow rows.
+export function rowSubtitle(r: SessionRow): string {
+  const agent = ` · ${harnessLabel(r.harness)}`;
+  return `${rowRepo(r)}${agent}${agentSummary(r)}${r.branch !== undefined ? ` · ${r.branch}` : ''}`;
 }

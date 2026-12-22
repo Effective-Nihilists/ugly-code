@@ -38,6 +38,15 @@ export function usageDetailRows(
   const rows: { label: string; value: string }[] = [];
   if (u.contextPct !== undefined)
     rows.push({ label: 'Context', value: pct(u.contextPct) });
+  for (const category of u.categories ?? [])
+    rows.push({
+      label: category.name,
+      value: category.tokens.toLocaleString() + ' tokens',
+    });
+  if (u.lastCostUsd !== undefined)
+    rows.push({ label: 'Last turn', value: '$' + u.lastCostUsd.toFixed(4) });
+  if (u.costUsd !== undefined)
+    rows.push({ label: 'Session cost', value: '$' + u.costUsd.toFixed(4) });
   if (u.fiveHourPct !== undefined)
     rows.push({
       label: '5-hour',

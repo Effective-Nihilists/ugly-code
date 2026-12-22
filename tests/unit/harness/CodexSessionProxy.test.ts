@@ -321,7 +321,7 @@ describe('CodexSessionProxy start', () => {
     });
     expect(metas(h)[0]).toMatchObject({
       sessionId: THREAD,
-      slashCommands: ['compact', 'review'],
+      slashCommands: CODEX_SLASH_COMMANDS,
     });
     // The pick is the thread's, not the placeholder's.
     expect(h.loaded).toEqual([THREAD]);
@@ -405,6 +405,14 @@ describe('CodexSessionProxy start', () => {
     // ...but only the last CODEX_HISTORY_TURNS turns' items are shown.
     const users = snap.items.filter((i) => i.kind === 'user');
     expect(users).toHaveLength(CODEX_HISTORY_TURNS);
+    expect(snap.earlier).toBe(true);
+    const older = await h.proxy.history('u13', false);
+    expect(older.items[0]).toMatchObject({ turn: 3, id: 'u3' });
+    expect(older.more).toBe(true);
+    const first = await h.proxy.history('u3', false);
+    expect(first.items[0]).toMatchObject({ turn: 1, id: 'u1' });
+    expect(first.more).toBe(false);
+    expect(h.proxy.attach().items).toEqual(snap.items);
     expect(users[0]).toMatchObject({ id: 'u13', turn: 13 });
     expect(users.at(-1)).toMatchObject({ id: `u${String(n)}`, turn: n });
     expect(snap.items.some((i) => i.id === 'u12')).toBe(false);
@@ -841,6 +849,21 @@ describe('CodexSessionProxy turns', () => {
     expect(h.proxy.status().state).toBe('idle');
   });
 
+  it.each([
+    ['branch main', { type: 'baseBranch', branch: 'main' }],
+    ['commit abc123', { type: 'commit', sha: 'abc123', title: null }],
+    [
+      'custom check the docs',
+      { type: 'custom', instructions: 'check the docs' },
+    ],
+  ])('reviews %s', async (arg, target) => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('/review ' + arg);
+    expect(h.app.callsOf('review/start')).toEqual([
+      { threadId: THREAD, target },
+    ]);
+  });
   it('runs /compact and /review as turns', async () => {
     const h = harness();
     await h.proxy.start();
@@ -1062,7 +1085,7 @@ describe('CodexSessionProxy approvals and questions', () => {
     expect(h.proxy.status().state).toBe('running');
   });
 
-  it('elicitations: no fields asks, fields are declined with a warning', async () => {
+  it('elicitations: no fields asks, fields return typed answers', async () => {
     const h = await running();
     const asked = h.app.ask(
       'mcpServer/elicitation/request',
@@ -1083,7 +1106,7 @@ describe('CodexSessionProxy approvals and questions', () => {
     });
     h.proxy.answer('codex-12', { behavior: 'allow' });
     expect(await asked).toEqual({ action: 'accept', content: {}, _meta: null });
-    const form = await h.app.ask(
+    const form = h.app.ask(
       'mcpServer/elicitation/request',
       {
         threadId: THREAD,
@@ -1098,8 +1121,13 @@ describe('CodexSessionProxy approvals and questions', () => {
       },
       13,
     );
-    expect(form).toEqual({ action: 'decline', content: null, _meta: null });
-    expect(h.proxy.attach().warning).toMatch(/Codex terminal/);
+    await flush();
+    h.proxy.answer('codex-13', { behavior: 'allow', answers: { key: 'ABC' } });
+    expect(await form).toEqual({
+      action: 'accept',
+      content: { key: 'ABC' },
+      _meta: null,
+    });
   });
 
   it('grants asked permissions for the turn or the session', async () => {

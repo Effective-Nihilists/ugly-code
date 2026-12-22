@@ -26,7 +26,7 @@ import { liveProxyStatuses } from '../proxy/proxyClient';
 import { useOpenSessionFiles } from './AssetsRail';
 import { openRename } from './RenamePopup';
 import { refreshSessionList, useListedTitle } from './useSessionList';
-import { ChatList } from './ChatList';
+import { PagedChat } from './PagedChat';
 import { ChangesView } from './ChangesView';
 import { SessionCode } from './SessionCode';
 import { desktopAiApi } from './aiCommentsApi';
@@ -1002,7 +1002,8 @@ function Loaded({
                   boxSizing: 'border-box',
                 }}
               >
-                <ChatList
+                <PagedChat
+                  handle={handle}
                   outgoing={view.outgoing}
                   snap={snap}
                   onAnswer={async (id, d) => {
@@ -1040,6 +1041,7 @@ function Loaded({
             />
             {handle !== null && (
               <Composer
+                key={snap.sessionId || sessionId}
                 sessionId={sessionId}
                 snap={snap}
                 handle={handle}

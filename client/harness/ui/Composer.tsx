@@ -1,3 +1,10 @@
+import {
+  AttachButton,
+  StagedFiles,
+  UserMessage,
+  useChatDraft,
+} from './ChatFiles';
+import { fileMessage, splitFiles } from '../../../shared/harness/chatFiles';
 // Message box: Enter adds a line by default, Cmd+Enter (Ctrl+Enter off the Mac) sends, Esc
 // interrupts while running, slash autocomplete from the session's commands
 // (Enter or Tab picks the highlighted one while the menu is open), prefill from
@@ -21,6 +28,8 @@ import {
   type ClaudePermission,
 } from '../../../shared/harness/claudePermissions';
 import { MenuItem, openAnchoredMenu } from './AnchoredMenu';
+import { useCommandChoices } from './useCommandChoices';
+import { QueueActions } from './QueueActions';
 import { ConfirmPopup } from './ConfirmPopup';
 import { ModelPicker } from './ModelPicker';
 import { MONO, v } from './theme';
@@ -194,17 +203,20 @@ function ClaudePermissions({
     );
   };
   return (
-    <span ref={anchor} style={{ display: 'flex' }}>
+    <span ref={anchor} style={{ display: 'flex', minWidth: 0 }}>
       <Pressable
         data-id="composer-permissions"
         aria-label={`Claude permissions, ${label}`}
         onPress={open}
         style={{
-          padding: '5px 10px',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+          padding: '5px 8px',
           borderRadius: 7,
           background: v('raised'),
           color: mode === 'bypassPermissions' ? v('del') : v('muted'),
-          whiteSpace: 'nowrap',
+          minWidth: 0,
         }}
       >
         {label}
@@ -287,7 +299,10 @@ function CodexPermissions({
         aria-label={`Codex permissions, ${label}`}
         aria-pressed={snap.codexFullAccess}
         style={{
-          padding: '5px 10px',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
+          padding: '5px 8px',
           borderRadius: 7,
           background: v('raised'),
           color: unrestricted(current) ? v('del') : v('muted'),
@@ -362,6 +377,7 @@ function SendIcon(): React.ReactElement {
 }
 
 export function Composer({
+  computerId,
   startAndSend,
   sessionId,
   snap,
@@ -370,6 +386,7 @@ export function Composer({
   canPickModel = false,
   inset = 32,
 }: {
+  computerId?: string;
   sessionId: string;
   snap: ProxySnapshot;
   handle: ProxyHandle | null;
@@ -382,10 +399,12 @@ export function Composer({
   inset?: number;
 }): React.ReactElement {
   const router = useRouter();
-  const [text, setText] = React.useState('');
+
   const [active, setActive] = React.useState(0);
   const [menuOpen, setMenuOpen] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+  const draft = useChatDraft(snap.sessionId || sessionId, computerId, setError);
+  const { text, setText, files } = draft;
   const [steering, setSteering] = React.useState<number | null>(null);
   const [receipt, setReceipt] = React.useState<string | null>(null);
   React.useEffect(() => {
@@ -419,7 +438,14 @@ export function Composer({
   React.useEffect(
     () =>
       subscribePrefill(sessionId, (t, mode) => {
-        setText((cur) => (mode === 'append' ? joinAppend(cur, t) : t));
+        const restored = splitFiles(t);
+        if (restored.files.length)
+          draft.setFiles((cur) =>
+            mode === 'append' ? [...cur, ...restored.files] : restored.files,
+          );
+        setText((cur) =>
+          mode === 'append' ? joinAppend(cur, restored.text) : restored.text,
+        );
         ref.current?.focus();
       }),
     [sessionId],
@@ -427,7 +453,7 @@ export function Composer({
 
   const [dismissed, setDismissed] = React.useState<number | null>(null);
   const suggestion =
-    showSuggestions && text === '' && dismissed !== snap.turn
+    showSuggestions && !files.length && text === '' && dismissed !== snap.turn
       ? nextPrompt(snap)
       : '';
   const acceptSuggestion = (): void => {
@@ -435,23 +461,76 @@ export function Composer({
     setDismissed(snap.turn);
     ref.current?.focus();
   };
-  const matches = menuOpen ? slashMatches(text, snap.slashCommands) : [];
+  const commands = useCommandChoices(handle, snap, text);
+  const matches = menuOpen
+    ? slashMatches(text.replace(/^[$@]/, '/'), commands.names)
+    : [];
 
   const [starting, setStarting] = React.useState(false);
   const send = (): void => {
-    const t = text.trim();
+    if (draft.blocked) return;
+    if (files.length && text.trim().startsWith('/')) {
+      setError('Send attachments separately from slash commands.');
+      return;
+    }
+    const t = fileMessage(text, snap.sessionId || sessionId, files);
     if (t === '' || starting) return;
+    if (
+      snap.harness === 'codex' &&
+      handle?.shell &&
+      /^\/shell(?:\s|$)/.test(t)
+    ) {
+      const command = t.slice(6).trim();
+      if (!command) {
+        setError('Add a command after /shell.');
+        return;
+      }
+      const shell = handle.shell.bind(handle);
+      const pop = router.openPopup(
+        <ConfirmPopup
+          title="Run with full computer access?"
+          body={
+            'This command runs outside the Codex sandbox in ' +
+            snap.cwd +
+            '\n\n' +
+            command
+          }
+          confirmLabel="Run once"
+          idPrefix="shell-command"
+          onCancel={() => {
+            pop.hide();
+          }}
+          onConfirm={() => {
+            pop.hide();
+            setStarting(true);
+            shell(command)
+              .then(() => {
+                setText((cur) => (cur.trim() === t ? '' : cur));
+              })
+              .catch((e: unknown) => {
+                setError(e instanceof Error ? e.message : String(e));
+              })
+              .finally(() => {
+                setStarting(false);
+              });
+          }}
+        />,
+        { mode: 'transient' },
+      );
+      return;
+    }
     const request = handle ? handle.send(t) : startAndSend?.(t);
     if (!request) return;
     if (!handle) setStarting(true);
     setText('');
+    draft.setFiles([]);
     setError(null);
     request
       .then(() => {
         onSent?.();
       })
       .catch((e: unknown) => {
-        setText((cur) => (cur ? joinAppend(t, cur) : t));
+        draft.restore([t]);
         setError(e instanceof Error ? e.message : String(e));
       })
       .finally(() => {
@@ -505,10 +584,7 @@ export function Composer({
     handle
       ?.interrupt(snap.state === 'idle' ? snap.cursor : undefined)
       .then((back) => {
-        if (back.length > 0)
-          setText((cur) =>
-            [...back, cur].filter((x) => x.trim() !== '').join('\n\n'),
-          );
+        if (back.length > 0) draft.restore(back);
       })
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : String(err));
@@ -516,7 +592,7 @@ export function Composer({
   };
 
   const pick = (cmd: string): void => {
-    setText(`/${cmd} `);
+    setText(`${commands.prefix}${cmd} `);
     setActive(0);
     ref.current?.focus();
   };
@@ -599,6 +675,8 @@ export function Composer({
             left: inset,
             right: inset,
             bottom: '100%',
+            maxHeight: '40vh',
+            overflowY: 'auto',
             marginBottom: -36,
             background: v('surface'),
             borderRadius: 7,
@@ -627,7 +705,19 @@ export function Composer({
                 color: v('text'),
               }}
             >
-              /{c}
+              {commands.prefix}
+              {c}
+              {commands.detail(c) && (
+                <span
+                  style={{
+                    fontFamily: 'var(--app-font-body)',
+                    marginLeft: 10,
+                    color: v('muted'),
+                  }}
+                >
+                  {commands.detail(c)}
+                </span>
+              )}
             </Pressable>
           ))}
         </div>
@@ -693,8 +783,15 @@ export function Composer({
                       overflowWrap: 'anywhere',
                     }}
                   >
-                    {q}
+                    <UserMessage text={q} />
                   </span>
+                  {handle?.editQueue && (
+                    <QueueActions
+                      edit={handle.editQueue.bind(handle)}
+                      expected={snap.queued}
+                      index={i}
+                    />
+                  )}
                   {steering === i ? (
                     <span role="status" style={{ color: v('muted') }}>
                       Sending…
@@ -747,17 +844,33 @@ export function Composer({
         </div>
       )}
       <div
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          if (e.dataTransfer.files.length) {
+            e.preventDefault();
+            draft.add(e.dataTransfer.files);
+          }
+        }}
+        onPaste={(e) => {
+          if (e.clipboardData.files.length) {
+            e.preventDefault();
+            draft.add(e.clipboardData.files);
+          }
+        }}
         style={{
           borderRadius: 14,
           background: v('surface'),
           boxShadow: 'var(--h-shadow)',
           border: `1px solid ${v('line')}`,
-          padding: '14px 14px 10px 20px',
+          padding: '14px clamp(8px,2vw,14px) 10px clamp(8px,2vw,20px)',
           display: 'flex',
           flexDirection: 'column',
           gap: 8,
         }}
       >
+        <StagedFiles draft={draft} claude={snap.harness === 'claude'} />
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
           <textarea
             ref={ref}
@@ -856,11 +969,21 @@ export function Composer({
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: 8,
+            gap: 'clamp(4px,1vw,8px)',
             fontSize: 13,
             color: v('muted'),
           }}
         >
+          <AttachButton
+            add={draft.add}
+            computerId={computerId}
+            session={snap.sessionId || sessionId}
+            cwd={snap.cwd}
+            reference={(path) => {
+              setText((cur) => joinAppend(cur, '@' + JSON.stringify(path)));
+              ref.current?.focus();
+            }}
+          />
           {(() => {
             // The model the CLI reports it runs; a pick it did not take is
             // flagged here and explained in the picker.
@@ -951,8 +1074,8 @@ export function Composer({
               style={{
                 flexShrink: 0,
                 padding: 0,
-                width: 38,
-                height: 38,
+                width: 40,
+                height: 40,
                 borderRadius: 7,
                 border: `1px solid ${v('line')}`,
               }}
@@ -965,11 +1088,13 @@ export function Composer({
             data-id="composer-send"
             aria-label="Send"
             variant="primary"
-            disabled={starting || text.trim() === ''}
+            disabled={
+              starting || draft.blocked || (!files.length && text.trim() === '')
+            }
             style={{
               flexShrink: 0,
-              width: 38,
-              height: 38,
+              width: 40,
+              height: 40,
               borderRadius: 7,
               background: v('accent'),
               color: v('accentText'),

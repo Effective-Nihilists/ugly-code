@@ -1,7 +1,9 @@
+import { UserPart, userPartText } from '../../../shared/harness/chatFiles';
 // Pure reducer: Claude Agent SDK messages -> UI ChatItems and ProxyEvents.
 // No I/O and no runtime SDK imports (types only), so it runs in a task bundle
 // and in tests. All SDK payloads are narrowed with zod safeParse; anything
 // malformed or unknown is skipped, never thrown.
+import { maskDetails } from '../../../shared/harness/elicitation';
 import type {
   SDKMessage,
   SessionMessage,
@@ -62,7 +64,8 @@ export function initialAdapterState(turn = 0): AdapterState {
   return { turn, items: new Map(), streaming: '' };
 }
 
-const RESULT_TEXT_CAP = 2000;
+import { toolOutput } from '../toolOutput';
+import { cleanInput } from '../../../shared/harness/richOutput';
 const PROMPT_CAP = 4000;
 const ACTIVITY_CAP = 160;
 const AGENT_TOOLS = new Set(['Agent', 'Task']);
@@ -86,7 +89,11 @@ const initMsg = z.object({
   claude_code_version: z.string().optional().catch(undefined),
 });
 
-const textBlock = z.object({ type: z.literal('text'), text: z.string() });
+const textBlock = z.object({
+  type: z.literal('text'),
+  text: z.string(),
+  citations: z.array(z.unknown()).nullish(),
+});
 const toolUseBlock = z.object({
   type: z.literal('tool_use'),
   id: z.string(),
@@ -175,6 +182,13 @@ const streamEvent = z.object({
 });
 
 const resultMsg = z.object({
+  subtype: z.string().optional(),
+  is_error: z.boolean().optional(),
+  errors: z.array(z.string()).catch([]),
+  stop_reason: z.string().nullish(),
+  result: z.string().optional(),
+  structured_output: z.unknown().optional(),
+  permission_denials: z.array(z.object({ tool_name: z.string() })).catch([]),
   total_cost_usd: z.number().optional().catch(undefined),
 });
 
@@ -592,7 +606,7 @@ function onUser(s: AdapterState, raw: unknown): Out {
             ...(tr.data.is_error === true && INTERRUPTED.test(resultText)
               ? { stopped: true }
               : {}),
-            resultText: resultText.slice(0, RESULT_TEXT_CAP),
+            ...toolOutput(tr.data.content),
             ...(prev.name.startsWith(ASSET_TOOL_PREFIX)
               ? {
                   paths: assetResultPaths(
@@ -606,9 +620,16 @@ function onUser(s: AdapterState, raw: unknown): Out {
         }
         continue;
       }
-      const tb = textBlock.safeParse(b);
-      if (tb.success) text += (text ? '\n' : '') + tb.data.text;
     }
+    text = userPartText(
+      blocksOf(content).flatMap((b) => {
+        const part = UserPart.safeParse(b).data;
+        return part &&
+          ['text', 'image', 'document', 'audio'].includes(part.type ?? '')
+          ? [part]
+          : [];
+      }),
+    );
   }
 
   const withResumes = (o: Out): Out => {
@@ -706,12 +727,27 @@ function onAssistant(prev: AdapterState, raw: unknown): Out {
           id,
           turn: s.turn,
           text: tb.data.text,
+          ...(tb.data.citations?.length
+            ? { blocks: toolOutput(tb.data.citations).blocks }
+            : {}),
         });
       }
       textN++;
       continue;
     }
     const tu = toolUseBlock.safeParse(b);
+    if (!tu.success && env.data.uuid) {
+      const details = toolOutput([b]);
+      if (details.blocks?.length || details.resultText) {
+        changed.push({
+          kind: 'assistant',
+          id: env.data.uuid + ':block:' + String(textN++),
+          turn: s.turn,
+          text: details.blocks ? '' : (details.resultText ?? ''),
+          ...(details.blocks ? { blocks: details.blocks } : {}),
+        });
+      }
+    }
     if (
       tu.success &&
       !s.items.has(tu.data.id) &&
@@ -743,7 +779,7 @@ function onAssistant(prev: AdapterState, raw: unknown): Out {
         id: tu.data.id,
         turn: s.turn,
         name: tu.data.name,
-        input: tu.data.input,
+        input: cleanInput(tu.data.input),
         status: 'running',
         paths: pathsFromToolInput(tu.data.name, tu.data.input, s.cwd ?? ''),
       });
@@ -785,7 +821,52 @@ function onResult(before: AdapterState, raw: unknown): Out {
     ...(costUsd !== undefined ? { costUsd } : {}),
     paths: [...paths],
   };
-  const r = withItems(s, [end], { streaming: '' });
+  const extra: ChatItem[] = [];
+  const result = p.data;
+  if (result) {
+    const notes: string[] = [];
+    if (result.is_error || result.subtype?.startsWith('error'))
+      notes.push(
+        'Claude failed to finish this turn (' +
+          (result.subtype ?? 'error').replaceAll('_', ' ') +
+          ').',
+        ...result.errors.map(maskDetails),
+      );
+    if (
+      result.stop_reason &&
+      ['refusal', 'max_tokens', 'model_context_window_exceeded'].includes(
+        result.stop_reason,
+      )
+    )
+      notes.push('Stopped · ' + result.stop_reason.replaceAll('_', ' '));
+    if (result.permission_denials.length)
+      notes.push(
+        'Permission denied · ' +
+          [...new Set(result.permission_denials.map((x) => x.tool_name))].join(
+            ', ',
+          ),
+      );
+    const sameTurn = [...s.items.values()].filter(
+      (i) => i.turn === s.turn && i.kind === 'assistant',
+    );
+    if (result.result && sameTurn.length === 0)
+      notes.push(maskDetails(result.result));
+    if (result.structured_output != null) {
+      const json = JSON.stringify(result.structured_output, null, 2);
+      if (
+        !sameTurn.some((i) => i.kind === 'assistant' && i.text.includes(json))
+      )
+        notes.push(['```json', maskDetails(json), '```'].join('\n'));
+    }
+    if (notes.length)
+      extra.push({
+        kind: 'assistant',
+        turn: s.turn,
+        id: 'outcome-' + String(s.turn),
+        text: notes.join('\n\n'),
+      });
+  }
+  const r = withItems(s, [...extra, end], { streaming: '' });
   if (s.streaming !== '') r.events.push({ type: 'streaming', text: '' });
   return { state: r.state, events: [...cut.events, ...r.events] };
 }
@@ -820,6 +901,48 @@ function cardForTask(
   return s.tasks?.get(taskId) ?? cardOfAgent(s, taskId) ?? toolUseId;
 }
 
+// Some SDK processes report background agents without a matching Agent block.
+// Reconcile those cards by task id without replacing foreground tool history.
+function onBackground(
+  s: AdapterState,
+  msg: Extract<SDKMessage, { subtype: 'background_tasks_changed' }>,
+): Out {
+  const now = s.now;
+  const live = msg.tasks.filter((t) => !t.ambient);
+  const ids = new Set(live.map((t) => t.task_id));
+  const additions: ChatItem[] = [];
+  const tasks = new Map(s.tasks);
+  for (const task of live) {
+    if (cardOfAgent(s, task.task_id) || tasks.has(task.task_id)) continue;
+    const id = 'background-' + task.task_id;
+    tasks.set(task.task_id, id);
+    additions.push({
+      kind: 'subagent',
+      id,
+      turn: s.turn,
+      taskId: task.task_id,
+      background: true,
+      description: oneLine(task.description),
+      subagentType: task.subagent_type ?? task.task_type,
+      status: 'running',
+      toolUses: 0,
+      prompt: '',
+      ...(now !== undefined ? { startedAt: now } : {}),
+    });
+  }
+  const changed = updateCards(
+    { ...s, tasks },
+    (a) => a.id.startsWith('background-') && a.taskId !== undefined,
+    (a) =>
+      ids.has(a.taskId ?? '')
+        ? resume(a, now)
+        : a.status === 'running'
+          ? settle(a, 'done', now)
+          : a,
+  );
+  const next = withItems(changed.state, additions);
+  return { state: next.state, events: [...changed.events, ...next.events] };
+}
 function onTaskSystem(s: AdapterState, raw: unknown): Out | null {
   const started = taskStarted.safeParse(raw);
   if (started.success) {
@@ -998,6 +1121,62 @@ export function reduceSdkMessage(
   msg: SDKMessage,
   now?: number,
 ): Out {
+  const notice = (text: string, warning = false): Out => {
+    const out = withItems(s, [
+      {
+        kind: 'assistant',
+        id: 'notice-' + String(msg.uuid ?? s.items.size),
+        turn: s.turn,
+        text,
+      },
+    ]);
+    if (warning) out.events.push({ type: 'warning', text });
+    return out;
+  };
+  if (
+    msg.type === 'conversation_reset' &&
+    z.string().min(1).safeParse(msg.new_conversation_id).success
+  ) {
+    const fresh = initialAdapterState(s.turn);
+    if (s.cwd) fresh.cwd = s.cwd;
+    return { state: fresh, events: [{ type: 'reset' }] };
+  }
+  if (msg.type === 'auth_status' && msg.error)
+    return notice('Claude authentication failed. Sign in again.', true);
+  if (msg.type === 'system')
+    switch (msg.subtype) {
+      case 'background_tasks_changed':
+        return onBackground(
+          { ...s, ...(now === undefined ? {} : { now }) },
+          msg,
+        );
+      case 'session_writes_lost':
+        return notice(
+          'Claude could not save ' +
+            ((Array.isArray(msg.lost) && msg.lost.join(' and ')) ||
+              'session data') +
+            '. Check disk space and quota. Reloading may lose messages.',
+          true,
+        );
+      case 'local_command_output':
+        if (msg.content) return notice(maskDetails(msg.content));
+        break;
+      case 'permission_denied':
+        return notice('Permission denied · ' + msg.tool_name);
+      case 'api_retry':
+        return notice(
+          'Claude is retrying the request · ' +
+            String(msg.attempt) +
+            ' of ' +
+            String(msg.max_retries),
+        );
+      case 'model_refusal_no_fallback':
+        return notice('The model declined this request.');
+      case 'model_refusal_fallback':
+        return notice(
+          'The model declined this request. Claude is trying a fallback model.',
+        );
+    }
   return reduceUnknown(now !== undefined ? { ...s, now } : s, msg);
 }
 

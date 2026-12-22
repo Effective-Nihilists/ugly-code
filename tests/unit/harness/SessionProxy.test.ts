@@ -2331,3 +2331,114 @@ it('toggles a known Claude server and refreshes its status', async () => {
     }),
   ).toEqual([{ name: 'notes', detail: 'disabled', enabled: false }]);
 });
+
+describe('Claude interactive requests and outcomes', () => {
+  it('answers a typed form privately and handles cancellation', async () => {
+    const h = harness();
+    await h.proxy.start();
+    const elicit = h.options().onElicitation;
+    if (!elicit) throw new Error('Missing callback');
+    const c = new AbortController();
+    const pending = elicit(
+      {
+        serverName: 'notes',
+        message: 'Sign in',
+        requestedSchema: {
+          properties: {
+            token: { type: 'string', format: 'password' },
+            size: { type: 'integer', minimum: 1 },
+          },
+          required: ['size', 'token'],
+        },
+      },
+      { signal: c.signal, requestId: 'form' },
+    );
+    const id = h.proxy.attach().pending[0].id;
+    expect(
+      h.proxy.answer(id, { behavior: 'allow', answers: { size: '0' } }),
+    ).toEqual({ ok: false });
+    expect(
+      h.proxy.answer(id, {
+        behavior: 'allow',
+        answers: { token: 'private-test-value', size: '3' },
+      }),
+    ).toEqual({ ok: true });
+    expect(await pending).toEqual({
+      action: 'accept',
+      content: { token: 'private-test-value', size: 3 },
+    });
+    expect(JSON.stringify([h.events, h.proxy.attach()])).not.toContain(
+      'private-test-value',
+    );
+    const link = elicit(
+      {
+        serverName: 'notes',
+        mode: 'url',
+        message: 'Log in',
+        url: 'https://example.com/login',
+      },
+      { signal: c.signal, requestId: 'url' },
+    );
+    c.abort();
+    expect(await link).toEqual({ action: 'cancel' });
+    expect(h.proxy.attach().pending).toHaveLength(0);
+  });
+  it('keeps lost writes visible across reattach and resets only the transcript', async () => {
+    const h = harness();
+    await h.proxy.start();
+    h.feed(
+      sdk({
+        type: 'system',
+        subtype: 'session_writes_lost',
+        lost: ['transcript'],
+        error_code: 'ENOSPC',
+      }),
+    );
+    await flush();
+    expect(h.proxy.attach().warning).toMatch(/transcript/);
+    expect(h.proxy.attach().items.length).toBeGreaterThan(0);
+    h.feed(sdk({ type: 'conversation_reset', new_conversation_id: 'next' }));
+    await flush();
+    expect(h.proxy.attach().items).toEqual([]);
+    expect(h.events).toContainEqual({ type: 'reset' });
+  });
+});
+
+describe('Claude spending limits', () => {
+  it('applies only at process launch and reports both active and next limits', async () => {
+    let amount: number | null = null;
+    const store = {
+      read: async () => amount,
+      save: async (usd: number | null) => {
+        amount = usd;
+      },
+    };
+    const first = harness();
+    first.deps.claudeLimit = store;
+    await first.proxy.start();
+    expect(first.options()).not.toHaveProperty('maxBudgetUsd');
+    expect(
+      (
+        await first.proxy.agentSettings({
+          section: 'permissions',
+          action: { kind: 'claudeLimit', usd: 3.5 },
+        })
+      )[0],
+    ).toMatchObject({
+      nextLimitUsd: 3.5,
+      detail: 'Current process · No limit · Next launch · $3.5',
+    });
+    expect(first.options()).not.toHaveProperty('maxBudgetUsd');
+    const next = harness();
+    next.deps.claudeLimit = store;
+    await next.proxy.start();
+    expect(next.options().maxBudgetUsd).toBe(3.5);
+    const rows = await next.proxy.agentSettings({
+      section: 'permissions',
+      action: { kind: 'claudeLimit', usd: null },
+    });
+    expect(rows[0].nextLimitUsd).toBeNull();
+    expect(next.options().maxBudgetUsd).toBe(3.5);
+    expect(next.deps.saveChoice).not.toHaveBeenCalled();
+  });
+});

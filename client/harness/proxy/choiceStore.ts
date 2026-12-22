@@ -6,6 +6,7 @@
 // Writes are atomic (temp + rename); a missing or corrupt file reads as no pick.
 import { CodexPermissionSchema } from '../../../shared/harness/codexPermissions';
 import { join } from 'node:path';
+import { ClaudeLimit } from '../../../shared/harness/agentSettings';
 import { z } from 'zod';
 import { ClaudePermissionSchema } from '../../../shared/harness/claudePermissions';
 import {
@@ -59,11 +60,39 @@ async function read(fs: ChoiceFs, path: string): Promise<SessionChoice | null> {
 async function write(
   fs: ChoiceFs,
   path: string,
-  c: SessionChoice | PermissionChoice,
+  c: SessionChoice | PermissionChoice | number | null,
 ): Promise<void> {
   const tmp = `${path}.${Math.random().toString(36).slice(2)}.tmp`;
   await fs.writeFile(tmp, `${JSON.stringify(c)}\n`);
   await fs.rename(tmp, path);
+}
+
+// This limit belongs only to one Claude session. Never copy it to the
+// last-used model settings or share it with asset tools.
+export function claudeLimitStore(
+  fs: ChoiceFs,
+  home: string,
+  sessionId: string,
+) {
+  const path = () => sessionPath(home, sessionId) + '.claude-limit';
+  return {
+    async read() {
+      try {
+        return ClaudeLimit.parse(JSON.parse(await fs.readFile(path())));
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        throw new Error(
+          'Cannot read the saved Claude spending limit. Check ' +
+            path() +
+            ' before restarting.',
+        );
+      }
+    },
+    async save(usd: number | null) {
+      await fs.mkdir(dir(home));
+      await write(fs, path(), ClaudeLimit.parse(usd));
+    },
+  };
 }
 
 /** The pick a session starts with: its own, else the last pick, else {} (Claude Code's defaults). */

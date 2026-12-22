@@ -187,19 +187,10 @@
     padding: 12px 12px 6px;
   }
   .uc-search {
-    margin: 0 46px 8px 0;
+    margin: 0 0 8px;
   }
   .uc-search input {
     font-size: 16px;
-  }
-  .uc-sections {
-    flex-direction: row;
-  }
-  .uc-sections button {
-    flex: 1;
-    text-align: center;
-    padding: 0 5px;
-    min-height: 44px;
   }
   .uc-settings section {
     min-height: 0;
@@ -284,11 +275,79 @@
 .uc-agent-list p {
   padding: 8px 10px;
 }
+.uc-settings nav {
+  overflow-y: auto;
+}
+.uc-sections strong {
+  color: var(--h-muted);
+  margin: 16px 12px 6px;
+  letter-spacing: 0.1em;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.uc-mobile-settings {
+  display: none;
+}
+.uc-agent-controls input {
+  padding: 8px 12px;
+  color: var(--h-text);
+  background: var(--h-bg);
+  border: 1px solid var(--h-line);
+  border-radius: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  font-size: inherit;
+}
 @media (max-width: 720px) {
-  .uc-sections {
-    flex-wrap: wrap;
+  .uc-mobile-settings {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    margin: 0 0 8px;
   }
-  .uc-sections button {
-    flex: 1 0 auto;
+  .uc-mobile-settings button {
+    font-size: 16px;
+    color: var(--h-accent);
+    min-height: 40px;
+  }
+  .uc-settings nav {
+    flex-shrink: 0;
+  }
+  .uc-settings[data-browse='true'] nav {
+    flex: 1;
+    border-bottom: none;
+  }
+  .uc-settings[data-browse='true'] section {
+    flex: 0;
+  }
+  .uc-settings[data-browse='true'] header {
+    padding: 0;
+  }
+  .uc-settings[data-browse='true'] header h2,
+  .uc-settings[data-browse='true'] .uc-settings-body,
+  .uc-settings[data-browse='true'] footer,
+  .uc-settings[data-browse='false'] .uc-sections {
+    display: none;
+  }
+  .uc-sections button,
+  .uc-sections button[aria-current='page'] {
+    background: none;
+    box-shadow: none;
+    font-weight: 400;
+    border-radius: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 16px;
+    min-height: 50px;
+    border-bottom: 1px solid var(--h-line);
+  }
+  .uc-sections button::after {
+    content: '›';
+    font-size: 20px;
+  }
+  .uc-agent-controls input {
+    font-size: 16px;
   }
 }

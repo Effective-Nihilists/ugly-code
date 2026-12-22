@@ -3,6 +3,15 @@
 // (the same task the desktop page talks to), streams that proxy's events to the
 // relay while a phone holds a lease, and pushes a notification when a session has
 // waited with nobody looking. All I/O is injected so it is tested with fakes.
+import {
+  ChunkRequest,
+  pageTransfer,
+} from '../../../shared/harness/historyPage';
+import { outputChunk } from '../index/taskOutput';
+import {
+  SettingsRead,
+  phoneSettings,
+} from '../../../shared/harness/agentSettings';
 import { z } from 'zod';
 import {
   AiListPayloadSchema,
@@ -104,6 +113,7 @@ export interface HostTasks {
  * the same code the desktop page calls does the work.
  */
 export interface HostWorkspace {
+  uploadChunk?(sessionId: string, part: unknown): Promise<{ offset: number }>;
   generatedImage?(
     sessionId: string,
     name: string,
@@ -202,6 +212,7 @@ const WORKSPACE_METHODS = new Set<string>([
   'tree',
   'readFile',
   'generatedImage',
+  'uploadChunk',
   'aiComments.list',
   'aiComments.insert',
   'aiComments.edit',
@@ -338,6 +349,7 @@ export function createRemoteHost(o: {
     ((m: string): void => {
       console.warn(m);
     });
+  const savedTransfer = pageTransfer();
   const leases = new Map<string, Lease>();
   const seqs = new Map<string, number>();
   /** Events of one session leave in order. */
@@ -711,6 +723,16 @@ export function createRemoteHost(o: {
     f: Extract<RelayFrame, { kind: 'call' }>,
     sessionId: string,
   ): Promise<unknown> => {
+    if (f.method === 'uploadChunk') {
+      // Only the first chunk can create a file. Later chunks require its
+      // existing private upload directory, avoiding a session scan per 30 KiB.
+      const { offset } = z
+        .object({ offset: z.number().int().nonnegative() })
+        .parse(f.payload);
+      if (!ws.uploadChunk || (!offset && !(await ws.sessionCwd(sessionId))))
+        throw new Error('File upload unavailable for this session.');
+      return ws.uploadChunk(sessionId, f.payload);
+    }
     if (f.method === 'generatedImage') {
       const { name, offset } = z
         .object({
@@ -722,6 +744,14 @@ export function createRemoteHost(o: {
       return ws.generatedImage(sessionId, name, offset);
     }
     if (f.method === 'sessionHistory') {
+      const full = z.object({ chunk: ChunkRequest }).safeParse(f.payload);
+      if (full.success)
+        return savedTransfer(full.data.chunk, sessionId, async (id) => {
+          const saved = await ws.history?.(sessionId);
+          const item = saved?.items.find((it) => it.id === id);
+          if (!item) throw new Error('Saved message unavailable.');
+          return { items: [item], more: false };
+        });
       const { before } = z
         .object({ before: z.number().int().nonnegative().optional() })
         .parse(f.payload ?? {});
@@ -914,6 +944,13 @@ export function createRemoteHost(o: {
     f: Extract<RelayFrame, { kind: 'call' }>,
     sessionId: string,
   ): Promise<unknown> => {
+    if (f.method === 'outputChunk') {
+      try {
+        return await o.tasks.call(sessionId, 'outputChunk', f.payload);
+      } catch {
+        return outputChunk(f.payload);
+      }
+    }
     if (WORKSPACE_METHODS.has(f.method)) return handleWorkspace(f, sessionId);
     // Forks work while their sessions are not running, like Changes and Code.
     if (isForkMethod(f.method)) {
@@ -924,6 +961,15 @@ export function createRemoteHost(o: {
     const live = await o.tasks.liveSessions();
     if (!live.includes(sessionId)) throw new Error(notRunning());
     switch (f.method) {
+      case 'settingsRead': {
+        const request = SettingsRead.safeParse(f.payload);
+        if (!request.success) throw new Error('Bad settings request');
+        return phoneSettings(
+          await o.tasks.call(sessionId, 'agentSettings', request.data),
+        );
+      }
+      case 'historyChunk':
+        return o.tasks.call(sessionId, 'historyChunk', f.payload);
       case 'attach': {
         holdLease(sessionId, f.viewerId);
         // A task event can arrive while its snapshot crosses IPC. A cursor-aware
@@ -944,9 +990,9 @@ export function createRemoteHost(o: {
           lease.cursor = r.data.cursor;
         let max = 150;
         let t = trimSnapshot(r.data, max);
-        while (jsonBytes(t.snap) > MAX_FRAME_BYTES - 2048 && max > 5) {
+        while (jsonBytes(t.snap) > MAX_FRAME_BYTES - 2048 && max > 1) {
           max = Math.floor(max / 2);
-          t = trimSnapshot(r.data, max, 500);
+          t = trimSnapshot(r.data, max, 500, max < 4 ? 4500 : 12000);
         }
         const out: RemoteSnapshot = {
           snap: { ...t.snap, pending: oneTimeOnly(t.snap.pending) },
@@ -980,6 +1026,7 @@ export function createRemoteHost(o: {
             : d;
         return o.tasks.call(sessionId, 'answer', {
           approvalId: p.data.approvalId,
+          phone: true,
           decision,
         });
       }

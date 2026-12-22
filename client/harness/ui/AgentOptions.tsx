@@ -8,6 +8,12 @@ import { useSessionList } from './useSessionList';
 
 export const agentSections = [
   {
+    name: 'Permissions',
+    key: 'permissions',
+    description:
+      'Inspect approval rules, policies and the Claude session spending limit.',
+  },
+  {
     name: 'MCP',
     key: 'mcp',
     description: 'Manage Model Context Protocol servers and connections.',
@@ -17,6 +23,16 @@ export const agentSections = [
     key: 'skills',
     description: 'Browse and manage installed skills and instructions.',
   },
+  {
+    name: 'Plugins & hooks',
+    key: 'plugins',
+    description: 'Browse installed plugins and event hooks.',
+  },
+  {
+    name: 'Context & memory',
+    key: 'context',
+    description: 'Inspect instructions, memory sources and context usage.',
+  },
 ] as const;
 
 export function AgentOptions({
@@ -24,7 +40,7 @@ export function AgentOptions({
   target,
   choose,
 }: {
-  section: 'mcp' | 'skills';
+  section: (typeof agentSections)[number]['key'];
   target: AgentTarget;
   choose: (t: AgentTarget) => void;
 }): React.ReactElement {

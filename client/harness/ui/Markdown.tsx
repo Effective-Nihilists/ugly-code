@@ -4,10 +4,16 @@
 // (through LinkedText) once the turn has ended.
 import hljs from 'highlight.js/lib/common';
 import React from 'react';
-import { parseMarkdown, type MdastNode } from 'ugly-app/markdown/shared';
+import {
+  renderLatexAsync,
+  parseMarkdown,
+  type MdastNode,
+} from 'ugly-app/markdown/shared';
 import { normalize } from '../../../shared/harness/paths';
 import { assetKind } from '../assets/sessionAssets';
 import { loadPreview } from '../native/loadPreview';
+import { Button } from 'ugly-app/client';
+import { ImageHost } from './GeneratedImage';
 import { FileLink } from './FileLink';
 import { LinkedText } from './LinkedText';
 import { MONO, useHarnessMode, v } from './theme';
@@ -50,6 +56,154 @@ export function resolveMdRef(url: string, baseDir: string): string | null {
   }
   if (p.includes('\0')) return null;
   return normalize(p.startsWith('/') ? p : `${baseDir}/${p}`);
+}
+
+function Formula({ value, display }: { value: string; display: boolean }) {
+  const [math, setMath] = React.useState('');
+  React.useEffect(() => {
+    let alive = true;
+    if (value.length < 10000)
+      void renderLatexAsync(value, { throwOnError: true, output: 'mathml' })
+        .then((html) => {
+          if (alive) setMath(html);
+        })
+        .catch(() => {
+          /* Keep source on a parse or load failure. */
+        });
+    return () => {
+      alive = false;
+    };
+  }, [value]);
+  // Only KaTeX MathML, with its default untrusted mode. Never insert model HTML.
+  return math ? (
+    <span
+      title={value}
+      style={{ display: display ? 'block' : 'inline', overflowX: 'auto' }}
+      dangerouslySetInnerHTML={{ __html: math }}
+    />
+  ) : (
+    <code className="h-md-inline">{value}</code>
+  );
+}
+
+function Diagram({ value }: { value: string }) {
+  const [open, toggle] = React.useState(false);
+  const [preview, setPreview] = React.useState('');
+  React.useEffect(() => {
+    if (!open) return;
+    let live = true;
+    let url = '';
+    void import('mermaid')
+      .then(async ({ render }) => {
+        const { svg } = await render('chart' + crypto.randomUUID(), value);
+        if (!live) return;
+        // Render as an inert image. No SVG document, scripts or external resources.
+        url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+        setPreview(url);
+      })
+      .catch(() => {
+        if (live) setPreview('error');
+      });
+    return () => {
+      live = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [open, value]);
+  return (
+    <div>
+      {value.length <= 30000 && (
+        <Button
+          data-id="diagram-preview"
+          variant="ghost"
+          onClick={() => {
+            setPreview('');
+            toggle(!open);
+          }}
+        >
+          {open ? 'Show source' : 'Preview diagram'}
+        </Button>
+      )}
+      {open && preview !== 'error' ? (
+        preview ? (
+          <img
+            src={preview}
+            alt="Mermaid diagram"
+            style={{ maxWidth: '100%', background: 'white' }}
+            onError={() => {
+              setPreview('error');
+            }}
+          />
+        ) : (
+          <span>Rendering diagram…</span>
+        )
+      ) : (
+        <>
+          {preview === 'error' && 'Preview unavailable'}
+          <CodeBlock value={value} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function SharedImage({
+  href,
+  label,
+  cwd,
+  local,
+}: {
+  href: string;
+  label: string;
+  cwd: string;
+  local: boolean;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const [error, fail] = React.useState(false);
+  const remote = React.useContext(ImageHost);
+  return (
+    <span style={{ overflowWrap: 'anywhere' }}>
+      {local ? (
+        <FileLink path={href} cwd={cwd} label={label} />
+      ) : (
+        <a
+          className="h-md-link"
+          data-id="md-link"
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {label}
+        </a>
+      )}
+      {(!local || !remote) && (
+        <Button
+          data-id="preview-shared-image"
+          variant="ghost"
+          onClick={() => {
+            setOpen(!open);
+          }}
+        >
+          {open ? 'Hide image' : 'Preview image'}
+        </Button>
+      )}
+      {open &&
+        (local ? (
+          <MdImage abs={href} alt={label} />
+        ) : error ? (
+          'Preview unavailable'
+        ) : (
+          <img
+            className="h-md-img"
+            alt={label}
+            src={href}
+            referrerPolicy="no-referrer"
+            onError={() => {
+              fail(true);
+            }}
+          />
+        ))}
+    </span>
+  );
 }
 
 /** An image next to the markdown file, read through the native fs; its alt text until it loads. */
@@ -260,13 +414,9 @@ function Node({
         <CodeBlock value={n.value} {...(n.lang ? { lang: n.lang } : {})} />
       );
     case 'mermaid':
-      return <CodeBlock value={n.value} />;
+      return <Diagram key={n.value} value={n.value} />;
     case 'latex':
-      return n.displayMode ? (
-        <CodeBlock value={n.value} />
-      ) : (
-        <code className="h-md-inline">{n.value}</code>
-      );
+      return <Formula key={n.value} value={n.value} display={n.displayMode} />;
     case 'blockquote':
     case 'callout':
       return <blockquote>{kids(n, ctx)}</blockquote>;
@@ -344,6 +494,32 @@ function Node({
       }
       if (ctx.inLink) return <>{label}</>;
       const href = url.startsWith('//') ? 'https:' + url : url;
+      if (image && ctx.base === undefined) {
+        if (/^https?:\/\//i.test(href))
+          return (
+            <SharedImage
+              key={href}
+              href={href}
+              label={label}
+              cwd={ctx.cwd}
+              local={false}
+            />
+          );
+        const abs = resolveMdRef(
+          url.replace(/^file:\/\/(?:localhost)?(?=\/)/i, ''),
+          ctx.cwd,
+        );
+        if (abs && assetKind(abs) === 'image')
+          return (
+            <SharedImage
+              key={abs}
+              href={abs}
+              label={label}
+              cwd={ctx.cwd}
+              local
+            />
+          );
+      }
       if (WEB_URL.test(href)) {
         return (
           <a

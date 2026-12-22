@@ -378,6 +378,33 @@ describe('remote host (computer link)', () => {
     });
   });
 
+  it('permits settings reads only and omits local controls, paths and authorization URLs', async () => {
+    const h = setup();
+    const payload = { section: 'mcp' };
+    await h.call({
+      method: 'settingsRead',
+      sessionId: 's1',
+      payload: { ...payload, action: { kind: 'remove', id: 'notes' } },
+    });
+    expect(h.replies()[0].ok).toBe(false);
+    expect(h.calls).toEqual([]);
+    vi.mocked(h.tasks.call).mockResolvedValueOnce([
+      {
+        name: 'notes',
+        detail: 'Personal',
+        enabled: true,
+        path: '/secret',
+        authorizationUrl: 'https://secret',
+        editable: true,
+      },
+    ]);
+    await h.call({ method: 'settingsRead', sessionId: 's1', payload });
+    expect(h.tasks.call).toHaveBeenCalledWith('s1', 'agentSettings', payload);
+    expect(h.replies()[1].ok).toBe(true);
+    expect(JSON.stringify(h.replies()[1])).toContain('Enabled');
+    expect(JSON.stringify(h.replies()[1])).not.toMatch(/secret|editable/);
+  });
+
   it('send, answer, interrupt and ping go to the session’s proxy task', async () => {
     const h = setup();
     await h.call({ method: 'send', sessionId: 's1', payload: { text: 'hi' } });
@@ -397,7 +424,11 @@ describe('remote host (computer link)', () => {
       {
         sessionId: 's1',
         method: 'answer',
-        payload: { approvalId: 'ap1', decision: { behavior: 'allow' } },
+        payload: {
+          phone: true,
+          approvalId: 'ap1',
+          decision: { behavior: 'allow' },
+        },
       },
       { sessionId: 's1', method: 'interrupt', payload: undefined },
       {
@@ -723,7 +754,11 @@ describe('remote host: runs and size', () => {
     expect(h.calls.at(-1)).toEqual({
       sessionId: 's1',
       method: 'answer',
-      payload: { approvalId: 'w1', decision: { behavior: 'allow' } },
+      payload: {
+        phone: true,
+        approvalId: 'w1',
+        decision: { behavior: 'allow' },
+      },
     });
   });
 
@@ -782,7 +817,11 @@ describe('remote host: no "always allow" from a phone', () => {
     expect(h.calls.at(-1)).toEqual({
       sessionId: 's1',
       method: 'answer',
-      payload: { approvalId: 'ap1', decision: { behavior: 'allow' } },
+      payload: {
+        phone: true,
+        approvalId: 'ap1',
+        decision: { behavior: 'allow' },
+      },
     });
   });
 });
@@ -853,6 +892,24 @@ describe('remote host: new session, Changes, Code and undo', () => {
     }
     expect(h.workspace.sessionWork).not.toHaveBeenCalled();
     expect(h.workspace.repos).not.toHaveBeenCalled();
+  });
+
+  it('starts phone uploads only for an existing session, without a scan for every chunk', async () => {
+    const uploadChunk = vi.fn(async () => ({ offset: 30720 }));
+    const h = setup({ live: [], workspace: { uploadChunk } });
+    const payload = { offset: 0, data: 'YWJj' };
+    await h.call({ method: 'uploadChunk', sessionId: 'missing', payload });
+    expect(lastReply(h)).toMatchObject({ ok: false });
+    expect(uploadChunk).not.toHaveBeenCalled();
+    await h.call({ method: 'uploadChunk', sessionId: 's1', payload });
+    expect(uploadChunk).toHaveBeenCalledWith('s1', payload);
+    expect(lastReply(h)).toMatchObject({ ok: true, result: { offset: 30720 } });
+    await h.call({
+      method: 'uploadChunk',
+      sessionId: 's1',
+      payload: { ...payload, offset: 30720 },
+    });
+    expect(h.workspace.sessionCwd).toHaveBeenCalledTimes(2);
   });
 
   it('Changes and Code work from the session cwd while the session is not running', async () => {

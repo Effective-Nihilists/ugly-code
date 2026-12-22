@@ -180,13 +180,12 @@ describe('harness filter', () => {
 });
 
 describe('row subtitle', () => {
-  it('names Codex always, Claude only beside Codex, before the branch', () => {
+  it('names the session agent before the branch', () => {
     const c = row('c', { cwd: '/w/app', branch: 'main' });
     const x = row('x', { cwd: '/w/app', harness: 'codex', branch: 'dev' });
-    expect(rowSubtitle(c, false)).toBe('app · main');
-    expect(rowSubtitle(c, true)).toBe('app · Claude · main');
-    expect(rowSubtitle(x, false)).toBe('app · Codex · dev');
-    expect(rowSubtitle({ ...x, branch: undefined }, true)).toBe('app · Codex');
+    expect(rowSubtitle(c)).toBe('app · Claude · main');
+    expect(rowSubtitle(x)).toBe('app · Codex · dev');
+    expect(rowSubtitle({ ...x, branch: undefined })).toBe('app · Codex');
   });
 
   it('a fork names its repo, not its worktree, and the session it came from', () => {
@@ -198,7 +197,7 @@ describe('row subtitle', () => {
       repoRoot: '/w/app',
     };
     const f = row('f', { cwd: '/h/.ugly-code/forks/7715ca53', fork });
-    expect(rowSubtitle(f, false)).toBe('app');
+    expect(rowSubtitle(f)).toBe('app · Claude');
     expect(forkOfText(fork)).toBe('Fork of Login page');
     expect(forkOfText({ status: 'kept' })).toBe('Fork');
     expect(forkOfText({ ...fork, status: 'discarded' })).toBe(

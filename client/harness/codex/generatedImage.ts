@@ -1,3 +1,4 @@
+import { toolOutput } from '../toolOutput';
 import type { ChatItem } from '../../../shared/harness/types';
 
 // Never copy the multi-megabyte base64 result or revised prompt into a
@@ -5,6 +6,7 @@ import type { ChatItem } from '../../../shared/harness/types';
 export function generatedImage(
   item: {
     id: string;
+    result?: string | null | undefined;
     savedPath?: string | null | undefined;
     status?: string | undefined;
   },
@@ -20,6 +22,16 @@ export function generatedImage(
     !path.includes('\0')
   ) {
     return { ...base, text: 'Generated image', generatedImage: path };
+  }
+  if (
+    item.result &&
+    /^[A-Za-z0-9+/]+=*$/.test(item.result) &&
+    item.result.startsWith('iVBOR')
+  ) {
+    const { blocks } = toolOutput([
+      { type: 'image', mimeType: 'image/png', data: item.result },
+    ]);
+    if (blocks) return { ...base, text: 'Generated image', blocks };
   }
   return { ...base, text: 'Codex did not provide a saved image.' };
 }

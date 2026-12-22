@@ -1,6 +1,12 @@
+import { messageDiagnostics } from './messageDiagnostics';
+import { agentActivity } from '../proxy/agentActivity';
+import { type QueueEdit } from '../../../shared/harness/queueEdit';
+import { claudeContent } from './attachmentInputs';
+import { claudeSettings } from './claudeSettings';
 // Owns one Claude Agent SDK query() in streaming-input mode plus every pending
 // tool approval and choice card. Pure-ish: all side effects (SDK, git snapshots, task
 // publishing) are injected through ProxyDeps. Types only from the SDK.
+import { formContent, safeAuthUrl } from '../../../shared/harness/elicitation';
 import { PendingQueue } from './pendingQueue';
 import type { QueueStore } from './queueStore';
 import type {
@@ -73,8 +79,17 @@ export interface QueryLike extends AsyncIterable<SDKMessage> {
   stopTask?: Query['stopTask'];
   /** Effort and ultracode mid-session; optional so older fakes still type. */
   applyFlagSettings?: Query['applyFlagSettings'];
+  supportedAgents?: Query['supportedAgents'];
+  supportedCommands?: Query['supportedCommands'];
   supportedModels?: Query['supportedModels'];
   mcpServerStatus?: Query['mcpServerStatus'];
+  reloadPlugins?: Query['reloadPlugins'];
+  reloadSkills?: Query['reloadSkills'];
+  reconnectMcpServer?: Query['reconnectMcpServer'];
+  setMcpPermissionModeOverride?: Query['setMcpPermissionModeOverride'];
+  initializationResult?: Query['initializationResult'];
+  updateSettings?: Query['updateSettings'];
+  reloadOutputStyles?: Query['reloadOutputStyles'];
   toggleMcpServer?: Query['toggleMcpServer'];
   /** get_settings: sent by the SDK at runtime but not declared on Query. */
   getSettings?: () => Promise<unknown>;
@@ -125,6 +140,10 @@ export interface ProxyDeps {
   saveChoice?(c: SessionChoice): Promise<void>;
   /** The stored pick to start with; read once, before the query starts. */
   loadChoice?(): Promise<SessionChoice>;
+  claudeLimit?: {
+    read(): Promise<number | null>;
+    save(usd: number | null): Promise<void>;
+  };
   /**
    * Extra query options: only MCP servers, allowed tools, the system prompt and hooks. Picked
    * key by key, so they can never replace canUseTool, resume, sessionId or cwd.
@@ -252,6 +271,7 @@ export class SessionProxy implements HarnessProxy {
   private streamingText = '';
   private slashCommands: string[] = [];
   private model: string;
+  private activeLimit: number | null = null;
   private choice: SessionChoice;
   /** setChoice calls run one at a time. */
   private choiceChain: Promise<unknown> = Promise.resolve();
@@ -335,7 +355,9 @@ export class SessionProxy implements HarnessProxy {
         console.warn('SessionProxy: reading the model pick failed', e);
       }
     }
+    this.activeLimit = (await this.d.claudeLimit?.read()) ?? null;
     this.query = this.d.startQuery(this.prompt, {
+      ...(this.activeLimit !== null ? { maxBudgetUsd: this.activeLimit } : {}),
       ...pickExtraOptions(this.d.queryOptions?.()),
       ...this.baseOptions(),
     });
@@ -356,6 +378,61 @@ export class SessionProxy implements HarnessProxy {
       promptSuggestions: true,
       // Permit an explicit switch later. Leave the initial mode to Claude.
       allowDangerouslySkipPermissions: true,
+      onElicitation: (r, { signal }) =>
+        new Promise((resolve) => {
+          if (signal.aborted) {
+            resolve({ action: 'cancel' });
+            return;
+          }
+          const url = r.mode === 'url' ? safeAuthUrl(r.url) : undefined;
+          if (r.mode === 'url' && !url) {
+            this.setWarning('Invalid MCP sign-in URL. Request declined.');
+            resolve({ action: 'decline' });
+            return;
+          }
+          const id = newId();
+          const schema = url ? {} : (r.requestedSchema ?? {});
+          const abort = () => {
+            this.removePending(id);
+            resolve({ action: 'cancel' });
+          };
+          const timer = setTimeout(() => {
+            abort();
+            this.setWarning('MCP request expired. Ask the agent to retry.');
+          }, 10 * 60_000);
+          this.pending.set(id, {
+            approval: {
+              id,
+              toolName: 'mcp__' + r.serverName,
+              input: { description: r.message },
+              askedAt: this.d.now(),
+              canAlwaysAllow: false,
+              elicitation: { schema, url },
+            },
+            settle: (d) => {
+              if (d.behavior === 'deny') {
+                resolve({ action: 'decline' });
+                return true;
+              }
+              const content = formContent(schema, d.answers);
+              if (!content) return false;
+              resolve(
+                url ? { action: 'accept' } : { action: 'accept', content },
+              );
+              return true;
+            },
+            cancel: () => {
+              resolve({ action: 'cancel' });
+            },
+            cleanup: () => {
+              clearTimeout(timer);
+              signal.removeEventListener('abort', abort);
+            },
+          });
+          signal.addEventListener('abort', abort, { once: true });
+          this.publishPending();
+          this.publishState();
+        }),
       canUseTool: (toolName, input, o) => this.canUseTool(toolName, input, o),
       // Claude Code keeps none of these across processes: every start re-applies the pick.
       ...startOptions(this.choice),
@@ -366,11 +443,19 @@ export class SessionProxy implements HarnessProxy {
    * State and open questions for a list that polls. Unlike attach, a read is not
    * activity: it never resets the idle clock, so a polled session still stops.
    */
-  status(): { state: ProxyState; pending: number; agents: number } {
+  status(): {
+    state: ProxyState;
+    pending: number;
+    agents: number;
+    agentNames?: string[];
+  } {
     return {
       state: this.state,
       pending: this.pending.size,
-      agents: this.runningSubagents(),
+      agents: 0,
+      ...(this.state === 'error'
+        ? {}
+        : agentActivity(this.adapter.items, this.adapter.sub?.values())),
     };
   }
 
@@ -780,30 +865,46 @@ export class SessionProxy implements HarnessProxy {
     return d?.resolvedModel ?? '';
   }
 
-  async agentSettings({
-    section,
-    change,
-  }: SettingsRequest): Promise<SettingRow[]> {
-    const q = this.query;
-    if (section !== 'mcp' || !q?.mcpServerStatus)
-      throw new Error('MCP settings unavailable.');
-    let list = await q.mcpServerStatus();
-    if (change) {
-      if (
-        !q.toggleMcpServer ||
-        !list.some((server) => server.name === change.id)
-      )
-        throw new Error('Server unavailable.');
-      await q.toggleMcpServer(change.id, change.enabled);
-      list = await q.mcpServerStatus();
-    }
-    return list.map(({ name, status }) => ({
-      name,
-      detail: status,
-      ...(q.toggleMcpServer !== undefined
-        ? { enabled: status !== 'disabled' }
-        : {}),
+  async commands(agents: boolean) {
+    if (agents)
+      return ((await this.query?.supportedAgents?.()) ?? []).map((a) => ({
+        name: a.name,
+        detail: a.description,
+      }));
+    return ((await this.query?.supportedCommands?.()) ?? []).map((c) => ({
+      name: c.name,
+      detail: [c.argumentHint, c.description].filter(Boolean).join(' · '),
     }));
+  }
+
+  async agentSettings(request: SettingsRequest): Promise<SettingRow[]> {
+    const limit = this.d.claudeLimit;
+    if (request.action?.kind === 'claudeLimit') {
+      if (!limit || request.section !== 'permissions')
+        throw new Error('Claude spending limits unavailable.');
+      await limit.save(request.action.usd);
+    }
+    const rows = await claudeSettings(
+      this.query,
+      this.p.cwd,
+      this.permissionMode(),
+      request,
+    );
+    if (request.section === 'permissions' && limit) {
+      const nextLimitUsd = await limit.read();
+      const format = (usd: number | null) =>
+        usd === null ? 'No limit' : '$' + String(usd);
+      rows.unshift({
+        name: 'Claude spending limit',
+        detail:
+          'Current process · ' +
+          format(this.activeLimit) +
+          ' · Next launch · ' +
+          format(nextLimitUsd),
+        nextLimitUsd,
+      });
+    }
+    return rows;
   }
 
   /** The models Claude Code offers here, with the effort levels each takes. */
@@ -905,6 +1006,8 @@ export class SessionProxy implements HarnessProxy {
       autoModeUnchecked?: boolean;
       suppressAlwaysAllowRule?: boolean;
       decisionReason?: string;
+      blockedPath?: string;
+      mcpServer?: { name: string; source: string };
     },
   ): Promise<PermissionResult> {
     const id = o.toolUseID ?? newId();
@@ -958,7 +1061,15 @@ export class SessionProxy implements HarnessProxy {
     id: string,
     toolName: string,
     input: Record<string, unknown>,
-    o: { signal: AbortSignal; suggestions?: PermissionSuggestions },
+    o: {
+      signal: AbortSignal;
+      suggestions?: PermissionSuggestions;
+      blockedPath?: string;
+      decisionReason?: string;
+      agentID?: string;
+      mcpServer?: { name: string; source: string };
+      suppressAlwaysAllowRule?: boolean;
+    },
   ): Promise<PermissionResult> {
     return new Promise<PermissionResult>((resolve) => {
       const onAbort = () => {
@@ -970,9 +1081,25 @@ export class SessionProxy implements HarnessProxy {
         approval: {
           id,
           toolName,
-          input,
+          input:
+            toolName === 'AskUserQuestion' || toolName === 'ExitPlanMode'
+              ? input
+              : {
+                  ...input,
+                  workingDirectory: this.p.cwd,
+                  ...(o.agentID ? { agent: o.agentID } : {}),
+                  ...(o.mcpServer ? { server: o.mcpServer } : {}),
+                  ...(o.blockedPath ? { blockedPath: o.blockedPath } : {}),
+                  ...(o.decisionReason
+                    ? { decisionReason: o.decisionReason }
+                    : {}),
+                },
           askedAt: this.d.now(),
-          canAlwaysAllow: (o.suggestions?.length ?? 0) > 0,
+          ...(o.suggestions?.length
+            ? { permissionUpdates: o.suggestions }
+            : {}),
+          canAlwaysAllow:
+            !o.suppressAlwaysAllowRule && (o.suggestions?.length ?? 0) > 0,
         },
         settle: (dec) => {
           if (dec.behavior === 'deny') {
@@ -989,7 +1116,7 @@ export class SessionProxy implements HarnessProxy {
           resolve({
             behavior: 'allow',
             updatedInput: { ...input, ...answers },
-            ...(dec.always && o.suggestions
+            ...(dec.always && !o.suppressAlwaysAllowRule && o.suggestions
               ? { updatedPermissions: o.suggestions }
               : {}),
           });
@@ -1031,6 +1158,12 @@ export class SessionProxy implements HarnessProxy {
       : [...this.queued.entries];
   }
 
+  editQueue(req: QueueEdit) {
+    if (this.dispatching)
+      throw new Error('A message is being sent. Try again.');
+    this.queued.edit(req);
+    this.publishQueued();
+  }
   private publishQueued(): void {
     this.d.emit({ type: 'queued', queued: this.queuedView() });
   }
@@ -1050,7 +1183,10 @@ export class SessionProxy implements HarnessProxy {
         type: 'user',
         uuid: newId() as SDKUserMessage['uuid'],
         session_id: this.p.sessionId,
-        message: { role: 'user', content: text },
+        message: {
+          role: 'user',
+          content: await claudeContent(text, this.p.sessionId),
+        },
         parent_tool_use_id: null,
       };
       this.queued.commit();
@@ -1190,6 +1326,16 @@ export class SessionProxy implements HarnessProxy {
   }
 
   private apply(e: ProxyEvent): void {
+    if (e.type === 'warning') this.warning = e.text;
+    if (e.type === 'reset') {
+      this.streamingText = '';
+      this.apply({
+        type: 'usage',
+        usage: { costUsd: 0, lastCostUsd: 0, categories: [], contextPct: 0 },
+      });
+      this.cancelPending(() => true);
+      this.setSuggestion('');
+    }
     if (e.type === 'streaming') this.streamingText = e.text;
     else if (e.type === 'usage') this.usage = { ...this.usage, ...e.usage };
     else if (e.type === 'meta') {
@@ -1229,11 +1375,29 @@ export class SessionProxy implements HarnessProxy {
     });
   }
 
+  private readonly unmapped = messageDiagnostics('claude');
   private reduce(msg: SDKMessage): void {
     // An echo of a user message we already reduced must not bump the turn again.
     if (msg.type === 'user' && msg.uuid && this.adapter.items.has(msg.uuid))
       return;
     const r = reduceSdkMessage(this.adapter, msg, this.d.now());
+    if (
+      !r.events.length &&
+      msg.type === 'system' &&
+      ![
+        'status',
+        'hook_started',
+        'hook_progress',
+        'hook_response',
+        'task_started',
+        'task_notification',
+        'task_progress',
+        'task_updated',
+        'background_tasks_changed',
+      ].includes(msg.subtype)
+    ) {
+      this.unmapped(msg.subtype, this.cliVersion, this.adapter.turn, msg);
+    }
     this.adapter = pruneSubAdapters(r.state);
     for (const e of r.events) this.apply(e);
   }
@@ -1252,6 +1416,31 @@ export class SessionProxy implements HarnessProxy {
           )
             this.setSuggestion(msg.suggestion.trim());
           continue;
+        }
+        if (msg.type === 'system' && msg.subtype === 'commands_changed') {
+          this.apply({
+            type: 'meta',
+            model: this.model,
+            slashCommands: msg.commands.map((c) => c.name),
+          });
+          continue;
+        }
+        if (msg.type === 'result' && Number.isFinite(msg.total_cost_usd)) {
+          const costUsd = msg.total_cost_usd;
+          this.apply({
+            type: 'usage',
+            usage: {
+              costUsd,
+              ...(!this.p.resume || this.usage.costUsd !== undefined
+                ? {
+                    lastCostUsd: Math.max(
+                      0,
+                      costUsd - (this.usage.costUsd ?? 0),
+                    ),
+                  }
+                : {}),
+            },
+          });
         }
         if (this.startsOwnTurn(msg)) this.beginOwnTurn();
         const m = ModeMessageSchema.safeParse(msg);
@@ -1344,7 +1533,20 @@ export class SessionProxy implements HarnessProxy {
       const r = await q.getContextUsage();
       const contextPct = Math.round(r.percentage);
       if (Number.isFinite(contextPct))
-        this.apply({ type: 'usage', usage: { contextPct } });
+        this.apply({
+          type: 'usage',
+          usage: {
+            contextPct,
+            ...(Array.isArray(r.categories) && r.categories.length
+              ? {
+                  categories: r.categories.map(({ name, tokens }) => ({
+                    name,
+                    tokens,
+                  })),
+                }
+              : {}),
+          },
+        });
     } catch (e) {
       console.warn('SessionProxy: getContextUsage failed', e);
     }

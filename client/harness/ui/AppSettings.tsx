@@ -1,3 +1,4 @@
+import { AgentSection } from './AgentSettings';
 import React from 'react';
 import { Button, Input, Modal, Pressable } from 'ugly-app/client';
 import { nativePlatform } from 'ugly-app/native';
@@ -131,6 +132,7 @@ function AppSettings({
 }): React.ReactElement {
   const mode = useHarnessMode();
   const [section, setSection] = React.useState('Appearance');
+  const [browse, setBrowse] = React.useState(true);
   const [query, setQuery] = React.useState('');
   const terms = query.toLowerCase().trim().split(/\s+/);
   const searching = !!query.trim();
@@ -185,12 +187,30 @@ function AppSettings({
     >
       <div
         className="uc-settings"
+        data-browse={browse && !searching}
         ref={root}
         style={{ ...themeVars(mode), fontFamily: SANS }}
         aria-label="App settings"
         role="region"
       >
         <nav aria-label="Settings sections">
+          <div className="uc-mobile-settings">
+            {browse && !searching ? (
+              <h2>App settings</h2>
+            ) : (
+              <Pressable
+                as="button"
+                aria-label="Back to settings"
+                data-id="settings-back"
+                onPress={() => {
+                  setBrowse(true);
+                  setQuery('');
+                }}
+              >
+                ‹ App settings
+              </Pressable>
+            )}
+          </div>
           <div className="uc-search">
             <svg
               aria-hidden="true"
@@ -213,22 +233,28 @@ function AppSettings({
             />
           </div>
           <div className="uc-sections">
-            {[...sections, ...agentSections].map((s) => (
-              <Pressable
-                as="button"
-                key={s.name}
-                data-id={'settings-section-' + s.name}
-                aria-label={s.name}
-                aria-current={
-                  section === s.name && !searching ? 'page' : undefined
-                }
-                onPress={() => {
-                  setSection(s.name);
-                  setQuery('');
-                }}
-              >
-                {s.name}
-              </Pressable>
+            {[...sections, ...agentSections].map((s, i) => (
+              <React.Fragment key={s.name}>
+                {(i === 0 || i === sections.length) && (
+                  <strong>{i === 0 ? 'App' : 'Agent'}</strong>
+                )}
+                <Pressable
+                  as="button"
+                  key={s.name}
+                  data-id={'settings-section-' + s.name}
+                  aria-label={s.name}
+                  aria-current={
+                    section === s.name && !searching ? 'page' : undefined
+                  }
+                  onPress={() => {
+                    setBrowse(false);
+                    setSection(s.name);
+                    setQuery('');
+                  }}
+                >
+                  {s.name}
+                </Pressable>
+              </React.Fragment>
             ))}
           </div>
         </nav>
@@ -266,6 +292,7 @@ function AppSettings({
                   as="button"
                   data-id={'settings-result-' + s.key}
                   onPress={() => {
+                    setBrowse(false);
                     setSection(s.name);
                     setQuery('');
                   }}
@@ -277,7 +304,13 @@ function AppSettings({
             ))}
             {!searching &&
               agentSection &&
-              (desktop ? (
+              (target.computerId ? (
+                <AgentSection
+                  key={agentSection.key}
+                  target={target}
+                  section={agentSection.key}
+                />
+              ) : desktop ? (
                 <AgentOptions
                   target={target}
                   choose={choose}
@@ -285,12 +318,8 @@ function AppSettings({
                 />
               ) : (
                 <p>
-                  Open App settings → {agentSection.name} in Ugly Code on your
-                  computer to manage{' '}
-                  {agentSection.key === 'mcp'
-                    ? 'MCP servers'
-                    : 'installed skills'}{' '}
-                  for Codex and Claude.
+                  Open a running session to inspect {agentSection.name} here.
+                  Make changes in Ugly Code on your computer.
                 </p>
               ))}
             {matches.map((group) => (

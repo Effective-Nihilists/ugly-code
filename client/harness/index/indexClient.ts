@@ -1,3 +1,8 @@
+import {
+  ArchivePage,
+  type ArchiveRequest,
+} from '../../../shared/harness/codexArchive';
+import { FileAck, type FileChunk } from '../../../shared/harness/chatFiles';
 // Page-side client for the harness-index task: ensures the singleton task, then
 // lists sessions (our own live proxies are passed along, so those rows read as running).
 import {
@@ -418,6 +423,20 @@ async function callFresh(method: string, payload?: unknown): Promise<unknown> {
     await ensureIndexTask();
     return native.task.call(INDEX_TASK_ID, method, payload);
   }
+}
+
+export async function uploadChatFile(sessionId: string, part: FileChunk) {
+  return FileAck.parse(await callFresh('uploadChunk', { sessionId, part }));
+}
+
+export async function codexArchiveViaTask(
+  request: ArchiveRequest,
+): Promise<ArchivePage> {
+  return parseReply(
+    ArchivePage,
+    await callFresh('codexArchive', request),
+    'codexArchive',
+  );
 }
 
 export async function personalSettings(

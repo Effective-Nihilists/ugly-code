@@ -90,7 +90,7 @@ describe('codex adapter: items', () => {
       kind: 'user',
       id: 'u1',
       turn: 1,
-      text: 'hello\nworld',
+      text: 'hello\nworld\nImage · Preview unavailable',
     });
   });
 
@@ -860,5 +860,140 @@ it('keeps each Codex image generation as a separate image without relaying the r
       id,
       generatedImage: `/c/generated_images/session/${id}.png`,
     })),
+  );
+});
+
+it('keeps structured tool output, destinations and typed media without credentials or encoded bytes', () => {
+  const rows = run([
+    item('item/completed', {
+      type: 'mcpToolCall',
+      id: 'rich',
+      server: 'docs',
+      tool: 'open',
+      arguments: { apiKey: 'privateToken' },
+      result: {
+        content: [
+          { type: 'text', text: 'first' },
+          { type: 'image', mimeType: 'image/png', data: 'c2VjcmV0' },
+          {
+            type: 'resource_link',
+            name: 'Full report',
+            uri: 'https://example.net/report',
+          },
+          {
+            type: 'resource',
+            resource: { uri: 'file:///tmp/readme', text: 'Read me' },
+          },
+          { type: 'audio', mimeType: 'audio/wav', data: 'YWJjZA==' },
+        ],
+        structuredContent: { title: 'Report', password: 'confidential' },
+      },
+    }),
+  ]).state.items;
+  expect(rows.get('rich')).toMatchObject({
+    kind: 'tool',
+    resultText: 'first',
+    links: ['https://example.net/report'],
+    blocks: [
+      { kind: 'text' },
+      { kind: 'image' },
+      { kind: 'resource', href: 'https://example.net/report' },
+      { kind: 'resource', href: 'file:///tmp/readme' },
+      { kind: 'audio' },
+      { kind: 'json' },
+    ],
+  });
+  expect(JSON.stringify(rows.get('rich'))).not.toMatch(
+    /confidential|privateToken|c2VjcmV0|YWJjZA==/,
+  );
+});
+
+it('keeps final reviews, revises plan steps in place, and reconciles activity with spawn cards', () => {
+  const plan = (status: string) =>
+    n('turn/plan/updated', {
+      threadId: MAIN,
+      turnId: 't1',
+      plan: [{ step: 'Inspect', status }],
+    });
+  const activity = (kind: string) =>
+    item('item/completed', {
+      type: 'subAgentActivity',
+      id: kind,
+      kind,
+      agentThreadId: SUB,
+      agentPath: 'helper',
+    });
+  const rows = run([
+    plan('pending'),
+    plan('completed'),
+    activity('started'),
+    item('item/completed', {
+      type: 'collabAgentToolCall',
+      tool: 'spawnAgent',
+      id: 'spawn',
+      receiverThreadIds: [SUB],
+    }),
+    activity('completed'),
+    item('item/completed', {
+      type: 'exitedReviewMode',
+      id: 'review',
+      review: 'Fix app.ts:15',
+    }),
+  ]).state.items;
+  expect([...rows.values()]).toMatchObject([
+    { kind: 'assistant', text: expect.stringContaining('✓ Inspect') },
+    { kind: 'subagent', status: 'done' },
+    { kind: 'assistant', text: expect.stringContaining('Fix app.ts:15') },
+  ]);
+});
+
+it('handles progress, patches, waits, output-only and dynamic tools without revealing hook prompts', () => {
+  const props = { threadId: MAIN, turnId: 't1' };
+  const rows = run([
+    item('item/started', {
+      type: 'commandExecution',
+      id: 'cmd',
+      command: 'ls',
+    }),
+    n('item/commandExecution/outputDelta', {
+      ...props,
+      itemId: 'cmd',
+      delta: 'stdout',
+    }),
+    n('item/fileChange/patchUpdated', {
+      ...props,
+      itemId: 'patch',
+      changes: [{ path: 'a.ts', kind: { type: 'add' }, diff: '+line' }],
+    }),
+    item('item/completed', {
+      type: 'hookPrompt',
+      id: 'hook',
+      fragments: [{ text: 'private instruction' }],
+    }),
+    item('item/completed', {
+      type: 'dynamicToolCall',
+      id: 'dyn',
+      tool: 'lookup',
+      arguments: {},
+      contentItems: [{ type: 'inputText', text: 'success' }],
+    }),
+    item('item/completed', {
+      type: 'functionCallOutput',
+      id: 'fn',
+      name: 'query',
+      output: [{ type: 'input_text', text: 'result' }],
+    }),
+    item('item/completed', { type: 'sleep', id: 'wait', durationMs: 1000 }),
+  ]).state.items;
+  expect(rows.get('cmd')).toMatchObject({ resultText: 'stdout' });
+  expect(rows.get('patch')).toMatchObject({
+    paths: ['/repo/a.ts'],
+    resultText: '+line',
+  });
+  expect(rows.get('dyn')).toMatchObject({ resultText: 'success' });
+  expect(rows.get('fn')).toMatchObject({ resultText: 'result' });
+  expect(rows.get('wait')).toMatchObject({ name: 'Wait' });
+  expect(JSON.stringify([...rows.values()])).not.toContain(
+    'private instruction',
   );
 });

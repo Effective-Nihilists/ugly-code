@@ -756,3 +756,27 @@ it('offers retry for a hung native open and ignores the late result after dispos
   await flush();
   expect(h.handle.attach).not.toHaveBeenCalled();
 });
+
+it('waits for slow history without reporting an agent failure', async () => {
+  let finish!: (value: ReturnType<typeof snap>) => void;
+  const h = fakeHandle(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const s = setup(h);
+  const c = createSessionController(
+    { sessionId: 's1', cwd: '/r', resume: true },
+    s.deps,
+    (v) => s.views.push(v),
+  );
+  c.start();
+  await vi.advanceTimersByTimeAsync(21000);
+  expect(s.last().notice).toContain('history');
+  expect(s.last().error).toBeUndefined();
+  finish(snap());
+  await flush();
+  expect(s.last().snap).not.toBeNull();
+  c.dispose();
+});

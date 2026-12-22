@@ -16,7 +16,8 @@ export interface CodexRolloutState extends AdapterState {
   running?: boolean;
 }
 
-const RESULT_CAP = 2000;
+import { toolOutput } from '../toolOutput';
+import { cleanInput } from '../../../shared/harness/richOutput';
 const SPAWN_MARK = 'You are now a newly spawned';
 
 // Context Codex injects as user messages.
@@ -55,7 +56,7 @@ export const CallSchema = z.object({
 export const OutputSchema = z.object({
   type: z.enum(['function_call_output', 'custom_tool_call_output']),
   call_id: z.string(),
-  output: z.union([z.string(), z.array(TextPart)]).catch(''),
+  output: z.union([z.string(), z.array(z.unknown())]).catch(''),
 });
 
 const EventSchema = z.object({ type: z.string() });
@@ -72,10 +73,6 @@ function textOf(parts: z.infer<typeof TextPart>[]): string {
     )
     .join('\n')
     .trim();
-}
-
-function cap(text: string, n: number): string {
-  return text.length > n ? `${text.slice(0, n)}…` : text;
 }
 
 function parseArgs(raw: string | undefined): Record<string, unknown> {
@@ -211,7 +208,8 @@ export function foldCodexRolloutRecord(
     )
       return s;
     const items = new Map(s.items);
-    items.set(call.data.call_id, codexToolItem(call.data, s.turn));
+    const item = codexToolItem(call.data, s.turn);
+    items.set(item.id, { ...item, input: cleanInput(item.input) });
     return { ...s, items };
   }
 
@@ -219,15 +217,11 @@ export function foldCodexRolloutRecord(
   if (out.success) {
     const it = s.items.get(out.data.call_id);
     if (it?.kind !== 'tool') return s;
-    const text =
-      typeof out.data.output === 'string'
-        ? out.data.output
-        : textOf(out.data.output);
     const items = new Map(s.items);
     items.set(it.id, {
       ...it,
       status: 'done',
-      ...(text !== '' ? { resultText: cap(text, RESULT_CAP) } : {}),
+      ...toolOutput(out.data.output),
     });
     return { ...s, items };
   }

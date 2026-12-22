@@ -1,5 +1,7 @@
 // Page-side client for the harness-proxy task: ensures the per-session task,
 // waits until it is running, and exposes a ProxyHandle over task.call/listen.
+import { type QueueEdit } from '../../../shared/harness/queueEdit';
+import { HistoryPage } from '../../../shared/harness/historyPage';
 import {
   SettingsRows,
   type SettingRow,
@@ -81,9 +83,12 @@ export function sessionIdFromNew(): string {
 export interface ProxyHandle {
   id: string;
   diagnostics?(): Record<string, unknown>;
+  history?(before: string, exact?: boolean): Promise<HistoryPage>;
   attach(): Promise<ProxySnapshot>;
   onEvent(cb: (e: ProxyEvent) => void, onSilent?: () => void): () => void;
   /** Send one waiting message into the active Codex turn. */
+  shell?(command: string): Promise<void>;
+  editQueue?(req: QueueEdit): Promise<void>;
   steerQueued?(index: number, token: string): Promise<void>;
   /** queued: a turn was running, so the message waits and is sent when it ends. */
   send(text: string): Promise<{ queued: boolean }>;
@@ -97,6 +102,7 @@ export interface ProxyHandle {
   setCodexFullAccess?(enabled: boolean): Promise<void>;
   /** Move the session to this model, effort and ultracode, and keep it. */
   setChoice(c: SessionChoice): Promise<ChoiceResult>;
+  commands?(agents: boolean): Promise<SettingRow[]>;
   agentSettings?(request: SettingsRequest): Promise<SettingRow[]>;
   /** The models Claude Code offers, with the effort levels each takes. */
   models(): Promise<ModelOption[]>;
@@ -317,10 +323,18 @@ export async function openProxy(o: {
   let missed = false;
   return {
     id: taskId,
+    async history(before, exact = false) {
+      return HistoryPage.parse(
+        await withTimeout(
+          native.task.call(taskId, 'historyPage', { before, exact }),
+          150_000,
+        ),
+      );
+    },
     async attach() {
       return parseReply(
         ProxySnapshotSchema,
-        await withTimeout(native.task.call(taskId, 'attach'), 15000),
+        await withTimeout(native.task.call(taskId, 'attach'), 150_000),
         'attach',
       );
     },
@@ -360,6 +374,20 @@ export async function openProxy(o: {
         }
         off();
       };
+    },
+    async shell(command) {
+      parseReply(
+        ProxyOkSchema,
+        await native.task.call(taskId, 'shell', { command }),
+        'shell',
+      );
+    },
+    async editQueue(req) {
+      parseReply(
+        ProxyOkSchema,
+        await native.task.call(taskId, 'editQueue', req),
+        'editQueue',
+      );
     },
     async steerQueued(index, token) {
       const reply = parseReply(
@@ -412,6 +440,13 @@ export async function openProxy(o: {
         ChoiceResultSchema,
         await native.task.call(taskId, 'setChoice', c),
         'setChoice',
+      );
+    },
+    async commands(agents) {
+      return parseReply(
+        SettingsRows,
+        await native.task.call(taskId, 'commands', { agents }),
+        'commands',
       );
     },
     async agentSettings(request) {
@@ -522,6 +557,7 @@ export interface LiveProxyStatus {
   turnStartedAt?: number;
   lastTurnEndedAt?: number;
   /** Sub-agents running now. */
+  agentNames?: string[];
   agents?: number;
   /** The account's 5-hour and weekly windows as this proxy last heard them. */
   limits?: UsageLimits;
@@ -573,6 +609,14 @@ export function applyProxyEvent(
   e: ProxyEvent,
 ): ProxySnapshot {
   switch (e.type) {
+    case 'reset':
+      return {
+        ...s,
+        items: [],
+        pending: [],
+        streamingText: '',
+        promptSuggestion: '',
+      };
     case 'items': {
       const items = [...s.items];
       for (const it of e.items) {

@@ -1,3 +1,7 @@
+import { ArchiveRequest } from '../../../shared/harness/codexArchive';
+import { codexArchive } from './codexArchive';
+import { outputChunk } from '../index/taskOutput';
+import { uploadChunk } from './chatUploads';
 // Singleton Studio task `harness-index`: lists every local Claude and Codex
 // session with its disk size and last activity, from local files only; of a
 // Claude transcript it reads only the tail, of a Codex rollout only the head.
@@ -399,6 +403,7 @@ function liveOf(p: unknown): string[] {
 
 defineTask({
   onCall: {
+    outputChunk,
     list: async (p: unknown) => allRows(liveOf(p)),
     totals: async (p: unknown) => totalsOf(await allRows(liveOf(p))),
     turns: (p: unknown) => handleTurns(p),
@@ -639,6 +644,27 @@ defineTask({
       const r = ForkKeepPayloadSchema.safeParse(p);
       if (!r.success) return { ok: false, error: 'Invalid forkKeep request' };
       return keepFork(forkDeps, r.data);
+    },
+    uploadChunk: async (p: unknown) => {
+      const { sessionId, part } = z
+        .object({ sessionId: z.string(), part: z.unknown() })
+        .parse(p);
+      return uploadChunk(sessionId, part);
+    },
+    codexArchive: async (p: unknown) => {
+      const request = ArchiveRequest.parse(p);
+      return codexArchive(request, async () => {
+        const records = await readForks(favFs, deps.home, { repair: false });
+        const blocked = new Set(
+          records.flatMap((r) =>
+            r.status === 'active'
+              ? [r.forkId, r.sourceSessionId, r.rootSessionId]
+              : [r.forkId],
+          ),
+        );
+        for (const id of await proxyTasks.liveSessions()) blocked.add(id);
+        return blocked;
+      });
     },
     personalSettings: async (p: unknown) => {
       const { harness, request } = z

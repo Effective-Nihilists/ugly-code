@@ -37,6 +37,8 @@ export const COMPUTER_METHODS = [
  *  desktop from the session's own cwd). The phone can do nothing else. */
 export const SESSION_METHODS = [
   'attach',
+  'historyChunk',
+  'outputChunk',
   'send',
   'answer',
   'interrupt',
@@ -53,6 +55,8 @@ export const SESSION_METHODS = [
   'tree',
   'readFile',
   'generatedImage',
+  'uploadChunk',
+  'settingsRead',
   'undoTurn',
   'undoPreview',
   'recoveries',
@@ -301,6 +305,8 @@ export const ViewerPingSchema = z.object({
 export type ViewerPing = z.infer<typeof ViewerPingSchema>;
 
 export const RemoteSessionRowSchema = z.object({
+  agents: z.number().optional(),
+  agentNames: z.array(z.string()).optional(),
   sessionId: SessionIdSchema,
   title: z.string(),
   repo: z.string(),
@@ -522,10 +528,17 @@ export function trimItem(
     const longResult =
       it.resultText !== undefined && it.resultText.length > maxText;
     const longInput = inputIsLong(it.input, maxText);
-    if (!longResult && !longInput) return { item: it, trimmed: false };
+    const bulky =
+      jsonBytes(it.blocks ?? []) > maxText * 2 ||
+      jsonBytes(it.links ?? []) > maxText * 2 ||
+      jsonBytes(it.paths) > maxText * 2;
+    if (!longResult && !longInput && !bulky)
+      return { item: it, trimmed: false };
     return {
       item: {
         ...it,
+        clipped: true,
+        ...(bulky ? { blocks: [], links: [], paths: [] } : {}),
         ...(longResult
           ? { resultText: cut(it.resultText, maxText) ?? '' }
           : {}),
@@ -539,7 +552,7 @@ export function trimItem(
     it.text.length > maxProse
   ) {
     return {
-      item: { ...it, text: cut(it.text, maxProse) ?? '' },
+      item: { ...it, clipped: true, text: cut(it.text, maxProse) ?? '' },
       trimmed: true,
     };
   }
@@ -568,9 +581,16 @@ export function trimPending(
 ): { pending: PendingApproval[]; trimmed: boolean } {
   let trimmed = false;
   const pending = p.map((a) => {
-    if (!inputIsLong(a.input, maxText)) return a;
+    if (jsonBytes(a) <= maxText) return a;
     trimmed = true;
-    return { ...a, input: trimInput(a.input, maxText) };
+    return {
+      id: a.id,
+      toolName: a.toolName,
+      askedAt: a.askedAt,
+      canAlwaysAllow: false,
+      incomplete: true,
+      input: trimInput(a.input, maxText),
+    };
   });
   return { pending, trimmed };
 }
@@ -580,14 +600,32 @@ export function trimSnapshot(
   s: ProxySnapshot,
   maxItems = 150,
   maxText = 2000,
+  maxProse = 20000,
 ): { snap: ProxySnapshot; trimmed: boolean } {
   let trimmed = s.items.length > maxItems;
   const items: ChatItem[] = s.items.slice(-maxItems).map((it) => {
-    const r = trimItem(it, maxText);
+    const r = trimItem(it, maxText, maxProse);
     if (r.trimmed) trimmed = true;
     return r.item;
   });
   const p = trimPending(s.pending, maxText);
+  const nestedAgents = [
+    ...(s.nestedAgents ?? []),
+    ...s.items
+      .slice(0, -maxItems)
+      .filter((it) => it.kind === 'subagent' && it.status === 'running'),
+  ].flatMap((it) =>
+    it.kind === 'subagent'
+      ? [
+          {
+            ...it,
+            prompt: '',
+            report: '',
+            activity: it.activity?.slice(0, 200) ?? '',
+          },
+        ]
+      : [],
+  );
   if (p.trimmed) trimmed = true;
   const streamingText =
     s.streamingText.length > 20_000
@@ -596,7 +634,14 @@ export function trimSnapshot(
   if (streamingText !== s.streamingText) trimmed = true;
   if (!trimmed) return { snap: s, trimmed: false };
   return {
-    snap: { ...s, items, pending: p.pending, streamingText },
+    snap: {
+      ...s,
+      ...(nestedAgents.length ? { nestedAgents } : {}),
+      ...(items.length < s.items.length ? { earlier: true } : {}),
+      items,
+      pending: p.pending,
+      streamingText,
+    },
     trimmed: true,
   };
 }

@@ -163,6 +163,39 @@ export const ContextCompactionItemSchema = z.object({
 });
 
 export const KnownThreadItemSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('enteredReviewMode'), id: str, review: str }),
+  z.object({ type: z.literal('exitedReviewMode'), id: str, review: str }),
+  z.object({ type: z.literal('sleep'), id: str, durationMs: z.number() }),
+  z.object({
+    type: z.literal('hookPrompt'),
+    id: str,
+    fragments: z.array(z.unknown()).transform(() => []),
+  }),
+  z.object({
+    type: z.literal('functionCallOutput'),
+    id: str,
+    name: str,
+    output: z.unknown(),
+  }),
+  z.object({
+    type: z.literal('dynamicToolCall'),
+    id: str,
+    tool: str,
+    namespace: optStr,
+    arguments: z.unknown(),
+    status: optStr,
+    contentItems: z.array(z.unknown()).nullish(),
+    success: z.boolean().nullish(),
+  }),
+  z.object({
+    type: z.literal('subAgentActivity'),
+    id: str,
+    agentThreadId: str,
+    agentPath: str,
+    model: optStr,
+    kind: z.enum(['started', 'completed', 'interacted', 'interrupted']),
+    ...itemTimes,
+  }),
   UserMessageItemSchema,
   AgentMessageItemSchema,
   ReasoningItemSchema,
@@ -176,6 +209,7 @@ export const KnownThreadItemSchema = z.discriminatedUnion('type', [
     id: str,
     status: str.optional(),
     savedPath: optStr,
+    result: optStr,
     ...itemTimes,
   }),
   CollabAgentToolCallItemSchema,
@@ -184,7 +218,7 @@ export const KnownThreadItemSchema = z.discriminatedUnion('type', [
 ]);
 
 /**
- * An item ugly-code does not map (hookPrompt, dynamicToolCall, sleep, a type
+ * An item ugly-code does not map (a type
  * from a newer Codex, or a known type whose shape moved). `rawType` keeps the
  * Codex type for logs; `type` is always 'other' so the union narrows cleanly.
  */
@@ -307,6 +341,7 @@ export const ModelSchema = z.object({
   model: z.string().optional(),
   displayName: z.string().optional(),
   description: z.string().optional(),
+  inputModalities: z.array(z.string()).optional(),
   hidden: z.boolean().optional(),
   isDefault: z.boolean().optional(),
   supportedReasoningEfforts: z.array(ReasoningEffortOptionSchema).default([]),
@@ -354,7 +389,54 @@ export const RateLimitSnapshotSchema = z.object({
 });
 export type RateLimitSnapshot = z.infer<typeof RateLimitSnapshotSchema>;
 
+const step = { threadId: str, turnId: str, itemId: str };
 export const NotificationSchema = z.discriminatedUnion('method', [
+  z.object({
+    method: z.literal('turn/plan/updated'),
+    params: z.object({
+      threadId: str,
+      turnId: str,
+      explanation: optStr,
+      plan: z.array(z.object({ step: str, status: str })),
+    }),
+  }),
+  z.object({
+    method: z.literal('item/plan/delta'),
+    params: z.object({ ...step, delta: str }),
+  }),
+  z.object({
+    method: z.literal('item/mcpToolCall/progress'),
+    params: z.object({ ...step, message: str }),
+  }),
+  z.object({
+    method: z.literal('item/fileChange/patchUpdated'),
+    params: z.object({ ...step, changes: z.array(FileUpdateChangeSchema) }),
+  }),
+  z.object({
+    method: z.enum([
+      'item/commandExecution/outputDelta',
+      'item/fileChange/outputDelta',
+    ]),
+    params: z.object({ ...step, delta: str }),
+  }),
+  z.object({
+    method: z.literal('model/rerouted'),
+    params: z.object({
+      threadId: str,
+      turnId: str,
+      fromModel: str,
+      toModel: str,
+    }),
+  }),
+  z.object({
+    method: z.literal('configWarning'),
+    params: z.object({
+      threadId: optStr,
+      summary: str,
+      details: optStr,
+      path: optStr,
+    }),
+  }),
   z.object({ method: z.literal('turn/started'), params: turnNotification }),
   z.object({ method: z.literal('turn/completed'), params: turnNotification }),
   z.object({ method: z.literal('item/started'), params: itemNotification }),
@@ -430,6 +512,14 @@ export const CommandApprovalParamsSchema = z.object({
   approvalId: optStr,
   reason: optStr,
   command: optStr,
+  environmentId: optStr,
+  kind: z.unknown().optional(),
+  commandActions: z.unknown().optional(),
+  networkApprovalContext: z.unknown().optional(),
+  proposedExecpolicyAmendment: z.unknown().optional(),
+  proposedNetworkPolicyAmendments: z.unknown().optional(),
+  additionalPermissions: z.unknown().optional(),
+  availableDecisions: z.array(z.unknown()).nullish(),
   cwd: optStr,
 });
 

@@ -1,6 +1,7 @@
 // The session page's left panel (desktop widths only): every session, favorites
 // first then newest, each with one mark (Needs you, Working, New). Clicking a
 // row switches to that session in place, keeping the current tab.
+import { agentSummary } from '../ui/homeModel';
 import { SettingsButton } from './AppSettings';
 import { TaskTime } from './TaskTime';
 import { FavoriteStar, FAVORITE_ROW_CSS } from './FavoriteStar';
@@ -136,6 +137,7 @@ function PanelRow({
             }}
           >
             {harnessLabel(row.harness)}
+            {agentSummary(row)}
             <TaskTime row={row} /> · {rowRepo(row)}
             {row.fork !== undefined ? ` · ${forkOfText(row.fork)}` : ''}
           </span>

@@ -1,3 +1,4 @@
+import { UserMessage } from './ChatFiles';
 // The conversation: user bubbles, assistant markdown, compact tool rows, turn-end rows,
 // streaming text and any pending approvals pinned at the bottom.
 import { usePreference } from './preferences';
@@ -16,6 +17,9 @@ import {
   type AiRound,
 } from '../../../shared/harness/aiComments';
 import type { AiScan } from '../../../shared/harness/aiCommentSchemas';
+import { ToolDetails, ToolLinks, OutputHost, RichOutput } from './ToolDetails';
+import { cleanInput } from '../../../shared/harness/richOutput';
+import { FullMessage } from './fullMessage';
 import { ApprovalCard } from './ApprovalCard';
 import { OutcomeList, SentCommentsCard } from './AiOutcomeCards';
 import { FileLink } from './FileLink';
@@ -110,39 +114,61 @@ function ToolRow({
   item: ToolItem;
   cwd: string;
 }): React.ReactElement {
-  const target = toolTarget(item.input);
+  const target = toolTarget(cleanInput(item.input));
+  const [open, toggle] = React.useState(false);
   const linked = item.paths.length > 0 ? item.paths[0] : null;
   return (
-    <div
-      data-id={`tool-${item.id}`}
-      style={{
-        display: 'flex',
-        alignItems: 'baseline',
-        gap: 8,
-        padding: '3px 0',
-        fontSize: 12.5,
-        lineHeight: 1.45,
-        color: v('muted'),
-        minWidth: 0,
-      }}
-    >
-      <span style={{ flexShrink: 0 }}>{toolVerb(item.name)}</span>
-      <span
+    <div data-id={`tool-${item.id}`}>
+      <div
         style={{
-          fontFamily: MONO,
-          fontSize: 12,
+          display: 'flex',
+          alignItems: 'baseline',
+          gap: 8,
+          padding: '3px 0',
+          fontSize: 12.5,
+          lineHeight: 1.45,
+          color: v('muted'),
           minWidth: 0,
-          flex: 1,
-          whiteSpace: 'pre-wrap',
-          overflowWrap: 'anywhere',
         }}
       >
-        {linked !== null ? (
-          <FileLink path={linked} cwd={cwd} label={target} />
-        ) : (
-          target
-        )}
-      </span>
+        <Pressable
+          data-id={`tool-${item.id}-toggle`}
+          aria-expanded={open}
+          aria-label={`Details for ${item.name}`}
+          onPress={() => {
+            toggle(!open);
+          }}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            flexShrink: 0,
+            gap: 6,
+            color: 'inherit',
+          }}
+        >
+          <Chevron open={open} />
+          <span style={{ userSelect: 'text', WebkitUserSelect: 'text' }}>
+            {toolVerb(item.name)}
+          </span>
+        </Pressable>
+        <span
+          style={{
+            fontFamily: MONO,
+            fontSize: 12,
+            minWidth: 0,
+            flex: 1,
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere',
+          }}
+        >
+          {linked !== null ? (
+            <FileLink path={linked} cwd={cwd} label={target} />
+          ) : (
+            target
+          )}
+        </span>
+      </div>
+      {open && <ToolDetails item={item} cwd={cwd} />}
     </div>
   );
 }
@@ -181,7 +207,7 @@ function OpenStepRow({
   open: boolean;
   onToggle: (id: string) => void;
 }): React.ReactElement {
-  const target = toolTarget(item.input);
+  const target = toolTarget(cleanInput(item.input));
   const label = toolStateLabel(item);
   const failed = item.status === 'error' && item.stopped !== true;
   return (
@@ -224,27 +250,12 @@ function OpenStepRow({
           {label}
         </span>
       </Pressable>
-      {open && (
+      {open && <ToolDetails item={item} cwd={cwd} />}
+      {!open && item.resultText && (
         <div
-          data-id={`tool-${item.id}-full`}
-          style={{
-            marginTop: 4,
-            marginLeft: 4,
-            paddingLeft: 12,
-            borderLeft: `2px solid ${v('line')}`,
-            fontFamily: MONO,
-            fontSize: 12,
-            lineHeight: 1.45,
-            color: v('muted'),
-            whiteSpace: 'pre-wrap',
-            overflowWrap: 'anywhere',
-          }}
+          style={{ fontSize: 12, color: v('muted'), overflowWrap: 'anywhere' }}
         >
-          {item.paths.length > 0 ? (
-            <FileLink path={item.paths[0]} cwd={cwd} label={target} />
-          ) : (
-            target
-          )}
+          {item.resultText.slice(-160)}
         </div>
       )}
     </div>
@@ -303,6 +314,7 @@ function ToolGroupRow({
           <span data-id={`${id}-summary`}>{toolGroupSummary(done)}</span>
         </Pressable>
       )}
+      <ToolLinks tools={tools} />
       {open && done.length > 0 && (
         <div
           data-id={`${id}-steps`}
@@ -431,7 +443,8 @@ function ItemRow({
               overflowWrap: 'anywhere',
             }}
           >
-            {item.text}
+            <UserMessage text={item.text} />
+            <FullMessage item={item} />
           </div>
         </div>
       );
@@ -452,6 +465,8 @@ function ItemRow({
               linkify={!inFlight}
             />
           )}
+          {item.blocks && <RichOutput blocks={item.blocks} cwd={cwd} />}
+          <FullMessage item={item} />
           {round && ai && (
             <div style={{ marginTop: text !== '' ? 14 : 0 }}>
               <OutcomeList
@@ -517,6 +532,10 @@ export function ChatList({
   /** Open a sub-agent card's read-only history. Without it (the phone) cards are not tappable. */
   onOpenSubagent?: (toolUseId: string) => void;
 }): React.ReactElement {
+  const outputHost = React.useMemo(
+    () => ({ sessionId: snap.sessionId, harness: snap.harness }),
+    [snap.sessionId, snap.harness],
+  );
   const boxRef = React.useRef<HTMLDivElement>(null);
   const messageSize = usePreference('text');
   const codeSize = usePreference('code');
@@ -710,100 +729,104 @@ export function ChatList({
   );
 
   return (
-    <div
-      ref={boxRef}
-      style={
-        {
-          'position': 'relative',
-          'height': '100%',
-          'width': '100%',
-          '--chat-size': messageSize + 'px',
-          '--chat-code-size': codeSize + 'px',
-        } as React.CSSProperties
-      }
-    >
-      <FlatList
-        data-id="chat-list"
-        listRef={listRef}
-        data={rows}
-        keyExtractor={(r) => r.id}
-        // The phone's header floats over the list: start below it, scroll under it.
-        top={
-          <>
-            <div style={{ height: 'var(--h-pad-top, 0px)' }} />
-            {earlier}
-          </>
+    <OutputHost.Provider value={outputHost}>
+      <div
+        ref={boxRef}
+        style={
+          {
+            'position': 'relative',
+            'height': '100%',
+            'width': '100%',
+            '--chat-size': messageSize + 'px',
+            '--chat-code-size': codeSize + 'px',
+          } as React.CSSProperties
         }
-        bottom={bottom}
-        renderItem={({ item: row }) =>
-          row.kind === 'agent' ? (
-            <div style={{ paddingTop: 12 }}>
-              {onOpenSubagent ? (
-                <SubagentCard
-                  item={shownSubagent(row.card, snap.state)}
-                  onOpen={onOpenSubagent}
-                  via={row.id}
-                />
-              ) : (
-                <div aria-disabled="true" style={{ pointerEvents: 'none' }}>
+      >
+        <FlatList
+          data-id="chat-list"
+          listRef={listRef}
+          data={rows}
+          keyExtractor={(r) => r.id}
+          // The phone's header floats over the list: start below it, scroll under it.
+          top={
+            <>
+              <div style={{ height: 'var(--h-pad-top, 0px)' }} />
+              {earlier}
+            </>
+          }
+          bottom={bottom}
+          renderItem={({ item: row }) =>
+            row.kind === 'agent' ? (
+              <div style={{ paddingTop: 12 }}>
+                {onOpenSubagent ? (
                   <SubagentCard
                     item={shownSubagent(row.card, snap.state)}
-                    onOpen={() => undefined}
+                    onOpen={onOpenSubagent}
                     via={row.id}
                   />
-                </div>
-              )}
-            </div>
-          ) : row.kind === 'tools' ? (
-            <div style={{ paddingTop: 12 }}>
-              <ToolGroupRow
-                id={row.id}
-                tools={row.tools.map((t) => shownTool(t, snap.state, lastTurn))}
-                cwd={snap.cwd}
-                openIds={openGroups}
-                onToggle={toggleGroup}
-              />
-              {ai &&
-                row.tools.flatMap((t) =>
-                  (plan?.after.get(t.id) ?? []).map((r) => (
-                    <div key={r.userItemId} style={{ marginTop: 22 }}>
-                      <FallbackList round={r} ai={ai} cwd={snap.cwd} />
-                    </div>
-                  )),
+                ) : (
+                  <div aria-disabled="true" style={{ pointerEvents: 'none' }}>
+                    <SubagentCard
+                      item={shownSubagent(row.card, snap.state)}
+                      onOpen={() => undefined}
+                      via={row.id}
+                    />
+                  </div>
                 )}
-            </div>
-          ) : (
-            itemBlock(row.item)
-          )
-        }
-      />
-      {away && (
-        <Pressable
-          data-id="chat-jump-latest"
-          aria-label="Jump to latest message"
-          onPress={pin}
-          style={{
-            position: 'absolute',
-            left: '50%',
-            bottom: 12,
-            transform: 'translateX(-50%)',
-            height: 32,
-            padding: '0 14px',
-            borderRadius: 16,
-            background: v('surface'),
-            color: v('text'),
-            boxShadow: 'var(--h-shadow)',
-            border: `1px solid ${v('line')}`,
-            fontSize: 13,
-            fontWeight: 500,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6,
-          }}
-        >
-          <span aria-hidden="true">↓</span> Jump to latest
-        </Pressable>
-      )}
-    </div>
+              </div>
+            ) : row.kind === 'tools' ? (
+              <div style={{ paddingTop: 12 }}>
+                <ToolGroupRow
+                  id={row.id}
+                  tools={row.tools.map((t) =>
+                    shownTool(t, snap.state, lastTurn),
+                  )}
+                  cwd={snap.cwd}
+                  openIds={openGroups}
+                  onToggle={toggleGroup}
+                />
+                {ai &&
+                  row.tools.flatMap((t) =>
+                    (plan?.after.get(t.id) ?? []).map((r) => (
+                      <div key={r.userItemId} style={{ marginTop: 22 }}>
+                        <FallbackList round={r} ai={ai} cwd={snap.cwd} />
+                      </div>
+                    )),
+                  )}
+              </div>
+            ) : (
+              itemBlock(row.item)
+            )
+          }
+        />
+        {away && (
+          <Pressable
+            data-id="chat-jump-latest"
+            aria-label="Jump to latest message"
+            onPress={pin}
+            style={{
+              position: 'absolute',
+              left: '50%',
+              bottom: 12,
+              transform: 'translateX(-50%)',
+              height: 32,
+              padding: '0 14px',
+              borderRadius: 16,
+              background: v('surface'),
+              color: v('text'),
+              boxShadow: 'var(--h-shadow)',
+              border: `1px solid ${v('line')}`,
+              fontSize: 13,
+              fontWeight: 500,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <span aria-hidden="true">↓</span> Jump to latest
+          </Pressable>
+        )}
+      </div>
+    </OutputHost.Provider>
   );
 }

@@ -1,3 +1,4 @@
+import { userPartText } from '../../../shared/harness/chatFiles';
 // Pure reducer: `codex app-server` notifications and history turns -> UI
 // ChatItems and ProxyEvents, the Codex twin of claude/adapter.ts. No I/O:
 // everything arrives already parsed by protocol.ts, and anything unknown is
@@ -10,6 +11,8 @@
 // Sub-agents: a collabAgentToolCall spawnAgent becomes one SubagentItem per
 // receiver thread. Every notification from a sub-agent thread goes to that
 // card's own chat (`subItems`), never the main chat or the stream.
+import { toolOutput } from '../toolOutput';
+import { cleanInput, scrub } from '../../../shared/harness/richOutput';
 import { generatedImage } from './generatedImage';
 import { resolveInCwd } from '../../../shared/harness/paths';
 import type {
@@ -123,17 +126,6 @@ function toolLine(name: string, input: Record<string, unknown>): string {
   return name;
 }
 
-function capHead(text: string): string {
-  return text.slice(0, RESULT_TEXT_CAP);
-}
-
-/** Command output keeps its end: that is where errors and exit summaries are. */
-function capTail(text: string): string {
-  return text.length > RESULT_TEXT_CAP
-    ? `…${text.slice(text.length - RESULT_TEXT_CAP + 1)}`
-    : text;
-}
-
 /**
  * Codex reports a command as the shell line it ran (`/bin/zsh -lc 'ls -la'`).
  * Show what the model asked for; anything else passes through.
@@ -163,15 +155,6 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-function mcpResultText(it: ThreadItemOf<'mcpToolCall'>): string {
-  if (it.error) return it.error.message;
-  const parts: string[] = [];
-  for (const b of it.result?.content ?? [])
-    if (isRecord(b) && b.type === 'text' && typeof b.text === 'string')
-      parts.push(b.text);
-  return parts.join('\n');
-}
-
 // ---------- item mapping ----------
 
 /** The chat row for a thread item; null for items not shown (reasoning, collab, unknown). */
@@ -183,10 +166,7 @@ function mapItem(
 ): ChatItem | null {
   switch (it.type) {
     case 'userMessage': {
-      const text = it.content
-        .filter((c) => c.type === 'text' && typeof c.text === 'string')
-        .map((c) => c.text ?? '')
-        .join('\n');
+      const text = userPartText(it.content);
       return text.trim() ? { kind: 'user', id: it.id, turn, text } : null;
     }
     case 'agentMessage':
@@ -196,6 +176,71 @@ function mapItem(
     case 'plan':
       return it.text.trim()
         ? { kind: 'assistant', id: it.id, turn, text: it.text }
+        : null;
+    case 'enteredReviewMode':
+    case 'exitedReviewMode':
+      return phase === 'completed'
+        ? {
+            kind: 'assistant',
+            id: it.id,
+            turn,
+            text:
+              (it.type === 'enteredReviewMode'
+                ? '**Review started**'
+                : '**Review findings**') +
+              '\n\n' +
+              it.review,
+          }
+        : null;
+    case 'sleep':
+    case 'hookPrompt':
+      return {
+        kind: 'tool',
+        id: it.id,
+        turn,
+        name: it.type === 'sleep' ? 'Wait' : 'Hook',
+        input: it.type === 'sleep' ? { durationMs: it.durationMs } : {},
+        status: phase === 'started' ? 'running' : 'done',
+        paths: [],
+      };
+    case 'functionCallOutput':
+      return {
+        kind: 'tool',
+        id: it.id,
+        turn,
+        name: it.name,
+        input: {},
+        status: 'done',
+        paths: [],
+        ...toolOutput(it.output),
+      };
+    case 'dynamicToolCall':
+      return {
+        kind: 'tool',
+        id: it.id,
+        turn,
+        name: [it.namespace, it.tool].filter(Boolean).join('.'),
+        input: cleanInput(isRecord(it.arguments) ? it.arguments : {}),
+        status:
+          it.success === false
+            ? 'error'
+            : toolStatus(it.status ?? undefined, phase),
+        paths: [],
+        ...toolOutput(it.contentItems),
+      };
+    case 'other':
+      return phase === 'completed' &&
+        it.id &&
+        !['reasoning', 'hookPrompt'].includes(it.rawType)
+        ? {
+            kind: 'assistant',
+            id: it.id,
+            turn,
+            text:
+              'Unsupported Codex activity (' +
+              it.rawType.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) +
+              ').',
+          }
         : null;
     case 'contextCompaction':
       return phase === 'completed'
@@ -212,11 +257,11 @@ function mapItem(
         turn,
         name: 'Bash',
         input: {
-          command: unwrapShell(it.command),
+          command: scrub(unwrapShell(it.command)),
           ...(it.cwd ? { cwd: it.cwd } : {}),
         },
         status,
-        ...(out !== '' ? { resultText: capTail(out) } : {}),
+        ...toolOutput(out, undefined, true),
         paths: [],
       };
     }
@@ -239,18 +284,24 @@ function mapItem(
         input: { file_path: changes[0]?.path ?? '', changes },
         status: toolStatus(it.status, phase),
         paths: [...new Set(paths)],
+        ...toolOutput(it.changes.flatMap((c) => (c.diff ? [c.diff] : []))),
       };
     }
     case 'mcpToolCall': {
-      const text = mcpResultText(it);
       return {
         kind: 'tool',
         id: it.id,
         turn,
         name: `mcp__${it.server}__${it.tool}`,
-        input: isRecord(it.arguments) ? it.arguments : {},
+        input: isRecord(it.arguments) ? cleanInput(it.arguments) : {},
         status: it.error ? 'error' : toolStatus(it.status, phase),
-        ...(text !== '' ? { resultText: capHead(text) } : {}),
+        ...toolOutput(
+          [
+            ...(it.result?.content ?? []),
+            ...(it.error ? [it.error.message] : []),
+          ],
+          it.result?.structuredContent,
+        ),
         paths: [],
       };
     }
@@ -264,7 +315,11 @@ function mapItem(
         id: it.id,
         turn,
         name: 'WebSearch',
-        input: { query },
+        input: cleanInput({
+          query,
+          ...(it.action?.url ? { url: it.action.url } : {}),
+          ...(it.action?.queries ? { queries: it.action.queries } : {}),
+        }),
         status: phase === 'completed' ? 'done' : 'running',
         paths: [],
       };
@@ -565,6 +620,32 @@ function onItem(
       ? ctx.turn
       : Math.max(1, s.sub.get(loc.cardId)?.turn ?? 1);
   if (it.type === 'collabAgentToolCall') return onCollab(s, loc, it, turn, ctx);
+  if (it.type === 'subAgentActivity') {
+    const tid = it.agentThreadId;
+    const status =
+      it.kind === 'interrupted'
+        ? 'interrupted'
+        : it.kind === 'completed'
+          ? 'completed'
+          : 'running';
+    return onCollab(
+      s,
+      loc,
+      {
+        type: 'collabAgentToolCall',
+        id: it.id,
+        tool: 'spawnAgent',
+        receiverThreadIds: [tid],
+        prompt: it.agentPath,
+        model: it.model,
+        startedAtMs: it.startedAtMs,
+        completedAtMs: it.completedAtMs,
+        agentsStates: { [tid]: { status } },
+      },
+      turn,
+      ctx,
+    );
+  }
   const row = mapItem(it, turn, ctx.cwd, phase);
   let out = put(s, loc, row ? [row] : []);
   // A finished message replaces the stream.
@@ -726,6 +807,95 @@ function reduce(s: CodexState, note: CodexNotification, ctx: Ctx): Out {
       return onItem(s, MAIN, note.params.item, 'started', ctx);
     case 'item/completed':
       return onItem(s, MAIN, note.params.item, 'completed', ctx);
+    case 'turn/plan/updated': {
+      const { turnId, explanation, plan } = note.params;
+      const text = [
+        '**Plan**',
+        explanation,
+        ...plan.map(
+          (p) =>
+            '- ' +
+            (p.status === 'completed'
+              ? '✓'
+              : p.status === 'inProgress'
+                ? '◉'
+                : '○') +
+            ' ' +
+            p.step,
+        ),
+      ]
+        .filter(Boolean)
+        .join('\n');
+      return putMain(s, [
+        { kind: 'assistant', id: 'plan:' + turnId, turn: ctx.turn, text },
+      ]);
+    }
+    case 'item/plan/delta': {
+      const { itemId, delta } = note.params,
+        prev = s.items.get(itemId);
+      return putMain(s, [
+        {
+          kind: 'assistant',
+          id: itemId,
+          turn: ctx.turn,
+          text: (prev?.kind === 'assistant' ? prev.text : '') + delta,
+        },
+      ]);
+    }
+    case 'item/fileChange/patchUpdated':
+      return onItem(
+        s,
+        MAIN,
+        {
+          type: 'fileChange',
+          id: note.params.itemId,
+          changes: note.params.changes,
+        },
+        'started',
+        ctx,
+      );
+    case 'item/mcpToolCall/progress':
+    case 'item/commandExecution/outputDelta':
+    case 'item/fileChange/outputDelta': {
+      const item = s.items.get(note.params.itemId);
+      if (item?.kind !== 'tool' || item.status !== 'running') return none;
+      const text =
+        'message' in note.params
+          ? note.params.message
+          : (item.resultText ?? '') + note.params.delta;
+      return putMain(s, [
+        { ...item, resultText: scrub(text).slice(-RESULT_TEXT_CAP) },
+      ]);
+    }
+    case 'model/rerouted':
+      return {
+        state: s,
+        events: [
+          {
+            type: 'warning',
+            text:
+              'Model changed from ' +
+              note.params.fromModel +
+              ' to ' +
+              note.params.toModel +
+              '.',
+          },
+        ],
+      };
+    case 'configWarning':
+      return {
+        state: s,
+        events: [
+          {
+            type: 'warning',
+            text: scrub(
+              [note.params.summary, note.params.details, note.params.path]
+                .filter(Boolean)
+                .join(' · '),
+            ),
+          },
+        ],
+      };
     case 'item/agentMessage/delta': {
       const { itemId, delta } = note.params;
       const streaming =
@@ -751,14 +921,27 @@ function reduce(s: CodexState, note: CodexNotification, ctx: Ctx): Out {
       );
       return { state: s, events: [{ type: 'usage', usage: { contextPct } }] };
     }
+    case 'error':
+      return note.params.willRetry
+        ? {
+            state: s,
+            events: [
+              {
+                type: 'warning',
+                text: 'Codex is retrying. ' + scrub(note.params.error.message),
+              },
+            ],
+          }
+        : none;
     case 'warning':
       return note.params.message.trim()
-        ? { state: s, events: [{ type: 'warning', text: note.params.message }] }
+        ? {
+            state: s,
+            events: [{ type: 'warning', text: scrub(note.params.message) }],
+          }
         : none;
     default:
-      // turn/started: the proxy owns turn numbering. error: a retried error is
-      // transient and a fatal one ends the turn, whose turn/completed (failed)
-      // carries the message. serverRequest/resolved: the proxy's approvals.
+      // Turn numbering and approval resolution belong to the proxy.
       return none;
   }
 }

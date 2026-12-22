@@ -1,3 +1,4 @@
+import { type QueueEdit } from '../../../shared/harness/queueEdit';
 import type {
   SettingsRequest,
   SettingRow,
@@ -24,12 +25,22 @@ import type { Presence, ViewerReport } from './presence';
 export interface HarnessProxy {
   start(): Promise<void>;
   /** `agents`: sub-agents running now (a background one can outlive the turn). */
-  status(): { state: ProxyState; pending: number; agents?: number };
+  status(): {
+    state: ProxyState;
+    pending: number;
+    agentNames?: string[];
+    agents?: number;
+  };
   attach(): ProxySnapshot;
+  history?(
+    before: string,
+    exact: boolean,
+  ): Promise<{ items: ChatItem[]; more: boolean }>;
   lastTurnStartedAt(): number | undefined;
   lastTurnEndedAt(): number | undefined;
   ping(v?: ViewerReport): void;
   presence(now: number): Presence;
+  editQueue(req: QueueEdit): void;
   send(text: string): Promise<{ queued: boolean }>;
   answer(approvalId: string, dec: ApprovalDecision): { ok: boolean };
   /** Stops the running turn; returns the queued messages handed back to the composer. */

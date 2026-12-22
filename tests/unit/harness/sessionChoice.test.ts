@@ -12,6 +12,7 @@ import {
   startOptions,
 } from '../../../shared/harness/sessionChoice';
 import {
+  claudeLimitStore,
   loadChoice,
   loadPermission,
   savePermission,
@@ -129,6 +130,21 @@ describe('session choice', () => {
 });
 
 describe('choice store', () => {
+  it('keeps Claude limits separate from model defaults and rejects corrupt or invalid limits', async () => {
+    const fs = memFs();
+    const limit = claudeLimitStore(fs, HOME, S1);
+    expect(await limit.read()).toBeNull();
+    await limit.save(1.25);
+    await saveChoice(fs, HOME, 'claude', S1, { model: 'opus' });
+    expect(await claudeLimitStore(fs, HOME, S1).read()).toBe(1.25);
+    expect(await claudeLimitStore(fs, HOME, S2).read()).toBeNull();
+    await expect(limit.save(-1)).rejects.toThrow();
+    await limit.save(null);
+    expect(await limit.read()).toBeNull();
+    for (const file of fs.files.keys())
+      if (file.endsWith('.claude-limit')) fs.files.set(file, 'invalid');
+    await expect(limit.read()).rejects.toThrow(/spending limit/);
+  });
   it('remembers permissions separately by agent and computer and honors revocation', async () => {
     const fs = memFs();
     expect(await loadPermission(fs, HOME, 'claude')).toBeNull();

@@ -252,8 +252,8 @@ export function OpeningSession({
             aria-hidden="true"
             style={{
               margin: '16px 14px 10px',
-              height: 117,
-              borderRadius: 24,
+              height: 123,
+              borderRadius: 14,
               background: v('surface'),
               border: `1px solid ${v('line')}`,
               boxShadow: 'var(--h-shadow)',

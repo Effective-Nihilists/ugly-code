@@ -1,3 +1,4 @@
+import { uploadChunk } from '../index/chatUploads';
 // The computer link inside the harness-index task: this desktop's identity, the
 // relay connection, and the remote host over the per-session proxy tasks. Phone
 // access is OFF until the user switches it on (~/.ugly-code/remote.json). It runs
@@ -235,6 +236,7 @@ export interface LiveStatus {
   pending: number;
   harness?: HarnessKind;
   /** Sub-agents running now; a background one keeps the session working. */
+  agentNames?: string[];
   agents?: number;
   /** When its last turn ended (absent until one does). */
   turnStartedAt?: number;
@@ -363,6 +365,7 @@ export function remoteRows(
       sessionId: r.sessionId,
       title: r.title,
       repo: rowRepo(r),
+      ...(r.agents ? { agents: r.agents, agentNames: r.agentNames } : {}),
       ...(r.turnStartedAt !== undefined
         ? { turnStartedAt: r.turnStartedAt }
         : {}),
@@ -655,6 +658,9 @@ export function createHostTasks(o: {
                   state: r.data.state,
                   pending: r.data.pending,
                   harness: t.harness,
+                  ...(r.data.agentNames
+                    ? { agentNames: r.data.agentNames }
+                    : {}),
                   ...(r.data.agents !== undefined
                     ? { agents: r.data.agents }
                     : {}),
@@ -841,6 +847,7 @@ export function createHostWorkspace(o: {
     commit: (root, paths, message) =>
       commitFiles(root, paths, message, { exact: true }),
     tree: (dir) => listTree(fs, dir),
+    uploadChunk,
     generatedImage: readGeneratedImage,
     readFile: (path, cwd) => readCodeFile(fs, path, cwd),
     ai: {

@@ -1,3 +1,4 @@
+import { type QueueEdit } from '../../../shared/harness/queueEdit';
 import type { QueueStore } from './queueStore';
 
 /** Only the session task writes. Keep the head on disk during snapshotting,
@@ -28,6 +29,27 @@ export class PendingQueue {
   }
   push(text: string): void {
     this.replace([...this.waiting, text]);
+  }
+  edit({ expected, index, change }: QueueEdit) {
+    const text = this.waiting[index];
+    if (
+      this.preparing !== undefined ||
+      index < 0 ||
+      index >= this.waiting.length ||
+      expected.length !== this.waiting.length ||
+      expected.some((v, i) => this.waiting[i] !== v)
+    )
+      throw new Error('The queue changed. Reopen the message.');
+    const next = this.waiting.slice();
+    if ('move' in change) {
+      const to = index + (change.move === 'up' ? -1 : 1);
+      if (to < 0 || to >= next.length)
+        throw new Error('Invalid queue position.');
+      next.splice(index, 1);
+      next.splice(to, 0, text);
+    } else if ('remove' in change) next.splice(index, 1);
+    else next[index] = change.text;
+    this.replace(next);
   }
   clear(): string[] {
     const back = this.waiting;

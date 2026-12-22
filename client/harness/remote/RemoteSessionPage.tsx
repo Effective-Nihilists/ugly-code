@@ -3,6 +3,11 @@
 // commit) and a read-only Code view read from that computer. The session runs on
 // the desktop. Opened inside Studio on that same computer, the link goes to the
 // local session page instead.
+import { HistoryChunk, readChunks } from '../../../shared/harness/historyPage';
+import { sessionRunningAgents } from '../ui/subagentModel';
+import { RunningAgentsStrip, useRunningAgentsPopup } from '../ui/RunningAgents';
+import { PhoneAgent } from './PhoneAgent';
+import { agentSummary } from '../ui/homeModel';
 import { useBarHeight } from '../ui/useBarHeight';
 import { ImageHost } from '../ui/GeneratedImage';
 import { RemoteFileContext } from '../ui/FileLink';
@@ -34,7 +39,7 @@ import {
 import { AiSendSheet } from '../ui/AiSendSheet';
 import { AiTray } from '../ui/AiTray';
 import { ChangesView } from '../ui/ChangesView';
-import { ChatList } from '../ui/ChatList';
+import { PagedChat } from '../ui/PagedChat';
 import { SessionCode } from '../ui/SessionCode';
 import { SessionTurnActions } from '../ui/SessionTurnActions';
 import { useOutgoing, type Outgoing } from '../ui/useOutgoing';
@@ -237,6 +242,7 @@ function usePhoneRepos(
 
 /** The phone shares turn actions and undo recovery with the desktop. */
 function PhoneSessionMenu({
+  target,
   turnActions,
   handle,
   running,
@@ -244,6 +250,7 @@ function PhoneSessionMenu({
   onClose,
   onRestored,
 }: {
+  target: import('../ui/AgentSettings').AgentTarget;
   turnActions: React.ReactNode;
   handle: ProxyHandle | null;
   running: boolean;
@@ -270,7 +277,12 @@ function PhoneSessionMenu({
           gap: 8,
         }}
       >
-        <SettingsButton id="phone-app-settings" label onClose={onClose} />
+        <SettingsButton
+          id="phone-app-settings"
+          initial={target}
+          label
+          onClose={onClose}
+        />
         {onRename !== undefined && (
           <Button
             data-id="phone-rename"
@@ -371,7 +383,18 @@ function SessionPicker({
           >
             Home
           </Button>
-          <SettingsButton id="picker-settings" label onClose={onClose} />
+          <SettingsButton
+            id="picker-settings"
+            initial={{
+              computerId,
+              sessionId,
+              harness:
+                rows.find((r) => r.sessionId === sessionId)?.harness ??
+                'claude',
+            }}
+            label
+            onClose={onClose}
+          />
         </div>
         {error && (
           <Note id="picker-error" tone="del">
@@ -437,6 +460,7 @@ function SessionPicker({
                   }}
                 >
                   {r.repo} · {harnessLabel(r.harness ?? 'claude')}
+                  {agentSummary(r)}
                 </span>
               </span>
               <StatusPill status={r.status} />
@@ -513,6 +537,9 @@ function LiveTabs({
     [computerId, sessionId],
   );
   const cwd = snap.cwd;
+  const [agentId, setAgentId] = React.useState<string>();
+  const activeAgents = React.useMemo(() => sessionRunningAgents(snap), [snap]);
+  const showAgents = useRunningAgentsPopup(activeAgents, setAgentId);
 
   // Tool and turn paths, absolute: what the session wrote, for Code's list.
   const absolute = React.useMemo(
@@ -696,6 +723,7 @@ function LiveTabs({
   const openMenu = (): void => {
     const popup = router.openPopup(
       <PhoneSessionMenu
+        target={{ computerId, sessionId, harness: snap.harness }}
         turnActions={
           handle && (
             <SessionTurnActions
@@ -768,7 +796,22 @@ function LiveTabs({
             <div style={{ flex: 1, minWidth: 0 }}>
               <ImageHost.Provider value={{ computerId, sessionId }}>
                 <RemoteFileContext.Provider value={openChatFile}>
-                  <ChatList
+                  <PagedChat
+                    handle={handle}
+                    savedReader={(id) =>
+                      readChunks(
+                        (chunk) =>
+                          pageRelay().call(
+                            computerId,
+                            'sessionHistory',
+                            { sessionId, payload: { chunk } },
+                            HistoryChunk,
+                          ),
+                        id,
+                        true,
+                      )
+                    }
+                    {...(handle ? { onOpenSubagent: setAgentId } : {})}
                     earlier={earlier}
                     outgoing={outgoing}
                     snap={snap}
@@ -794,6 +837,26 @@ function LiveTabs({
               </ImageHost.Provider>
             </div>
           </div>
+          {handle && activeAgents.length > 0 && !keyboard.showing && (
+            <RunningAgentsStrip
+              agents={activeAgents}
+              onOpen={setAgentId}
+              onShowAll={showAgents}
+              inset={14}
+            />
+          )}
+          {agentId && handle && (
+            <PhoneAgent
+              key={agentId}
+              id={agentId}
+              computerId={computerId}
+              snap={snap}
+              handle={handle}
+              close={() => {
+                setAgentId(undefined);
+              }}
+            />
+          )}
           {fileNote && <Note id="phone-file-note">{fileNote}</Note>}
           <AiTray
             scan={aiComments.scan}
@@ -823,6 +886,7 @@ function LiveTabs({
           )}
           {(handle !== null || startAndSend) && (
             <Composer
+              computerId={computerId}
               {...(startAndSend ? { startAndSend } : {})}
               sessionId={sessionId}
               snap={snap}

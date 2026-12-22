@@ -1,4 +1,10 @@
-// One pending tool approval: tool, what it touches (mono), Allow / Always allow / Deny.
+import { cleanInput } from '../../../shared/harness/richOutput';
+import {
+  fieldsFor,
+  formContent,
+  maskDetails,
+  safeAuthUrl,
+} from '../../../shared/harness/elicitation';
 import React from 'react';
 import { Button, Input } from 'ugly-app/client';
 import type {
@@ -33,6 +39,17 @@ export function ApprovalCard({
   /** The plan card's Fork (from before the plan's turn). */
   onFork?: () => void;
 }): React.ReactElement {
+  if (approval.incomplete)
+    return (
+      <div data-id="approval-incomplete">
+        This request is too large to display in full. Review and answer it on
+        your computer.
+      </div>
+    );
+  if (approval.elicitation)
+    return (
+      <Elicitation key={approval.id} approval={approval} onAnswer={onAnswer} />
+    );
   if (approval.choice !== undefined)
     return (
       <BudgetCard
@@ -111,6 +128,8 @@ function GenericApprovalCard({
       });
   };
 
+  const visible = cleanInput(approval.input);
+  const target = toolTarget(visible);
   const pill = { height: 42, borderRadius: 7, fontSize: 14 } as const;
   return (
     <div
@@ -170,7 +189,41 @@ function GenericApprovalCard({
           whiteSpace: 'pre-wrap',
         }}
       >
-        {toolTarget(approval.input)}
+        {target}
+      </div>
+      <div
+        data-id="approval-scope"
+        style={{
+          maxHeight: '38vh',
+          overflow: 'auto',
+          whiteSpace: 'pre-wrap',
+          overflowWrap: 'anywhere',
+          fontSize: 14,
+        }}
+      >
+        {Object.entries(visible)
+          .filter(
+            ([key, value]) =>
+              value != null &&
+              !(key === 'description' && value === approval.input.reason) &&
+              !(typeof value === 'string' && value === target),
+          )
+          .map(([key, value]) => (
+            <div key={key}>
+              <b>{key} </b>
+              {typeof value === 'string'
+                ? value
+                : JSON.stringify(value, null, 2)}
+            </div>
+          ))}
+        {approval.canAlwaysAllow && approval.permissionUpdates && (
+          <div>
+            <b>Proposed permission changes</b>
+            <div>
+              {maskDetails(JSON.stringify(approval.permissionUpdates, null, 2))}
+            </div>
+          </div>
+        )}
       </div>
       {denying ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -227,7 +280,9 @@ function GenericApprovalCard({
               answer({ behavior: 'allow' });
             }}
           >
-            Allow
+            {harness === 'codex' && approval.toolName === 'Permissions'
+              ? 'Allow for turn'
+              : 'Allow once'}
           </Button>
           {approval.canAlwaysAllow && (
             <Button
@@ -245,7 +300,9 @@ function GenericApprovalCard({
                 answer({ behavior: 'allow', always: true });
               }}
             >
-              Always allow
+              {harness === 'codex'
+                ? 'Allow for session'
+                : 'Apply permission changes'}
             </Button>
           )}
           <Button
@@ -268,6 +325,120 @@ function GenericApprovalCard({
         <div data-id="approval-note" style={{ fontSize: 13, color: v('del') }}>
           {note}
         </div>
+      )}
+    </div>
+  );
+}
+
+function Elicitation({
+  approval,
+  onAnswer,
+}: Pick<React.ComponentProps<typeof ApprovalCard>, 'approval' | 'onAnswer'>) {
+  const fields = fieldsFor(approval.elicitation?.schema);
+  const url = safeAuthUrl(approval.elicitation?.url);
+  const [answers, setAnswers] = React.useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      (fields ?? [])
+        .filter((f) => f.default !== undefined && !f.secret)
+        .map((f) => [f.name, String(f.default)]),
+    ),
+  );
+  const [busy, setBusy] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
+  function answer(decision: ApprovalDecision) {
+    setBusy(true);
+    onAnswer(approval.id, decision)
+      .then((r) => {
+        setFailed(!r.ok);
+      })
+      .catch(() => {
+        setFailed(true);
+      })
+      .finally(() => {
+        setBusy(false);
+      });
+  }
+  return (
+    <div
+      data-id="mcp-elicitation"
+      style={{
+        display: 'grid',
+        gap: 12,
+        background: v('raised'),
+        padding: 16,
+        borderRadius: 12,
+        overflowWrap: 'anywhere',
+      }}
+    >
+      <b>{approval.toolName.slice(5)}</b>
+      <small>This request expires after 10 minutes.</small>
+      <div>
+        {typeof approval.input.description === 'string'
+          ? approval.input.description
+          : ''}
+      </div>
+      {url && (
+        <a
+          data-id="mcp-auth"
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Continue at {new URL(url).host}
+        </a>
+      )}
+      {!fields && <span>This server requested an unsupported form.</span>}
+      {fields?.map((f, j) => (
+        <div key={f.name}>
+          <div>
+            {f.title ?? f.name}
+            {f.required ? ' *' : ''}
+          </div>
+          {f.description && <div>{f.description}</div>}
+          {f.options && (
+            <div>
+              {f.type === 'array' ? 'Separate selections with commas. ' : ''}
+              {f.options.join(', ')}
+            </div>
+          )}
+          <Input
+            data-id={'mcp-field-' + String(j)}
+            aria-label={f.title ?? f.name}
+            type={f.secret ? 'password' : 'text'}
+            value={
+              Object.hasOwn(answers, f.name) ? (answers[f.name] ?? '') : ''
+            }
+            onChange={(x) => {
+              setAnswers((a) => ({ ...a, [f.name]: x }));
+            }}
+          />
+        </div>
+      ))}
+      <div style={{ display: 'flex', gap: 10 }}>
+        <Button
+          data-id="mcp-submit"
+          disabled={busy || !formContent(approval.elicitation?.schema, answers)}
+          onClick={() => {
+            answer({ behavior: 'allow', answers });
+          }}
+        >
+          {url ? 'I finished signing in' : 'Submit'}
+        </Button>
+        <Button
+          data-id="mcp-decline"
+          variant="ghost"
+          disabled={busy}
+          onClick={() => {
+            answer({ behavior: 'deny', message: 'Declined' });
+          }}
+        >
+          Decline
+        </Button>
+      </div>
+      {failed && (
+        <span>
+          Could not send the response. Check the fields and try again.
+        </span>
       )}
     </div>
   );

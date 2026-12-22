@@ -42,7 +42,17 @@ export function ConfirmPopup({
           gap: 14,
         }}
       >
-        <div style={{ lineHeight: 1.45 }}>{body}</div>
+        <div
+          style={{
+            lineHeight: 1.45,
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'anywhere',
+            maxHeight: '55vh',
+            overflowY: 'auto',
+          }}
+        >
+          {body}
+        </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <Button
             data-id={`${idPrefix}-cancel`}

@@ -249,6 +249,8 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
                 ok: true,
                 queued: snap().state !== 'idle',
               });
+            if (m === 'send')
+              return Promise.resolve({ ok: true, queued: true });
             if (m === 'ping') return Promise.resolve({ ok: true });
             if (m === 'agentSettings') {
               const change = payload.payload?.['change'] as
@@ -358,6 +360,15 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
           }
           if (channel === 'task.call' && payload.id === 'harness-index') {
             const m = payload.method;
+            if (m === 'uploadChunk') {
+              const part = payload.payload?.['part'] as {
+                offset: number;
+                data: string;
+              };
+              return Promise.resolve({
+                offset: part.offset + atob(part.data).length,
+              });
+            }
             if (payload.method === 'codeReview')
               return Promise.resolve({ kind: 'projects', projects: [] });
             if (m === 'personalSettings') {
@@ -774,6 +785,44 @@ test('a silent chat catches up from the sidebar poll without losing the draft', 
   );
 });
 
+test('attachments survive reload and send without text or reuploading', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  await page.locator('[data-id="composer-attach"]').click();
+  const open = page.waitForEvent('filechooser');
+  await page.locator('[data-id="attach-files"]').click();
+  await (
+    await open
+  ).setFiles({
+    name: 'receipt.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.alloc(31000, 42),
+  });
+  const chip = page.locator('[data-id="attachment-chip"]');
+  await expect(chip).toContainText('receipt.pdf');
+  const send = page.locator('[data-id="composer-send"]');
+  await expect(send).toBeEnabled();
+  expect(
+    (await callsOf(page)).filter((c) => c.payload?.method === 'uploadChunk'),
+  ).toHaveLength(2);
+  await page.reload();
+  await expect(chip).toContainText('receipt.pdf');
+  await send.click();
+  await expect(chip).toHaveCount(0);
+  const calls = await callsOf(page);
+  expect(calls.filter((c) => c.payload?.method === 'uploadChunk')).toHaveLength(
+    0,
+  );
+  expect(
+    calls.find((c) => c.payload?.method === 'send')?.payload.payload,
+  ).toMatchObject({
+    text: expect.stringContaining('receipt.pdf (31000 bytes)'),
+  });
+});
+
 test('the queue shows multiline messages and sends a selected message now', async ({
   page,
 }) => {
@@ -878,64 +927,102 @@ test('a phone opens desktop links with top tabs and a title below the composer u
       await sendGate;
     }
     const result =
-      input.method === 'list'
-        ? {
-            computer: { id: computerId, name: 'Mac' },
-            sessions: [
-              { ...CODEX_ROW, repo: 'payments', pending: 0 },
-              { ...CLAUDE_ROW, repo: 'overhaul', pending: 0 },
-              ...Array.from({ length: 30 }, (_, i) => ({
-                ...CLAUDE_ROW,
-                sessionId: 'extra-' + i,
-                title: 'Extra ' + i,
-                repo: 'overhaul',
-                pending: 0,
-                lastActive: 1000 - i,
-              })),
-            ],
-          }
-        : input.method === 'attach'
+      input.method === 'uploadChunk'
+        ? { offset: 3 }
+        : input.method === 'list'
           ? {
-              snap: {
-                ...SNAPSHOT,
-                state: finished ? 'idle' : 'running',
-                pending: [],
-                items: finished
-                  ? [
-                      ...SNAPSHOT.items,
-                      {
-                        kind: 'assistant',
-                        id: 'a2',
-                        turn: 1,
-                        text: 'All payment tests passed.',
-                      },
-                      { kind: 'turnEnd', id: 'end', turn: 1, paths: [] },
-                      ...(sends
-                        ? [
-                            {
-                              kind: 'user',
-                              id: 'confirmed',
-                              turn: 2,
-                              text: 'Keep this draft',
-                            },
-                          ]
-                        : []),
-                    ]
-                  : [
-                      ...Array.from({ length: 40 }, (_, i) => ({
-                        kind: 'user',
-                        id: 'history-' + i,
-                        turn: 1,
-                        text: 'Earlier message ' + i,
-                      })),
-                      ...SNAPSHOT.items,
-                    ],
-              },
-              seq: 0,
-              run: 'run-1',
-              trimmed: false,
+              computer: { id: computerId, name: 'Mac' },
+              sessions: [
+                { ...CODEX_ROW, repo: 'payments', pending: 0 },
+                { ...CLAUDE_ROW, repo: 'overhaul', pending: 0 },
+                ...Array.from({ length: 30 }, (_, i) => ({
+                  ...CLAUDE_ROW,
+                  sessionId: 'extra-' + i,
+                  title: 'Extra ' + i,
+                  repo: 'overhaul',
+                  pending: 0,
+                  lastActive: 1000 - i,
+                })),
+              ],
             }
-          : { ok: true };
+          : input.method === 'attach'
+            ? {
+                snap: {
+                  ...SNAPSHOT,
+                  state: finished ? 'idle' : 'running',
+                  pending: [],
+                  items: finished
+                    ? [
+                        ...SNAPSHOT.items,
+                        {
+                          kind: 'subagent',
+                          id: 'reviewer',
+                          turn: 1,
+                          description: 'Review receipts',
+                          prompt: 'Check tests',
+                          status: 'running',
+                          activity: 'Reading tests',
+                          background: true,
+                          toolUses: 1,
+                        },
+                        {
+                          kind: 'assistant',
+                          id: 'a2',
+                          turn: 1,
+                          text: 'All payment tests passed.',
+                        },
+                        { kind: 'turnEnd', id: 'end', turn: 1, paths: [] },
+                        ...(sends
+                          ? [
+                              {
+                                kind: 'user',
+                                id: 'confirmed',
+                                turn: 2,
+                                text: 'Keep this draft',
+                              },
+                            ]
+                          : []),
+                      ]
+                    : [
+                        ...Array.from({ length: 40 }, (_, i) => ({
+                          kind: 'user',
+                          id: 'history-' + i,
+                          turn: 1,
+                          text: 'Earlier message ' + i,
+                        })),
+                        ...SNAPSHOT.items,
+                      ],
+                },
+                seq: 0,
+                run: 'run-1',
+                trimmed: false,
+              }
+            : input.method === 'historyChunk'
+              ? {
+                  token: 'read',
+                  done: true,
+                  text: JSON.stringify({
+                    more: false,
+                    items: [
+                      {
+                        id: 'test-agent',
+                        kind: 'assistant',
+                        text: 'Receipt checks are running.',
+                        turn: 1,
+                      },
+                    ],
+                  }),
+                }
+              : input.method === 'settingsRead'
+                ? [
+                    {
+                      name: 'Project notes',
+                      detail: 'Personal',
+                      status: 'connected',
+                      tools: ['Search notes'],
+                    },
+                  ]
+                : { ok: true };
     await page.evaluate(
       (frame) => {
         window.dispatchEvent(
@@ -992,6 +1079,22 @@ test('a phone opens desktop links with top tabs and a title below the composer u
   expect(await firstPaint).toBeLessThanOrEqual(2);
   const activeBox = (await composer.boundingBox())!;
   expect(Math.abs(activeBox.y + 16 - box.y)).toBeLessThan(3);
+  await page.locator('[data-id="composer-attach"]').click();
+  const photo = page.waitForEvent('filechooser');
+  await page.locator('[data-id="attach-photo"]').click();
+  await (
+    await photo
+  ).setFiles({
+    name: 'example.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('abc'),
+  });
+  await expect(page.locator('[data-id="composer-send"]')).toBeEnabled();
+  await expect(page.locator('[data-id="attachment-chip"]')).toContainText(
+    'example.png',
+  );
+  await page.locator('[data-id="attachment-remove"]').click();
+  await expect(page.locator('[data-id="composer-send"]')).toBeDisabled();
   await input.fill('Keep this draft');
   finished = true;
   await page.evaluate(() => {
@@ -1005,6 +1108,10 @@ test('a phone opens desktop links with top tabs and a title below the composer u
     Reflect.deleteProperty(document, 'visibilityState');
   });
   await expect(page.getByText('All payment tests passed.')).toBeVisible();
+  await page.locator('[data-id="strip-agent-reviewer"]').click();
+  await expect(page.getByText('Receipt checks are running.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-id="phone-agent"]')).toHaveCount(0);
   await expect(input).toHaveValue('Keep this draft');
   await expect(page.locator('[data-id="composer-stop"]')).toHaveCount(0);
   const title = page.locator('[data-id="remote-session-title"]');
@@ -1113,6 +1220,16 @@ test('a phone opens desktop links with top tabs and a title below the composer u
     path: info.outputPath('phone-controls.png'),
     animations: 'disabled',
   });
+  await page.locator('[data-id="phone-app-settings"]').click();
+  await page.locator('[data-id="settings-section-MCP"]').click();
+  const settings = page.locator('[data-id="app-settings"]');
+  await expect(settings).toContainText('Read-only');
+  await expect(settings).toContainText('Project notes');
+  await settings.locator('summary').click();
+  await expect(settings.getByText('Search notes')).toBeVisible();
+  await expect(settings.locator('[data-id="settings-add"]')).toHaveCount(0);
+  await page.locator('[data-id="app-settings-close"]').click();
+  await page.locator('[data-id="phone-session-menu"]').click();
   await page.locator('[data-id="menu-turns"]').click();
   await expect(page.locator('[data-id="undo-turn-1"]')).toBeEnabled();
   await expect(page.locator('[data-id="session-turns"]')).toContainText(

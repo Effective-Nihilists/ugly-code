@@ -1,6 +1,7 @@
 // A ProxyHandle for a session on another computer, over the relay. The phone's
 // session page uses the same controller and chat as the desktop through it. Chat,
 // answers and undo go over the relay; model switch and stop stay on the desktop.
+import { HistoryChunk, readChunks } from '../../../shared/harness/historyPage';
 import { z } from 'zod';
 import {
   RemoteListResultSchema,
@@ -145,6 +146,8 @@ export function openRemoteProxy(o: {
   return {
     id: `remote:${computerId}:${sessionId}`,
     diagnostics,
+    history: (before, exact) =>
+      readChunks((p) => call('historyChunk', HistoryChunk, p), before, exact),
     async attach(): Promise<ProxySnapshot> {
       const r = await call('attach', RemoteSnapshotSchema);
       // An in-place refresh keeps receiving events while the read is in flight.
@@ -236,7 +239,15 @@ export function openRemoteProxy(o: {
         UndoResultSchema,
       ),
     stop: unsupported,
-    subagent: () => Promise.resolve([]),
+    subagent: async (id) =>
+      (
+        await readChunks(
+          (p) => call('historyChunk', HistoryChunk, p),
+          id,
+          false,
+          id,
+        )
+      ).items,
     stopSubagent: unsupported,
   };
 }

@@ -1,3 +1,8 @@
+import { messageDiagnostics } from '../proxy/messageDiagnostics';
+import { agentActivity } from '../proxy/agentActivity';
+import { type QueueEdit } from '../../../shared/harness/queueEdit';
+import { codexInput } from '../proxy/attachmentInputs';
+import { splitFiles } from '../../../shared/harness/chatFiles';
 // Owns one `codex app-server` (one thread) plus every pending approval and
 // question: the Codex twin of proxy/SessionProxy.ts, publishing the same
 // ProxySnapshot / ProxyEvent wire. All side effects (the app-server, git
@@ -16,6 +21,7 @@
 // of each n is kept for fork(n) (thread/fork lastTurnId) and interrupt.
 //
 // Inherit Codex permissions until explicitly overridden for this live session.
+import { formContent, safeAuthUrl } from '../../../shared/harness/elicitation';
 import { PendingQueue } from '../proxy/pendingQueue';
 import type { QueueStore } from '../proxy/queueStore';
 import { codexSettings } from './agentSettings';
@@ -95,7 +101,39 @@ export const SUBAGENT_IDLE_CEILING_MS = 2 * 60 * 60_000;
 /** After the session ends, stay up this long so attached viewers see why. */
 export const ERROR_EXIT_MS = 3000;
 /** The slash commands the composer offers for Codex (ruling 13). */
-export const CODEX_SLASH_COMMANDS = ['compact', 'review'];
+export const CODEX_SLASH_COMMANDS = [
+  'compact',
+  'review',
+  'review branch',
+  'review commit',
+  'review custom',
+  'goal',
+  'goal pause',
+  'goal resume',
+  'goal clear',
+];
+export function reviewTarget(cmd: string) {
+  if (cmd === '/review') return { type: 'uncommittedChanges' };
+  const match = /^\/review\s+(branch|commit|custom)\s+([\s\S]+)$/.exec(cmd);
+  if (!match)
+    throw new Error(
+      'Use /review, /review branch <name>, /review commit <sha> or /review custom <instructions>.',
+    );
+  const value = match[2].trim();
+  if (match[1] === 'branch') return { type: 'baseBranch', branch: value };
+  if (match[1] === 'commit') return { type: 'commit', sha: value, title: null };
+  return { type: 'custom', instructions: value };
+}
+const goalSchema = z.object({
+  goal: z
+    .object({
+      objective: z.string(),
+      status: z.string(),
+      tokensUsed: z.number(),
+      tokenBudget: z.number().nullish(),
+    })
+    .nullable(),
+});
 /** Lines of the app-server's stderr shown when it dies. */
 const STDERR_LINES = 6;
 /** model/list pages read at most. */
@@ -183,15 +221,6 @@ function itemDecision(dec: ApprovalDecision): ApprovalResponse {
   return { decision: dec.always === true ? 'acceptForSession' : 'accept' };
 }
 
-/** An elicitation form with no fields (an MCP server asking only "allow this?"). */
-function hasNoFields(schema: unknown): boolean {
-  const r = z
-    .looseObject({ properties: z.record(z.string(), z.unknown()).optional() })
-    .safeParse(schema);
-  if (!r.success) return schema === undefined || schema === null;
-  return Object.keys(r.data.properties ?? {}).length === 0;
-}
-
 /** A file-system entry's target in words: its path, glob, or special place. */
 function entryTarget(e: FileSystemEntry): string {
   const p = e.path;
@@ -264,9 +293,10 @@ async function recentTurns(
   app: AppServer,
   threadId: string,
   count: number,
-): Promise<Turn[]> {
+  after: string | null = null,
+): Promise<{ turns: Turn[]; next: string | null }> {
   const newestFirst: Turn[] = [];
-  let cursor: string | null = null;
+  let cursor: string | null = after;
   for (let i = 0; i < MAX_TURN_PAGES && newestFirst.length < count; i++) {
     const page: z.output<typeof ThreadTurnsListResultSchema> = await app.call(
       'thread/turns/list',
@@ -284,11 +314,71 @@ async function recentTurns(
     cursor = page.nextCursor ?? null;
     if (cursor === null || page.data.length === 0) break;
   }
-  return newestFirst.slice(0, count).reverse();
+  return { turns: newestFirst.slice(0, count).reverse(), next: cursor };
 }
 
 export class CodexSessionProxy implements HarnessProxy {
   private app: AppServer | undefined;
+  private historyCursor: string | null = null;
+  private older = new Map<string, ChatItem>();
+  private reading: Promise<void> | undefined;
+  async history(before: string, exact: boolean) {
+    const collect = () => [
+      ...this.older.values(),
+      ...this.adapter.items.values(),
+    ];
+    let all = collect();
+    if (!exact && all[0]?.id === before && this.historyCursor !== null) {
+      this.reading ??= this.fetchEarlier().finally(() => {
+        this.reading = undefined;
+      });
+      await this.reading;
+      all = collect();
+    }
+    const end = all.findIndex((it) => it.id === before);
+    if (end < 0)
+      throw new Error('The conversation changed. Reopen the session.');
+    return {
+      items: exact
+        ? all.slice(end, end + 1)
+        : all.slice(Math.max(0, end - 60), end),
+      more: end > 60 || this.historyCursor !== null,
+    };
+  }
+  private async fetchEarlier() {
+    if (!this.app || !this.threadId || !this.historyCursor) return;
+    const page = await recentTurns(
+      this.app,
+      this.threadId,
+      10,
+      this.historyCursor,
+    );
+    const n = this.turnOf.get(page.turns[0]?.id ?? '');
+    if (!n || page.turns.some((t, i) => this.turnOf.get(t.id) !== n + i))
+      throw new Error('Conversation history changed. Reopen this session.');
+    const older = itemsFromTurns(page.turns, this.p.cwd, this.threadId, n).state
+      .items;
+    const snaps = this.d.snapshotTurns
+      ? new Set(await this.d.snapshotTurns(this.threadId))
+      : undefined;
+    const ends = new Map(
+      ((await this.d.historyTurnEnds?.(this.threadId)) ?? []).map((e) => [
+        e.turn,
+        e.paths,
+      ]),
+    );
+    for (const [id, it] of older) {
+      if (this.adapter.items.has(id)) older.delete(id);
+      else if (it.kind === 'turnEnd')
+        older.set(id, {
+          ...it,
+          paths: ends.get(it.turn) ?? it.paths,
+          ...(snaps && !snaps.has(it.turn) ? { undoable: false } : {}),
+        });
+    }
+    this.older = new Map([...older, ...this.older]);
+    this.historyCursor = page.next;
+  }
   private threadId: string | undefined;
   private adapter: CodexState = initialCodexState();
   private pending = new Map<string, PendingEntry>();
@@ -333,6 +423,7 @@ export class CodexSessionProxy implements HarnessProxy {
   private appliedPermission: CodexPermission | null = 'configured';
   private choice: SessionChoice = {};
   private choiceChain: Promise<unknown> = Promise.resolve();
+  private readonly inputModalities = new Map<string, string[]>();
   private modelList: Promise<ModelOption[]> | undefined;
   private lastTask = '';
   private lastTouch: number;
@@ -475,7 +566,9 @@ export class CodexSessionProxy implements HarnessProxy {
     }
     if (!this.turnsUnknown)
       try {
-        recent = await recentTurns(app, threadId, CODEX_HISTORY_TURNS);
+        const page = await recentTurns(app, threadId, CODEX_HISTORY_TURNS);
+        recent = page.turns;
+        this.historyCursor = page.next;
       } catch (e) {
         console.warn('CodexSessionProxy: loading history failed', e);
         this.warning = `Earlier messages could not be loaded (${errText(e)}). New messages still work.`;
@@ -519,21 +612,38 @@ export class CodexSessionProxy implements HarnessProxy {
     }
   }
 
-  status(): { state: ProxyState; pending: number; sessionId: string } {
+  status(): {
+    state: ProxyState;
+    pending: number;
+    sessionId: string;
+    agents?: number;
+    agentNames?: string[];
+  } {
     return {
       state: this.state,
       pending: this.pending.size,
+      ...(this.state === 'error'
+        ? {}
+        : agentActivity(this.adapter.items, this.adapter.sub.values())),
       sessionId: this.sessionId(),
     };
   }
 
   attach(): ProxySnapshot {
     this.touch();
+    const nested: SubagentItem[] = [];
+    for (const sub of this.adapter.sub.values())
+      for (const it of sub.items.values())
+        if (it.kind === 'subagent') nested.push(it);
     return {
       sessionId: this.sessionId(),
       cwd: this.p.cwd,
       harness: 'codex',
+      ...(nested.length ? { nestedAgents: structuredClone(nested) } : {}),
       state: this.state,
+      ...(this.historyCursor !== null || this.older.size
+        ? { earlier: true }
+        : {}),
       items: structuredClone([...this.adapter.items.values()]),
       pending: structuredClone(
         [...this.pending.values()].map((e) => e.approval),
@@ -584,8 +694,47 @@ export class CodexSessionProxy implements HarnessProxy {
     return this.viewers.presence(now);
   }
 
+  async shell(command: string) {
+    if (!this.app || !this.threadId || this.busy())
+      throw new Error('Wait for the current turn to finish.');
+    await this.app.call(
+      'thread/shellCommand',
+      { threadId: this.threadId, command },
+      EmptyResultSchema,
+    );
+  }
+  private async goal(app: AppServer, threadId: string, argument: string) {
+    if (argument === 'clear') {
+      await app.call(
+        'thread/goal/clear',
+        { threadId, origin: 'user' },
+        EmptyResultSchema,
+      );
+      this.setWarning('Goal cleared.');
+      return;
+    }
+    const params =
+      argument === 'pause' || argument === 'resume'
+        ? { status: argument === 'pause' ? 'paused' : 'active' }
+        : { objective: argument, status: 'active' };
+    const { goal } = argument
+      ? await app.call(
+          'thread/goal/set',
+          { threadId, origin: 'user', ...params },
+          goalSchema,
+        )
+      : await app.call('thread/goal/get', { threadId }, goalSchema);
+    this.setWarning(
+      goal
+        ? `Goal · ${goal.status} · ${goal.objective} · ${goal.tokensUsed}${goal.tokenBudget ? ' / ' + String(goal.tokenBudget) : ''} tokens`
+        : 'No goal yet. Type /goal followed by an objective.',
+    );
+  }
+
   /** Send a message (or /compact, /review); queued while a turn runs. */
   async send(text: string): Promise<{ queued: boolean }> {
+    if (text.trim().startsWith('/') && splitFiles(text).files.length)
+      throw new Error('Send attachments separately from slash commands.');
     this.touch();
     if (!this.app || this.threadId === undefined)
       throw new Error('CodexSessionProxy not started');
@@ -593,6 +742,13 @@ export class CodexSessionProxy implements HarnessProxy {
       throw new Error(
         `Session is in an error state: ${this.errorText ?? 'unknown'}`,
       );
+    if (/^\/goal(?:\s|$)/.test(text.trim())) {
+      await this.goal(this.app, this.threadId, text.trim().slice(5).trim());
+      return { queued: false };
+    }
+    if (/^\/shell(?:\s|$)/.test(text.trim()))
+      throw new Error('Run shell commands from the desktop composer.');
+    if (/^\/review(?:\s|$)/.test(text.trim())) reviewTarget(text.trim());
     if (this.busy() || this.queued.length > 0) {
       this.queued.push(text);
       this.publishQueued();
@@ -618,18 +774,21 @@ export class CodexSessionProxy implements HarnessProxy {
       throw new Error(
         'The turn or queue changed. Check the queue and try again.',
       );
-    if (['/compact', '/review'].includes(text.trim()))
+    if (/^\/(compact|review|goal|shell)(?:\s|$)/.test(text.trim()))
       throw new Error('This command needs its own turn.');
     this.touch();
-    const request = this.app
-      .call(
-        'turn/steer',
-        {
-          threadId: this.sessionId(),
-          expectedTurnId: turnId,
-          input: [{ type: 'text', text, text_elements: [] }],
-        },
-        z.object({ turnId: z.literal(turnId) }),
+    const app = this.app;
+    const request = this.inputs(text)
+      .then((input) =>
+        app.call(
+          'turn/steer',
+          {
+            threadId: this.sessionId(),
+            expectedTurnId: turnId,
+            input,
+          },
+          z.object({ turnId: z.literal(turnId) }),
+        ),
       )
       .then(() => {
         this.queued.steered(index);
@@ -792,9 +951,25 @@ export class CodexSessionProxy implements HarnessProxy {
     return { choice: applied };
   }
 
+  private async inputs(text: string) {
+    if (splitFiles(text).files.length) await this.models().catch(() => []);
+    const input = codexInput(
+      text,
+      this.sessionId(),
+      this.inputModalities.get(this.model),
+    );
+    const name = /^\$([\w-]+)(?:\s|$)/.exec(text)?.[1];
+    if (!name) return input;
+    const skill = (await this.agentSettings({ section: 'skills' })).find(
+      (s) => s.name === name && s.enabled !== false,
+    );
+    return skill?.path
+      ? [...input, { type: 'skill', name, path: skill.path }]
+      : input;
+  }
   async agentSettings(request: SettingsRequest): Promise<SettingRow[]> {
     if (!this.app) throw new Error('Codex is not running.');
-    return codexSettings(this.app, this.p.cwd, request);
+    return codexSettings(this.app, this.p.cwd, request, this.threadId);
   }
 
   /** The models Codex offers, with the efforts each takes (model/list). */
@@ -820,6 +995,10 @@ export class CodexSessionProxy implements HarnessProxy {
         ModelListResultSchema,
       );
       for (const m of r.data) {
+        if (m.inputModalities) {
+          this.inputModalities.set(m.id, m.inputModalities);
+          if (m.model) this.inputModalities.set(m.model, m.inputModalities);
+        }
         if (m.hidden === true) continue;
         out.push({
           value: m.id,
@@ -962,6 +1141,12 @@ export class CodexSessionProxy implements HarnessProxy {
     };
   }
 
+  editQueue(req: QueueEdit) {
+    if (this.dispatching || this.steering || this.stoppingQueue)
+      throw new Error('A message is being sent. Try again.');
+    this.queued.edit(req);
+    this.publishQueued();
+  }
   private publishQueued(): void {
     this.queueRevision++;
     this.d.emit({ type: 'queued', ...this.queueView() });
@@ -989,6 +1174,10 @@ export class CodexSessionProxy implements HarnessProxy {
             return false;
           });
       if (!ok) this.noSnapshot.add(n);
+      // A removed attachment must leave its message recoverable on disk.
+      const prepared = splitFiles(text).files.length
+        ? await this.inputs(text)
+        : undefined;
       this.queued.commit();
       this.turn = n;
       this.awaitingStart = n;
@@ -997,7 +1186,13 @@ export class CodexSessionProxy implements HarnessProxy {
       this.dispatchingText = null;
       this.publishQueued();
       try {
-        const turnId = await this.startTurn(app, threadId, text, permission);
+        const turnId = await this.startTurn(
+          app,
+          threadId,
+          text,
+          permission,
+          prepared,
+        );
         if (turnId !== undefined) this.recordTurn(n, turnId);
         // /compact's reply names no turn: its turn/started (maybe still coming) is n.
         if (this.codexTurnId(n) !== undefined && this.awaitingStart === n)
@@ -1031,13 +1226,14 @@ export class CodexSessionProxy implements HarnessProxy {
     threadId: string,
     text: string,
     permission: CodexPermission,
+    prepared?: Awaited<ReturnType<CodexSessionProxy['inputs']>>,
   ): Promise<string | undefined> {
     const cmd = text.trim();
     // Codex retains turn overrides. Slash commands cannot carry a policy, so
     // never let one inherit full access after the user switched back.
     if (
       permission !== this.appliedPermission &&
-      (cmd === '/review' || cmd === '/compact')
+      (/^\/review(?:\s|$)/.test(cmd) || cmd === '/compact')
     )
       throw new Error(
         'Send a regular message to restore the selected permissions before using this command.',
@@ -1046,10 +1242,10 @@ export class CodexSessionProxy implements HarnessProxy {
       await app.call('thread/compact/start', { threadId }, EmptyResultSchema);
       return undefined; // the id arrives with turn/started
     }
-    if (cmd === '/review') {
+    if (/^\/review(?:\s|$)/.test(cmd)) {
       const r = await app.call(
         'review/start',
-        { threadId, target: { type: 'uncommittedChanges' } },
+        { threadId, target: reviewTarget(cmd) },
         ReviewStartResultSchema,
       );
       return r.turn.id;
@@ -1068,7 +1264,7 @@ export class CodexSessionProxy implements HarnessProxy {
       {
         threadId,
         ...policy,
-        input: [{ type: 'text', text, text_elements: [] }],
+        input: prepared ?? (await this.inputs(text)),
         // The pick goes on every turn, so a change applies with no restart (ruling 6).
         ...(this.choice.model !== undefined
           ? { model: this.choice.model }
@@ -1186,10 +1382,26 @@ export class CodexSessionProxy implements HarnessProxy {
 
   // ---------- internals: notifications ----------
 
+  private readonly unmapped = messageDiagnostics('codex');
   private onNotification(method: string, params: unknown): void {
     this.touch();
     const note = parseNotification(method, params);
-    if (note === null) return;
+    if (note === null) {
+      if (/^(item|turn|thread)\//.test(method) && !method.endsWith('/delta'))
+        this.unmapped(method, this.cliVersion, this.turn, params);
+      return;
+    }
+    if (
+      (note.method === 'item/completed' || note.method === 'item/started') &&
+      note.params.item.type === 'other'
+    ) {
+      this.unmapped(
+        note.params.item.rawType,
+        this.cliVersion,
+        this.turn,
+        note.params.item.raw,
+      );
+    }
     const main = noteThread(note) === this.threadId;
     if (note.method === 'serverRequest/resolved') {
       this.resolvedElsewhere(note.params.requestId);
@@ -1239,6 +1451,12 @@ export class CodexSessionProxy implements HarnessProxy {
   // ---------- internals: server requests ----------
 
   private registerServerRequests(app: AppServer): void {
+    app.onServerRequest('item/tool/call', () => {
+      const text =
+        'Codex requested a dynamic tool that this host has not registered.';
+      this.setWarning(text);
+      return { success: false, contentItems: [{ type: 'inputText', text }] };
+    });
     const methods: CodexServerRequest['method'][] = [
       'item/commandExecution/requestApproval',
       'item/fileChange/requestApproval',
@@ -1272,10 +1490,32 @@ export class CodexSessionProxy implements HarnessProxy {
           toolName: 'Bash',
           input: {
             command: unwrapShell(p.command ?? ''),
+            ...(p.environmentId ? { environment: p.environmentId } : {}),
+            ...(p.kind ? { action: p.kind } : {}),
+            ...(p.commandActions ? { commandActions: p.commandActions } : {}),
+            ...(p.command && p.command !== unwrapShell(p.command)
+              ? { originalCommand: p.command }
+              : {}),
+            ...(p.networkApprovalContext
+              ? { network: p.networkApprovalContext }
+              : {}),
+            ...(p.proposedExecpolicyAmendment
+              ? { proposedExecpolicyAmendment: p.proposedExecpolicyAmendment }
+              : {}),
+            ...(p.proposedNetworkPolicyAmendments
+              ? {
+                  proposedNetworkPolicyAmendments:
+                    p.proposedNetworkPolicyAmendments,
+                }
+              : {}),
+            ...(p.additionalPermissions
+              ? { additionalPermissions: p.additionalPermissions }
+              : {}),
             ...(p.cwd ? { cwd: p.cwd } : {}),
             ...(p.reason ? { description: p.reason, reason: p.reason } : {}),
           },
-          canAlwaysAllow: true,
+          canAlwaysAllow:
+            p.availableDecisions?.includes('acceptForSession') ?? true,
           answer: itemDecision,
           cancelled: { decision: 'cancel' },
         });
@@ -1442,14 +1682,22 @@ export class CodexSessionProxy implements HarnessProxy {
       _meta: null,
     };
     const isUrl = p.mode === 'url';
-    if (!isUrl && !hasNoFields(p.requestedSchema)) {
+    if (isUrl && !safeAuthUrl(p.url)) {
       this.setWarning(
-        `${p.serverName} asked for details ugly-code cannot show yet, so it was declined. Answer it in the Codex terminal.`,
+        `${p.serverName} sent an invalid sign-in URL. The request was declined.`,
       );
       return Promise.resolve(decline);
     }
     return this.ask<ElicitationResponse>(id, {
       toolName: `mcp__${p.serverName}`,
+      elicitation: {
+        schema: isUrl ? {} : (p.requestedSchema ?? {}),
+        url: isUrl ? p.url : undefined,
+      },
+      accepts: (dec) =>
+        dec.behavior === 'deny' ||
+        isUrl ||
+        formContent(p.requestedSchema, dec.answers) !== null,
       input: {
         description: p.message,
         ...(isUrl && p.url !== undefined ? { url: p.url } : {}),
@@ -1458,7 +1706,13 @@ export class CodexSessionProxy implements HarnessProxy {
       answer: (dec) =>
         dec.behavior === 'deny'
           ? decline
-          : { action: 'accept', content: isUrl ? null : {}, _meta: null },
+          : {
+              action: 'accept',
+              content: isUrl
+                ? null
+                : formContent(p.requestedSchema, dec.answers),
+              _meta: null,
+            },
       cancelled: { action: 'cancel', content: null, _meta: null },
     });
   }
@@ -1470,6 +1724,7 @@ export class CodexSessionProxy implements HarnessProxy {
       toolName: string;
       input: Record<string, unknown>;
       canAlwaysAllow: boolean;
+      elicitation?: PendingApproval['elicitation'];
       cancelled: R;
       answer: (dec: ApprovalDecision) => R;
       accepts?: (dec: ApprovalDecision) => boolean;
@@ -1481,6 +1736,12 @@ export class CodexSessionProxy implements HarnessProxy {
         resolve(o.cancelled);
         return;
       }
+      const timer = o.elicitation
+        ? setTimeout(() => {
+            this.resolvedElsewhere(requestId);
+            this.setWarning('MCP request expired. Ask the agent to retry.');
+          }, 10 * 60_000)
+        : undefined;
       const entry: PendingEntry = {
         requestId,
         approval: {
@@ -1489,13 +1750,18 @@ export class CodexSessionProxy implements HarnessProxy {
           input: o.input,
           askedAt: this.d.now(),
           canAlwaysAllow: o.canAlwaysAllow,
+          ...(o.elicitation ? { elicitation: o.elicitation } : {}),
         },
         settle: (dec) => {
+          if (dec.behavior === 'allow' && dec.always && !o.canAlwaysAllow)
+            return false;
           if (o.accepts && !o.accepts(dec)) return false;
+          clearTimeout(timer);
           resolve(o.answer(dec));
           return true;
         },
         cancel: () => {
+          clearTimeout(timer);
           resolve(o.cancelled);
         },
       };
@@ -1623,6 +1889,12 @@ function noteTurn(note: CodexNotification): string | undefined {
     case 'item/started':
     case 'item/completed':
     case 'item/agentMessage/delta':
+    case 'item/plan/delta':
+    case 'turn/plan/updated':
+    case 'item/commandExecution/outputDelta':
+    case 'item/mcpToolCall/progress':
+    case 'item/fileChange/patchUpdated':
+    case 'item/fileChange/outputDelta':
       return note.params.turnId;
     case 'turn/started':
     case 'turn/completed':

@@ -240,6 +240,8 @@ describe('phone methods for new session, Changes, Code and undo', () => {
     ]);
     expect(SESSION_METHODS).toEqual([
       'attach',
+      'historyChunk',
+      'outputChunk',
       'send',
       'answer',
       'interrupt',
@@ -256,6 +258,8 @@ describe('phone methods for new session, Changes, Code and undo', () => {
       'tree',
       'readFile',
       'generatedImage',
+      'uploadChunk',
+      'settingsRead',
       'undoTurn',
       'undoPreview',
       'recoveries',

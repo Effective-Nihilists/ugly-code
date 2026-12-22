@@ -1,3 +1,5 @@
+import { settingsSources } from '../index/settingsSources';
+import { codexPlugins, codexPolicy, codexStatus } from './catalog';
 import { z } from 'zod';
 import type {
   SettingsRequest,
@@ -7,7 +9,13 @@ import type { AppServer } from './appServer';
 
 const config = z.object({
   mcp_servers: z
-    .record(z.string(), z.object({ enabled: z.boolean().optional() }))
+    .record(
+      z.string(),
+      z.looseObject({
+        enabled: z.boolean().optional(),
+        url: z.string().optional(),
+      }),
+    )
     .nullish(),
 });
 const servers = z.object({
@@ -15,7 +23,7 @@ const servers = z.object({
   layers: z
     .array(
       z.object({
-        name: z.object({ type: z.string() }),
+        name: z.object({ type: z.string(), profile: z.string().nullish() }),
         version: z.string(),
         config,
         disabledReason: z.string().nullish(),
@@ -42,8 +50,27 @@ const skills = z.object({
 export async function codexSettings(
   app: AppServer,
   cwd: string,
-  { section, change }: SettingsRequest,
+  { section, change, action }: SettingsRequest,
+  threadId?: string,
 ): Promise<SettingRow[]> {
+  if (
+    section === 'plugins' ||
+    section === 'permissions' ||
+    section === 'context'
+  ) {
+    const files = await settingsSources(
+      'codex',
+      section,
+      threadId ? cwd : undefined,
+    );
+    const catalog =
+      section === 'plugins'
+        ? await codexPlugins(app, cwd)
+        : section === 'permissions'
+          ? await codexPolicy(app, cwd)
+          : [];
+    return [...catalog, ...files];
+  }
   if (section === 'skills') {
     const result = await app.call(
       'skills/list',
@@ -79,9 +106,9 @@ export async function codexSettings(
       servers,
     );
     const user = result.layers?.find(
-      (l) => l.name.type === 'user' && !l.disabledReason,
+      (l) => l.name.type === 'user' && !l.disabledReason && !l.name.profile,
     );
-    return Object.entries(result.config.mcp_servers ?? {}).map(
+    const rows = Object.entries(result.config.mcp_servers ?? {}).map(
       ([name, server]) => {
         const writable =
           /^[a-zA-Z0-9_-]+$/.test(name) &&
@@ -95,30 +122,81 @@ export async function codexSettings(
         return {
           name,
           detail: writable ? 'Personal' : 'Managed in configuration',
+          ...(writable &&
+          server.url &&
+          Object.keys(user?.config.mcp_servers?.[name] ?? server).every(
+            (k) => k === 'enabled' || k === 'url',
+          )
+            ? { editable: true }
+            : {}),
           ...(writable
             ? { enabled: server.enabled ?? true, version: user?.version }
             : {}),
         };
       },
     );
+
+    return { rows, version: user?.version };
   };
-  let rows = await read();
-  if (change) {
-    const target = rows.find((r) => r.name === change.id);
-    if (!target?.version) throw new Error('Invalid server selection.');
+  const initial = await read();
+  const { version } = initial;
+  let rows = initial.rows;
+  const write = async (id: string, suffix: string, value: unknown) => {
+    if (!version || !/^[a-zA-Z0-9_-]+$/.test(id))
+      throw new Error('Invalid server selection.');
     await app.call(
       'config/value/write',
       {
-        keyPath: 'mcp_servers.' + change.id + '.enabled',
-        value: change.enabled,
+        keyPath: 'mcp_servers.' + id + suffix,
+        value,
         mergeStrategy: 'replace',
-        expectedVersion: target.version,
+        expectedVersion: version,
       },
-      z.object({ status: z.string() }),
+      z.object({ status: z.literal('ok') }),
     );
-    rows = await read();
+    rows = (await read()).rows;
+  };
+  if (change) {
+    if (!rows.some((r) => r.name === change.id && r.version))
+      throw new Error('Invalid server selection.');
+    await write(change.id, '.enabled', change.enabled);
     if (rows.find((r) => r.name === change.id)?.enabled !== change.enabled)
       throw new Error('Project configuration overrides this setting.');
   }
-  return rows.map(({ name, detail, enabled }) => ({ name, detail, enabled }));
+  let authorizationUrl: string | undefined;
+  if (action && 'id' in action) {
+    const target = rows.find((r) => r.name === action.id);
+    if (action.kind === 'add' && !target) {
+      await write(action.id, '', { url: action.url });
+    } else if (action.kind === 'edit' && target?.editable) {
+      await write(action.id, '.url', action.url);
+    } else if (action.kind === 'remove' && target?.version) {
+      await write(action.id, '', null);
+    } else if (action.kind === 'reconnect' && target?.version) {
+      await app.call('config/mcpServer/reload', {}, z.object({}));
+    } else if (action.kind === 'authorize' && threadId && target?.version) {
+      const result = await app.call(
+        'mcpServer/oauth/login',
+        { name: action.id, threadId },
+        z.object({ authorizationUrl: z.url() }),
+      );
+      authorizationUrl = result.authorizationUrl;
+    } else throw new Error('Invalid server selection.');
+  }
+  const live = await codexStatus(app, threadId).catch(() => []);
+  const entries: SettingRow[] = rows.map(({ version: hash, ...row }) => {
+    const status = live.find((s) => s.name === row.name);
+    return {
+      ...status,
+      ...row,
+      ...(status && !hash ? { authorize: false, reconnect: false } : {}),
+      ...(authorizationUrl && action && 'id' in action && action.id === row.name
+        ? { authorizationUrl }
+        : {}),
+    };
+  });
+  for (const server of live)
+    if (!entries.some((r) => r.name === server.name))
+      entries.push({ ...server, reconnect: false, authorize: false });
+  return entries;
 }

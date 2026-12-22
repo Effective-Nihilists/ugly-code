@@ -1,3 +1,4 @@
+import { CodexArchive } from './CodexArchive';
 // The Home screen: "Waiting on you" inbox, search + filters, and a table of
 // every local Claude and Codex session with status, last active and disk size.
 import { SettingsButton } from './AppSettings';
@@ -10,6 +11,7 @@ import { harnessQuery } from '../../../shared/harness/harnessRoute';
 import { useRouter } from '../../router';
 import { PhoneAccessRow } from '../remote/PhoneAccessRow';
 import {
+  codexArchiveViaTask,
   deleteSessionViaTask,
   listForks,
   renameSessionViaTask,
@@ -219,17 +221,21 @@ function ConfirmDelete({
 function RowMenu({
   row,
   canDelete,
+  onArchive,
   onRename,
   onDelete,
   onClose,
 }: {
   row: SessionRow;
   canDelete: boolean;
+  onArchive: () => Promise<void>;
   onRename: () => void;
   onDelete: () => void;
   onClose: () => void;
 }): React.ReactElement {
   const mode = useHarnessMode();
+  const [busy, setBusy] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
   return (
     <Modal
       title={row.title}
@@ -247,16 +253,40 @@ function RowMenu({
         }}
       >
         <Button
+          disabled={busy}
           data-id="session-menu-rename"
           variant="secondary"
           onClick={onRename}
         >
           Rename
         </Button>
+        {canDelete && row.harness === 'codex' && !row.fork && (
+          <Button
+            data-id="session-menu-archive"
+            variant="secondary"
+            disabled={busy}
+            onClick={() => {
+              setBusy(true);
+              setFailed(false);
+              void onArchive().catch(() => {
+                setBusy(false);
+                setFailed(true);
+              });
+            }}
+          >
+            Archive
+          </Button>
+        )}
+        {failed && (
+          <span role="alert">
+            Could not archive this session. Check for running sessions or active
+            forks.
+          </span>
+        )}
         <Button
           data-id="session-menu-delete"
           variant="error"
-          disabled={!canDelete}
+          disabled={!canDelete || busy}
           onClick={onDelete}
         >
           Delete
@@ -434,6 +464,11 @@ export default function HarnessHome(): React.ReactElement {
       <RowMenu
         row={r}
         canDelete={canDelete}
+        onArchive={async () => {
+          await codexArchiveViaTask({ kind: 'archive', id: r.sessionId });
+          menu.hide();
+          await refresh();
+        }}
         onClose={() => {
           menu.hide();
         }}
@@ -531,7 +566,7 @@ export default function HarnessHome(): React.ReactElement {
               whiteSpace: 'nowrap',
             }}
           >
-            {rowSubtitle(r, bothKinds)}
+            {rowSubtitle(r)}
             <TaskTime row={r} />
           </div>
         </span>
@@ -631,6 +666,24 @@ export default function HarnessHome(): React.ReactElement {
       >
         <ProofBrand />
         <span style={{ flex: 1 }} />
+        <Button
+          data-id="home-archive"
+          variant="ghost"
+          aria-label="Archived Codex sessions"
+          onClick={() => {
+            const popup = router.openPopup(
+              <CodexArchive
+                refresh={refresh}
+                onClose={() => {
+                  popup.hide();
+                }}
+              />,
+              { mode: 'transient' },
+            );
+          }}
+        >
+          Archive
+        </Button>
         <ThemeToggle />
         <SettingsButton id="home-settings" />
       </header>

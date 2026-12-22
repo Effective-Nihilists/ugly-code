@@ -233,6 +233,11 @@ async function installScriptedNative(page: Page): Promise<void> {
             return Promise.resolve({ id: p.id });
           }
           if (channel === 'task.call' && payload.id === taskId) {
+            if (payload.method === 'outputChunk') {
+              const data =
+                'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+cXP8AAAAASUVORK5CYII=';
+              return Promise.resolve({ data, size: atob(data).length });
+            }
             if (payload.method === 'status')
               return Promise.resolve({
                 state: answered() ? 'running' : 'needs_you',
@@ -1011,15 +1016,30 @@ test('clicking a link in history does not move the chat list', async ({
   // Playwright's own scroll-into-view retries cannot move the list.
   await link.evaluate((n) => {
     const l = document.querySelector('[data-id="chat-list"]');
-    if (l !== null)
+    // The floating header covers the top of the scroll container.
+    const bar = document.querySelector('[data-id="session-header"]');
+    if (l !== null && bar !== null)
       l.scrollTop +=
-        n.getBoundingClientRect().top - l.getBoundingClientRect().top - 20;
+        n.getBoundingClientRect().top -
+        Math.max(
+          l.getBoundingClientRect().top,
+          bar.getBoundingClientRect().bottom,
+        ) -
+        20;
   });
   await page.waitForTimeout(300);
   const reading = await list.evaluate((el) => el.scrollTop);
   expect(reading).toBeGreaterThan(0);
   const box = await link.boundingBox();
   expect(box).not.toBeNull();
+  expect(
+    await link.evaluate((n) => {
+      const r = n.getBoundingClientRect();
+      return n.contains(
+        document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2),
+      );
+    }),
+  ).toBe(true);
   await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
   await expect(page.locator('[data-id="file-preview-popup"]')).toBeVisible();
   expect(await list.evaluate((el) => el.scrollTop)).toBe(reading);
@@ -1507,7 +1527,19 @@ test('tool steps fold into one small line; open shows every step in full; failur
         { kind: 'assistant', id: 'g-a', turn: 9, text: 'Reading around.' },
         tool('g1', 'Bash', { command: long }),
         tool('g2', 'Read', { file_path: 'server/leads/dedupe.ts' }),
-        tool('g3', 'Bash', { command: 'pnpm test' }),
+        {
+          ...tool('g3', 'Bash', { command: 'pnpm test' }),
+          resultText: 'Details at https://example.net/run/1',
+          blocks: [
+            { kind: 'text', text: 'Details at https://example.net/run/1' },
+            {
+              kind: 'image',
+              text: 'Example',
+              mime: 'image/png',
+              ref: '9331a8e4-8540-4e08-91ee-a50434534434',
+            },
+          ],
+        },
         tool('g4', 'Bash', { command: 'pnpm run lint' }, 'error'),
         tool('g5', 'Bash', { command: 'pnpm run build' }, 'running'),
         tool('g6', 'Bash', { command: script }, 'running'),
@@ -1516,6 +1548,10 @@ test('tool steps fold into one small line; open shows every step in full; failur
     const group = page.locator('[data-id="tools-g1"]');
     await expect(group.locator('[data-id="tools-g1-summary"]')).toHaveText(
       'Ran 2 commands, read 1 file',
+    );
+    await expect(group.locator('[data-id="tool-link"]')).toHaveAttribute(
+      'href',
+      'https://example.net/run/1',
     );
     // Completed and failed groups toggle independently.
     await expect(page.locator('[data-id="tool-g1"]')).toHaveCount(0);
@@ -1545,6 +1581,14 @@ test('tool steps fold into one small line; open shows every step in full; failur
     await expect(page.locator('[data-id="tool-g5"]')).toContainText('stopped');
     await expect(failures).toHaveAttribute('aria-expanded', 'false');
     await page.locator('[data-id="tools-g1-toggle"]').click();
+    await page.locator('[data-id="tool-g3-toggle"]').click();
+    await expect(page.locator('[data-id="tool-g3-full"]')).toContainText(
+      'Details at https://example.net/run/1',
+    );
+    await page
+      .locator('[data-id="tool-g3-full"] [data-id="load-tool-output"]')
+      .click();
+    await expect(page.locator('[data-id="tool-g3-full"] img')).toBeVisible();
     const step = page.locator('[data-id="tool-g1"]');
     // The whole command, wrapped, never cut off.
     await expect(step).toContainText(`echo ${'x'.repeat(160)}`);
@@ -2134,4 +2178,36 @@ test('the rounded session indicator follows selection and honors reduced motion'
     (await chat.boundingBox())!.x,
     0,
   );
+});
+
+test('rich assistant previews require no external requests', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await expect(page.locator('[data-id="assistant-a2"]')).toBeVisible();
+  const sent: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().startsWith('https://example.org/'))
+      sent.push(request.url());
+  });
+  await emitFromPage(page, [
+    {
+      type: 'items',
+      items: [
+        {
+          kind: 'assistant',
+          id: 'rich',
+          turn: 2,
+          text: '![Sample](https://example.org/image.png)\n\n$y=x^2$\n\n```mermaid\nflowchart LR\nA-->B\n```',
+        },
+      ],
+    },
+  ]);
+  const md = page.locator('[data-id="assistant-rich"]');
+  await expect(md.locator('[data-id="preview-shared-image"]')).toBeVisible();
+  await expect(md.locator('math')).toHaveCount(1);
+  await md.locator('[data-id="diagram-preview"]').click();
+  await expect(md.locator('img[alt="Mermaid diagram"]')).toBeVisible();
+  expect(sent).toEqual([]);
 });

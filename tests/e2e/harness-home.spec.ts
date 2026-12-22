@@ -766,6 +766,7 @@ test('app settings search across sections and persist on this device', async ({
   await page.reload();
   await expect(byId('filter-largest')).toHaveAttribute('aria-selected', 'true');
   await byId('home-settings').click();
+  await byId('settings-section-Appearance').click();
   await expect(byId('preference-theme-Dark')).toHaveAttribute(
     'aria-selected',
     'true',
@@ -798,6 +799,13 @@ test('phone Home opens app settings even before a computer connects', async ({
   await page.getByRole('button', { name: 'Sessions', exact: true }).click();
   await expect(popup.getByText('Default agent')).toBeVisible();
   await expect(popup.getByText('Sessions filter')).toHaveCount(0);
+  await popup.locator('[data-id="settings-back"]').click();
+  await expect(
+    popup.getByRole('button', { name: 'Plugins & hooks' }),
+  ).toBeVisible();
+  await expect(
+    popup.getByRole('button', { name: 'Context & memory' }),
+  ).toBeVisible();
   expect(await popup.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
     true,
   );

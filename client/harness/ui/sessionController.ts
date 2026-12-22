@@ -114,6 +114,7 @@ export function createSessionController(
   const copy = COPY[harness];
   let notify = onChange;
   let disposed = false;
+  let readingHistory = false;
   // A function, so control-flow analysis does not freeze the flag across awaits.
   const dead = (): boolean => disposed;
   let view: SessionView = { snap: null, handle: null };
@@ -353,6 +354,7 @@ export function createSessionController(
     ping();
 
     let initialGap: ChatCursor | undefined;
+    readingHistory = a.resume;
     let snap = await handle.attach();
     for (let i = 1; !dead() && st.buffer.length > 0; i++) {
       if (snap.cursor) {
@@ -418,6 +420,10 @@ export function createSessionController(
       // in-flight open eligible to succeed until the user explicitly retries.
       const watchdog = setTimeout(() => {
         if (dead() || view.snap || view.notice) return;
+        if (readingHistory) {
+          publish({ ...view, notice: 'Still loading conversation history…' });
+          return;
+        }
         console.warn('[chat-sync] opening timed out', {
           harness,
           sessionId: a.sessionId,

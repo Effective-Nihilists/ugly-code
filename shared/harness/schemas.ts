@@ -2,6 +2,7 @@
 // task both validate payloads with these. The type-level checks at the bottom fail
 // the typecheck if a schema and its interface drift apart.
 import { CodexPermissionSchema } from './codexPermissions';
+import { OutputBlockSchema } from './richOutput';
 import { z } from 'zod';
 import { UsageLimitsSchema } from './usageLimits';
 import { isAbsoluteCliPath } from './cliPath';
@@ -61,12 +62,15 @@ export const SubagentItemSchema = z.object({
 export const ChatItemSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('user'),
+    clipped: z.boolean().optional(),
     id: z.string(),
     turn: z.number(),
     text: z.string(),
   }),
   z.object({
     kind: z.literal('assistant'),
+    clipped: z.boolean().optional(),
+    blocks: z.array(OutputBlockSchema).optional(),
     generatedImage: z.string().optional(),
     id: z.string(),
     turn: z.number(),
@@ -81,6 +85,9 @@ export const ChatItemSchema = z.discriminatedUnion('kind', [
     status: z.enum(['running', 'done', 'error']),
     stopped: z.boolean().optional(),
     resultText: z.string().optional(),
+    clipped: z.boolean().optional(),
+    blocks: z.array(OutputBlockSchema).optional(),
+    links: z.array(z.string()).optional(),
     paths: z.array(z.string()),
   }),
   z.object({
@@ -112,6 +119,11 @@ export const PendingApprovalSchema = z.object({
   input,
   askedAt: z.number(),
   canAlwaysAllow: z.boolean(),
+  incomplete: z.boolean().optional(),
+  permissionUpdates: z.array(z.unknown()).optional(),
+  elicitation: z
+    .object({ schema: z.unknown(), url: z.string().optional() })
+    .optional(),
   choice: PendingChoiceSchema.optional(),
 });
 
@@ -168,6 +180,11 @@ export const ApprovalDecisionSchema = z.discriminatedUnion('behavior', [
 ]);
 
 export const UsageInfoSchema = z.object({
+  categories: z
+    .array(z.object({ name: z.string(), tokens: z.number() }))
+    .optional(),
+  costUsd: z.number().optional(),
+  lastCostUsd: z.number().optional(),
   contextPct: z.number().optional(),
   fiveHourPct: z.number().optional(),
   weekPct: z.number().optional(),
@@ -189,6 +206,7 @@ export const ChatCursorSchema = z.object({
   seq: z.number().int().nonnegative(),
 });
 export const ProxySnapshotSchema = z.object({
+  earlier: z.boolean().optional(),
   cursor: ChatCursorSchema.optional(),
   sessionId: z.string(),
   cwd: z.string(),
@@ -223,6 +241,7 @@ export const ProxySnapshotSchema = z.object({
 
 export const ProxyEventSchema = z
   .discriminatedUnion('type', [
+    z.object({ type: z.literal('reset') }),
     z.object({ type: z.literal('items'), items: z.array(ChatItemSchema) }),
     z.object({ type: z.literal('streaming'), text: z.string() }),
     z.object({
@@ -314,6 +333,7 @@ export const StatusSchema = z.object({
   pending: z.number(),
   /** Sub-agents running now; absent from proxies started by an older build. */
   agents: z.number().optional(),
+  agentNames: z.array(z.string()).optional(),
   turnStartedAt: z.number().optional(),
   lastTurnEndedAt: z.number().optional(),
   // Presence (push notifications): absent from proxies started by an older build.
@@ -330,6 +350,8 @@ export const StatusSchema = z.object({
 });
 
 export const SessionRowSchema = z.object({
+  agents: z.number().optional(),
+  agentNames: z.array(z.string()).optional(),
   sessionId: z.string(),
   harness: z.enum(['claude', 'codex']),
   title: z.string(),

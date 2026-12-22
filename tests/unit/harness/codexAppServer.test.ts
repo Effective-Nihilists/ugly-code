@@ -428,6 +428,7 @@ describe('protocol schemas', () => {
       },
       { type: 'plan', id: 'p', text: '1. a' },
       { type: 'contextCompaction', id: 'cc' },
+      { type: 'futureActivity', id: 'unknown' },
       { type: 'sleep', id: 'zz', durationMs: 5 },
       { type: 'commandExecution', id: 'broken' },
     ],
@@ -456,12 +457,14 @@ describe('protocol schemas', () => {
       'plan',
       'contextCompaction',
       'other',
+      'sleep',
       'commandExecution',
     ]);
     const other = items[11];
-    expect(other.type === 'other' && other.rawType).toBe('sleep');
+    expect(other.type === 'other' && other.rawType).toBe('futureActivity');
+    expect(items[12]).toMatchObject({ type: 'sleep', durationMs: 5 });
     // A known type that lost a required field still parses (defaults fill in).
-    const broken = items[12];
+    const broken = items[13];
     expect(broken.type === 'commandExecution' && broken.command).toBe('');
     const collab = items[8];
     expect(

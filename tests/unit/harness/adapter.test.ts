@@ -1045,3 +1045,119 @@ describe('turnEndsFromHistory', () => {
     expect(out).toEqual(items);
   });
 });
+
+it('retains Claude media, citations, and tool references on the same tool and avoids hidden blocks', () => {
+  const { state } = run([
+    sdk({
+      type: 'assistant',
+      uuid: 'answer',
+      parent_tool_use_id: null,
+      message: {
+        role: 'assistant',
+        content: [
+          {
+            type: 'text',
+            text: 'See report',
+            citations: [{ url: 'https://example.org/source', title: 'Source' }],
+          },
+          { type: 'thinking', thinking: 'hidden' },
+          {
+            type: 'tool_use',
+            id: 'request',
+            name: 'fetch',
+            input: { token: 'secret' },
+          },
+        ],
+      },
+    }),
+    sdk({
+      type: 'user',
+      parent_tool_use_id: null,
+      message: {
+        role: 'user',
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: 'request',
+            content: [
+              {
+                type: 'image',
+                source: {
+                  type: 'base64',
+                  media_type: 'image/png',
+                  data: 'YWJjZA==',
+                },
+              },
+              { type: 'tool_reference', tool_name: 'read_file' },
+            ],
+          },
+        ],
+      },
+    }),
+  ]);
+  expect(state.items.get('answer')).toMatchObject({
+    blocks: [{ href: 'https://example.org/source' }],
+  });
+  expect(state.items.get('request')).toMatchObject({
+    status: 'done',
+    blocks: [{ kind: 'image' }, { text: 'read_file' }],
+  });
+  expect(JSON.stringify([...state.items.values()])).not.toMatch(
+    /hidden|YWJjZA==|secret/,
+  );
+});
+
+it('shows a sanitized failure, local output and structured result without duplicating the final answer', () => {
+  const { state } = run([
+    sdk({
+      type: 'system',
+      subtype: 'local_command_output',
+      content: 'local info',
+    }),
+    sdk({
+      type: 'result',
+      subtype: 'error_max_turns',
+      is_error: true,
+      errors: ['failure token=private-test-value'],
+      permission_denials: [{ tool_name: 'Bash' }],
+    }),
+  ]);
+  const text = JSON.stringify([...state.items.values()]);
+  expect(text).toContain('max turns');
+  expect(text).toContain('Permission denied');
+  expect(text).toContain('local info');
+  expect(text).not.toContain('private-test-value');
+  const next = run([
+    sdk({
+      type: 'result',
+      subtype: 'success',
+      structured_output: { count: 37 },
+    }),
+  ]);
+  expect(JSON.stringify([...next.state.items.values()])).toContain('37');
+});
+
+it('reconciles foreground and separate background task notifications', () => {
+  const active = {
+    task_id: 'test',
+    description: 'Check receipts',
+    task_type: 'local_agent',
+  };
+  const live = run([
+    sdk({
+      type: 'system',
+      subtype: 'background_tasks_changed',
+      tasks: [active, { ...active, task_id: 'idle', ambient: true }],
+    }),
+  ]);
+  expect([...live.state.items.values()]).toMatchObject([
+    { taskId: 'test', status: 'running' },
+  ]);
+  const ended = run(
+    [sdk({ type: 'system', subtype: 'background_tasks_changed', tasks: [] })],
+    live.state,
+  );
+  expect([...ended.state.items.values()]).toMatchObject([
+    { taskId: 'test', status: 'done' },
+  ]);
+});

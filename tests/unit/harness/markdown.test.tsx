@@ -104,3 +104,13 @@ describe('relative references in a markdown file', () => {
     expect(out).not.toContain('src="https://x.dev/b.svg"');
   });
 });
+
+it('offers explicit image and diagram previews without sending a remote request', () => {
+  const out = html(
+    '![photo](https://example.net/photo.png)\n\n```mermaid\nflowchart LR\nA-->B\n```',
+  );
+  expect(out).toContain('href="https://example.net/photo.png"');
+  expect(out).not.toContain('src="https://example.net/photo.png"');
+  expect(out).toContain('Preview image');
+  expect(out).toContain('Preview diagram');
+});

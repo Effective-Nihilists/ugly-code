@@ -1,6 +1,7 @@
 // Phone Home: the user's computers and the sessions on each. Sessions always run
 // on the desktop; tapping one opens it at /<computer>/<session>, and New session
 // starts one in a folder picked from that computer. Touch-first.
+import { agentSummary } from '../ui/homeModel';
 import { ProofBrand, ThemeToggle } from '../ui/Proof';
 import { SettingsButton } from '../ui/AppSettings';
 import { OpeningSession, SessionInfo } from './phoneSessionFrame';
@@ -268,7 +269,8 @@ function SessionRowView({
           }}
         >
           {s.repo}
-          {s.harness === 'codex' ? ' · Codex' : ''}
+          {s.harness === 'codex' ? ' · Codex' : ' · Claude'}
+          {agentSummary(s)}
           <TaskTime row={s} /> · {formatActive(s.lastActive)}
         </div>
       </div>

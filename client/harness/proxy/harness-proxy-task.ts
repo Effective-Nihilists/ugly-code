@@ -2,6 +2,13 @@
 // session proxy so the CLI outlives the page: SessionProxy for Claude, CodexSessionProxy
 // (one `codex app-server`) for Codex. Params arrive at start via task.ensure({ params });
 // every onCall payload is zod-validated.
+import { outputChunk } from '../index/taskOutput';
+import { QueueEdit } from '../../../shared/harness/queueEdit';
+import {
+  HistoryRequest,
+  ChunkRequest,
+  pageTransfer,
+} from '../../../shared/harness/historyPage';
 import { queueStore } from './queueStore';
 import { SettingsRequest } from '../../../shared/harness/agentSettings';
 import { CodexPermissionSchema } from '../../../shared/harness/codexPermissions';
@@ -54,6 +61,7 @@ import { takeEnvSecret } from './envSecret';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import {
+  claudeLimitStore,
   saveChoice,
   startChoice,
   type ChoiceFs,
@@ -185,6 +193,7 @@ function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
     },
     now: () => Date.now(),
     // The session's model, effort and ultracode live on this computer; every start re-applies them.
+    claudeLimit: claudeLimitStore(choiceFs, homedir(), params.sessionId),
     loadChoice: () =>
       startChoice(choiceFs, homedir(), params.harness, params.sessionId),
     saveChoice: (c) =>
@@ -386,6 +395,7 @@ const RecoveryP = z.object({
   ref: z.string().regex(/^refs\/ugly-code\/[A-Za-z0-9_-]+\/recovery-[0-9-]+$/),
 });
 const AnswerP = z.object({
+  phone: z.boolean().optional(),
   approvalId: z.string(),
   decision: ApprovalDecisionSchema,
 });
@@ -405,8 +415,40 @@ function parse<S extends z.ZodType>(
   return r.data;
 }
 
+async function readHistory(before: string, exact = false) {
+  await started;
+  if (proxy.history) return proxy.history(before, exact);
+  const all = proxy.attach().items;
+  const end = all.findIndex((i) => i.id === before);
+  if (end < 0) throw new Error('Message unavailable.');
+  return {
+    items: exact
+      ? all.slice(end, end + 1)
+      : all.slice(Math.max(0, end - 40), end),
+    more: end > 40,
+  };
+}
+// Per-session task only. A token pins one immutable page during phone transfer.
+const chunks = pageTransfer();
+
 defineTask({
   onCall: {
+    outputChunk,
+    historyPage: async (p: unknown) => {
+      const req = HistoryRequest.parse(p);
+      return readHistory(req.before, req.exact);
+    },
+    historyChunk: async (p: unknown) => {
+      await started;
+      return chunks(
+        ChunkRequest.parse(p),
+        'live',
+        async (before, exact, agent) => {
+          if (agent) return { ...proxy.subagent(agent), more: false };
+          return readHistory(before, exact);
+        },
+      );
+    },
     attach: async () => {
       await started;
       return { ...proxy.attach(), cursor: cursor() };
@@ -414,14 +456,19 @@ defineTask({
     status: async () => {
       await started;
       // A read, not a viewer: polling the Sessions list must not keep the session alive.
-      const s: { state: ProxyState; pending: number; agents?: number } =
-        proxy.status();
+      const s: {
+        state: ProxyState;
+        pending: number;
+        agentNames?: string[];
+        agents?: number;
+      } = proxy.status();
       const began = proxy.lastTurnStartedAt();
       const ended = proxy.lastTurnEndedAt();
       return {
         cursor: cursor(),
         state: s.state,
         pending: s.pending,
+        ...(s.agentNames ? { agentNames: s.agentNames } : {}),
         ...(s.agents !== undefined ? { agents: s.agents } : {}),
         ...(began !== undefined ? { turnStartedAt: began } : {}),
         ...(ended !== undefined ? { lastTurnEndedAt: ended } : {}),
@@ -460,8 +507,16 @@ defineTask({
       };
     },
     answer: async (p: unknown) => {
-      const { approvalId, decision } = parse(AnswerP, p, 'answer');
+      const { approvalId, decision, phone } = parse(AnswerP, p, 'answer');
       await started;
+      if (phone && decision.behavior === 'allow') {
+        const pending = proxy.attach().pending.find((a) => a.id === approvalId);
+        if (
+          !pending ||
+          new TextEncoder().encode(JSON.stringify(pending)).length > 2000
+        )
+          throw new Error('Review this request on your computer.');
+      }
       return proxy.answer(approvalId, decision);
     },
     interrupt: async (p: unknown) => {
@@ -484,6 +539,22 @@ defineTask({
       const { model } = parse(ModelP, p, 'setModel');
       await started;
       await proxy.setModel(model);
+      return { ok: true };
+    },
+    shell: async (p: unknown) => {
+      const { command } = parse(
+        z.object({ command: z.string().trim().min(1) }),
+        p,
+        'shell',
+      );
+      if (!codex) throw new Error('Only available for Codex');
+      await started;
+      await codex.proxy.shell(command);
+      return { ok: true };
+    },
+    editQueue: async (p: unknown) => {
+      await started;
+      proxy.editQueue(parse(QueueEdit, p, 'editQueue'));
       return { ok: true };
     },
     steerQueued: async (p: unknown) => {
@@ -542,6 +613,15 @@ defineTask({
       return proxy.setChoice(c);
     },
     // Settings use the running agent so the project and account match this session.
+    commands: async (p: unknown) => {
+      const { agents } = parse(
+        z.object({ agents: z.boolean() }),
+        p,
+        'commands',
+      );
+      await started;
+      return proxy instanceof SessionProxy ? proxy.commands(agents) : [];
+    },
     agentSettings: async (p: unknown) => {
       const request = parse(SettingsRequest, p, 'agentSettings');
       await started;

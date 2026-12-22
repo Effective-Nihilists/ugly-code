@@ -37,12 +37,14 @@ export interface SubagentItem {
 }
 
 export type ChatItem =
-  | { kind: 'user'; id: string; turn: number; text: string }
+  | { kind: 'user'; clipped?: boolean; id: string; turn: number; text: string }
   | {
       kind: 'assistant';
+      clipped?: boolean;
       id: string;
       turn: number;
       text: string;
+      blocks?: import('./richOutput').OutputBlock[];
       generatedImage?: string | undefined;
     }
   | {
@@ -55,6 +57,9 @@ export type ChatItem =
       /** With 'error': it never finished, because its turn or its process ended. */
       stopped?: boolean;
       resultText?: string;
+      clipped?: boolean;
+      blocks?: import('./richOutput').OutputBlock[];
+      links?: string[];
       paths: string[];
     }
   | {
@@ -88,6 +93,9 @@ export interface PendingApproval {
   input: Record<string, unknown>;
   askedAt: number;
   canAlwaysAllow: boolean;
+  incomplete?: boolean;
+  permissionUpdates?: unknown[];
+  elicitation?: { schema: unknown; url?: string | undefined };
   /** Set on a choice card (toolName ASSET_BUDGET_TOOL, input {}); answered with answers.choice = option id. */
   choice?: PendingChoice;
 }
@@ -149,6 +157,9 @@ export type ApprovalDecision =
   | { behavior: 'deny'; message: string };
 
 export interface UsageInfo {
+  categories?: { name: string; tokens: number }[];
+  costUsd?: number;
+  lastCostUsd?: number;
   contextPct?: number;
   fiveHourPct?: number;
   weekPct?: number;
@@ -170,6 +181,7 @@ export interface ChatCursor {
 }
 
 export interface ProxySnapshot {
+  earlier?: boolean;
   cursor?: ChatCursor;
   sessionId: string;
   cwd: string;
@@ -210,6 +222,7 @@ export interface ProxySnapshot {
 }
 
 export type ProxyEvent = { cursor?: ChatCursor } & (
+  | { type: 'reset' }
   | { type: 'items'; items: ChatItem[] } // upsert by id, in order
   | { type: 'streaming'; text: string } // replaces streamingText; '' clears
   | { type: 'pending'; pending: PendingApproval[] } // full replacement
@@ -243,6 +256,8 @@ export type ProxyEvent = { cursor?: ChatCursor } & (
 );
 
 export interface SessionRow {
+  agents?: number;
+  agentNames?: string[];
   sessionId: string;
   harness: HarnessKind;
   title: string;

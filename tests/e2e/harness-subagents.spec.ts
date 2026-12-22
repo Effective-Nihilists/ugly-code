@@ -281,6 +281,8 @@ async function install(
               return Promise.resolve({ since: Date.now(), seen: {} });
             if (payload.method === 'repos')
               return Promise.resolve({ kind: 'single', root: '/w/overhaul' });
+            if (payload.method === 'codeReview')
+              return Promise.resolve({ kind: 'projects', projects: [] });
             if (payload.method === 'sessionWork')
               return Promise.resolve({
                 files: [],
