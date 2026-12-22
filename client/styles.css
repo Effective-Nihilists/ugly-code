@@ -1465,7 +1465,16 @@ html {
 .phone-session-picker {
   display: flex;
   flex-direction: column;
-  max-height: calc(100dvh - 48px);
+  /* The dialog is centered. Reserve the larger inset on both sides so
+     even a long list leaves its close button below the status bar. */
+  max-height: calc(
+    100dvh - 2 *
+      max(
+        24px,
+        var(--safe-area-inset-top, 0px) + 8px,
+        var(--safe-area-inset-bottom, 0px) + 8px
+      )
+  );
 }
 .phone-session-picker .uc-settings-button button {
   width: 44px;

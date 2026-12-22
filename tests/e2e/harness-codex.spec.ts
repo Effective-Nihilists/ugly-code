@@ -1492,8 +1492,18 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
     page.locator('[data-id="phone-session-menu-popup"]'),
   ).toHaveCount(0);
   await page.locator('[data-id="phone-sessions"]').click();
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty('--safe-area-inset-top', '59px');
+  });
   const picker = page.locator('[data-id="phone-session-picker"]');
   await expect(picker).toBeVisible();
+  await expect
+    .poll(() =>
+      picker
+        .locator('[data-id="modal-close"]')
+        .evaluate((el) => el.getBoundingClientRect().top),
+    )
+    .toBeGreaterThanOrEqual(59);
   const usage = picker.locator('[data-id="picker-usage"]');
   await expect(usage).toContainText('5h 36% · Week 28%');
   await expect(usage).not.toContainText('12%');
