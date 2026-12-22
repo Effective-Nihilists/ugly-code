@@ -244,6 +244,11 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
               });
             }
             if (m === 'attach') return Promise.resolve(snap());
+            if (m === 'send' && payload.payload?.['text'] === '/compact')
+              return Promise.resolve({
+                ok: true,
+                queued: snap().state !== 'idle',
+              });
             if (m === 'ping') return Promise.resolve({ ok: true });
             if (m === 'agentSettings') {
               const change = payload.payload?.['change'] as
@@ -787,9 +792,12 @@ test('the queue shows multiline messages and sends a selected message now', asyn
   const queue = page.locator('[data-id="composer-queued"]');
   await expect(queue).toContainText('second line');
   await page.evaluate(() => sessionStorage.setItem('dropQueueEvent', 'true'));
-  await page.locator('[data-id="queue-send-1"]').click();
+  const send = page.getByRole('button', { name: 'Send queued message 2 now' });
+  await expect(send.locator('svg')).toBeVisible();
+  await expect(send).toHaveText('');
+  await send.click();
   await expect(queue).toContainText('Sending…');
-  await expect(queue.getByText('Send now')).toHaveCount(0);
+  await expect(queue.locator('[data-id^=queue-send-]')).toHaveCount(0);
   await page.evaluate(() => {
     (window as unknown as { __confirmSteer: () => void }).__confirmSteer();
   });
@@ -1251,4 +1259,58 @@ test('generated images display inline as separate downloadable files', async ({
         ),
     )
     .toEqual([1, 1]);
+});
+
+test('compact context uses the session command and preserves the draft', async ({
+  page,
+}, info) => {
+  await installScriptedNative(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  const input = page.locator('[data-id="composer-input"]');
+  await input.fill('Continue with the tests');
+  const compact = page.getByRole('button', { name: 'Compact context' });
+  const sends = async () =>
+    (await callsOf(page))
+      .filter(
+        (c) =>
+          c.channel === 'task.call' &&
+          c.payload.id === TASK &&
+          c.payload.method === 'send',
+      )
+      .map((c) => c.payload.payload);
+  await page.screenshot({ path: info.outputPath('compact-phone.png') });
+  await compact.click();
+  await page.locator('[data-id="compact-context-cancel"]').click();
+  expect(await sends()).toEqual([]);
+  await compact.click();
+  await page.locator('[data-id="compact-context-yes"]').click();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Context compaction queued' }),
+  ).toBeVisible();
+  expect(await sends()).toEqual([{ text: '/compact' }]);
+  await expect(input).toHaveValue('Continue with the tests');
+  await page.evaluate(() => {
+    const emit = (window as unknown as { __emit: (e: unknown) => void }).__emit;
+    emit({ type: 'queued', queued: ['/compact'] });
+  });
+  await expect(compact).toBeDisabled();
+});
+
+test('idle compaction starts immediately without sending the draft', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.addInitScript(() =>
+    sessionStorage.setItem(
+      'agentUpdate',
+      JSON.stringify({ state: 'idle', pending: [] }),
+    ),
+  );
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  await page.locator('[data-id="compact-context"]').click();
+  await page.locator('[data-id="compact-context-yes"]').click();
+  await expect(page.locator('[data-id="queue-receipt"]')).toHaveText(
+    'Context compaction requested',
+  );
 });

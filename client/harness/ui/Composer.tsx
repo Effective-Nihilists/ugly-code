@@ -343,6 +343,24 @@ function CodexPermissions({
   );
 }
 
+function SendIcon(): React.ReactElement {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M10 17V3m-6 6 6-6 6 6" />
+    </svg>
+  );
+}
+
 export function Composer({
   startAndSend,
   sessionId,
@@ -439,6 +457,47 @@ export function Composer({
       .finally(() => {
         setStarting(false);
       });
+  };
+
+  // Use the normal command path without submitting or clearing the user's draft.
+  const [compacting, setCompacting] = React.useState(false);
+  const compact = (): void => {
+    if (!handle || compacting) return;
+    const queued = running || snap.queued.length > 0;
+    const pop = router.openPopup(
+      <ConfirmPopup
+        idPrefix="compact-context"
+        title="Compact context?"
+        body={`${harnessLabel(snap.harness)} will summarize earlier messages to free up context. Some details may be lost.${queued ? ' The command will wait for the current work and queued messages to finish.' : ''}`}
+        confirmLabel={queued ? 'Queue compaction' : 'Compact'}
+        confirmVariant="primary"
+        onCancel={() => {
+          pop.hide();
+        }}
+        onConfirm={() => {
+          pop.hide();
+          setCompacting(true);
+          setError(null);
+          setReceipt(null);
+          void handle
+            .send('/compact')
+            .then((result) => {
+              setReceipt(
+                result.queued
+                  ? 'Context compaction queued'
+                  : 'Context compaction requested',
+              );
+            })
+            .catch((e: unknown) => {
+              setError(e instanceof Error ? e.message : String(e));
+            })
+            .finally(() => {
+              setCompacting(false);
+            });
+        }}
+      />,
+      { mode: 'transient' },
+    );
   };
 
   // Stopping hands any queued messages back to the box instead of sending them.
@@ -649,7 +708,15 @@ export function Composer({
                         data-id={`queue-send-${i}`}
                         aria-label={`Send queued message ${i + 1} now`}
                         variant="ghost"
-                        style={{ flexShrink: 0, color: v('accent') }}
+                        style={{
+                          flexShrink: 0,
+                          color: v('accent'),
+                          width: 36,
+                          height: 36,
+                          padding: 0,
+                          background: v('accentSoft'),
+                          borderRadius: 8,
+                        }}
                         onClick={() => {
                           setError(null);
                           setReceipt(null);
@@ -669,7 +736,7 @@ export function Composer({
                             });
                         }}
                       >
-                        Send now
+                        <SendIcon />
                       </Button>
                     )
                   )}
@@ -721,6 +788,44 @@ export function Composer({
               maxHeight: MAX_INPUT_PX,
             }}
           />
+          {handle &&
+            (snap.harness === 'codex' ||
+              snap.slashCommands.includes('compact')) &&
+            snap.turn > 0 &&
+            snap.state !== 'error' && (
+              <Button
+                data-id="compact-context"
+                aria-label="Compact context"
+                variant="ghost"
+                disabled={
+                  compacting || snap.queued.some((q) => q.trim() === '/compact')
+                }
+                onClick={compact}
+                style={{
+                  flexShrink: 0,
+                  gap: 5,
+                  color: v('muted'),
+                  padding: '0 7px',
+                  height: 34,
+                  fontSize: 12,
+                }}
+              >
+                <svg
+                  aria-hidden="true"
+                  width="16"
+                  height="16"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M3 3l5 5M3 8h5V3M17 17l-5-5m5 0h-5v5" />
+                </svg>
+                Compact
+              </Button>
+            )}
           {suggestion && (
             <Pressable
               data-id="accept-suggestion"
@@ -771,6 +876,10 @@ export function Composer({
               ...(snap.modelPending !== undefined ? ['pick not applied'] : []),
             ].join(' · ');
             const chip = {
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
               padding: '6px 12px',
               borderRadius: 7,
               background: v('raised'),
@@ -840,6 +949,8 @@ export function Composer({
               aria-label="Stop"
               variant="ghost"
               style={{
+                flexShrink: 0,
+                padding: 0,
                 width: 38,
                 height: 38,
                 borderRadius: 7,
@@ -856,6 +967,7 @@ export function Composer({
             variant="primary"
             disabled={starting || text.trim() === ''}
             style={{
+              flexShrink: 0,
               width: 38,
               height: 38,
               borderRadius: 7,
@@ -865,7 +977,7 @@ export function Composer({
             }}
             onClick={send}
           >
-            ↑
+            <SendIcon />
           </Button>
         </div>
       </div>

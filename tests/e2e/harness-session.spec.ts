@@ -2099,11 +2099,14 @@ test('app settings from the panel and session menu update chat without losing a 
     .toEqual([{ text: 'Keep this draft' }]);
 });
 
-test('the session underline follows selection and honors reduced motion', async ({
+test('the rounded session indicator follows selection and honors reduced motion', async ({
   page,
 }) => {
   await installScriptedNative(page);
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.emulateMedia({
+    reducedMotion: 'no-preference',
+    colorScheme: 'light',
+  });
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   const tabs = page.locator('[data-id="session-tabs"]');
   const track = tabs.locator('.gt-pill');
@@ -2111,6 +2114,11 @@ test('the session underline follows selection and honors reduced motion', async 
   const code = tabs.getByRole('tab', { name: 'Code' });
   await expect(chat).toBeVisible();
   await expect(track).toHaveCSS('transition-property', 'transform');
+  await expect(track.locator('span')).toHaveCSS('border-radius', '8px');
+  await expect(track.locator('span')).toHaveCSS(
+    'background-color',
+    'rgb(147, 29, 53)',
+  );
   await code.click();
   await expect(track.locator('span')).toHaveCSS('animation-name', 'gt-flow');
   await expect

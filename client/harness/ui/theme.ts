@@ -109,6 +109,8 @@ export function themeVars(mode: HarnessMode): React.CSSProperties {
   const c = harnessColors[mode];
   const vars: Record<string, string> = {
     '--h-shadow': SHADOW[mode],
+    '--h-tab-bg': mode === 'dark' ? '#a52e49' : harnessColors.light.accent,
+    '--h-tab-text': harnessColors.light.accentText,
     '--accent': c.accent,
     '--on-accent': c.accentText,
     '--accent-dim': c.accentSoft,

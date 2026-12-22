@@ -1,16 +1,16 @@
-// Shared tabs keep the selected view underlined and arrow-key navigation local.
+// Shared tabs slide a rounded background behind the selected tab.
 import React from 'react';
 import { v, type HarnessMode } from './theme';
 
 const STYLE = `
 .gt-pill{position:absolute;inset:0 auto 0 0;pointer-events:none;transition:transform .5s cubic-bezier(.3,1.5,.45,1)}
-.gt-pill>span{display:block;height:100%;box-shadow:inset 0 -2px var(--h-accent)}
+.gt-pill>span{display:block;height:100%;border-radius:8px;background:var(--h-tab-bg)}
 .gt-tab{transition:color .25s}
 @keyframes gt-flow{from{scale:1 1}25%{scale:1.18 .86}55%{scale:.96 1.05}78%{scale:1.02 .98}to{scale:1 1}}
 @media (prefers-reduced-motion: no-preference){.gt-pill .gt-moving{animation:gt-flow .55s ease-out}}
 @media (prefers-reduced-motion: reduce){.gt-pill,.gt-tab{transition:none}}
-.gt-tab:focus-visible{outline:2px solid var(--h-accent);outline-offset:-3px}
-.gt-tab[aria-disabled=false]:hover{color:var(--h-accent)!important}
+.gt-tab:focus-visible{outline:2px solid currentColor;outline-offset:-4px;border-radius:8px}
+.gt-tab[aria-selected=false][aria-disabled=false]:hover{color:var(--h-accent)!important}
 `;
 
 export function glassBand(mode: HarnessMode): React.CSSProperties {
@@ -83,6 +83,7 @@ export function GlassTabs<K extends string>({
         position: 'relative',
         display: 'flex',
         height,
+        overflow: 'clip',
         boxSizing: 'border-box',
       }}
     >
@@ -137,7 +138,7 @@ export function GlassTabs<K extends string>({
               padding: embedded ? 0 : '0 6px',
               fontSize: embedded ? 'clamp(11px, 3.5vw, 13.5px)' : 13.5,
               fontWeight: on ? 600 : 500,
-              color: on ? v('accent') : v('muted'),
+              color: on ? 'var(--h-tab-text)' : v('muted'),
               cursor: 'pointer',
               userSelect: 'none',
               whiteSpace: 'nowrap',
