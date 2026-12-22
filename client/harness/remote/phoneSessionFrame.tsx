@@ -60,7 +60,8 @@ export function SessionInfo({
         ...(footer
           ? {
               minHeight: 44,
-              padding: '0 14px 0 24px',
+              padding: '0 14px max(6px,var(--h-pad-bottom,0px)) 24px',
+              boxSizing: 'content-box',
             }
           : {
               padding: 'calc(8px + var(--safe-area-inset-top)) 12px 8px',
@@ -124,7 +125,7 @@ export function PhoneBar({
       data-id="phone-header-bar"
       style={{
         flexShrink: 0,
-        padding: '4px 10px max(6px,var(--h-pad-bottom,0px))',
+        padding: '0 10px 4px',
       }}
     >
       <div
@@ -267,8 +268,8 @@ export function OpeningSession({
       </div>
       {!keyboard.showing && (
         <>
-          {details}
           <PhoneBar openSessions={openSessions} />
+          {details}
         </>
       )}
     </>

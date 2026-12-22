@@ -1,3 +1,4 @@
+import { CODEX_RETRY_PREFIX } from '../../../shared/harness/codexRetry';
 import { ActivitySpinner } from '../../ActivitySpinner';
 import { UserMessage } from './ChatFiles';
 // The conversation: user bubbles, assistant markdown, compact tool rows, turn-end rows,
@@ -609,6 +610,7 @@ export function ChatList({
         flexDirection: 'column',
         gap: 22,
         paddingTop: 22,
+        paddingBottom: 'var(--h-chat-end-gap, 0px)',
       }}
     >
       {outgoing?.map((m) => (
@@ -665,14 +667,16 @@ export function ChatList({
           harness={snap.harness}
         />
       ))}
-      {snap.warning !== undefined && (
-        <div
-          data-id="session-warning"
-          style={{ fontSize: 13.5, color: v('muted') }}
-        >
-          {snap.warning}
-        </div>
-      )}
+      {snap.warning &&
+        (snap.state === 'running' ||
+          !snap.warning.startsWith(CODEX_RETRY_PREFIX)) && (
+          <div
+            data-id="session-warning"
+            style={{ fontSize: 13.5, color: v('muted') }}
+          >
+            {snap.warning}
+          </div>
+        )}
       {snap.error !== undefined && (
         <div
           data-id="session-error"

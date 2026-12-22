@@ -1011,13 +1011,13 @@ function LiveTabs({
       </div>
       {!keyboard.showing && (
         <>
-          {details}
           <PhoneBar
             tab={tab}
             select={select}
             openSessions={openSessions}
             openMenu={openMenu}
           />
+          {details}
         </>
       )}
     </>

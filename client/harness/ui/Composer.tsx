@@ -693,7 +693,7 @@ export function Composer({
     <div
       data-id="composer"
       style={{
-        padding: `16px ${inset}px var(--h-composer-gap, 28px)`,
+        padding: `var(--h-composer-top, 16px) ${inset}px var(--h-composer-gap, 28px)`,
         maxWidth: 760,
         width: '100%',
         margin: '0 auto var(--h-pad-bottom, 0px)',

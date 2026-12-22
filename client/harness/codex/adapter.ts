@@ -1,3 +1,4 @@
+import { CODEX_RETRY_PREFIX } from '../../../shared/harness/codexRetry';
 import { userPartText } from '../../../shared/harness/chatFiles';
 // Pure reducer: `codex app-server` notifications and history turns -> UI
 // ChatItems and ProxyEvents, the Codex twin of claude/adapter.ts. No I/O:
@@ -928,7 +929,7 @@ function reduce(s: CodexState, note: CodexNotification, ctx: Ctx): Out {
             events: [
               {
                 type: 'warning',
-                text: 'Codex is retrying. ' + scrub(note.params.error.message),
+                text: CODEX_RETRY_PREFIX + scrub(note.params.error.message),
               },
             ],
           }

@@ -666,6 +666,27 @@ describe('CodexSessionProxy turns', () => {
     expect(h.events).toContainEqual({ type: 'warning', text: '' });
   });
 
+  it('ignores a retry arriving after the turn is idle, preserving unrelated warnings', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('hello');
+    runTurn(h, 'turn-1');
+    complete(h, 'turn-1');
+    await flush();
+    expect(h.proxy.status().state).toBe('idle');
+    h.app.note('warning', {
+      threadId: THREAD,
+      message: 'Review your configuration',
+    });
+    h.app.note('error', {
+      threadId: THREAD,
+      turnId: 'turn-1',
+      error: { message: 'Reconnecting…' },
+      willRetry: true,
+    });
+    expect(h.proxy.attach().warning).toBe('Review your configuration');
+  });
+
   it('snapshots, starts the turn, and ends it with a turnEnd row', async () => {
     const h = harness();
     await h.proxy.start();

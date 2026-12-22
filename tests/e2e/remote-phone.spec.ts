@@ -28,7 +28,6 @@ import {
 import {
   authenticateAs,
   expectClean as expectCleanStrict,
-  inspectWindow,
   testAccount,
   type TestAccount,
 } from 'ugly-app/playwright';
@@ -430,34 +429,9 @@ function longSnap(base: ProxySnapshot, folder: string): ProxySnapshot {
   };
 }
 
-/**
- * expectClean, except that the chat may lie under the glass header (it scrolls there
- * on purpose). Any other overlap still fails. With `bleeds`, surfaces may reach the
- * screen's edges; the test checks its controls against the insets itself.
- */
+/** With bleeds, the test checks controls against the device insets itself. */
 async function expectClean(page: Page, bleeds = false): Promise<void> {
-  await expectCleanStrict(page, {
-    allowOverlaps: true,
-    allowSafeAreaViolations: bleeds,
-  });
-  const report = await inspectWindow(page, () => Promise.resolve(), {
-    settleMs: 0,
-  });
-  const bad = await page.evaluate(
-    (pairs) =>
-      pairs.filter(([a, b]) => {
-        const inside = (sel: string, box: string): boolean =>
-          document.querySelector(sel)?.closest(box) != null;
-        const bar = '[data-id="phone-header-bar"]';
-        const chat = '[data-id="chat-list"]';
-        return !(
-          (inside(a, bar) && inside(b, chat)) ||
-          (inside(b, bar) && inside(a, chat))
-        );
-      }),
-    report.overlaps.map((o) => [o.a.selector, o.b.selector] as const),
-  );
-  expect(bad, 'overlapping controls').toEqual([]);
+  await expectCleanStrict(page, { allowSafeAreaViolations: bleeds });
 }
 
 /** A finger dragging down the page in small steps, as a slow scroll up is. */
@@ -1774,7 +1748,7 @@ test.describe('phone access', () => {
     await ctx.close();
   });
 
-  test('a finger scrolls the chat up while a reply grows, and the chat runs under the glass header', async ({
+  test('a finger scrolls chat while a reply grows and the list meets the composer above bottom navigation', async ({
     browser,
   }, info) => {
     const { ctx, page } = await phonePage(browser, owner);
@@ -1787,9 +1761,11 @@ test.describe('phone access', () => {
       list.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
     await expect.poll(gap).toBeLessThan(3);
 
-    // The list reaches the top edge; the header and tabs float over it.
+    // The transcript clears the status bar and reaches the input while scrolling.
     const box = await list.boundingBox();
-    expect(box?.y).toBe(0);
+    expect(box!.y).toBeGreaterThanOrEqual(INSETS.top);
+    const input = await page.locator('[data-composer-box]').boundingBox();
+    expect(Math.abs(box!.y + box!.height - input!.y)).toBeLessThan(2);
     await page.screenshot({ path: info.outputPath('phone-glass-bottom.png') });
 
     const growing = setInterval(() => {
@@ -1813,7 +1789,7 @@ test.describe('phone access', () => {
       clearInterval(growing);
     }
 
-    // At the very top the first message is clear of the header.
+    // The title sits below navigation and above the home indicator.
     await list.evaluate((el) => {
       el.scrollTop = 0;
     });
@@ -1827,7 +1803,13 @@ test.describe('phone access', () => {
       844 - INSETS.bottom,
     );
     const first = await page.locator('[data-id="user-lu0"]').boundingBox();
-    expect(first?.y ?? 0).toBeGreaterThan((bar?.y ?? 0) + (bar?.height ?? 0));
+    expect(first!.y).toBeGreaterThanOrEqual(INSETS.top);
+    expect(bar!.y).toBeGreaterThanOrEqual(send!.y + send!.height);
+    const title = await page
+      .locator('[data-id="remote-session-title"]')
+      .boundingBox();
+    expect(title!.y).toBeGreaterThanOrEqual(bar!.y + bar!.height);
+    expect(title!.y + title!.height).toBeLessThanOrEqual(844 - INSETS.bottom);
     await page.screenshot({ path: info.outputPath('phone-glass-top.png') });
     await page.locator('[data-id="chat-jump-latest"]').click();
     await expect(page.locator('[data-id="chat-jump-latest"]')).toHaveCount(0);

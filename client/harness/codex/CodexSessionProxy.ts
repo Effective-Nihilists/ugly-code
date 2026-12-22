@@ -1,3 +1,4 @@
+import { CODEX_RETRY_PREFIX } from '../../../shared/harness/codexRetry';
 import { updatePreview } from '../proxy/updatePreview';
 import { cleanInput } from '../../../shared/harness/richOutput';
 import {
@@ -1471,6 +1472,12 @@ export class CodexSessionProxy implements HarnessProxy {
     }
   }
 
+  private clearRetry(): void {
+    if (!this.warning?.startsWith(CODEX_RETRY_PREFIX)) return;
+    this.warning = undefined;
+    this.d.emit({ type: 'warning', text: '' });
+  }
+
   private reduce(note: CodexNotification): void {
     const turnId = noteTurn(note);
     const turn =
@@ -1481,20 +1488,21 @@ export class CodexSessionProxy implements HarnessProxy {
       cwd: this.p.cwd,
     });
     this.adapter = r.state;
-    // A retry describes a temporary gap. Clear it on actual progress, including in future snapshots.
     if (
-      this.warning?.startsWith('Codex is retrying. ') &&
-      (note.method === 'turn/completed' ||
-        r.events.some(
-          (e) => e.type === 'items' || (e.type === 'streaming' && e.text),
-        ))
-    ) {
-      this.warning = undefined;
-      this.d.emit({ type: 'warning', text: '' });
-    }
+      note.method === 'turn/completed' ||
+      r.events.some(
+        (e) => e.type === 'items' || (e.type === 'streaming' && e.text),
+      )
+    )
+      this.clearRetry();
     for (const e of r.events) {
       if (e.type === 'usage') this.usage = { ...this.usage, ...e.usage };
-      else if (e.type === 'warning') this.warning = e.text;
+      else if (e.type === 'warning') {
+        // A delayed transport error may arrive after the turn has already ended.
+        if (e.text.startsWith(CODEX_RETRY_PREFIX) && this.state !== 'running')
+          continue;
+        this.warning = e.text;
+      }
       this.d.emit(e);
     }
   }
@@ -1893,6 +1901,7 @@ export class CodexSessionProxy implements HarnessProxy {
   private publishState(): void {
     this.viewers.pending(this.pending.size, this.d.now());
     this.state = this.computeState();
+    if (this.state !== 'running') this.clearRetry();
     const key = `${this.turnPermission}:${this.state}:${this.pending.size}:${this.errorText ?? ''}`;
     if (key === this.lastTask) return;
     this.lastTask = key;

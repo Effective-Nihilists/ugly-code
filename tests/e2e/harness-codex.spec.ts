@@ -996,6 +996,7 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
                     snap: {
                       ...SNAPSHOT,
                       state: finished ? 'idle' : 'running',
+                      warning: 'Codex is retrying. Reconnecting… 1/5',
                       queued: showQueue && !finished ? ['Review next'] : [],
                       steerToken:
                         showQueue && !finished ? 'active/3' : undefined,
@@ -1093,7 +1094,15 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
                             tools: ['Search notes'],
                           },
                         ]
-                      : { ok: true };
+                      : input.method === 'aiComments.list'
+                        ? {
+                            scanId: 'empty',
+                            comments: [],
+                            next: null,
+                            truncated: false,
+                            timedOut: false,
+                          }
+                        : { ok: true };
     await page.evaluate(
       (frame) => {
         window.dispatchEvent(
@@ -1149,7 +1158,24 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
   expect((await footer.boundingBox())!.y).toBe(footerY);
   expect(await firstPaint).toBeLessThanOrEqual(2);
   const activeBox = (await composer.boundingBox())!;
-  expect(Math.abs(activeBox.y + 16 - box.y)).toBeLessThan(3);
+  expect(Math.abs(activeBox.y - box.y)).toBeLessThan(3);
+  await expect(page.locator('[data-id="session-warning"]')).toContainText(
+    'retrying',
+  );
+  const transcript = page.locator('[data-id="chat-list"]');
+  await transcript.evaluate((el) => {
+    el.scrollTop -= 140;
+  });
+  await expect(page.locator('[data-id="chat-jump-latest"]')).toBeVisible();
+  const gap = await page.evaluate(() => {
+    const list = document.querySelector('[data-id="chat-list"]')!;
+    const next = document.querySelector('[data-composer-box]')!;
+    return (
+      next.getBoundingClientRect().top - list.getBoundingClientRect().bottom
+    );
+  });
+  expect(Math.abs(gap)).toBeLessThan(2);
+  await page.locator('[data-id="chat-jump-latest"]').click();
   const updates = page.locator('[data-id="session-updates"]');
   await expect(updates).toHaveAccessibleName(
     'Other sessions, 1 question, 1 finished',
@@ -1240,6 +1266,7 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
   finished = true;
   await refresh();
   await expect(page.getByText('All payment tests passed.')).toBeVisible();
+  await expect(page.locator('[data-id="session-warning"]')).toHaveCount(0);
   await page.locator('[data-id="strip-agent-reviewer"]').click();
   await expect(page.getByText('Receipt checks are running.')).toBeVisible();
   await expect(page.getByText('Saved request for the reviewer.')).toBeVisible();
@@ -1310,9 +1337,15 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
     await composer.evaluate((el) => el.getBoundingClientRect().bottom),
   );
   await expect(tabs).toBeVisible();
-  expect(await top('phone-tabs')).toBeGreaterThan(
-    await top('remote-session-title'),
+  expect(await top('phone-tabs')).toBeGreaterThanOrEqual(
+    await composer.evaluate((el) => el.getBoundingClientRect().bottom),
   );
+  expect(await top('remote-session-title')).toBeGreaterThanOrEqual(
+    await tabs.evaluate((el) => el.getBoundingClientRect().bottom),
+  );
+  expect(
+    await title.evaluate((el) => el.getBoundingClientRect().bottom),
+  ).toBeLessThanOrEqual(802);
   expect(
     await tabs.evaluate((el) => el.getBoundingClientRect().bottom),
   ).toBeLessThanOrEqual(802);
