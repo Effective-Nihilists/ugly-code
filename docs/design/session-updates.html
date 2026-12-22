@@ -542,21 +542,42 @@
         padding: 0;
         border: none;
       }
-      .summary {
-        border: none;
-        gap: 3px;
-        padding: 0 4px;
-        width: 80px;
+      main .summary {
+        align-self: center;
+        flex: 0 0 44px;
+        width: min(696px, calc(100% - 26px));
+        padding: 0 10px;
+        gap: 6px;
+        border: 0;
+        background: transparent;
+        white-space: nowrap;
       }
-      .summary .pair + .pair {
-        margin: 0;
-        padding-left: 4px;
+      main .summary::before {
+        content: 'Other sessions';
+        margin-right: auto;
+        color: var(--muted);
+        font-size: 12px;
       }
-      .summary .pair {
-        gap: 3px;
+      main .summary::after {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-left: 1.5px solid var(--muted);
+        border-top: 1.5px solid var(--muted);
+        transform: translateY(2px) rotate(45deg);
+        margin-left: 6px;
       }
-      .summary .word {
-        display: none;
+      main .summary:active {
+        background: var(--raised);
+      }
+      main .summary[data-empty='true'] {
+        visibility: hidden;
+      }
+      main .summary .pair {
+        gap: 4px;
+      }
+      main .summary .pair + .pair {
+        padding-left: 8px;
       }
       .thread,
       .write {
@@ -606,6 +627,11 @@
       }
       .drawer .clear {
         padding: 10px;
+      }
+    }
+    @container (max-width: 374px) {
+      main .summary .word {
+        display: none;
       }
     }
     @media (max-width: 830px) {
@@ -678,10 +704,14 @@
         </div>
         <div class="phoneOnly hamb">☰</div>
         <div class="tabs"><span>Chat</span><span>Code</span></div>
-        <button class="summary phoneOnly" aria-label="Other sessions"></button>
         <div class="outline more">•••</div>
       </header>
       <div class="thread" id="thread"></div>
+      <button
+        class="summary phoneOnly"
+        aria-label="Other sessions"
+        aria-haspopup="dialog"
+      ></button>
       <div class="write">
         <textarea
           id="draft"
@@ -790,6 +820,7 @@
             '</span></span>'
           : '';
       all('.summary').forEach((el) => {
+        el.dataset.empty = String(!q.length && !d.length);
         el.innerHTML =
           pair(q, 'q', q.length === 1 ? 'question' : 'questions') +
             pair(d, 'd', 'finished') || 'All clear';
@@ -944,5 +975,6 @@
       }, 2400);
     };
     reset();
+    if (location.hash === '#mobile') device(true);
   </script>
 </html>
