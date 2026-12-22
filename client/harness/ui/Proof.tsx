@@ -16,16 +16,13 @@ export function ProofBrand(): React.ReactElement {
         fontWeight: 700,
       }}
     >
-      <svg
-        width="32"
-        height="30"
-        viewBox="0 0 32 30"
-        aria-hidden="true"
-        fill={v('accent')}
-      >
-        <path d="M1 5h8v11c0 4 5 4 5 0V7h-2V5h8v16h-6v-2C11 24 3 22 3 16V7H1Z" />
-        <path d="M30 15h-3c-1-5-5-3-5 3 0 6 4 7 7 3l2 1c-4 8-15 5-15-4 0-7 8-10 14-7Z" />
-      </svg>
+      <img
+        src="/icon.png"
+        alt=""
+        width={32}
+        height={32}
+        style={{ borderRadius: 7 }}
+      />
       Ugly Code
     </span>
   );
