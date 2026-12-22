@@ -416,6 +416,7 @@ export function SessionHeader({
         }}
       >
         <GlassTabs
+          showTrack
           data-id="session-tabs"
           ariaLabel="Session view"
           idPrefix="tab-"

@@ -105,6 +105,7 @@ function PreferenceRow({ row }: { row: Row }): React.ReactElement {
         }}
       >
         <GlassTabs
+          showTrack
           tabs={options.map((key) => ({ key, label: key }))}
           selected={value}
           idPrefix={'preference-' + row.id + '-'}

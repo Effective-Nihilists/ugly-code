@@ -171,6 +171,7 @@ export function PhoneBar({
           </Button>
           <div style={{ flex: 1, minWidth: 0 }}>
             <GlassTabs
+              showTrack
               embedded
               data-id="phone-tabs"
               ariaLabel="Session views"

@@ -2157,6 +2157,8 @@ test('the rounded session indicator follows selection and honors reduced motion'
   const chat = tabs.getByRole('tab', { name: 'Chat' });
   const code = tabs.getByRole('tab', { name: 'Code' });
   await expect(chat).toBeVisible();
+  await expect(tabs).toHaveCSS('background-color', 'rgb(243, 238, 230)');
+  await expect(tabs).toHaveCSS('border-radius', '8px');
   await expect(track).toHaveCSS('transition-property', 'transform');
   await expect(track.locator('span')).toHaveCSS('border-radius', '8px');
   await expect(track.locator('span')).toHaveCSS(

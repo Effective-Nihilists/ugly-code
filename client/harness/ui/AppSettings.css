@@ -145,8 +145,6 @@
   color: var(--h-muted);
 }
 .uc-options {
-  background: var(--h-raised);
-  border-radius: 20px;
   max-width: 100%;
 }
 .uc-preview {
