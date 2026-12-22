@@ -1639,9 +1639,7 @@ test('idle compaction starts immediately without sending the draft', async ({
   );
 });
 
-test('push to talk appends only on release and Escape discards without sending', async ({
-  page,
-}) => {
+async function openVoiceSession(page: Page) {
   await installScriptedNative(page);
   await page.addInitScript(() => {
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
@@ -1659,6 +1657,71 @@ test('push to talk appends only on release and Escape discards without sending',
   });
   await page.setViewportSize({ width: 320, height: 690 });
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+}
+
+async function dictate(page: Page) {
+  const mic = page.locator('[data-id="composer-dictate"]');
+  await mic.hover();
+  await page.mouse.down();
+  await expect(
+    page.locator('[data-id="voice-waveform"] rect:not([height="2"])').first(),
+  ).toBeVisible();
+  await page.mouse.up();
+  await expect(page.locator('[data-id="dictation-countdown"]')).toContainText(
+    'Sending in 3s',
+  );
+}
+
+const voiceSends = async (page: Page) =>
+  (await callsOf(page))
+    .filter((c) => c.payload?.method === 'send')
+    .map((c) => c.payload.payload);
+
+test('push to talk sends the combined draft once after three seconds', async ({
+  page,
+}) => {
+  await openVoiceSession(page);
+  const input = page.locator('[data-id="composer-input"]');
+  await input.fill('Please');
+  await dictate(page);
+  const countdown = page.locator('[data-id="dictation-countdown"]');
+  await expect(countdown).toContainText('Sending in 2s');
+  await expect(countdown).toContainText('Sending in 1s');
+  expect(await voiceSends(page)).toEqual([]);
+  await expect(input).toHaveValue('');
+  await expect(countdown).toHaveCount(0);
+  await expect
+    .poll(() => voiceSends(page))
+    .toEqual([{ text: 'Please review the changes' }]);
+});
+
+test('editing, Escape and sending early cancel the voice timer', async ({
+  page,
+}) => {
+  await openVoiceSession(page);
+  const input = page.locator('[data-id="composer-input"]');
+  const countdown = page.locator('[data-id="dictation-countdown"]');
+  await dictate(page);
+  await input.fill('Edited');
+  await expect(countdown).toHaveCount(0);
+  await dictate(page);
+  await page.keyboard.press('Escape');
+  await expect(countdown).toHaveCount(0);
+  await expect(input).toHaveValue('Edited review the changes');
+  await input.fill('');
+  await dictate(page);
+  await page.locator('[data-id="composer-send"]').click();
+  await expect(countdown).toHaveCount(0);
+  await input.fill('Next draft');
+  await page.waitForTimeout(3200);
+  expect(await voiceSends(page)).toEqual([{ text: 'review the changes' }]);
+  await expect(input).toHaveValue('Next draft');
+});
+
+test('push to talk appends only on release and Escape discards without sending', async ({
+  page,
+}) => {
+  await openVoiceSession(page);
   const input = page.locator('[data-id="composer-input"]');
   await input.fill('Please');
   const mic = page.locator('[data-id="composer-dictate"]');
@@ -1688,6 +1751,11 @@ test('push to talk appends only on release and Escape discards without sending',
   await expect(input).toHaveValue('Please');
   await page.mouse.up();
   await expect(page.locator('[data-id="voice-waveform"]')).toHaveCount(0);
+  await expect(input).toHaveValue('Please review the changes');
+  const cancel = page.locator('[data-id="dictation-cancel"]');
+  await expect(cancel).toBeInViewport({ ratio: 1 });
+  await cancel.click();
+  await expect(cancel).toHaveCount(0);
   await expect(input).toHaveValue('Please review the changes');
   const track = () =>
     page.evaluate(

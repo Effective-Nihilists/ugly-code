@@ -378,6 +378,79 @@ function SendIcon(): React.ReactElement {
   );
 }
 
+// A live session can re-render many times during these three seconds. Keep
+// the timer tied to the dictated draft while using the latest send handler.
+function VoiceCountdown({
+  onSend,
+  onCancel,
+}: {
+  onSend: () => void;
+  onCancel: () => void;
+}) {
+  const [seconds, setSeconds] = React.useState(3);
+  const actions = React.useRef({ onSend, onCancel });
+  React.useLayoutEffect(() => {
+    actions.current = { onSend, onCancel };
+  });
+  React.useLayoutEffect(() => {
+    let remaining = 3;
+    const timer = window.setInterval(() => {
+      remaining--;
+      if (remaining > 0) setSeconds(remaining);
+      else {
+        window.clearInterval(timer);
+        if (document.hidden) actions.current.onCancel();
+        else actions.current.onSend();
+      }
+    }, 1000);
+    const cancel = () => {
+      window.clearInterval(timer);
+      actions.current.onCancel();
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+    };
+    window.addEventListener('keydown', escape, true);
+    window.addEventListener('blur', cancel);
+    document.addEventListener('visibilitychange', cancel);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('keydown', escape, true);
+      window.removeEventListener('blur', cancel);
+      document.removeEventListener('visibilitychange', cancel);
+    };
+  }, []);
+  return (
+    <div
+      data-id="dictation-countdown"
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        borderRadius: 8,
+        paddingLeft: 12,
+        background: v('accentSoft'),
+        color: v('accent'),
+        fontSize: 13,
+        fontVariantNumeric: 'tabular-nums',
+      }}
+    >
+      <span role="status">Sending in {seconds}s</span>
+      <Button
+        data-id="dictation-cancel"
+        variant="ghost"
+        style={{ minHeight: 40, color: 'inherit', fontWeight: 600 }}
+        onClick={onCancel}
+      >
+        Cancel
+      </Button>
+    </div>
+  );
+}
+
 export function Composer({
   updates,
   computerId,
@@ -506,7 +579,30 @@ export function Composer({
     : [];
 
   const [starting, setStarting] = React.useState(false);
+  const [pendingVoice, setPendingVoice] = React.useState<{
+    text: string;
+    files: typeof files;
+    session: string;
+    computer: string | undefined;
+  } | null>(null);
+  const cancelVoice = () => {
+    setPendingVoice(null);
+  };
+  const voiceReady =
+    pendingVoice !== null &&
+    pendingVoice.text === text &&
+    pendingVoice.files === files &&
+    pendingVoice.session === (snap.sessionId || sessionId) &&
+    pendingVoice.computer === computerId &&
+    !draft.blocked &&
+    !starting &&
+    snap.state !== 'error' &&
+    dictating !== 'Listening… Release to transcribe';
+  React.useLayoutEffect(() => {
+    if (pendingVoice && !voiceReady) setPendingVoice(null);
+  }, [pendingVoice, voiceReady]);
   const send = (): void => {
+    cancelVoice();
     if (draft.blocked || dictating) return;
     if (files.length && text.trim().startsWith('/')) {
       setError('Send attachments separately from slash commands.');
@@ -627,6 +723,7 @@ export function Composer({
 
   // Stopping hands any queued messages back to the box instead of sending them.
   const stop = (): void => {
+    cancelVoice();
     handle
       ?.interrupt(snap.state === 'idle' ? snap.cursor : undefined)
       .then((back) => {
@@ -1035,6 +1132,9 @@ export function Composer({
             {error}
           </div>
         )}
+        {voiceReady && !dictating && (
+          <VoiceCountdown onSend={send} onCancel={cancelVoice} />
+        )}
         <div
           className="h-composer-actions"
           style={{
@@ -1147,9 +1247,15 @@ export function Composer({
               waveform={waveform}
               onStatus={setDictating}
               onText={(spoken) => {
-                setText((cur) =>
-                  cur && !/\s$/.test(cur) ? cur + ' ' + spoken : cur + spoken,
-                );
+                const append = (cur: string) =>
+                  cur && !/\s$/.test(cur) ? cur + ' ' + spoken : cur + spoken;
+                setText(append);
+                setPendingVoice({
+                  text: append(text),
+                  files,
+                  session: snap.sessionId || sessionId,
+                  computer: computerId,
+                });
                 setMenuOpen(false);
               }}
             />

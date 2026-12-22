@@ -154,7 +154,7 @@ export function Dictation({
         userSelect: 'none',
         WebkitTouchCallout: 'none',
       }}
-      title="Hold to dictate, release to add text"
+      title="Hold to dictate. Release to send after a 3-second countdown."
       onPointerDown={(e) => {
         if (!e.isPrimary || e.button !== 0 || active.current) return;
         e.preventDefault();
