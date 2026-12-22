@@ -220,30 +220,45 @@
       background: var(--honey);
     }
     .summary {
-      background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: 10px;
+      flex: none;
       min-height: 44px;
+      min-width: 44px;
+      padding: 0 6px;
+      border-radius: 9px;
       font-size: 12.5px;
       font-weight: 550;
+      color: var(--ink);
+      white-space: nowrap;
       justify-content: center;
-      gap: 6px;
+      gap: 0;
       font-variant-numeric: tabular-nums;
     }
-    .summary span + span {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
+    .summary[data-empty='true'] {
+      visibility: hidden;
     }
     .summary .pair {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
     }
     .summary .pair + .pair {
-      margin-left: 3px;
-      padding-left: 9px;
+      margin-left: 10px;
+      padding-left: 10px;
       border-left: 1px solid var(--line);
+    }
+    .summary[aria-expanded='true'] {
+      background: var(--raised);
+    }
+    .mic,
+    .send {
+      display: grid;
+      place-items: center;
+      flex: none;
+      height: 40px;
+      width: 36px;
+    }
+    .access svg {
+      display: none;
     }
     .usage,
     .search {
@@ -389,12 +404,13 @@
       font-size: 12px;
       color: var(--muted);
     }
-    .actions span {
+    .actions > span {
+      white-space: nowrap;
       padding: 5px 8px;
       border-radius: 7px;
       background: var(--raised);
     }
-    .actions span:nth-child(3) {
+    .actions .access {
       color: var(--accent);
       background: var(--soft);
     }
@@ -408,10 +424,10 @@
     }
     .drawer {
       position: absolute;
-      bottom: 146px;
-      left: 10px;
+      bottom: 176px;
+      right: max(40px, calc((100% - 956px) / 2 + 14px));
       width: 354px;
-      max-height: calc(100% - 158px);
+      max-height: calc(100% - 188px);
       overflow: auto;
       padding: 14px;
       background: var(--surface);
@@ -510,6 +526,11 @@
       background: var(--wine);
       filter: brightness(110%);
     }
+    @container (max-width: 910px) {
+      .summary .word {
+        display: none;
+      }
+    }
     @container (max-width:830px) {
       aside,
       header .title {
@@ -542,42 +563,21 @@
         padding: 0;
         border: none;
       }
-      main .summary {
-        align-self: center;
-        flex: 0 0 44px;
-        width: min(696px, calc(100% - 26px));
-        padding: 0 10px;
-        gap: 6px;
-        border: 0;
-        background: transparent;
-        white-space: nowrap;
-      }
-      main .summary::before {
-        content: 'Other sessions';
-        margin-right: auto;
-        color: var(--muted);
-        font-size: 12px;
-      }
-      main .summary::after {
-        content: '';
-        width: 6px;
-        height: 6px;
-        border-left: 1.5px solid var(--muted);
-        border-top: 1.5px solid var(--muted);
-        transform: translateY(2px) rotate(45deg);
-        margin-left: 6px;
-      }
-      main .summary:active {
-        background: var(--raised);
-      }
-      main .summary[data-empty='true'] {
-        visibility: hidden;
-      }
-      main .summary .pair {
+      .actions {
         gap: 4px;
       }
-      main .summary .pair + .pair {
-        padding-left: 8px;
+      .actions > span {
+        padding: 5px 6px;
+      }
+      .summary {
+        padding: 0 2px;
+      }
+      .summary .pair {
+        gap: 3px;
+      }
+      .summary .pair + .pair {
+        margin-left: 6px;
+        padding-left: 6px;
       }
       .thread,
       .write {
@@ -630,8 +630,23 @@
       }
     }
     @container (max-width: 374px) {
-      main .summary .word {
+      .access span {
         display: none;
+      }
+      .access svg {
+        display: block;
+      }
+    }
+    @container (max-width: 350px) {
+      .actions {
+        gap: 2px;
+      }
+      .actions > span {
+        padding: 5px 4px;
+      }
+      .summary .pair + .pair {
+        margin-left: 4px;
+        padding-left: 4px;
       }
     }
     @media (max-width: 830px) {
@@ -690,7 +705,6 @@
         <span class="icons">＋ ⚙ ◫</span>
       </div>
       <div class="rows" id="rows"></div>
-      <button class="summary" aria-label="Other sessions"></button>
       <div class="usage">
         <i class="ring"></i>78% of week · 42% context · 977 KB
       </div>
@@ -707,11 +721,6 @@
         <div class="outline more">•••</div>
       </header>
       <div class="thread" id="thread"></div>
-      <button
-        class="summary phoneOnly"
-        aria-label="Other sessions"
-        aria-haspopup="dialog"
-      ></button>
       <div class="write">
         <textarea
           id="draft"
@@ -719,15 +728,56 @@
           placeholder="Message Codex"
         ></textarea>
         <div class="actions">
-          <span>＋</span><span>GPT-5.3</span><span>Full access</span>
+          <span>＋</span><span>GPT-5.3</span>
+          <span class="access" title="Full access">
+            <svg
+              aria-label="Full access"
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+            >
+              <path d="M12 3 4 6v6c0 5 5 8 8 9 3-1 8-4 8-9V6Z M8 12l3 3 5-6" />
+            </svg>
+            <span>Full access</span>
+          </span>
           <div class="spacer"></div>
+          <button
+            class="summary"
+            aria-label="Other sessions"
+            aria-haspopup="dialog"
+            aria-controls="other-sessions"
+            title="Other sessions"
+          ></button>
+          <div class="mic" title="Hold to dictate">
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            >
+              <rect x="9" y="2" width="6" height="12" rx="3" />
+              <path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4" />
+            </svg>
+          </div>
           <div class="send">↑</div>
         </div>
       </div>
       <div class="phoneOnly phoneTitle" id="phoneTitle"></div>
     </main>
     <div class="backdrop" hidden></div>
-    <section class="drawer" hidden aria-label="Other sessions" role="dialog">
+    <section
+      id="other-sessions"
+      class="drawer"
+      hidden
+      aria-label="Other sessions"
+      role="dialog"
+    >
       <div class="flex">
         <h2 class="spacer">Other sessions</h2>
         <button class="close" aria-label="Close updates">×</button>
@@ -737,12 +787,11 @@
     </section>
   </div>
   <p class="hint">
-    Try typing a draft, then simulate activity. Open the counts to review
-    another session and return to your draft.
+    Try typing a draft, then simulate activity. Tap the counts next to the mic
+    to review another session and return to your draft.
   </p>
   <script>
-    const $ = (s) => document.querySelector(s),
-      all = (s) => document.querySelectorAll(s);
+    const $ = (s) => document.querySelector(s);
     const sessions = [
       [
         'Water reflections',
@@ -819,17 +868,16 @@
             word +
             '</span></span>'
           : '';
-      all('.summary').forEach((el) => {
-        el.dataset.empty = String(!q.length && !d.length);
-        el.innerHTML =
-          pair(q, 'q', q.length === 1 ? 'question' : 'questions') +
-            pair(d, 'd', 'finished') || 'All clear';
-        el.setAttribute(
-          'aria-label',
-          'Other sessions, ' + q.length + ' waiting, ' + d.length + ' finished',
-        );
-        el.setAttribute('aria-expanded', String(!$('.drawer').hidden));
-      });
+      const el = $('.summary');
+      el.dataset.empty = String(!q.length && !d.length);
+      el.innerHTML =
+        pair(q, 'q', q.length === 1 ? 'question' : 'questions') +
+          pair(d, 'd', 'finished') || 'All clear';
+      el.setAttribute(
+        'aria-label',
+        'Other sessions, ' + q.length + ' waiting, ' + d.length + ' finished',
+      );
+      el.setAttribute('aria-expanded', String(!$('.drawer').hidden));
       $('#rows').innerHTML = sessions
         .map(
           ([name, repo], i) =>
@@ -909,10 +957,12 @@
     function closeUpdates() {
       const restore = $('.drawer').contains(document.activeElement);
       $('.drawer').hidden = $('.backdrop').hidden = true;
-      all('.summary').forEach((el) => {
-        el.setAttribute('aria-expanded', 'false');
-        if (restore && el.offsetWidth) el.focus({ preventScroll: true });
-      });
+      const el = $('.summary');
+      el.setAttribute('aria-expanded', 'false');
+      if (restore)
+        (el.dataset.empty === 'true' ? $('#draft') : el).focus({
+          preventScroll: true,
+        });
     }
     function toggle() {
       if (!$('.drawer').hidden) {
@@ -923,7 +973,7 @@
       refresh();
       $('.close').focus();
     }
-    all('.summary').forEach((el) => (el.onclick = toggle));
+    $('.summary').onclick = toggle;
     $('.close').onclick = $('.backdrop').onclick = closeUpdates;
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') closeUpdates();
