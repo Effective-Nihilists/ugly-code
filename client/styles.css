@@ -1467,6 +1467,13 @@ html {
   flex-direction: column;
   max-height: calc(100dvh - 48px);
 }
+.phone-session-picker .uc-settings-button button {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--h-text);
+  background: var(--h-accentSoft);
+}
 .phone-session-picker > :last-child {
   padding: 0 12px !important;
   overflow-y: auto;

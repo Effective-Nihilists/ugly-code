@@ -359,6 +359,7 @@ function SessionPicker({
       alive = false;
     };
   }, [computerId, sessionId]);
+  const [expanded, setExpanded] = React.useState(false);
   const budgets = budgetLines(
     rows.flatMap((r) =>
       r.limits ? [{ harness: r.harness ?? 'claude', limits: r.limits }] : [],
@@ -371,6 +372,9 @@ function SessionPicker({
           !['5-hour', 'Week'].includes(r.label),
       )
     : [];
+  const context = details.find((row) => row.label === 'Context');
+  const extra = details.filter((row) => row !== context);
+  const hasDetails = budgets.length > 0 || extra.length > 0;
   return (
     <Modal
       title="Sessions"
@@ -388,15 +392,43 @@ function SessionPicker({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: '2fr 3fr',
+            gridTemplateColumns: 'minmax(0, 1fr) 44px 44px',
+            alignItems: 'center',
             gap: 8,
             padding: '10px 0',
           }}
         >
+          <Button
+            data-id="picker-usage"
+            variant="ghost"
+            aria-expanded={hasDetails ? expanded : undefined}
+            disabled={!hasDetails}
+            style={{
+              minHeight: 44,
+              padding: 0,
+              justifyContent: 'flex-start',
+              fontSize: 13,
+            }}
+            onClick={() => {
+              setExpanded(!expanded);
+            }}
+          >
+            {snap ? harnessLabel(snap.harness) + ' ' : ''}
+            {context
+              ? 'context ' + context.value
+              : hasDetails
+                ? 'Usage'
+                : 'Usage unavailable'}
+            {hasDetails && (
+              <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
+            )}
+          </Button>
           <Link
             to="remote"
             params={{}}
             data-id="picker-home"
+            aria-label="Home"
+            title="Home"
             style={{
               minHeight: 44,
               borderRadius: 22,
@@ -412,7 +444,18 @@ function SessionPicker({
               router.push('remote', {});
             }}
           >
-            Home
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinejoin="round"
+            >
+              <path d="M3 10 12 2l9 8v11h-6v-7H9v7H3Z" />
+            </svg>
           </Link>
           <SettingsButton
             id="picker-settings"
@@ -423,29 +466,23 @@ function SessionPicker({
                 rows.find((r) => r.sessionId === sessionId)?.harness ??
                 'claude',
             }}
-            label
             onClose={onClose}
           />
         </div>
-        {budgets.map((b) => (
-          <div
-            key={b.harness}
-            data-id={'picker-limit-' + b.harness}
-            title={b.title}
-            style={{ fontSize: 13, paddingBottom: 6 }}
-          >
-            {b.text}
-          </div>
-        ))}
-        {snap && (
-          <div
-            data-id="picker-usage"
-            style={{ fontSize: 13, paddingBottom: 10 }}
-          >
-            <strong>
-              {snap.harness === 'codex' ? 'Codex' : 'Claude'} usage
-            </strong>
-            {details.map(({ label, value }) => (
+        {expanded &&
+          budgets.map((b) => (
+            <div
+              key={b.harness}
+              data-id={'picker-limit-' + b.harness}
+              title={b.title}
+              style={{ fontSize: 13, paddingBottom: 6 }}
+            >
+              {b.text}
+            </div>
+          ))}
+        {expanded && extra.length > 0 && (
+          <div style={{ fontSize: 13, paddingBottom: 10 }}>
+            {extra.map(({ label, value }) => (
               <div
                 key={label}
                 style={{
@@ -459,7 +496,6 @@ function SessionPicker({
                 <span>{value}</span>
               </div>
             ))}
-            {!details.length && <div>Usage unavailable</div>}
           </div>
         )}
         {error && (

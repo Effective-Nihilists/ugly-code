@@ -965,7 +965,13 @@ export function Composer({
                           variant="ghost"
                           aria-label={`Delete queued message ${i + 1}`}
                           disabled={!!operation}
-                          style={{ color: v('muted'), padding: 6 }}
+                          style={{
+                            flexShrink: 0,
+                            color: v('muted'),
+                            width: 36,
+                            height: 36,
+                            padding: 0,
+                          }}
                           onClick={() => {
                             setError(null);
                             setReceipt(null);

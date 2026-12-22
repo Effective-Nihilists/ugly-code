@@ -1025,6 +1025,7 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
                     ? {
                         snap: {
                           ...SNAPSHOT,
+                          usage: { contextPct: 12, weekPct: 28 },
                           state: finished ? 'idle' : 'running',
                           warning: 'Codex is retrying. Reconnecting… 1/5',
                           queued: showQueue && !finished ? ['Review next'] : [],
@@ -1277,6 +1278,14 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
       r.url().endsWith('/api/remoteCall') &&
       r.postDataJSON()?.input?.method === 'editQueue',
   );
+  const iconCenter = (id: string) =>
+    page.locator(`[data-id="${id}"] svg`).evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.top + rect.height / 2;
+    });
+  expect(await iconCenter('delete-queue-0')).toBe(
+    await iconCenter('queue-send-0'),
+  );
   await page.locator('[data-id="delete-queue-0"]').click();
   expect((await edit).postDataJSON().input.payload).toEqual({
     index: 0,
@@ -1481,7 +1490,16 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
   const picker = page.locator('[data-id="phone-session-picker"]');
   await expect(picker).toBeVisible();
   await expect(picker.locator('[data-id="picker-usage"]')).toContainText('12%');
-  await expect(picker.locator('[data-id="picker-settings"]')).toBeVisible();
+  const usage = picker.locator('[data-id="picker-usage"]');
+  const home = picker.getByRole('link', { name: 'Home', exact: true });
+  const gear = picker.getByRole('button', { name: 'App settings' });
+  for (const action of [home, gear]) {
+    await expect(action).toBeVisible();
+    await expect(action).toHaveText('');
+    expect(await action.evaluate((el: HTMLElement) => el.offsetTop)).toBe(
+      await usage.evaluate((el: HTMLElement) => el.offsetTop),
+    );
+  }
   await expect(
     picker.locator(`[data-id="phone-switch-${SID}"]`),
   ).toHaveAttribute('aria-current', 'page');
@@ -1489,6 +1507,10 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
     path: info.outputPath('phone-picker.png'),
     animations: 'disabled',
   });
+  await usage.click();
+  await expect(picker).toContainText('28%');
+  await usage.click();
+  await expect(picker).not.toContainText('28%');
   const last = picker.locator('[data-id="phone-switch-extra-29"]');
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport();
