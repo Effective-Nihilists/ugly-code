@@ -92,6 +92,8 @@ import {
   turnWritePaths,
 } from '../../../shared/harness/turnWrites';
 
+import { SubagentToolId } from '../../../shared/harness/schemas';
+
 const ParamsSchema = z.object({
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
   cwd: z
@@ -106,11 +108,7 @@ const ParamsSchema = z.object({
   new: z.string().optional(),
   tab: z.enum(['chat', 'code', 'changes']).optional(),
   /** A sub-agent's read-only history (its Agent tool_use id). */
-  agent: z
-    .string()
-    .regex(/^[A-Za-z0-9_-]{1,200}$/)
-    .optional()
-    .catch(undefined),
+  agent: SubagentToolId.optional().catch(undefined),
   /** 'codex' for a Codex session; anything else is Claude (harnessFromQuery). */
   h: z.string().optional(),
 });

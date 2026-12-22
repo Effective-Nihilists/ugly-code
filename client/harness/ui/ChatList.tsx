@@ -503,10 +503,10 @@ function ItemRow({
       );
     case 'subagent':
       return onOpenSubagent ? (
-        <SubagentCard item={item} onOpen={onOpenSubagent} />
+        <SubagentCard cwd={cwd} item={item} onOpen={onOpenSubagent} />
       ) : (
         <div aria-disabled="true" style={{ pointerEvents: 'none' }}>
-          <SubagentCard item={item} onOpen={() => undefined} />
+          <SubagentCard cwd={cwd} item={item} onOpen={() => undefined} />
         </div>
       );
   }
@@ -778,6 +778,7 @@ export function ChatList({
               <div style={{ paddingTop: 12 }}>
                 {onOpenSubagent ? (
                   <SubagentCard
+                    cwd={snap.cwd}
                     item={shownSubagent(row.card, snap.state)}
                     onOpen={onOpenSubagent}
                     via={row.id}
@@ -785,6 +786,7 @@ export function ChatList({
                 ) : (
                   <div aria-disabled="true" style={{ pointerEvents: 'none' }}>
                     <SubagentCard
+                      cwd={snap.cwd}
                       item={shownSubagent(row.card, snap.state)}
                       onOpen={() => undefined}
                       via={row.id}

@@ -1,3 +1,4 @@
+import { SubagentHistoryPayloadSchema } from '../../../shared/harness/schemas';
 // Codex sub-agent history and fork summaries from rollout files (codex spec
 // ruling 11, forks spec ruling 12). Record shapes follow real codex-cli 0.179
 // rollouts (~/.codex/sessions), trimmed.
@@ -356,4 +357,26 @@ describe('Codex fork compare', () => {
     expect(lastReplyAfter(['a', '', ''], 1)).toBe('');
     expect(lastReplyAfter([], 0)).toBe('');
   });
+});
+
+it('accepts Codex composite tool ids without widening filesystem ids', () => {
+  const agentId = '01a29c4d-bc72-73c3-8646-adab5a285e88';
+  const req = {
+    cwd: '/repo',
+    sessionId: 'parent',
+    toolUseId: 'call_example:' + agentId,
+    agentId,
+    harness: 'codex',
+  };
+  expect(SubagentHistoryPayloadSchema.safeParse(req).success).toBe(true);
+  expect(
+    SubagentHistoryPayloadSchema.safeParse({ ...req, agentId: req.toolUseId })
+      .success,
+  ).toBe(false);
+  expect(
+    SubagentHistoryPayloadSchema.safeParse({
+      ...req,
+      toolUseId: 'call:../child',
+    }).success,
+  ).toBe(false);
 });

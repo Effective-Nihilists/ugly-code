@@ -13,7 +13,8 @@ import {
   statusLabel,
   subagentKindLine,
 } from './subagentModel';
-import { MONO, v, type ColorToken } from './theme';
+import { Markdown } from './Markdown';
+import { v, type ColorToken } from './theme';
 import { useNow } from './useNow';
 
 // Amber is reserved for "needs you"; sub-agents never use it.
@@ -80,15 +81,21 @@ export function SubagentElapsed({
 }
 
 export function SubagentCard({
+  cwd,
   item,
   onOpen,
   via,
 }: {
+  cwd: string;
   item: SubagentItem;
   onOpen: (id: string) => void;
   /** The SendMessage that messaged this agent, when the card is shown there. */
   via?: string;
 }): React.ReactElement {
+  const message =
+    item.status !== 'running' && item.report?.trim()
+      ? item.report
+      : item.activity;
   const tools = `${item.toolUses} tool ${item.toolUses === 1 ? 'call' : 'calls'}`;
   return (
     <Pressable
@@ -149,20 +156,19 @@ export function SubagentCard({
         <span aria-hidden="true">·</span>
         <span data-id="subagent-tools">{tools}</span>
       </div>
-      {item.activity !== undefined && item.activity !== '' && (
+      {message !== undefined && message !== '' && (
         <div
           data-id="subagent-activity"
           style={{
             marginTop: 6,
             color: v('muted'),
-            fontFamily: MONO,
-            fontSize: 12,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
+            maxHeight: 160,
+            overflowY: 'auto',
+            overflowWrap: 'anywhere',
+            fontSize: 13,
           }}
         >
-          {item.activity}
+          <Markdown text={message} cwd={cwd} compact />
         </div>
       )}
     </Pressable>

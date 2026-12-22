@@ -162,6 +162,7 @@ async function install(
   page: Page,
   snap: unknown = SNAPSHOT,
   status: unknown = { state: 'running', pending: 0 },
+  task = TASK,
 ): Promise<void> {
   await page.addInitScript(
     ([snapshot, taskId, history, liveStatus]) => {
@@ -300,7 +301,7 @@ async function install(
         },
       };
     },
-    [snap, TASK, HISTORY, status] as const,
+    [snap, task, HISTORY, status] as const,
   );
 }
 
@@ -740,4 +741,32 @@ test('all running agents are in a scrollable strip without a More popup', async 
   );
   await list.locator('[data-id="strip-agent-tool7"]').scrollIntoViewIfNeeded();
   expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+});
+
+test('a finished Codex card renders its Markdown and opens the child chat', async ({
+  page,
+}) => {
+  const agentId = '01a29c4d-bc72-73c3-8646-adab5a285e88';
+  const id = 'call_example:' + agentId;
+  const items = SNAPSHOT.items.map((i) =>
+    i.id === DONE
+      ? { ...i, id, agentId, report: '**Finding** in `payments.ts`.' }
+      : i,
+  );
+  await install(
+    page,
+    { ...SNAPSHOT, harness: 'codex', items },
+    { state: 'running', pending: 0 },
+    `harness:codex:${SID}`,
+  );
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  const card = page.locator(`[data-id="subagent-${id}"]`);
+  await expect(card.locator('strong')).toContainText('Finding');
+  await card.locator('[data-id="subagent-description"]').click();
+  const view = page.locator('[data-id="subagent-view"]');
+  await expect(view).toBeVisible();
+  await expect(view).toContainText('Finding');
+  await expect(page.locator('[data-id="composer"]')).toHaveCount(0);
+  await page.reload();
+  await expect(view).toBeVisible();
 });

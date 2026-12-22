@@ -471,10 +471,16 @@ export const IndexTotalsSchema = z.object({
 
 // ---- Sub-agent history (harness-index task) ----
 const PlainId = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/);
+// Claude supplies a tool id. Codex combines the call and child thread ids.
+// Neither component may contain a filesystem separator.
+export const SubagentToolId = z
+  .string()
+  .max(200)
+  .regex(/^[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?$/);
 export const SubagentHistoryPayloadSchema = z.object({
   cwd: z.string().min(1),
   sessionId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
-  toolUseId: PlainId,
+  toolUseId: SubagentToolId,
   /** Codex: the sub-agent's thread id (its rollout ends with -<agentId>.jsonl). */
   agentId: PlainId.optional(),
   /** Absent: Claude (older pages). */
