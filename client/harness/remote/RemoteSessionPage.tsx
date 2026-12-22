@@ -5,7 +5,7 @@
 // local session page instead.
 import { HistoryChunk, readChunks } from '../../../shared/harness/historyPage';
 import { sessionRunningAgents } from '../ui/subagentModel';
-import { RunningAgentsStrip, useRunningAgentsPopup } from '../ui/RunningAgents';
+import { RunningAgentsStrip } from '../ui/RunningAgents';
 import { PhoneAgent } from './PhoneAgent';
 import { agentSummary } from '../ui/homeModel';
 import { imageMime } from '../../../shared/harness/chatFiles';
@@ -560,7 +560,6 @@ function LiveTabs({
     const card = activeAgents.find((a) => a.id === id);
     if (card) openAgent(card);
   };
-  const showAgents = useRunningAgentsPopup(activeAgents, openActive);
 
   // Tool and turn paths, absolute: what the session wrote, for Code's list.
   const absolute = React.useMemo(
@@ -860,7 +859,6 @@ function LiveTabs({
               <RunningAgentsStrip
                 agents={activeAgents}
                 onOpen={openActive}
-                onShowAll={showAgents}
                 inset={14}
               />
             )}

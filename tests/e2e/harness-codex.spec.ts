@@ -845,6 +845,20 @@ test('attachments survive reload and send without text or reuploading', async ({
   });
 });
 
+test('sent history searches user messages and keeps the existing draft', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  const input = page.locator('[data-id="composer-input"]');
+  await input.fill('Existing draft');
+  await page.locator('[data-id="sent-history"]').click();
+  await page.locator('[data-id="sent-search"] input').fill('payments');
+  await page.locator('[data-id="sent-message-u1"]').click();
+  await expect(input).toHaveValue(
+    'Wire the payments API and run its tests.\n\nExisting draft',
+  );
+});
 test('the queue shows multiline messages and sends a selected message now', async ({
   page,
 }) => {
@@ -867,7 +881,8 @@ test('the queue shows multiline messages and sends a selected message now', asyn
   await expect(send.locator('svg')).toBeVisible();
   await expect(send).toHaveText('');
   await send.click();
-  await expect(queue).toContainText('Sending…');
+  await expect(queue.locator('[data-id="queue-busy"]')).toBeVisible();
+  await expect(queue).toContainText('second line');
   await expect(queue.locator('[data-id^=queue-send-]')).toHaveCount(0);
   await page.evaluate(() => {
     (window as unknown as { __confirmSteer: () => void }).__confirmSteer();
@@ -1227,18 +1242,17 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
     });
   showQueue = true;
   await refresh();
-  await page.locator('[data-id="edit-queue-0"]').click();
-  await page.locator('[data-id="queue-text"] input').fill('New review');
+  await expect(page.locator('[data-id="edit-queue-0"]')).toHaveCount(0);
   const edit = page.waitForRequest(
     (r) =>
       r.url().endsWith('/api/remoteCall') &&
       r.postDataJSON()?.input?.method === 'editQueue',
   );
-  await page.locator('[data-id="queue-save"]').click();
+  await page.locator('[data-id="delete-queue-0"]').click();
   expect((await edit).postDataJSON().input.payload).toEqual({
     index: 0,
     expected: ['Review next'],
-    change: { text: 'New review' },
+    change: { remove: true },
   });
   const steer = page.waitForRequest(
     (r) =>

@@ -1,10 +1,9 @@
 // Running sub-agents: the strip above the composer, and the full list (from the
-// strip's "N more", or the header pill off the Chat tab), each opening its history.
+// header pill off the Chat tab), each opening its history.
 import { ActivitySpinner } from '../../ActivitySpinner';
 import React from 'react';
 import { Modal, Pressable } from 'ugly-app/client';
 import type { SubagentItem } from '../../../shared/harness/types';
-import { useRouter } from '../../router';
 import { SubagentElapsed } from './SubagentCard';
 import { subagentKindLine } from './subagentModel';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
@@ -134,28 +133,18 @@ export function RunningAgents({
   );
 }
 
-const STRIP_ROWS = 3;
-
-/**
- * Above the composer while any sub-agent runs: one row per agent (what it does,
- * its kind, how long), each opening its history. More than three: the rest
- * behind "N more", which opens the full list.
- */
+/** Keep every agent reachable above the composer while leaving chat space. */
 export function RunningAgentsStrip({
   agents,
   onOpen,
-  onShowAll,
   inset = 32,
 }: {
   agents: SubagentItem[];
   onOpen: (toolUseId: string) => void;
-  onShowAll: () => void;
   /** The composer's side padding, so the strip lines up with it. */
   inset?: number;
 }): React.ReactElement | null {
   if (agents.length === 0) return null;
-  const shown = agents.slice(-STRIP_ROWS);
-  const more = agents.length - shown.length;
   return (
     <div
       data-id="running-agents-strip"
@@ -194,97 +183,72 @@ export function RunningAgentsStrip({
           <span data-id="running-agents-strip-label" style={{ flex: 1 }}>
             {runningAgentsLabel(agents.length)}
           </span>
-          {more > 0 && (
-            <Pressable
-              data-id="running-agents-more"
-              aria-label={`Show all ${agents.length} running agents`}
-              onPress={onShowAll}
-              style={{ color: v('accent'), fontSize: 12.5, fontWeight: 500 }}
-            >
-              {more} more
-            </Pressable>
-          )}
         </div>
-        {shown.map((a) => (
-          <Pressable
-            key={a.id}
-            data-id={`strip-agent-${a.id}`}
-            aria-label={`Open ${a.description}`}
-            onPress={() => {
-              onOpen(a.id);
-            }}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              padding: '7px 8px',
-              borderRadius: 10,
-              background: v('surface'),
-              color: v('text'),
-              minWidth: 0,
-              textAlign: 'left',
-            }}
-          >
-            <span
+        <div
+          data-id="running-agents-list"
+          style={{
+            display: 'grid',
+            gap: 2,
+            maxHeight: 'min(22dvh, 144px)',
+            overflowY: 'auto',
+            overscrollBehavior: 'contain',
+          }}
+        >
+          {agents.map((a) => (
+            <Pressable
+              key={a.id}
+              data-id={`strip-agent-${a.id}`}
+              aria-label={`Open ${a.description}`}
+              onPress={() => {
+                onOpen(a.id);
+              }}
               style={{
-                fontSize: 13.5,
-                fontWeight: 500,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                padding: '7px 8px',
+                borderRadius: 10,
+                background: v('surface'),
+                color: v('text'),
                 minWidth: 0,
-                flex: '0 1 auto',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
+                textAlign: 'left',
               }}
             >
-              {a.description}
-            </span>
-            <span
-              style={{
-                fontSize: 12,
-                color: v('muted'),
-                minWidth: 0,
-                flex: '1 1 0',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {a.activity !== undefined && a.activity !== ''
-                ? a.activity
-                : subagentKindLine(a)}
-            </span>
-            <span style={{ fontSize: 12, color: v('muted'), flexShrink: 0 }}>
-              <SubagentElapsed card={a} />
-            </span>
-          </Pressable>
-        ))}
+              <span
+                style={{
+                  fontSize: 13.5,
+                  fontWeight: 500,
+                  minWidth: 0,
+                  flex: '0 1 auto',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {a.description}
+              </span>
+              <span
+                style={{
+                  fontSize: 12,
+                  color: v('muted'),
+                  minWidth: 0,
+                  flex: '1 1 0',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {a.activity !== undefined && a.activity !== ''
+                  ? a.activity
+                  : subagentKindLine(a)}
+              </span>
+              <span style={{ fontSize: 12, color: v('muted'), flexShrink: 0 }}>
+                <SubagentElapsed card={a} />
+              </span>
+            </Pressable>
+          ))}
+        </div>
       </div>
     </div>
   );
-}
-
-/** Opens the full list as a popup that keeps following `agents`. */
-export function useRunningAgentsPopup(
-  agents: SubagentItem[],
-  onOpen: (toolUseId: string) => void,
-): () => void {
-  const router = useRouter();
-  const [store] = React.useState(() =>
-    createValueStore<SubagentItem[]>(agents),
-  );
-  React.useEffect(() => {
-    store.set(agents);
-  }, [store, agents]);
-  return React.useCallback(() => {
-    const pop = router.openPopup(
-      <RunningAgents
-        source={store}
-        onOpen={onOpen}
-        onClose={() => {
-          pop.hide();
-        }}
-      />,
-      { mode: 'transient' },
-    );
-  }, [router, store, onOpen]);
 }

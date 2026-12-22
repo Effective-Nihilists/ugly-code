@@ -31,7 +31,9 @@ import {
 } from '../../../shared/harness/claudePermissions';
 import { MenuItem, openAnchoredMenu } from './AnchoredMenu';
 import { useCommandChoices } from './useCommandChoices';
-import { QueueActions } from './QueueActions';
+import { Trash2 } from 'lucide-react';
+import { ActivitySpinner } from '../../ActivitySpinner';
+import { SentMessages } from './SentMessages';
 import { ConfirmPopup } from './ConfirmPopup';
 import { ModelPicker } from './ModelPicker';
 import { MONO, v } from './theme';
@@ -485,7 +487,14 @@ export function Composer({
   const [dictating, setDictating] = React.useState<DictationStatus>(null);
   const draft = useChatDraft(snap.sessionId || sessionId, computerId, setError);
   const { text, setText, files } = draft;
-  const [steering, setSteering] = React.useState<number | null>(null);
+  // A queue event can arrive before the command acknowledgement. Keep
+  // the selected row in place until the send or delete call settles.
+  const [operation, setOperation] = React.useState<{
+    index: number;
+    queue: string[];
+    kind: 'send' | 'delete';
+  } | null>(null);
+  const shownQueue = operation?.queue ?? snap.queued;
   const [receipt, setReceipt] = React.useState<string | null>(null);
   React.useEffect(() => {
     if (!receipt) return;
@@ -879,7 +888,7 @@ export function Composer({
           {receipt}
         </div>
       )}
-      {snap.queued.length > 0 && (
+      {shownQueue.length > 0 && (
         <div
           data-id="composer-queued"
           aria-live="polite"
@@ -893,7 +902,7 @@ export function Composer({
           }}
         >
           <div style={{ color: v('muted'), fontWeight: 600, marginBottom: 4 }}>
-            Queued ({snap.queued.length}) ·{' '}
+            Queued ({shownQueue.length}) ·{' '}
             {running
               ? 'Sends after this turn'
               : 'Sends before your next message'}
@@ -904,7 +913,7 @@ export function Composer({
             )}
           </div>
           <div style={{ overflowY: 'auto', maxHeight: 'min(24vh, 200px)' }}>
-            {snap.queued.map((q, i) => {
+            {shownQueue.map((q, i) => {
               const token = snap.steerToken;
               return (
                 <div
@@ -928,57 +937,99 @@ export function Composer({
                   >
                     <UserMessage text={q} />
                   </span>
-                  {handle?.editQueue && (
-                    <QueueActions
-                      edit={handle.editQueue.bind(handle)}
-                      expected={snap.queued}
-                      index={i}
-                    />
-                  )}
-                  {steering === i ? (
-                    <span role="status" style={{ color: v('muted') }}>
-                      Sending…
+                  {operation?.index === i ? (
+                    <span
+                      role="status"
+                      data-id="queue-busy"
+                      aria-label={
+                        operation.kind === 'send'
+                          ? 'Sending queued message'
+                          : 'Deleting queued message'
+                      }
+                      style={{ padding: 8 }}
+                    >
+                      <ActivitySpinner size={16} />
                     </span>
                   ) : (
-                    steering === null &&
-                    handle?.steerQueued &&
-                    token &&
-                    !['/review', '/compact'].includes(q.trim()) && (
-                      <Button
-                        data-id={`queue-send-${i}`}
-                        aria-label={`Send queued message ${i + 1} now`}
-                        variant="ghost"
-                        style={{
-                          flexShrink: 0,
-                          color: v('accent'),
-                          width: 36,
-                          height: 36,
-                          padding: 0,
-                          background: v('accentSoft'),
-                          borderRadius: 8,
-                        }}
-                        onClick={() => {
-                          setError(null);
-                          setReceipt(null);
-                          setSteering(i);
-                          void handle
-                            .steerQueued?.(i, token)
-                            .then(() => {
-                              setReceipt('Sent to the current turn');
-                            })
-                            .catch((e: unknown) => {
-                              setError(
-                                e instanceof Error ? e.message : String(e),
-                              );
-                            })
-                            .finally(() => {
-                              setSteering(null);
+                    <>
+                      {handle?.editQueue && (
+                        <Button
+                          data-id={`delete-queue-${i}`}
+                          variant="ghost"
+                          aria-label={`Delete queued message ${i + 1}`}
+                          disabled={!!operation}
+                          style={{ color: v('muted'), padding: 6 }}
+                          onClick={() => {
+                            setError(null);
+                            setReceipt(null);
+                            setOperation({
+                              index: i,
+                              queue: shownQueue,
+                              kind: 'delete',
                             });
-                        }}
-                      >
-                        <SendIcon />
-                      </Button>
-                    )
+                            void handle
+                              .editQueue?.({
+                                index: i,
+                                expected: shownQueue,
+                                change: { remove: true },
+                              })
+                              .catch((e: unknown) => {
+                                setError(
+                                  e instanceof Error ? e.message : String(e),
+                                );
+                              })
+                              .finally(() => {
+                                setOperation(null);
+                              });
+                          }}
+                        >
+                          <Trash2 size={16} />
+                        </Button>
+                      )}
+                      {!operation &&
+                        handle?.steerQueued &&
+                        token &&
+                        !['/review', '/compact'].includes(q.trim()) && (
+                          <Button
+                            data-id={`queue-send-${i}`}
+                            aria-label={`Send queued message ${i + 1} now`}
+                            variant="ghost"
+                            style={{
+                              flexShrink: 0,
+                              color: v('accent'),
+                              width: 36,
+                              height: 36,
+                              padding: 0,
+                              background: v('accentSoft'),
+                              borderRadius: 8,
+                            }}
+                            onClick={() => {
+                              setError(null);
+                              setReceipt(null);
+                              setOperation({
+                                index: i,
+                                queue: shownQueue,
+                                kind: 'send',
+                              });
+                              void handle
+                                .steerQueued?.(i, token)
+                                .then(() => {
+                                  setReceipt('Sent to the current turn');
+                                })
+                                .catch((e: unknown) => {
+                                  setError(
+                                    e instanceof Error ? e.message : String(e),
+                                  );
+                                })
+                                .finally(() => {
+                                  setOperation(null);
+                                });
+                            }}
+                          >
+                            <SendIcon />
+                          </Button>
+                        )}
+                    </>
                   )}
                 </div>
               );
@@ -1145,6 +1196,14 @@ export function Composer({
             color: v('muted'),
           }}
         >
+          <SentMessages
+            items={snap.items}
+            select={(message) => {
+              cancelVoice();
+              draft.restore([message]);
+              ref.current?.focus();
+            }}
+          />
           <AttachButton
             add={draft.add}
             attachDesktop={draft.attachDesktop}

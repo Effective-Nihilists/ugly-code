@@ -88,7 +88,8 @@ export function useOutgoing(view: SessionView, refresh: () => void) {
       if (!text || snap.steerToken !== token)
         throw new Error('The queue changed. Check it and try again.');
       try {
-        await track(text, () => steer(index, token));
+        // Composer keeps the pending message visible in its queue row.
+        await steer(index, token);
       } finally {
         // Acknowledgement and queue events travel separately. Reconcile a
         // stale queue even when the user message already appeared.

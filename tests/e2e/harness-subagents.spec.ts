@@ -713,3 +713,31 @@ for (const vp of [
     expect(errors).toEqual([]);
   });
 }
+test('all running agents are in a scrollable strip without a More popup', async ({
+  page,
+}) => {
+  const agent = SNAPSHOT.items.find((item) => item.id === RUN);
+  const items = Array.from({ length: 8 }, (_, i) => ({
+    ...agent,
+    id: 'tool' + i,
+    agentId: 'agent' + i,
+    description: 'Task ' + i,
+  }));
+  await install(
+    page,
+    { ...SNAPSHOT, items },
+    { state: 'running', pending: 0, agents: 8 },
+  );
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  const list = page.locator('[data-id="running-agents-list"]');
+  await expect(
+    page.locator('[data-id="running-agents-strip-label"]'),
+  ).toHaveText('8 agents running');
+  await expect(list.locator('[data-id^="strip-agent-"]')).toHaveCount(8);
+  await expect(page.locator('[data-id="running-agents-more"]')).toHaveCount(0);
+  expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(
+    true,
+  );
+  await list.locator('[data-id="strip-agent-tool7"]').scrollIntoViewIfNeeded();
+  expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+});
