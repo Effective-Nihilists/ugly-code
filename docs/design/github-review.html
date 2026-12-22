@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <title>GitHub review · Ugly Code</title>
+    <title>Git · Ugly Code</title>
     <style>
       * {
         box-sizing: border-box;
@@ -1023,6 +1023,218 @@
           transition: none !important;
         }
       }
+      .appnav {
+        gap: 6px;
+      }
+      .appnav .brand {
+        margin-right: 20px;
+      }
+      .appnav button {
+        font-weight: 600;
+      }
+      .appnav .demo {
+        display: flex;
+        gap: 3px;
+      }
+      .shell.gitShell {
+        grid-template-columns: clamp(285px, 23vw, 370px) minmax(0, 1fr);
+      }
+      .gitinner {
+        max-width: 990px;
+        margin: auto;
+        padding: 36px clamp(24px, 4vw, 62px) 60px;
+        gap: 22px;
+        overflow-wrap: anywhere;
+      }
+      .gitinner h1 {
+        font-size: 36px;
+      }
+      .gitinner h2 {
+        font-size: 23px;
+      }
+      .gitinner .tabs {
+        gap: 0 23px;
+      }
+      .gitinner .row,
+      .gitinner .stack {
+        min-width: 0;
+      }
+      .library {
+        padding: 24px 16px;
+      }
+      .library .railhead {
+        padding-left: 1px;
+      }
+      .library .eyebrow {
+        margin: 28px 4px 11px;
+      }
+      .librow {
+        padding: 12px;
+        margin: 5px 0;
+      }
+      .librow .row + .row {
+        margin-top: 6px;
+      }
+      .librow strong {
+        font-size: 15px;
+      }
+      .librow small {
+        margin: 0;
+      }
+      .librow .row {
+        flex-wrap: wrap;
+      }
+      .librow.active .small {
+        color: var(--accent);
+      }
+      .gitlist {
+        border: 1px solid var(--line);
+        border-radius: 11px;
+        overflow: hidden;
+      }
+      .gitlist .entry,
+      .listrow {
+        margin: 0;
+        padding: 16px;
+        border-radius: 0;
+        align-items: center;
+        gap: 13px;
+        font-size: 14px;
+      }
+      .gitlist > * + * {
+        border-top: 1px solid var(--line);
+      }
+      .gitlist .entry > svg:first-child {
+        color: var(--ok);
+      }
+      .gitlist .entry > svg:last-child {
+        color: var(--muted);
+      }
+      .gitinner .card.entry {
+        border-color: var(--line);
+        align-items: center;
+        padding: 16px;
+        font-size: 14px;
+      }
+      .gitinner .tag,
+      .gitlist .tag {
+        flex-shrink: 0;
+      }
+      .appnav .breadcrumb {
+        max-width: 39vw;
+        overflow-wrap: anywhere;
+      }
+      .gitinner .notice {
+        line-height: 1.7;
+      }
+      progress {
+        accent-color: var(--accent);
+      }
+      #dest {
+        overflow-wrap: anywhere;
+      }
+      @media (max-width: 1160px) {
+        .shell.gitShell {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .gitinner {
+          padding: 19px 20px 40px;
+        }
+      }
+      @media (max-width: 850px) {
+        .appnav {
+          gap: 3px;
+        }
+        .appnav button {
+          padding: 7px;
+        }
+        .appnav .demo span {
+          display: none;
+        }
+        .gitinner {
+          padding: 15px 13px 38px;
+          gap: 16px;
+        }
+        .gitinner .tabs {
+          gap: 0 14px;
+        }
+        .gitinner .tabs button {
+          padding: 9px 0;
+        }
+        .gitinner h1 {
+          font-size: 30px;
+        }
+        .gitinner h2 {
+          font-size: 21px;
+        }
+        .gitinner .card,
+        .gitlist .entry {
+          padding: 12px;
+        }
+        .gitinner .narrow button {
+          padding: 8px 6px;
+          font-size: 12px;
+        }
+        .library {
+          padding: 14px 10px;
+        }
+        .library .row button {
+          padding: 8px 5px;
+        }
+        .gitlist .entry {
+          gap: 8px;
+        }
+        .gitinner .narrow {
+          gap: 4px;
+        }
+        .gitinner .narrow button svg {
+          width: 14px;
+        }
+        .appnav {
+          padding-inline: 7px;
+        }
+      }
+      @media (max-width: 480px) {
+        .appnav button:not(.icon) svg {
+          display: none;
+        }
+        .appnav button {
+          font-size: 12px;
+          padding-inline: 6px;
+        }
+        .gitlist .entry .tag svg {
+          display: none;
+        }
+        .gitinner .tabs {
+          gap: 0 10px;
+        }
+        .gitinner .tabs button {
+          font-size: 12px;
+        }
+        .gitinner .tabs .badge {
+          display: none;
+        }
+        .gitinner .narrow .grow {
+          display: none;
+        }
+        .gitinner .narrow {
+          justify-content: space-between;
+        }
+      }
+      @media (max-width: 360px) {
+        .gitinner .narrow button svg {
+          display: none;
+        }
+        .gitinner .tabs {
+          gap: 0 12px;
+        }
+        .appnav .demo {
+          padding: 3px;
+        }
+        .gitlist .entry > svg:last-child {
+          display: none;
+        }
+      }
     </style>
   </head>
   <body>
@@ -1667,6 +1879,89 @@ SOFTWARE.
           <line x1="12" x2="12" y1="8" y2="12"></line>
           <line x1="12" x2="12.01" y1="16" y2="16"></line>
         </symbol>
+        <symbol
+          id="iGitBranch"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-git-branch"
+          aria-hidden="true"
+        >
+          <path d="M15 6a9 9 0 0 0-9 9V3"></path>
+          <circle cx="18" cy="6" r="3"></circle>
+          <circle cx="6" cy="18" r="3"></circle>
+        </symbol>
+        <symbol
+          id="iFolderPlus"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-folder-plus"
+          aria-hidden="true"
+        >
+          <path d="M12 10v6"></path>
+          <path d="M9 13h6"></path>
+          <path
+            d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
+          ></path>
+        </symbol>
+        <symbol
+          id="iFolder"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-folder"
+          aria-hidden="true"
+        >
+          <path
+            d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
+          ></path>
+        </symbol>
+        <symbol
+          id="iDownload"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-download"
+          aria-hidden="true"
+        >
+          <path d="M12 15V3"></path>
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <path d="m7 10 5 5 5-5"></path>
+        </symbol>
+        <symbol
+          id="iHouse"
+          xmlns="http://www.w3.org/2000/svg"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          class="lucide lucide-house"
+          aria-hidden="true"
+        >
+          <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"></path>
+          <path
+            d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+          ></path>
+        </symbol>
       </defs>
     </svg>
     <div id="root"></div>
@@ -2132,10 +2427,554 @@ SOFTWARE.
  <div class="box">${context ? `<div class="row small split">${esc(loc(context))}${ib('clear', 'X', 'Clear line')}</div>` : ''}<textarea id="prompt" rows="2" placeholder="Ask ${item.agent} about ${isPR() ? 'this PR' : 'this issue'}…" aria-label="Ask the agent">${esc(item.input)}</textarea>
  <div class="row split"><select aria-label="Coding agent" id="agent">${['Codex', 'Claude'].map((n) => `<option ${n === item.agent ? 'selected' : ''}>${n}</option>`).join('')}</select>${ib('ask', 'ArrowUp', 'Send to ' + item.agent, 'primary')}</div></div></div>`;
       }
+      const computers = ['MacBook Pro', 'Studio Mac', 'Office PC'];
+      function repository(
+        name,
+        remote,
+        branch = 'main',
+        machine = 0,
+        path = '~/Projects/' + name,
+      ) {
+        const gh = remote === 'github.com';
+        const edits = branch === 'fix/session-drafts' ? samples() : [];
+        return {
+          name,
+          remote,
+          branch,
+          machine,
+          path,
+          edits,
+          gh,
+          prs: [],
+          issues: [],
+          commits: [],
+          ahead: 0,
+          agent: 'Codex',
+          draft: '',
+          branches: [...new Set([branch, 'main', 'release'])],
+        };
+      }
+      const library = [
+        repository('relay', 'github.com', 'fix/session-drafts'),
+        repository('inventory', 'gitlab.com', 'release'),
+        repository('scratchpad', ''),
+        repository('design-system', 'github.com', 'main', 1),
+        repository('relay', 'github.com', 'release', 2, 'D:/Projects/relay'),
+      ];
+      const relay = library[0];
+      relay.prs = prs;
+      library[0].issues = issues;
+      library[0].commits = [
+        'Improve webhook logging',
+        'Keep last delivery timestamp',
+        'Show retry state in the dashboard',
+      ];
+      library[3].issues = [
+        issue(
+          76,
+          'Document focus states',
+          'Show the keyboard focus ring for each button variant.',
+          'docs/focus',
+        ),
+      ];
+      const candidates = [
+        ['mobile-client', 'github.com'],
+        ['docs-site', 'gitlab.com'],
+        ['experiments', ''],
+        ['relay', 'github.com'],
+      ];
+      let repo = library[0],
+        screen = 'git',
+        section = 'Overview',
+        search = '',
+        filter = 'All',
+        sessionRepo = repo,
+        codeTab = 'Code',
+        sourceFile = 0;
+      const addr = (r) =>
+        r.remote === 'github.com' ? 'GitHub' : r.remote || 'Local only';
+      const branchLabel = (r) =>
+        `<span class="row tight mono">${icon('GitBranch')}${esc(r.branch)}</span>`;
+      const isOffline = (r) => r.machine === 2;
+      function topbar() {
+        const reviewing = screen === 'review';
+        return `<header class="appnav">${reviewing ? ib('drawer', 'Menu', 'Browse pull requests and issues', 'narrow') : ''}
+ <div class="row brand"><span class="logo">${icon('Terminal')}</span>Ugly Code</div>
+ ${
+   reviewing
+     ? btn(
+         'git:repo',
+         esc(repo.name),
+         'ArrowLeft',
+         'outline breadcrumb',
+         'Return to Git repository',
+       )
+     : (screen === 'code' ? ['Home', 'Sessions'] : ['Home', 'Sessions', 'Git'])
+         .map((l, i) =>
+           btn(
+             'git:page:' + l.toLowerCase(),
+             l,
+             ['House', 'MessagesSquare', 'GitBranch'][i],
+             screen === l.toLowerCase() || (screen === 'code' && i === 1)
+               ? 'active'
+               : '',
+           ),
+         )
+         .join('')
+ }
+ <span class="grow"></span><span class="demo">Demo<span class="desktop"> · Simulated data</span></span>${ib('theme', document.body.classList.contains('dark') ? 'Sun' : 'Moon', 'Switch theme')}${ib('reset', 'RotateCcw', 'Reset demo')}</header>`;
+      }
+      function go(where) {
+        screen = where;
+        drawer = false;
+        modal.close();
+        render(true);
+      }
+      function selectRepo(r) {
+        repo = r;
+        prs = r.prs;
+        issues = r.issues;
+        section = 'Overview';
+        go('git');
+      }
+      function openReview(type, id) {
+        screen = 'review';
+        openItem(type, id);
+      }
+      function libraryList() {
+        return (
+          computers
+            .map((name, m) => {
+              const group = library.filter(
+                (r) =>
+                  r.machine === m &&
+                  (filter === 'All' || filter === name) &&
+                  [r.name, r.path, addr(r), r.branch]
+                    .join(' ')
+                    .toLowerCase()
+                    .includes(search.toLowerCase()),
+              );
+              return group.length
+                ? `<div class="row eyebrow">${icon('Laptop')}${name}${m === 2 ? pill('Offline') : ''}</div>` +
+                    group
+                      .map((r) =>
+                        btn(
+                          'git:pick:' + library.indexOf(r),
+                          `<div class="grow"><div class="row split"><strong>${esc(r.name)}</strong><small>${esc(addr(r))}</small></div>
+ <div class="row small split">${branchLabel(r)}${r.edits.length ? `${r.edits.length} changed` : r.ahead ? `${r.ahead} ahead` : isOffline(r) ? 'Last known' : 'Clean'}</div>
+ ${library.some((o) => o !== r && o.machine === r.machine && o.name === r.name) ? `<small>${esc(r.path)}</small>` : ''}</div>`,
+                          '',
+                          'entry librow ' + (r === repo ? 'active' : ''),
+                        ),
+                      )
+                      .join('')
+                : '';
+            })
+            .join('') || '<p class="notice">No matching repositories.</p>'
+        );
+      }
+      function libraryView() {
+        return `<aside class="library ${drawer ? 'show' : ''}"><div class="row split railhead"><h2>Repositories</h2>${ib('drawer', 'X', 'Close repositories', 'narrow')}</div>
+ <div class="stack"><div class="row tight">${btn('git:add', 'Add local', 'FolderPlus', 'outline grow')}${btn('git:clone', 'Clone', 'Download', 'primary grow')}</div>
+ <input id="lookup" type="search" placeholder="Find a repository…" aria-label="Find a repository" value="${esc(search)}">
+ <select id="computerFilter" aria-label="Filter computers">${['All', ...computers].map((x) => `<option value="${x}" ${filter === x ? 'selected' : ''}>${x === 'All' ? 'All computers' : x}</option>`).join('')}</select></div><div id="repoList">${libraryList()}</div></aside>`;
+      }
+      function githubList() {
+        const issuesTab = section === 'Issues';
+        const group = issuesTab ? issues : prs,
+          type = issuesTab ? 'issue' : 'pr';
+        return `<div class="stack"><div class="row split wrap"><h2>${issuesTab ? 'Issues' : 'Pull requests'}</h2>${btn(issuesTab ? 'issue' : 'create', issuesTab ? 'New issue' : 'Create PR', 'Plus', 'outline')}</div>
+ ${
+   group.length
+     ? `<div class="gitlist">${group
+         .map((x) =>
+           btn(
+             `git:${type}:${x.id}`,
+             `<div class="grow"><strong>${esc(x.title)}</strong><small>#${x.id} · ${issuesTab ? (x.closed ? 'Closed' : x.pr ? 'Linked PR' : 'Open') : `@${x.author} · ${x.merged ? 'Merged' : x.wip ? 'Draft' : x.approved ? 'Approved' : x.history.some((h) => h.verdict === 'Request changes' && h.head === x.head) ? 'Changes requested' : 'Open'}`}</small></div>
+ ${x === prs[0] && !issuesTab && !x.merged ? pill('Review', 'Sparkles', 'active') : ''}${icon('ChevronRight')}`,
+             issuesTab ? 'CircleDot' : x.merged ? 'GitMerge' : 'GitPullRequest',
+             'entry',
+           ),
+         )
+         .join('')}</div>`
+     : `<p class="notice">No ${issuesTab ? 'issues' : 'pull requests'} yet. Use the sample session to try creating one.</p>`
+ }</div>`;
+      }
+      function historyView() {
+        return `<div class="stack"><h2>Commit history</h2><div class="gitlist">${(repo.commits.length ? repo.commits : ['Prepare release', 'Update documentation', 'Initial commit']).map((m, i) => btn('git:commitInfo:' + i, `<div class="grow"><strong>${esc(m)}</strong><small>${i ? 'Previous revision' : 'Latest commit'} · ${esc(repo.branch)}</small></div><code>${['37dbaf2', '72fd3ec', '143ca62'][i] || '67b3c8a'}</code>`, 'GitCommitHorizontal', 'entry')).join('')}</div></div>`;
+      }
+      function overview() {
+        if (isOffline(repo))
+          return `<div class="notice warn">Office PC is offline. Reconnect to inspect the checkout and run Git commands.</div>`;
+        if (section === 'History') return historyView();
+        if (section === 'Issues' || section === 'Pull requests')
+          return githubList();
+        if (section === 'Branches')
+          return `<div class="stack"><h2>Branches</h2><div class="gitlist">${repo.branches.map((x, i) => `<div class="row listrow">${icon('GitBranch')}<span class="mono grow">${esc(x)}</span>${x === repo.branch ? pill('Current', 'Check', 'good') : btn('git:switch:' + i, 'Switch', '', 'outline')}</div>`).join('')}</div>${btn('git:branch', 'New branch', 'Plus', 'outline')}<h2>Remote</h2><div class="row wrap"><code class="grow">${repo.remote ? 'origin · ' + esc(repo.remote) : 'Local only'}</code>${repo.remote ? btn('git:fetch', 'Fetch', 'Download', 'outline') : btn('git:remote', 'Add remote', 'Plus', 'outline')}</div></div>`;
+        if (section === 'Changes')
+          return `<div class="stack"><h2>Working tree</h2>${repo.edits.length ? `${repo.edits.map(simpleDiff).join('')}${btn('git:commit', 'Commit changes', 'GitCommitHorizontal', 'primary')}` : pill('Working tree clean', 'Check', 'good')}${repo.remote && repo.ahead ? btn('git:push', 'Push to origin', 'ArrowUp', 'outline') : ''}${btn('git:session', 'Review with a coding session', 'Sparkles', 'outline')}</div>`;
+        return `<div class="row wrap split card"><div class="stack" style="gap:4px"><b>${repo.edits.length ? repo.edits.length + ' uncommitted files' : repo.ahead ? repo.ahead + ' commit ahead' : 'Working tree clean'}</b><small>${repo.remote ? 'origin · ' + esc(repo.remote) : 'No remote configured'}</small></div><div class="row wrap">${repo.remote ? btn('git:fetch', 'Fetch', 'Download', 'outline') : btn('git:remote', 'Add remote', 'Plus', 'outline')}${btn('git:section:' + (repo.edits.length ? 'Changes' : 'History'), repo.edits.length ? 'View changes' : 'View history', 'ArrowRight', 'outline')}</div></div>
+ ${repo.gh ? githubList() : historyView()}
+ <div class="stack"><h2>Coding session</h2>${sessionRow(repo)}</div>`;
+      }
+      function sessionRow(r) {
+        return btn(
+          'git:code:' + library.indexOf(r),
+          `<div class="grow"><strong>${r === relay ? 'Preserve chat drafts' : 'Review ' + esc(r.name)}</strong><small>${r.agent} · ${esc(r.name)} · ${computers[r.machine]}</small></div>${icon('ChevronRight')}`,
+          'Terminal',
+          'entry card',
+        );
+      }
+      function simpleDiff(f) {
+        return `<section class="diff"><div class="row diffhead"><span class="mono grow">${esc(f.path)}</span>${stats([f])}</div>${f.lines.map((l) => `<div class="mono ${l[0] === '+' ? 'add' : 'remove'}" style="padding:5px 12px;white-space:pre-wrap">${syntax(l)}</div>`).join('')}</section>`;
+      }
+      function gitPage() {
+        const tabs = [
+          'Overview',
+          'Changes',
+          'History',
+          'Branches',
+          ...(repo.gh ? ['Pull requests', 'Issues'] : []),
+        ];
+        return `<div class="shell gitShell">${drawer ? '<div class="shade" data-do="drawer"></div>' : ''}${libraryView()}
+ <main><div class="gitinner stack">
+ <div class="row wrap narrow">${btn('drawer', 'Repositories', 'Menu', 'outline')}<span class="grow"></span>${btn('git:add', 'Add local', 'FolderPlus', 'outline')}${btn('git:clone', 'Clone', 'Download', 'primary')}</div>
+ <div class="row wrap small">${icon('Laptop')}${computers[repo.machine]}<span>·</span><span class="mono grow">${esc(repo.path)}</span></div>
+ <div class="row wrap"><h1 class="grow">${esc(repo.name)}</h1>${isOffline(repo) ? pill('Offline') : btn('git:session', sessionRepo === repo ? 'Back to session' : 'Open session', 'Terminal', 'outline')}</div>
+ <div class="row wrap">${branchLabel(repo)}${pill(esc(addr(repo)), 'BookOpen')}${repo.gh && !isOffline(repo) ? pill('Connected', 'Check', 'good') : ''}</div>
+ ${isOffline(repo) ? '' : `<div class="tabs wrap">${tabs.map((t) => btn('git:section:' + t, t + (t === 'Issues' ? ` <span class="badge">${issues.length}</span>` : t === 'Pull requests' ? ` <span class="badge">${prs.length}</span>` : ''), '', section === t ? 'selected' : '')).join('')}</div>`}
+ ${overview()}
+ </div></main></div>`;
+      }
+      function codePage() {
+        const r = sessionRepo;
+        return `<main><div class="gitinner stack"><div class="row split wrap"><h1>${r === relay ? 'Preserve chat drafts' : 'Review ' + esc(r.name)}</h1>${pill(r.agent, 'Sparkles')}</div>
+ <div class="switch">${['Chat', 'Code'].map((t) => btn('git:codeTab:' + t, t, t === 'Chat' ? 'MessagesSquare' : 'FileCode2', codeTab === t ? 'chosen' : '')).join('')}</div>
+ ${
+   codeTab === 'Code'
+     ? `<div class="row split wrap">${btn('git:fromCode', `<b>${esc(r.name)}</b>${icon('ArrowRight')}`, 'GitBranch', 'link', 'Open ' + r.name + ' in Git')}${branchLabel(r)}</div>
+ ${r.edits.length ? `<div class="row wrap">${r.edits.map((f, i) => btn('git:source:' + i, esc(f.path), 'FileCode2', i === sourceFile ? 'active' : 'outline')).join('')}</div>${simpleDiff(r.edits[sourceFile] || r.edits[0])}` : '<p class="notice">No uncommitted changes in this checkout.</p>'}`
+     : `${agentLabel(r.agent)}<p>${r.edits.length ? 'The draft changes are ready to inspect in Code.' : 'This working tree is clean. You can inspect the repository from Code.'}</p><label>Session draft<textarea id="sessionDraft" placeholder="Try typing a draft, then open Code…">${esc(r.draft)}</textarea></label>`
+ }
+ </div></main>`;
+      }
+      function pageView() {
+        if (screen === 'code') return codePage();
+        if (screen === 'git') return gitPage();
+        return `<main><div class="gitinner stack"><h1>${screen === 'sessions' ? 'Sessions' : 'Home'}</h1>${btn('git:page:git', 'Git · Browse repositories', 'GitBranch', 'outline start')}<h2>Recent sessions</h2>${library
+          .filter((r) => !isOffline(r))
+          .map(sessionRow)
+          .join('')}</div></main>`;
+      }
+
+      function host(url) {
+        const ssh = url.match(/^git@([\w.-]+):[\w./-]+$/);
+        if (ssh) return ssh[1].toLowerCase();
+        try {
+          const u = new URL(url);
+          if (
+            !['https:', 'ssh:'].includes(u.protocol) ||
+            u.password ||
+            u.search ||
+            u.hash ||
+            (u.username && u.protocol !== 'ssh:') ||
+            u.pathname.length < 2
+          )
+            return '';
+          return u.hostname.toLowerCase();
+        } catch {
+          return '';
+        }
+      }
+      const folderOptions = () =>
+        `<label>Computer<select id="machine">${computers.map((m, i) => `<option value="${i}" ${i === 2 ? 'disabled' : repo.machine === i ? 'selected' : ''}>${m}${i === 2 ? ' · Offline' : ''}</option>`).join('')}</select></label>`;
+      function addLocal() {
+        drawer = false;
+        render();
+        dialog(
+          'Add local repository',
+          `${folderOptions()}<div class="row split"><b>~/Projects</b><small>Sample folders</small></div><div class="gitlist">${candidates.map(([name, remote], i) => btn('git:choose:' + i, `<span class="grow">${name}</span><small>${remote || 'Local only'}</small>`, 'Folder', 'entry')).join('')}</div>
+ <label>Repository folder<input id="folder" value="~/Projects/mobile-client"></label><label>Detected remote for this demo<select id="localHost"><option value="github.com">GitHub</option><option value="gitlab.com">GitLab</option><option value="">Local only</option></select></label><small>Adding a checkout keeps its files and remotes in place. This demo uses sample folders.</small>`,
+          btn('git:save', 'Add repository', 'FolderPlus', 'primary'),
+        );
+      }
+      function cloneRepo() {
+        drawer = false;
+        render();
+        dialog(
+          'Clone repository',
+          `${folderOptions()}<label>Git URL<input id="url" placeholder="HTTPS or SSH" spellcheck="false"></label><label>Or choose from GitHub<select id="picker"><option value="">Choose a repository…</option><option>studio/relay</option><option>studio/atlas</option><option>studio/notes</option></select></label>
+ <label>Parent folder<input id="parent" value="~/Projects"></label><label>Directory name<input id="folder" placeholder="From repository URL"></label><label>Branch<input id="ref" placeholder="Default branch"></label><div class="notice stack"><b id="dest"></b><small>Simulated clone. Authentication uses the selected computer. Keep credentials out of the URL.</small></div>`,
+          btn('git:save', 'Clone repository', 'Download', 'primary'),
+        );
+        destination();
+      }
+      function destination() {
+        $('#dest').textContent =
+          computers[Number($('#machine').value)] +
+          ' · ' +
+          $('#parent').value.replace(/\/+$/, '') +
+          '/' +
+          ($('#folder').value || '…');
+      }
+      function saveRepo() {
+        const cloning = !!$('#url'),
+          machine = Number($('#machine').value);
+        const remote = cloning
+          ? host($('#url').value.trim())
+          : $('#localHost').value;
+        if (cloning && !remote)
+          return error(
+            'Enter an HTTPS or SSH Git URL without credentials or query parameters.',
+          );
+        const folder = $('#folder').value.trim().replace(/\/+$/, '');
+        const parent = cloning
+          ? $('#parent').value.trim().replace(/\/+$/, '')
+          : '';
+        const path = (cloning ? parent + '/' : '') + folder;
+        if (
+          !folder ||
+          (cloning && (!parent || folder.includes('/'))) ||
+          !/^~?\//.test(path) ||
+          path.split('/').some((x) => x === '.' || x === '..') ||
+          path.includes('//')
+        )
+          return error('Choose a valid folder under ~/ or an absolute path.');
+        const branch = $('#ref')?.value.trim() || 'main';
+        if (!validBranch(branch)) return error('Choose a valid branch name.');
+        const name = folder.split('/').pop();
+        const duplicate = library.find(
+          (x) =>
+            x.path.toLowerCase() === path.toLowerCase() &&
+            x.machine === machine,
+        );
+        if (duplicate)
+          return error(
+            'That folder is already in Git on this computer. Choose another destination.',
+          );
+        const r = repository(name, remote, branch, machine, path);
+        if (
+          r.gh &&
+          ((cloning &&
+            /github\.com[/:]studio\/relay(?:\.git)?$/i.test(
+              $('#url').value.trim(),
+            )) ||
+            (!cloning && name === 'relay'))
+        ) {
+          r.prs = relay.prs;
+          r.issues = relay.issues;
+          r.commits = [...relay.commits];
+        }
+        r.edits = [];
+        if (cloning) {
+          dialog(
+            'Cloning ' + esc(name),
+            `<p>${esc(path)}</p><progress id="progress" max="100" value="0" class="wide"></progress><small>Receiving objects on ${computers[machine]} · Simulation</small>`,
+            '',
+          );
+          const progress = $('#progress');
+          const tick = setInterval(() => {
+            if (!modal.open || !progress.isConnected) {
+              clearInterval(tick);
+              return;
+            }
+            progress.value += 10;
+            if (progress.value === 100) {
+              clearInterval(tick);
+              finish();
+            }
+          }, 100);
+        } else finish();
+        function finish() {
+          library.unshift(r);
+          search = '';
+          filter = 'All';
+          selectRepo(r);
+          toast(
+            cloning ? 'Cloned · Demo only' : 'Repository added · Demo only',
+          );
+        }
+      }
+      const validBranch = (x) =>
+        /^[\w][\w./-]*$/.test(x) &&
+        !x.includes('..') &&
+        !x.includes('//') &&
+        !x.endsWith('/') &&
+        !x.endsWith('.');
+      function gitAction(a, v) {
+        const i = Number(v);
+        switch (a) {
+          case 'page':
+            go(v);
+            break;
+          case 'pick':
+            selectRepo(library[i]);
+            break;
+          case 'repo':
+            go('git');
+            break;
+          case 'section':
+            section = v;
+            render();
+            break;
+          case 'session':
+            if (sessionRepo !== repo) {
+              sourceFile = 0;
+              codeTab = 'Code';
+            }
+            sessionRepo = repo;
+            go('code');
+            break;
+          case 'code':
+            if (sessionRepo !== library[i]) sourceFile = 0;
+            sessionRepo = library[i];
+            codeTab = 'Code';
+            go('code');
+            break;
+          case 'source':
+            sourceFile = i;
+            render();
+            break;
+          case 'codeTab':
+            codeTab = v;
+            render();
+            break;
+          case 'fromCode':
+            selectRepo(sessionRepo);
+            break;
+          case 'pr':
+          case 'issue':
+            openReview(a, i);
+            break;
+          case 'add':
+            addLocal();
+            break;
+          case 'choose':
+            $('#folder').value = '~/Projects/' + candidates[i][0];
+            $('#localHost').value = candidates[i][1];
+            break;
+          case 'clone':
+            cloneRepo();
+            break;
+          case 'save':
+            saveRepo();
+            break;
+          case 'switch':
+            if (repo.edits.length || repo.ahead)
+              return toast('Save pending work before switching in the demo.');
+            repo.branch = repo.branches[i];
+            render();
+            toast('Switched to ' + repo.branch);
+            break;
+          case 'branch':
+            dialog(
+              'New branch',
+              `<label>Branch from ${esc(repo.branch)}<input id="newbranch" placeholder="feature/short-name"></label>`,
+              btn('git:newbranch', 'Create branch', 'GitBranch', 'primary'),
+            );
+            break;
+          case 'newbranch': {
+            const name = $('#newbranch').value.trim();
+            if (!validBranch(name) || repo.branches.includes(name))
+              return error('Enter a new, valid branch name.');
+            repo.branches.push(name);
+            modal.close();
+            render();
+            break;
+          }
+          case 'remote':
+            dialog(
+              'Add origin',
+              '<label>Git URL<input id="origin" placeholder="HTTPS or SSH"></label><small>This demo will update the available sections based on the remote host.</small>',
+              btn('git:origin', 'Add remote', 'Plus', 'primary'),
+            );
+            break;
+          case 'origin': {
+            const remote = host($('#origin').value.trim());
+            if (!remote)
+              return error(
+                'Enter an HTTPS or SSH Git URL without credentials.',
+              );
+            repo.remote = remote;
+            repo.gh = remote === 'github.com';
+            modal.close();
+            render();
+            break;
+          }
+          case 'commitInfo':
+            dialog(
+              'Commit details',
+              `<b>${esc((repo.commits.length ? repo.commits : ['Prepare release', 'Update documentation', 'Initial commit'])[i])}</b>${branchLabel(repo)}<small>Read-only sample revision · ${esc(repo.name)}</small>`,
+              btn('git:session', 'Open session', 'Terminal', 'primary'),
+            );
+            break;
+          case 'commit':
+            dialog(
+              'Commit changes',
+              `<p>${repo.edits.length} files on ${esc(repo.branch)}</p><label>Commit message<input id="subject" value="Preserve drafts per session"></label>`,
+              btn('git:record', 'Commit', 'GitCommitHorizontal', 'primary'),
+            );
+            break;
+          case 'record': {
+            const subject = $('#subject').value.trim();
+            if (!subject) return error('Enter a commit message.');
+            repo.commits.unshift(subject);
+            repo.edits = [];
+            repo.ahead++;
+            modal.close();
+            render();
+            toast('Commit created · Demo only');
+            break;
+          }
+          case 'push':
+            repo.ahead = 0;
+            render();
+            toast('Pushed to origin · Demo only');
+            break;
+          case 'fetch':
+            toast('Fetched origin · Up to date · Demo only');
+            break;
+        }
+      }
+      document.addEventListener('input', (e) => {
+        const t = e.target;
+        if (t.id === 'lookup') {
+          search = t.value;
+          $('#repoList').innerHTML = libraryList();
+        }
+        if (t.id === 'sessionDraft') sessionRepo.draft = t.value;
+        if ($('#dest')) {
+          if (t.id === 'picker')
+            $('#url').value = t.value
+              ? 'https://github.com/' + t.value + '.git'
+              : '';
+          if (t.id === 'url') $('#picker').value = '';
+          if (t.id === 'url' || t.id === 'picker')
+            $('#folder').value = $('#url')
+              .value.trim()
+              .split(/[/:]/)
+              .pop()
+              .replace(/\.git$/, '');
+          destination();
+        }
+      });
+      document.addEventListener('change', (e) => {
+        if (e.target.id === 'computerFilter') {
+          filter = e.target.value;
+          $('#repoList').innerHTML = libraryList();
+        }
+      });
+
       function render(top = false, end = false) {
+        if (screen !== 'review') {
+          root.innerHTML = topbar() + pageView();
+          return;
+        }
         let scroll = top ? 0 : $('main')?.scrollTop || 0,
           chat = top ? 0 : $('.feed')?.scrollTop || 0;
-        root.innerHTML = `<header>${ib('drawer', 'Menu', 'Browse pull requests and issues', 'narrow')}<div class="row brand"><span class="logo">${icon('Terminal')}</span>Ugly Code</div><div class="row repo">${icon('BookOpen')}<span class="desktop muted">studio /</span> <b>relay</b></div><span class="grow"></span><span class="demo" title="Sample data only. No GitHub requests or model calls.">Interactive demo</span>${ib('theme', document.body.classList.contains('dark') ? 'Sun' : 'Moon', 'Switch theme')}${btn('reset', '<span class="desktop">Reset</span>', 'RotateCcw', 'icon', 'Reset demo')}</header>
+        root.innerHTML =
+          topbar() +
+          `
  <div class="shell">${drawer ? '<div class="shade" data-do="drawer"></div>' : ''}<aside class="${drawer ? 'show' : ''}">${nav()}</aside><main class="${pane === 'work' ? '' : 'hide'}">${main()}</main><section class="session ${pane === 'chat' ? '' : 'hide'}">${session()}</section></div>
  <div class="mobile bar">${btn('pane:work', isPR() ? 'PR' : 'Issue', isPR() ? 'GitPullRequest' : 'CircleDot', pane === 'work' ? 'active' : '')}${btn('pane:chat', item.agent, 'Sparkles', pane === 'chat' ? 'active' : '')}${previewAction()}</div>`;
         $('main').scrollTop = scroll;
@@ -2146,6 +2985,7 @@ SOFTWARE.
         if (!modal.open) modal.showModal();
       }
       function openItem(type, id) {
+        screen = 'review';
         item = (type === 'pr' ? prs : issues).find((x) => x.id === id);
         rail = kind = type;
         tab = 'files';
@@ -2223,7 +3063,7 @@ SOFTWARE.
         form = { head: item.head };
         dialog(
           'Review & send',
-          `<div class="row split wrap"><b>relay #${item.id} · @${item.author}</b><code>${item.head}</code></div>
+          `<div class="row split wrap"><b>${esc(repo.name)} #${item.id} · @${item.author}</b><code>${item.head}</code></div>
  <label>Review decision<select id="verdict">${options.map((v) => `<option ${v === verdict ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
  <label>Summary<textarea id="summary" placeholder="Leave an overall review…">${esc(item.reviewText ?? summaryFor(verdict))}</textarea></label>
  <div class="row split"><b>${item.drafts.length} line comments</b>${item.drafts.length ? btn('short', 'Make concise', 'Sparkles', 'link') : active().length ? btn('all', 'Draft with ' + item.agent, 'Sparkles', 'link') : ''}</div>
@@ -2507,7 +3347,7 @@ SOFTWARE.
       function apply() {
         dialog(
           'Try locally',
-          `<p>Check out <code>${esc(item.branch)}</code> at <code>${item.head}</code> in a separate worktree. Your current project and the author’s branch stay untouched.</p><div class="notice"><b>relay-pr-${item.id}</b><p>${item.local ? 'Existing local copy · ' + item.local : 'New local copy'} · No scripts will run until you choose Run tests.</p></div>`,
+          `<p>Check out <code>${esc(item.branch)}</code> at <code>${item.head}</code> in a separate worktree. Your current project and the author’s branch stay untouched.</p><div class="notice"><b>${esc(repo.name)}-pr-${item.id}</b><p>${item.local ? 'Existing local copy · ' + item.local : 'New local copy'} · No scripts will run until you choose Run tests.</p></div>`,
           btn(
             'checkout',
             item.local ? 'Refresh local copy' : 'Apply locally',
@@ -2584,11 +3424,27 @@ SOFTWARE.
       function create() {
         drawer = false;
         render();
-        const source = !isPR() && item.files && !item.pr ? item : null;
+        const source =
+          screen === 'review' && !isPR() && item.files && !item.pr
+            ? item
+            : repo === relay
+              ? null
+              : {
+                  title: 'Document the development setup',
+                  branch: 'docs/setup',
+                  agent: repo.agent,
+                  body: 'Add setup notes for ' + repo.name + ' contributors.',
+                  files: [
+                    file('README.md', 1, [
+                      '+# ' + repo.name,
+                      '+Run the test suite before submitting a change.',
+                    ]),
+                  ],
+                };
         form = { source };
         dialog(
           'Create pull request',
-          `<div class="row wrap"><code>main</code>${icon('ArrowLeft')}<code>${esc(source?.branch || 'fix/session-drafts')}</code></div><small>From ${source ? esc(source.agent) + ' session · #' + source.id : 'existing session · Preserve chat drafts'} · ${(source?.files || samples()).length} changed files</small>
+          `<div class="row wrap"><code>main</code>${icon('ArrowLeft')}<code>${esc(source?.branch || 'fix/session-drafts')}</code></div><small>From ${source ? esc(source.agent) + ' session' + (source.id ? ' · #' + source.id : ' · Sample change') : 'existing session · Preserve chat drafts'} · ${(source?.files || samples()).length} changed files</small>
  <label>Title<input id="title" value="${esc(source?.title || 'Keep drafts separate across sessions')}"></label>
  <label>Description<textarea id="body" rows="5" placeholder="What changed and how did you test it?"></textarea></label>
  <div class="row wrap">${btn('describe', `Draft with ${source?.agent || item.agent}`, 'Sparkles', 'outline')}${btn('preview', 'View changes', 'Files', 'link')}</div><div id="preview" hidden></div>
@@ -2606,6 +3462,8 @@ SOFTWARE.
           i = Number(b),
           n = Number(c);
         switch (a) {
+          case 'git':
+            return gitAction(b, c);
           case 'theme':
             document.body.classList.toggle('dark');
             render();
@@ -2885,9 +3743,12 @@ SOFTWARE.
             break;
           case 'describe': {
             const x = form.source;
-            $('#body').value = x
-              ? `${x.body}\n\n${x.files.length > 1 ? 'Includes a regression test.' : 'Adds acceptance criteria for the proposed change.'}\n\nCloses #${x.id}`
-              : 'Store each draft under its session ID so switching conversations keeps unfinished messages private to their session.\n\nVerified by opening two sessions and restoring both drafts.';
+            $('#body').value =
+              x && !x.id
+                ? x.body
+                : x
+                  ? `${x.body}\n\n${x.files.length > 1 ? 'Includes a regression test.' : 'Adds acceptance criteria for the proposed change.'}\n\nCloses #${x.id}`
+                  : 'Store each draft under its session ID so switching conversations keeps unfinished messages private to their session.\n\nVerified by opening two sessions and restoring both drafts.';
             break;
           }
           case 'preview': {
@@ -2931,7 +3792,7 @@ SOFTWARE.
                 },
               ),
             );
-            if (x) x.pr = id;
+            if (x?.id) x.pr = id;
             openItem('pr', id);
             toast('Created #' + id + ' · Demo only');
             break;

@@ -20,6 +20,7 @@ for (const width of [1420, 390, 320]) {
     const showChat = async () => {
       if (width < 850) await click('pane:chat');
     };
+    await click('git:pr:248');
     await showChat();
     await click('finding:1');
     await click('draft:1');
@@ -68,5 +69,67 @@ for (const width of [1420, 390, 320]) {
     await click('land');
     await expect(page.locator('main')).toContainText('Merged into main');
     expect(errors).toEqual([]);
+  });
+}
+
+for (const width of [1420, 390]) {
+  test(`Git library at ${width}px opens the exact checkout and scopes GitHub actions to the host`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.goto(url);
+    const click = async (id: string) => {
+      await page.locator(`[data-do="${id}"]:visible`).first().click();
+    };
+    const menu = async () => {
+      if (width < 1161) await click('drawer');
+    };
+    const main = page.locator('main');
+    const github = main.locator('[data-do="git:section:Pull requests"]');
+    await click('git:page:sessions');
+    await click('git:code:0');
+    await click('git:codeTab:Chat');
+    await page.fill('#sessionDraft', 'Keep my work');
+    await click('git:codeTab:Code');
+    await click('git:source:1');
+    await click('git:fromCode');
+    await expect(github).toBeVisible();
+    await click('git:session');
+    await expect(main).toContainText('expect(read(otherSession))');
+    await click('git:codeTab:Chat');
+    await expect(page.locator('#sessionDraft')).toHaveValue('Keep my work');
+    await expect(page.locator('[data-do="git:page:git"]')).toHaveCount(0);
+    await click('git:page:home');
+    await click('git:page:git');
+    await menu();
+    await click('git:pick:1');
+    await expect(main).toContainText('gitlab.com');
+    await expect(github).toHaveCount(0);
+    await click('git:add');
+    await click('git:choose:2');
+    await click('git:save');
+    await expect(main).toContainText('Local only');
+    await expect(github).toHaveCount(0);
+    await click('git:clone');
+    await page.fill('#url', 'git@example.org:team/experiments.git');
+    await click('git:save');
+    await expect(page.locator('#err')).toContainText('already');
+    await page.selectOption('#machine', '1');
+    await click('git:save');
+    await expect(main).toContainText('Studio Mac');
+    await expect(main).toContainText('example.org');
+    await expect(github).toHaveCount(0);
+    await click('git:clone');
+    await page.selectOption('#picker', 'studio/atlas');
+    await click('git:save');
+    await expect(main).toContainText('atlas');
+    await expect(github).toBeVisible();
+    await click('create');
+    await click('describe');
+    await expect(page.locator('#body')).toHaveValue(/atlas/);
+    await click('publish');
+    await click('git:repo');
+    await expect(main).toContainText('Document the development setup');
+    await expect(main).not.toContainText('Retry failed webhook deliveries');
   });
 }
