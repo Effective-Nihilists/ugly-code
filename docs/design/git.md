@@ -1,5 +1,19 @@
 # Git in Ugly Code
 
+## Using the app
+
+Open **Git repositories** on Home, in the session sidebar, or under a connected computer on the phone. Choose a scanned repository, save a folder with **Add local**, or choose **Clone** and pick the destination parent before entering the URL. Unsaving removes the bookmark. The folder can still appear in scan results. In a coding session, click the repository heading in Code. Closing the repository window returns to the existing session.
+
+Git runs on the selected computer. HTTPS and SSH use its credentials. For GitHub.com, install and authenticate the GitHub CLI on that computer. The app uses origin when available and otherwise the first remote. Local and other Git repositories keep Code, Changes, History, and Branches. Push and fast-forward pull use the same branch name on the remote. Commit selects whole files and refuses partially staged selections.
+
+- **Review** opens under Pull requests. Pick a file and use the plus on a line to draft feedback. **Ask in chat** starts a regular agent session with a private, editable prompt. Return through **Preview feedback** and choose **Insert latest agent reply** to edit the response before confirming. Session storage keeps review drafts tied to the exact comparison in this window. An agent still has the permissions configured for that session.
+- **Try in worktree** fetches the pull request and checks out the reviewed commit in a separate detached worktree. It does not run tests. **Preview merge** requires a complete preview and a clean GitHub merge state. The app verifies the account, base, and head again before submission.
+- **New pull request** uses the current branch. Push first, compare against the intended base, then draft in chat or enter the title and description manually. Confirm the draft or ready state before publication. GitHub accepts branch names when creating a PR, so a concurrent branch update can still race the final request.
+
+The initial implementation bounds history to 40 commits, GitHub lists to the first 50 results, and diff previews to roughly 44,000 characters. Open the GitHub link for the full discussion and large changes. The broader design below includes planned features such as multi-remote selection, GitHub repository search, and offline computer caching.
+
+## Design and interactive prototype
+
 Git is a top-level destination from Home and Sessions on desktop and phone. Keep the existing coding tabs. The [interactive Git demo](github-review.html) opens Home with recent sessions and Git repositories. Search across both lists or narrow them to one computer. The sidebar keeps both groups available while coding or browsing Git, with independent collapse controls. In a PR review, use the sidebar icon next to GitHub to switch between review files and the workspace. Select relay and open #248 for the review workflow. Try inventory for a non-GitHub remote or scratchpad for a local-only checkout. All data and actions are simulated.
 
 ## Moving between Code and Git

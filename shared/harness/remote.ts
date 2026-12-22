@@ -29,6 +29,8 @@ export const COMPUTER_METHODS = [
   'pickerStart',
   'listDir',
   'findRepos',
+  'gitWorkspace',
+  'gitFile',
   'newSession',
   'setFavorite',
   'markSessionsSeen',

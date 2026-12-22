@@ -99,7 +99,7 @@ export function defaultScanRoots(home: string): ScanRoot[] {
   ];
 }
 
-async function isGitRepo(dir: string): Promise<boolean> {
+export async function isGitRepo(dir: string): Promise<boolean> {
   try {
     await lstat(join(dir, '.git'));
     return true;

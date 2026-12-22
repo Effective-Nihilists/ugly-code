@@ -1,3 +1,4 @@
+import { gitWorkspace } from './gitWorkspace';
 import { ArchiveRequest } from '../../../shared/harness/codexArchive';
 import { codexArchive } from './codexArchive';
 import { outputChunk } from '../index/taskOutput';
@@ -430,6 +431,7 @@ defineTask({
       }
     },
     homeDir: () => folders.homeDir(),
+    gitWorkspace: (payload: unknown) => gitWorkspace(payload),
     pickerStart: () => folders.pickerStart(),
     setLastFolder: async (p: unknown) => {
       const r = SetLastFolderPayloadSchema.safeParse(p);

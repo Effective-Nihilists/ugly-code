@@ -1,3 +1,4 @@
+import { ReviewLink } from './GitWorkspace';
 import {
   AttachButton,
   StagedFiles,
@@ -817,6 +818,12 @@ export function Composer({
         position: 'relative',
       }}
     >
+      <ReviewLink
+        computerId={computerId}
+        session={sessionId}
+        actual={snap.sessionId}
+        items={snap.items}
+      />
       {matches.length > 0 && (
         <div
           role="listbox"

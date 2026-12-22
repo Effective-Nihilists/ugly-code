@@ -180,10 +180,12 @@ const span = (p: Pick): { from: number; to: number } => ({
 
 /** One file's diff lines; also the compare page's "Diff A against B" (no aiCtx there). */
 export function FileBody({
+  onLine,
   file,
   emptyNote,
   aiCtx,
 }: {
+  onLine?: ((line: number, side: 'LEFT' | 'RIGHT') => void) | undefined;
   file: DiffFile;
   /** Said when the diff came without this file's lines. */
   emptyNote?: string;
@@ -386,6 +388,23 @@ export function FileBody({
                       minWidth: 'max-content',
                     }}
                   >
+                    {onLine && (
+                      <Pressable
+                        data-id="git-line"
+                        aria-label={
+                          'Comment on line ' + String(l.newNo ?? l.oldNo)
+                        }
+                        style={{ width: 26, color: v('accent') }}
+                        onPress={() => {
+                          onLine(
+                            l.newNo ?? l.oldNo ?? 1,
+                            l.newNo === undefined ? 'LEFT' : 'RIGHT',
+                          );
+                        }}
+                      >
+                        +
+                      </Pressable>
+                    )}
                     {aiCtx !== undefined && (
                       // A raw element: Pressable only reports a completed press, and a
                       // range needs pointerdown, pointerenter on other rows and pointerup.
@@ -698,7 +717,7 @@ export function CommitModal({
   onClose,
   onDone,
 }: {
-  source: ChangesSource;
+  source: { commit: ChangesSource['commit'] };
   paths: string[];
   cwd: string;
   /** Open @ai comments in the files being committed. */

@@ -1005,6 +1005,7 @@ function LiveTabs({
               </Note>
             ) : (
               <SessionCode
+                computerId={computerId}
                 reviewSource={reviewSource}
                 repos={repos}
                 sessionId={sessionId}

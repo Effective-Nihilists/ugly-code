@@ -30,7 +30,8 @@ export interface NewSessionPopupProps {
   /** A known session folder, used only to help find the Claude binary. */
   root: string | null;
   /** Open on this folder and agent instead of the last ones used. */
-  initial?: { cwd: string; harness: HarnessKind };
+  pickLabel?: string;
+  initial?: { cwd: string; harness?: HarnessKind };
   /** `harness` absent: Claude. A new Codex session gets h=codex in its route. */
   onStart: (cwd: string, harness?: HarnessKind) => void;
   onClose: () => void;
@@ -144,19 +145,20 @@ const iconBtn: React.CSSProperties = {
 export function NewSessionPopup({
   root,
   initial,
+  pickLabel,
   onStart,
   onClose,
   folders = localFolderSource,
 }: NewSessionPopupProps): React.ReactElement {
   const mode = useHarnessMode();
   // Another computer's folders: that computer looks for the agent's CLI when it starts.
-  const local = folders === localFolderSource;
+  const local = !pickLabel && folders === localFolderSource;
   const preferred = readPreference('agent');
   const [harness, setHarness] = React.useState<HarnessKind>(
     initial?.harness ?? (preferred === 'Codex' ? 'codex' : 'claude'),
   );
   const picked = React.useRef(
-    initial !== undefined || preferred !== 'Last used',
+    initial?.harness !== undefined || preferred !== 'Last used',
   );
   const initialCwd = initial?.cwd;
   // Per agent: its CLI path, null when missing, 'remote' for another computer, undefined while looking.
@@ -270,11 +272,12 @@ export function NewSessionPopup({
 
   const start = (): void => {
     if (chosen === null) return;
-    void folders
-      .setLastFolder(chosen, local ? harness : undefined)
-      .catch((e: unknown) => {
-        console.warn('new session: could not remember the folder', e);
-      });
+    if (!pickLabel)
+      void folders
+        .setLastFolder(chosen, local ? harness : undefined)
+        .catch((e: unknown) => {
+          console.warn('new session: could not remember the folder', e);
+        });
     onStart(chosen, harness);
   };
 
@@ -289,7 +292,7 @@ export function NewSessionPopup({
 
   return (
     <Modal
-      title="New session"
+      title={pickLabel ?? 'New session'}
       onClose={onClose}
       width={640}
       data-id="new-session-popup"
@@ -305,23 +308,25 @@ export function NewSessionPopup({
           gap: 16,
         }}
       >
-        <div style={{ width: 220 }}>
-          <GlassTabs
-            data-id="new-session-harness"
-            ariaLabel="Agent"
-            idPrefix="new-session-harness-"
-            height={36}
-            tabs={[
-              { key: 'claude', label: 'Claude', ariaLabel: 'Use Claude' },
-              { key: 'codex', label: 'Codex', ariaLabel: 'Use Codex' },
-            ]}
-            selected={harness}
-            onSelect={(k) => {
-              picked.current = true;
-              setHarness(k);
-            }}
-          />
-        </div>
+        {!pickLabel && (
+          <div style={{ width: 220 }}>
+            <GlassTabs
+              data-id="new-session-harness"
+              ariaLabel="Agent"
+              idPrefix="new-session-harness-"
+              height={36}
+              tabs={[
+                { key: 'claude', label: 'Claude', ariaLabel: 'Use Claude' },
+                { key: 'codex', label: 'Codex', ariaLabel: 'Use Codex' },
+              ]}
+              selected={harness}
+              onSelect={(k) => {
+                picked.current = true;
+                setHarness(k);
+              }}
+            />
+          </div>
+        )}
         {cli === undefined && (
           <span
             data-id="new-session-looking"
@@ -636,7 +641,7 @@ export function NewSessionPopup({
                   />
                 )}
               </div>
-              {dir !== null && !dir.isRepo && (
+              {!pickLabel && dir !== null && !dir.isRepo && (
                 <span
                   data-id="new-session-not-repo"
                   style={{ fontSize: 12.5, color: v('muted') }}
@@ -663,7 +668,7 @@ export function NewSessionPopup({
                 disabled={chosen === null}
                 onClick={start}
               >
-                Choose this folder
+                {pickLabel ?? 'Choose this folder'}
               </Button>
             </div>
           </>

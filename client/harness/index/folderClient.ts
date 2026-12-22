@@ -17,7 +17,7 @@ export type FolderListing = Exclude<
   { error: string }
 >;
 
-async function call<S extends z.ZodType>(
+export async function call<S extends z.ZodType>(
   schema: S,
   method: string,
   payload: unknown,

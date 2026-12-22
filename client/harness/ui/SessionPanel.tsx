@@ -1,3 +1,4 @@
+import { RepositoryList } from './GitWorkspace';
 // The session page's left panel (desktop widths only): every session, favorites
 // first then newest, each with one mark (Needs you, Working, New). Clicking a
 // row switches to that session in place, keeping the current tab.
@@ -196,6 +197,7 @@ export function SessionPanel({
     (row) => row.sessionId === currentId && row.status !== 'not_running',
   );
   const seen = useSeen();
+  const [expanded, toggle] = React.useState(true);
   const [query, setQueryState] = React.useState(lastQuery);
   const setQuery = (q: string): void => {
     lastQuery = q;
@@ -358,6 +360,17 @@ export function SessionPanel({
         }}
       >
         <Pressable
+          data-id="panel-toggle-sessions"
+          aria-label="Toggle session list"
+          aria-expanded={expanded}
+          onPress={() => {
+            toggle(!expanded);
+          }}
+          style={{ color: v('muted'), padding: '8px 0' }}
+        >
+          {expanded ? '⌄' : '›'}
+        </Pressable>
+        <Pressable
           as="button"
           data-id="panel-manage"
           aria-label="Manage sessions"
@@ -436,7 +449,7 @@ export function SessionPanel({
               onKeyDown={onKeyDown}
               style={{
                 position: 'relative',
-                display: 'flex',
+                display: expanded ? 'flex' : 'none',
                 flexDirection: 'column',
                 gap: 2,
                 padding: '0 8px 4px',
@@ -490,7 +503,7 @@ export function SessionPanel({
                 data-id="panel-search"
                 className="h-psearch"
                 placeholder="Search"
-                aria-label="Search sessions"
+                aria-label="Search sessions and repositories"
                 value={query}
                 onChange={setQuery}
               />
@@ -498,6 +511,7 @@ export function SessionPanel({
             </div>
           </div>
         </ScrollView>
+        <RepositoryList sessions={model.rows} query={query} compact />
       </div>
     </nav>
   );

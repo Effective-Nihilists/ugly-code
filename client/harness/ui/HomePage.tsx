@@ -1,3 +1,4 @@
+import { RepositoryList } from './GitWorkspace';
 import { ActivitySpinner } from '../../ActivitySpinner';
 import { CodexArchive } from './CodexArchive';
 // The Home screen: "Waiting on you" inbox, search + filters, and a table of
@@ -307,6 +308,7 @@ export default function HarnessHome(): React.ReactElement {
   useMediaTools();
   const router = useRouter();
   const mode = useHarnessMode();
+  const [showAll, setShowAll] = React.useState(false);
   const [query, setQuery] = React.useState('');
   const [filter, setFilter] = React.useState<HomeFilter>(
     () => readPreference('filter').toLowerCase() as HomeFilter,
@@ -702,7 +704,7 @@ export default function HarnessHome(): React.ReactElement {
           <main
             style={{
               width: '100%',
-              maxWidth: 1160,
+              maxWidth: 1460,
               margin: '0 auto',
               padding: 'clamp(18px,4vw,52px) clamp(12px,3vw,32px) 56px',
               boxSizing: 'border-box',
@@ -732,7 +734,7 @@ export default function HarnessHome(): React.ReactElement {
                   lineHeight: 1.12,
                 }}
               >
-                Sessions <ProofRibbon />
+                Home <ProofRibbon />
               </h1>
               <Button
                 data-id="new-session"
@@ -959,89 +961,109 @@ export default function HarnessHome(): React.ReactElement {
                   <Input
                     data-id="home-search"
                     className="h-search"
-                    placeholder="Search sessions"
+                    placeholder="Search sessions and repositories"
                     value={query}
                     onChange={setQuery}
                   />
                 </div>
               </div>
+              <style>{` .git-home{display:grid;grid-template-columns:minmax(0,1fr) 324px}.git-home>.git-library{grid-column:2;grid-row:1;border-left:1px solid var(--h-line)}.git-more-sessions{display:none}
+@media(max-width:1080px){.git-home{display:flex;flex-direction:column}.git-home>.git-library{order:2;border-left:none}.git-home.recent [data-id^=session-row-]:nth-child(n+4 of [data-id^=session-row-]){display:none!important}.git-home .git-more-sessions{display:block}}`}</style>
               <div
-                role="table"
-                aria-label="Sessions"
-                data-id="session-table"
-                {...holdProps}
-                style={{ fontSize: 14 }}
+                className={showAll || query ? 'git-home' : 'git-home recent'}
               >
+                <RepositoryList sessions={model.rows} query={query} />
                 <div
-                  role="row"
-                  style={{
-                    display: 'flex',
-                    gap: 12,
-                    padding: HEADER_PAD,
-                    color: v('muted'),
-                    fontSize: 12.5,
-                    fontWeight: 500,
-                  }}
+                  role="table"
+                  aria-label="Sessions"
+                  data-id="session-table"
+                  {...holdProps}
+                  style={{ fontSize: 14 }}
                 >
-                  <span
-                    role="columnheader"
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    Session
-                  </span>
-                  <span role="columnheader" style={{ width: 96 }}>
-                    Status
-                  </span>
-                  <span
-                    role="columnheader"
-                    className="h-wide"
-                    style={{ width: 72 }}
-                  >
-                    Active
-                  </span>
-                  <span
-                    role="columnheader"
-                    className="h-wide"
-                    style={{ width: 72, textAlign: 'right' }}
-                  >
-                    Disk
-                  </span>
-                  <span style={{ width: FAV_W }} />
-                  <span style={{ width: MENU_W }} />
-                </div>
-                {rawRows === null && error === null && (
-                  <div style={{ padding: 16, color: v('muted') }}>
-                    Loading sessions...
-                  </div>
-                )}
-                {rawRows !== null && visibleCount === 0 && (
                   <div
-                    data-id="session-empty"
+                    role="row"
                     style={{
-                      padding: 16,
+                      display: 'flex',
+                      gap: 12,
+                      padding: HEADER_PAD,
                       color: v('muted'),
-                      borderTop: `1px solid ${v('line')}`,
+                      fontSize: 12.5,
+                      fontWeight: 500,
                     }}
                   >
-                    {filter === 'favorites' && query.trim() === ''
-                      ? 'No favorites yet. Star a session to keep it here.'
-                      : 'No sessions found.'}
+                    <span
+                      role="columnheader"
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      Session
+                    </span>
+                    <span role="columnheader" style={{ width: 96 }}>
+                      Status
+                    </span>
+                    <span
+                      role="columnheader"
+                      className="h-wide"
+                      style={{ width: 72 }}
+                    >
+                      Active
+                    </span>
+                    <span
+                      role="columnheader"
+                      className="h-wide"
+                      style={{ width: 72, textAlign: 'right' }}
+                    >
+                      Disk
+                    </span>
+                    <span style={{ width: FAV_W }} />
+                    <span style={{ width: MENU_W }} />
                   </div>
-                )}
-                {groups.favorites.length > 0 && filter !== 'favorites' && (
-                  <GroupLabel id="group-favorites" text="Favorites" />
-                )}
-                {favRows.map(renderRow)}
-                {groups.favorites.length > 0 && groups.rest.length > 0 && (
-                  <GroupLabel id="group-rest" text="All sessions" />
-                )}
-                {restRows.map(renderRow)}
+                  {rawRows === null && error === null && (
+                    <div style={{ padding: 16, color: v('muted') }}>
+                      Loading sessions...
+                    </div>
+                  )}
+                  {rawRows !== null && visibleCount === 0 && (
+                    <div
+                      data-id="session-empty"
+                      style={{
+                        padding: 16,
+                        color: v('muted'),
+                        borderTop: `1px solid ${v('line')}`,
+                      }}
+                    >
+                      {filter === 'favorites' && query.trim() === ''
+                        ? 'No favorites yet. Star a session to keep it here.'
+                        : 'No sessions found.'}
+                    </div>
+                  )}
+                  {groups.favorites.length > 0 && filter !== 'favorites' && (
+                    <GroupLabel id="group-favorites" text="Favorites" />
+                  )}
+                  {favRows.map(renderRow)}
+                  {groups.favorites.length > 0 && groups.rest.length > 0 && (
+                    <GroupLabel id="group-rest" text="All sessions" />
+                  )}
+                  {restRows.map(renderRow)}
+                  {!query && restRows.length + favRows.length > 3 && (
+                    <div className="git-more-sessions">
+                      <Button
+                        data-id="home-more-sessions"
+                        variant="ghost"
+                        onClick={() => {
+                          setShowAll(!showAll);
+                        }}
+                      >
+                        {showAll ? 'Show fewer sessions' : 'View all sessions'}
+                      </Button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 

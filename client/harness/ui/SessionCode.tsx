@@ -1,3 +1,4 @@
+import { GitLink } from './GitWorkspace';
 import React from 'react';
 import { Button, Pressable } from 'ugly-app/client';
 import { repoName } from '../../../shared/harness/paths';
@@ -122,6 +123,7 @@ const style = `
 `;
 
 type Props = React.ComponentProps<typeof CodeView> & {
+  computerId?: string;
   sessionId: string;
   reviewSource?: ReviewSource;
   repos: SessionReposInfo | null;
@@ -409,7 +411,13 @@ export function SessionCode(props: Props): React.ReactElement {
         return (
           <div key={p.root} className="project">
             <div className="lineup">
-              <strong className="fill">{repoName(p.root)}</strong>
+              <GitLink
+                path={p.root}
+                computerId={props.computerId}
+                sha={revision?.sha}
+              >
+                {repoName(p.root)}
+              </GitLink>
               {!revision && !all && checked.length > 0 && (
                 <Button
                   data-id={'commit-open-' + p.root}
@@ -622,14 +630,20 @@ export function SessionCode(props: Props): React.ReactElement {
                   : 'Uncommitted changes'}
             </strong>
             <div className="minor">
-              {revision
-                ? repoName(revision.root) +
-                  ' · ' +
-                  revision.sha.slice(0, 7) +
-                  ' · Read only'
-                : compact && chosen
-                  ? repoName(chosen.root)
-                  : chosen?.root}
+              <GitLink
+                path={revision?.root ?? chosen?.root}
+                computerId={props.computerId}
+                sha={revision?.sha}
+              >
+                {revision
+                  ? repoName(revision.root) +
+                    ' · ' +
+                    revision.sha.slice(0, 7) +
+                    ' · Read only'
+                  : compact && chosen
+                    ? repoName(chosen.root)
+                    : chosen?.root}
+              </GitLink>
             </div>
           </div>
           {revision ? (

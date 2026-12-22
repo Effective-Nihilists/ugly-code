@@ -111,6 +111,61 @@ async function installScriptedNative(
                 sessionId: 'thr-9',
                 limits: { fiveHourPct: 42, weekPct: 61, at: 1 },
               });
+            if (payload.method === 'findRepos')
+              return Promise.resolve({
+                repos: [],
+                scannedAt: 1,
+                refreshing: false,
+              });
+            if (payload.method === 'gitWorkspace') {
+              const { op } = (payload as unknown as { payload: { op: string } })
+                .payload;
+              if (op === 'list')
+                return Promise.resolve({
+                  paths: ['/w/relay', '/w/scratchpad', '/w/overhaul'],
+                });
+              if (
+                op === 'inspect' &&
+                (payload as unknown as { payload: { path: string } }).payload
+                  .path === '/w/overhaul'
+              )
+                return Promise.resolve({
+                  path: '/w/overhaul',
+                  host: 'Local only',
+                  branch: 'main',
+                });
+              if (op === 'inspect')
+                return Promise.resolve({
+                  path: '/w/relay',
+                  github: 'demo/relay',
+                  host: 'github.com',
+                  branch: 'retry',
+                });
+              if (op === 'compare')
+                return Promise.resolve({
+                  head: 'a'.repeat(40),
+                  baseSha: 'b'.repeat(40),
+                  base: 'main',
+                  branch: 'retry',
+                  diff: 'diff --git a/retry.ts b/retry.ts\n--- a/retry.ts\n+++ b/retry.ts\n@@ -1 +1 @@\n-old\n+new\n',
+                });
+              if (op === 'pulls')
+                return Promise.resolve({
+                  items: [{ number: 248, title: 'Check retry state' }],
+                });
+              if (op === 'pull')
+                return Promise.resolve({
+                  title: 'Check retry state',
+                  user: 'reviewer',
+                  head: 'a'.repeat(40),
+                  base: 'main',
+                  baseSha: 'b'.repeat(40),
+                  branch: 'retry',
+                  state: 'open · clean',
+                  diff: 'diff --git a/retry.ts b/retry.ts\n--- a/retry.ts\n+++ b/retry.ts\n@@ -1 +1 @@\n-old\n+new\n',
+                });
+              return Promise.resolve({});
+            }
             if (payload.method === 'list') return Promise.resolve(rows);
             if (payload.method === 'deleteSession')
               return Promise.resolve({ ok });
@@ -912,4 +967,91 @@ test('phone keeps the last list during a failed refresh and retries on reconnect
     window.dispatchEvent(new Event('online'));
   });
   await expect(row).toContainText('Updated');
+});
+
+test('Git search and inline review keep feedback private until confirmation', async ({
+  page,
+}) => {
+  await installScriptedNative(page, true);
+  await page.goto('/');
+  const byId = (id: string) => page.locator('[data-id="' + id + '"]');
+  await expect(byId('git-repo-/w/scratchpad')).toBeVisible();
+  await byId('home-search').locator('input').fill('relay');
+  await expect(byId('git-repo-/w/scratchpad')).toHaveCount(0);
+  await byId('git-repo-/w/relay').click();
+  await byId('git-tab-Pull requests').click();
+  await byId('git-item-248').click();
+  await byId('git-line').last().click();
+  await page.getByLabel('Line comment').fill('Retry after reconnect');
+  await byId('git-back-to-pull-requests').click();
+  await byId('git-item-248').click();
+  await expect(page.getByLabel('Line comment')).toHaveValue(
+    'Retry after reconnect',
+  );
+  await byId('git-preview-review').click();
+  await expect(byId('git-workspace')).toContainText('Retry after reconnect');
+  const reviews = () =>
+    page.evaluate(() =>
+      (
+        window as unknown as {
+          __nativeCalls: { payload?: { payload?: { op: string } } }[];
+        }
+      ).__nativeCalls.filter((c) => c.payload?.payload?.op === 'review'),
+    );
+  expect(await reviews()).toHaveLength(0);
+  await byId('git-confirm-review').click();
+  await expect(byId('git-workspace')).toContainText('Review submitted.');
+  expect(await reviews()).toMatchObject([
+    {
+      payload: {
+        payload: {
+          head: 'a'.repeat(40),
+          comments: [
+            {
+              path: 'retry.ts',
+              side: 'RIGHT',
+              line: 1,
+              body: 'Retry after reconnect',
+            },
+          ],
+        },
+      },
+    },
+  ]);
+});
+
+test('Git creation on narrow displays invalidates comparison after a base change', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installScriptedNative(page, true);
+  await page.goto('/');
+  const byId = (id: string) => page.locator('[data-id="' + id + '"]');
+  await byId('git-repo-/w/relay').click();
+  await byId('git-tab-Pull requests').click();
+  await byId('git-new-pull-request').click();
+  await byId('git-title').locator('input').fill('Fix retries');
+  await byId('git-compare-branches').click();
+  await expect(byId('git-file-0')).toContainText('retry.ts');
+  await byId('git-create-draft').click();
+  await expect(byId('git-workspace')).toContainText('Publish retry → main');
+  await byId('git-cancel').click();
+  await byId('git-base').locator('input').fill('release');
+  await expect(byId('git-file-0')).toHaveCount(0);
+  await expect(byId('git-create-draft')).toBeDisabled();
+});
+
+test('Git local overview resumes the linked session without GitHub tabs', async ({
+  page,
+}) => {
+  await installScriptedNative(page, true);
+  await page.goto('/');
+  await page.locator('[data-id="git-repo-/w/overhaul"]').click();
+  const repo = page.locator('[data-id="git-workspace"]');
+  await expect(repo).toContainText('Local only');
+  await expect(repo.locator('[data-id="git-tab-Pull requests"]')).toHaveCount(
+    0,
+  );
+  await repo.locator('[data-id="git-resume-live-1"]').click();
+  await expect(page).toHaveURL(/\/s\/live-1/);
 });

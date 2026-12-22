@@ -1,3 +1,5 @@
+import { isGitRepo } from '../index/folderScan';
+import { gitWorkspace } from '../index/gitWorkspace';
 // The computer link's brain (runs in the harness-index task). It answers phone
 // calls for this computer, forwards session calls to the session's own proxy task
 // (the same task the desktop page talks to), streams that proxy's events to the
@@ -214,6 +216,8 @@ const PICKER_METHODS = new Set<string>([
   'pickerStart',
   'listDir',
   'findRepos',
+  'gitWorkspace',
+  'gitFile',
   'newSession',
 ]);
 
@@ -1185,6 +1189,28 @@ export function createRemoteHost(o: {
         if (!p.success) throw new Error('Bad listDir request');
         return ws.folders.listDir(p.data.path);
       }
+      case 'gitFile': {
+        const { root, path, tree } = z
+          .object({
+            root: z.string().startsWith('/'),
+            path: z.string().startsWith('/'),
+            tree: z.boolean(),
+          })
+          .parse(f.payload);
+        if (!(await isGitRepo(root)) || (await inside(path, root)) === null)
+          throw new Error('Choose a file in the repository.');
+        if (tree) return ws.tree(path);
+        const file = await ws.readFile(path, root);
+        return file.kind === 'text' && file.text.length > PHONE_TEXT_MAX
+          ? {
+              ...file,
+              text: file.text.slice(0, PHONE_TEXT_MAX),
+              truncated: true,
+            }
+          : file;
+      }
+      case 'gitWorkspace':
+        return gitWorkspace(f.payload);
       case 'findRepos': {
         const p = FindReposPayloadSchema.safeParse(f.payload);
         if (!p.success) throw new Error('Bad findRepos request');

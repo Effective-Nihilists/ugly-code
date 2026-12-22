@@ -1,3 +1,4 @@
+import { RepositoryList } from '../ui/GitWorkspace';
 // Phone Home: the user's computers and the sessions on each. Sessions always run
 // on the desktop; tapping one opens it at /<computer>/<session>, and New session
 // starts one in a folder picked from that computer. Touch-first.
@@ -475,6 +476,7 @@ function ComputerCard({
           >
             {starting ? 'Starting...' : '+ New session'}
           </Button>
+          <RepositoryList computerId={c.computerId} compact />
           {startError !== null && (
             <Note id="phone-new-session-error" tone="del">
               {startError}
