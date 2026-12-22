@@ -122,6 +122,36 @@ describe('remote relay', () => {
     ]);
   });
 
+  it('keeps targeted sends invisible to legacy desktop listeners', async () => {
+    const { h, delivered } = setup();
+    await h.remoteRegisterComputer('alice', {
+      computerId: CALL.computerId,
+      name: 'Mac',
+    });
+    const input = {
+      ...CALL,
+      method: 'send' as const,
+      sessionId: 's1',
+      payload: { text: 'hi' },
+      direct: true,
+    };
+    await expect(h.remoteCall('alice', input)).rejects.toThrow(
+      'Missing desktop link',
+    );
+    await h.remoteCall('alice', { ...input, targetRun: 'run-0002' });
+    expect(delivered).toEqual([
+      {
+        userId: 'alice',
+        frame: {
+          ...input,
+          r: 'ugly-code/direct/1',
+          kind: 'call',
+          targetRun: 'run-0002',
+        },
+      },
+    ]);
+  });
+
   it('reports the socket fanout for a relayed session event', async () => {
     const { h } = setup();
     await h.remoteRegisterComputer('alice', {

@@ -118,6 +118,8 @@ export interface ProxyHandle {
   stop(): Promise<void>;
   /** Messages of one sub-agent this proxy saw live ([] when none). */
   subagent(toolUseId: string): Promise<ChatItem[]>;
+  /** A saved conversation tail independent of the live task's routing. */
+  savedTranscript?(): Promise<ProxySnapshot>;
   /** Stop one running sub-agent; ok false when it is not running in this proxy. */
   stopSubagent(toolUseId: string): Promise<{ ok: boolean }>;
 }

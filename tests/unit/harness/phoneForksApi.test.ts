@@ -12,6 +12,7 @@ import {
 } from '../../../client/harness/remote/remoteClient';
 import {
   openRemoteProxy,
+  sendRemoteMessage,
   SEND_LOST,
 } from '../../../client/harness/remote/remoteProxy';
 import { MALFORMED_REPLY } from '../../../client/harness/remote/remoteSources';
@@ -152,7 +153,12 @@ describe('phoneForksApi', () => {
     await expect(phoneForksApi(lost, C).create(make)).rejects.toThrow(
       CREATE_LOST,
     );
-    await expect(send(lost)).rejects.toThrow(SEND_LOST);
+    // Losing discovery is safe to retry. Losing the acknowledgement
+    // once the phone has selected a link is ambiguous.
+    await expect(send(lost)).rejects.toThrow('not sent');
+    await expect(
+      sendRemoteMessage(lost, C, 'f1', 'hi', 'run-0001'),
+    ).rejects.toThrow(SEND_LOST);
     const refused = failing(new Error('Too many requests.'));
     await expect(phoneForksApi(refused, C).keep(keep)).rejects.toThrow(
       'Too many requests.',

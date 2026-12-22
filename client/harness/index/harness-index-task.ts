@@ -585,7 +585,7 @@ defineTask({
         throw new Error('harness-index: bad renameComputer payload');
       return link.rename(r.data.name);
     },
-    remoteStatus: () => link.status(),
+    remoteStatus: () => ({ ...link.status(), direct: true }),
     machineChecks: () => link.machineChecks(),
     // Studio is leaving (1.5 s budget): one last heartbeat with the reason. Never throws.
     [HOST_GOING_AWAY_METHOD]: async (p: unknown) => {

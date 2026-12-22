@@ -872,3 +872,56 @@ it('excludes a legacy self-reference from status without dropping real children'
     agentNames: ['helper'],
   });
 });
+
+it('fills a broken Codex child read from disk without replacing the live turn or duplicating the prompt', async () => {
+  const live = snap({
+    harness: 'codex',
+    turn: 2,
+    queued: ['next'],
+    items: [
+      { kind: 'user', turn: 2, id: 'live', text: 'hello' },
+      { kind: 'turnEnd', turn: 2, id: 'end', paths: [] },
+    ],
+    nestedAgents: [
+      {
+        kind: 'subagent',
+        turn: 2,
+        id: 'call:s1',
+        agentId: 's1',
+        status: 'running',
+        description: '/root',
+        prompt: '',
+        background: true,
+        toolUses: 0,
+      },
+    ],
+  });
+  const h = fakeHandle(async () => live);
+  h.handle.id = 'remote:mac:s1';
+  vi.mocked(h.handle.subagent).mockRejectedValue(new Error('Page expired'));
+  h.handle.savedTranscript = async () =>
+    snap({
+      harness: 'codex',
+      turn: 2,
+      items: [
+        { kind: 'assistant', turn: 1, id: 'old', text: 'earlier' },
+        { kind: 'user', turn: 2, id: 'disk', text: 'hello' },
+        { kind: 'assistant', turn: 2, id: 'answer', text: 'world' },
+      ],
+    });
+  const s = setup(h);
+  const c = createSessionController(
+    { sessionId: 's1', cwd: '/r', resume: true, harness: 'codex' },
+    s.deps,
+    (v) => s.views.push(v),
+  );
+  c.start();
+  await flush();
+  expect(s.last().snap?.items.map((i) => i.id)).toEqual([
+    'live',
+    'answer',
+    'end',
+  ]);
+  expect(s.last().snap?.queued).toEqual(['next']);
+  c.dispose();
+});

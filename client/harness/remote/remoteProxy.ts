@@ -4,6 +4,7 @@
 import { HistoryChunk, readChunks } from '../../../shared/harness/historyPage';
 import { z } from 'zod';
 import {
+  HistoryPageSchema,
   RemoteListResultSchema,
   RemoteSnapshotSchema,
   type RemoteListResult,
@@ -42,11 +43,29 @@ export async function sendRemoteMessage(
   text: string,
   targetRun?: string,
 ) {
+  // Saved-history sends can race the live view attaching after resume.
+  // Never broadcast a mutation to find out which desktop is current.
+  if (!targetRun) {
+    const link = await relay
+      .call(computerId, 'attach', { sessionId }, RemoteSnapshotSchema)
+      .catch((error: unknown) => {
+        if (error instanceof LostReply)
+          throw new Error(
+            'Your computer did not answer. Your message was not sent.',
+          );
+        throw error;
+      });
+    if (!link.direct)
+      throw new Error(
+        'Refresh Ugly Code in Ugly Studio on your computer to enable safe sending. Your message was not sent.',
+      );
+    targetRun = link.run;
+  }
   const r = await relay
     .call(
       computerId,
       'send',
-      { sessionId, ...(targetRun ? { targetRun } : {}), payload: { text } },
+      { sessionId, targetRun, direct: true, payload: { text } },
       SendReplySchema,
     )
     .catch((e: unknown) => {
@@ -66,7 +85,9 @@ export function openRemoteProxy(o: {
   // One desktop can have several links with independent sequence numbers.
   // Attach discovers a link. Subsequent calls stay on its event stream.
   let targetRun: string | undefined;
-  const target = () => (targetRun ? { targetRun } : {});
+  let direct = false;
+  const target = () =>
+    targetRun ? { targetRun, ...(direct ? { direct: true } : {}) } : {};
   const call = <S extends z.ZodType>(
     method: string,
     schema: S,
@@ -134,7 +155,10 @@ export function openRemoteProxy(o: {
     }
     // The computer link restarted: its numbers start over, so nothing lines up.
     if (from !== run) {
-      if (!targetRun) gap('run changed');
+      // Old links share the same task cursor but have independent relay
+      // counters. Check task progress on the heartbeat instead of bouncing
+      // between links on every event.
+      if (!targetRun && !e.cursor) gap('run changed');
       return;
     }
     if (seq <= lastSeq) {
@@ -163,12 +187,19 @@ export function openRemoteProxy(o: {
     history: (before, exact) =>
       readChunks((p) => call('historyChunk', HistoryChunk, p), before, exact),
     async attach(): Promise<ProxySnapshot> {
-      const r = await call('attach', RemoteSnapshotSchema);
+      const r = await call('attach', RemoteSnapshotSchema).catch(
+        (error: unknown) => {
+          // A failed repair must not suppress the next heartbeat's gap.
+          gapped = false;
+          throw error;
+        },
+      );
       // An in-place refresh keeps receiving events while the read is in flight.
       // The controller replays those past the task cursor, so never rewind the relay.
       lastSeq = run === r.run ? Math.max(lastSeq ?? 0, r.seq) : r.seq;
       run = r.run;
-      targetRun = r.supportsTargetRun ? r.run : undefined;
+      direct = r.direct === true;
+      targetRun = direct || r.supportsTargetRun ? r.run : undefined;
       gapped = false;
       // Keep buffering until the caller installs the snapshot. Otherwise
       // a live event can overtake the early events waiting for this timer.
@@ -203,7 +234,13 @@ export function openRemoteProxy(o: {
         throw new Error('Could not steer the active turn.');
     },
     async send(text) {
-      return sendRemoteMessage(relay, computerId, sessionId, text, targetRun);
+      return sendRemoteMessage(
+        relay,
+        computerId,
+        sessionId,
+        text,
+        direct ? targetRun : undefined,
+      );
     },
     async answer(approvalId, decision) {
       return call('answer', OkSchema, { approvalId, decision });
@@ -225,7 +262,9 @@ export function openRemoteProxy(o: {
         visible &&
         lastSeq !== null &&
         reply.run !== undefined &&
-        (reply.run !== run || (reply.seq !== undefined && reply.seq > lastSeq))
+        (reply.run !== run
+          ? !reply.cursor
+          : reply.seq !== undefined && reply.seq > lastSeq)
       )
         gap('heartbeat');
       else return reply.cursor;
@@ -268,6 +307,8 @@ export function openRemoteProxy(o: {
         UndoResultSchema,
       ),
     stop: unsupported,
+    savedTranscript: async () =>
+      (await call('sessionHistory', HistoryPageSchema, {})).snap,
     subagent: async (id) =>
       (
         await readChunks(

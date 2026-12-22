@@ -51,8 +51,10 @@ export function usePhoneAccess(): {
           setComputer(c);
           setStatus(s);
           setFailed(false);
-          // The task's token was rejected (expired): a fresh task gets the current one from Studio. Once.
-          if (s.signedOut === true && !restarted.current) {
+          // Only the index owns the desktop link. Refresh an expired token
+          // or an obsolete listener without stopping any coding sessions.
+          const legacy = s.enabled && s.origin && !s.direct;
+          if ((s.signedOut === true || legacy) && !restarted.current) {
             restarted.current = true;
             await restartIndexTask();
           }

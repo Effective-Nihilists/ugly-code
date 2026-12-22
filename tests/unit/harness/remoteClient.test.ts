@@ -11,6 +11,7 @@ import {
 } from '../../../client/harness/remote/remoteClient';
 import {
   openRemoteProxy,
+  sendRemoteMessage,
   PHONE_ONLY,
 } from '../../../client/harness/remote/remoteProxy';
 import type { ProxyEvent, ProxySnapshot } from '../../../shared/harness/types';
@@ -146,7 +147,9 @@ describe('page relay', () => {
       ok: false,
       error: 'This session is not running on Work Mac.',
     });
-    await expect(p).rejects.toThrow('not running on Work Mac');
+    const rejected = expect(p).rejects.toThrow('not running on Work Mac');
+    await vi.advanceTimersByTimeAsync(500);
+    await rejected;
   });
 
   it('a refusal reads as "not your computer"; a sign-in failure as "sign in again"', () => {
@@ -178,7 +181,13 @@ describe('remote proxy handle', () => {
     h.event(4, { type: 'streaming', text: 'new' });
     h.replyTo(0, {
       ok: true,
-      result: { snap: snap(), seq: 3, run: 'run-0001', trimmed: false },
+      result: {
+        snap: snap(),
+        seq: 3,
+        run: 'run-0001',
+        trimmed: false,
+        direct: true,
+      },
     });
     await expect(a).resolves.toMatchObject({ sessionId: 's1' });
     expect(got).toEqual([]);
@@ -209,7 +218,13 @@ describe('remote proxy handle', () => {
     await flush();
     h.replyTo(0, {
       ok: true,
-      result: { snap: snap(), seq: 3, run: 'run-0001', trimmed: false },
+      result: {
+        snap: snap(),
+        seq: 3,
+        run: 'run-0001',
+        trimmed: false,
+        direct: true,
+      },
     });
     await a;
     const ping = handle.ping({ viewerId: 'viewer', visible: true });
@@ -238,6 +253,7 @@ describe('remote proxy handle', () => {
         run: 'run-0001',
         trimmed: false,
         supportsTargetRun: true,
+        direct: true,
       },
     });
     await a;
@@ -265,7 +281,14 @@ describe('remote proxy handle', () => {
         supportsTargetRun: true,
       },
     });
+    await vi.advanceTimersByTimeAsync(500);
     await b;
+    const legacyPing = handle.ping();
+    await flush();
+    expect(h.posts[4].input.targetRun).toBe('run-0002');
+    expect(h.posts[4].input.direct).toBeUndefined();
+    h.replyTo(4, { ok: true, result: { ok: true, run: 'run-0002', seq: 2 } });
+    await legacyPing;
   });
 
   it('events from another run of the computer link mean a re-attach, not silence', async () => {
@@ -285,11 +308,27 @@ describe('remote proxy handle', () => {
       ok: true,
       result: { snap: snap(), seq: 50, run: 'run-0001', trimmed: false },
     });
+    await vi.advanceTimersByTimeAsync(500);
     await a;
     // The link restarted: its counter starts again at 1 under a new run id.
     h.event(1, { type: 'state', state: 'running' }, 's1', 'run-0002');
     expect(got).toEqual([]);
     expect(onGap).toHaveBeenCalledTimes(1);
+  });
+
+  it('never broadcasts a saved-session send through legacy links', async () => {
+    const h = setup();
+    const sent = expect(
+      sendRemoteMessage(h.relay, C, 's1', 'hi'),
+    ).rejects.toThrow('not sent');
+    await flush();
+    h.replyTo(0, {
+      ok: true,
+      result: { snap: snap(), seq: 1, run: 'run-0001', trimmed: false },
+    });
+    await vi.advanceTimersByTimeAsync(500);
+    await sent;
+    expect(h.posts.map((p) => p.input.method)).toEqual(['attach']);
   });
 
   it('send, answer and ping go over the relay; undo does not', async () => {
@@ -300,15 +339,38 @@ describe('remote proxy handle', () => {
       sessionId: 's1',
       onGap: () => undefined,
     });
+    const discovery = handle.attach();
+    await flush();
+    h.replyTo(0, {
+      ok: true,
+      result: { snap: snap(), seq: 0, run: 'run-0001', trimmed: false },
+    });
+    h.replyTo(0, {
+      ok: true,
+      result: {
+        snap: snap(),
+        seq: 0,
+        run: 'run-0002',
+        trimmed: false,
+        direct: true,
+      },
+    });
+    await discovery;
     const s = handle.send('hi');
     await flush();
-    h.replyTo(0, { ok: true, result: { ok: true, queued: true } });
+    expect(h.posts[1].input).toMatchObject({
+      direct: true,
+      targetRun: 'run-0002',
+    });
+    h.replyTo(1, { ok: true, result: { ok: true, queued: true } });
     await expect(s).resolves.toEqual({ queued: true });
     const an = handle.answer('ap1', { behavior: 'allow' });
     await flush();
-    h.replyTo(1, { ok: true, result: { ok: true } });
+    h.replyTo(2, { ok: true, result: { ok: true } });
     await expect(an).resolves.toEqual({ ok: true });
-    expect(h.posts.map((p) => [p.input.method, p.input.payload])).toEqual([
+    expect(
+      h.posts.slice(1).map((p) => [p.input.method, p.input.payload]),
+    ).toEqual([
       ['send', { text: 'hi' }],
       ['answer', { approvalId: 'ap1', decision: { behavior: 'allow' } }],
     ]);

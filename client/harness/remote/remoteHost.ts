@@ -1080,6 +1080,7 @@ export function createRemoteHost(o: {
           run,
           trimmed: t.trimmed,
           supportsTargetRun: true,
+          direct: true,
         };
         return out;
       }

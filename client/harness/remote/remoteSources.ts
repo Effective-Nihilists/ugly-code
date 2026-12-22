@@ -42,6 +42,7 @@ export async function callParsed<S extends z.ZodType>(
   computerId: string,
   method: string,
   o: {
+    direct?: boolean;
     targetRun?: string;
     sessionId?: string;
     payload?: unknown;

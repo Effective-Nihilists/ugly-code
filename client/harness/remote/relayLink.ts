@@ -5,6 +5,7 @@
 // `auth_token` cookie header and in the socket's `auth` frame: never in a URL.
 import { z } from 'zod';
 import {
+  DIRECT_TAG,
   RELAY_TAG,
   RelayFrameSchema,
   type RelayFrame,
@@ -96,7 +97,12 @@ export function createRelayLink(o: {
     if (msg.data.type !== 'pushNotification') return;
     const d = msg.data.data;
     // Other pushes for this user are not ours; only tagged frames are parsed.
-    if (typeof d !== 'object' || d === null || !('r' in d) || d.r !== RELAY_TAG)
+    if (
+      typeof d !== 'object' ||
+      d === null ||
+      !('r' in d) ||
+      (d.r !== RELAY_TAG && d.r !== DIRECT_TAG)
+    )
       return;
     const f = RelayFrameSchema.safeParse(d);
     if (!f.success) {

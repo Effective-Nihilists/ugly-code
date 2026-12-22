@@ -393,6 +393,7 @@ export async function readSessionWork(
 const ComputerSchema = z.object({ id: z.string(), name: z.string() });
 export type ComputerInfo = z.infer<typeof ComputerSchema>;
 const RemoteStatusSchema = z.object({
+  direct: z.boolean().optional(),
   enabled: z.boolean(),
   reason: z.string().optional(),
   signedOut: z.boolean().optional(),

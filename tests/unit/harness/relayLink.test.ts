@@ -114,7 +114,17 @@ describe('relay link', () => {
       }),
     );
     sockets[0].fire('message', 'not json');
-    expect(got).toEqual([frame]);
+    const targeted = {
+      ...frame,
+      r: 'ugly-code/direct/1',
+      direct: true,
+      targetRun: 'run-0001',
+    };
+    sockets[0].fire(
+      'message',
+      JSON.stringify({ type: 'pushNotification', data: targeted }),
+    );
+    expect(got).toEqual([frame, targeted]);
     link.close();
   });
 

@@ -32,6 +32,7 @@ export interface PageRelay {
     computerId: string,
     method: string,
     o: {
+      direct?: boolean;
       targetRun?: string;
       sessionId?: string;
       payload?: unknown;
@@ -52,7 +53,13 @@ export function createPageRelay(io: RelayIo): PageRelay {
   const viewerId = io.newId();
   const pending = new Map<
     string,
-    { resolve: (v: unknown) => void; reject: (e: Error) => void }
+    {
+      resolve: (v: unknown) => void;
+      reject: (e: Error) => void;
+      attach: boolean;
+      fallback?: ReturnType<typeof setTimeout>;
+      legacy?: unknown;
+    }
   >();
   const eventCbs = new Set<
     (f: Extract<RelayFrame, { kind: 'event' }>) => void
@@ -76,6 +83,25 @@ export function createPageRelay(io: RelayIo): PageRelay {
       if (f.viewerId !== viewerId) return;
       const p = pending.get(f.callId);
       if (!p) return;
+      // Several links may answer discovery. Prefer a link that can receive
+      // private calls even when an older responder or an error wins the race.
+      if (
+        p.attach &&
+        !(
+          f.ok &&
+          z.object({ direct: z.literal(true) }).safeParse(f.result).success
+        )
+      ) {
+        if (f.ok) p.legacy ??= f.result;
+        p.fallback ??= setTimeout(() => {
+          if (!pending.delete(f.callId)) return;
+          if (p.legacy !== undefined) p.resolve(p.legacy);
+          else
+            p.reject(new Error(f.error ?? 'The session could not be opened.'));
+        }, 500);
+        return;
+      }
+      clearTimeout(p.fallback);
       pending.delete(f.callId);
       if (f.ok) p.resolve(f.result);
       else p.reject(new Error(f.error ?? 'The call failed on your computer.'));
@@ -94,6 +120,7 @@ export function createPageRelay(io: RelayIo): PageRelay {
           reject(new LostReply(NO_ANSWER));
         }, o.timeoutMs ?? CALL_TIMEOUT_MS);
         pending.set(callId, {
+          attach: method === 'attach',
           resolve: (v) => {
             clearTimeout(timer);
             resolve(v);
@@ -113,6 +140,7 @@ export function createPageRelay(io: RelayIo): PageRelay {
             callId,
             viewerId,
             method,
+            ...(o.direct ? { direct: true } : {}),
             ...(o.targetRun ? { targetRun: o.targetRun } : {}),
             ...(o.sessionId !== undefined ? { sessionId: o.sessionId } : {}),
             ...(o.payload !== undefined ? { payload: o.payload } : {}),

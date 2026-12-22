@@ -132,7 +132,7 @@ function statusOf(
   return 'idle';
 }
 
-/** Re-attach (a fresh controller) on a sequence gap or returning to the session. */
+/** Keep the live controller and its transcript through relay repairs. */
 function useLiveSession(
   computerId: string,
   sessionId: string,
@@ -144,6 +144,11 @@ function useLiveSession(
     handle: null,
   });
   const [epoch, setEpoch] = React.useState(0);
+  const repair = React.useRef<(() => void) | null>(null);
+  const refreshLive = React.useCallback(() => {
+    if (repair.current) repair.current();
+    else setEpoch((n) => n + 1);
+  }, []);
 
   React.useEffect(() => {
     if (!enabled) return undefined;
@@ -152,9 +157,7 @@ function useLiveSession(
     const refresh = (): void => {
       window.clearTimeout(timer);
       if (document.visibilityState !== 'hidden')
-        timer = window.setTimeout(() => {
-          setEpoch((n) => n + 1);
-        }, 80);
+        timer = window.setTimeout(refreshLive, 80);
     };
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('online', refresh);
@@ -167,7 +170,7 @@ function useLiveSession(
       window.removeEventListener('pageshow', refresh);
       window.removeEventListener('focus', refresh);
     };
-  }, [enabled]);
+  }, [enabled, refreshLive]);
 
   React.useEffect(() => {
     if (!enabled) return undefined;
@@ -181,13 +184,16 @@ function useLiveSession(
               relay: pageRelay(),
               computerId,
               sessionId,
+              // Repair in place so recovered history and the current task
+              // cursor survive gaps and late snapshots cannot rewind chat.
               onGap: () => {
-                setEpoch((n) => n + 1);
+                c.refresh();
               },
             }),
           ),
       },
       (next) => {
+        repair.current = next.snap && next.handle ? c.refresh : null;
         setView((previous) =>
           previous.snap && !next.snap && next.error
             ? { ...previous, error: next.error }
@@ -197,6 +203,7 @@ function useLiveSession(
     );
     c.start();
     return () => {
+      repair.current = null;
       c.dispose();
     };
   }, [computerId, sessionId, enabled, epoch]);
@@ -205,7 +212,7 @@ function useLiveSession(
   }, []);
   const { outgoing, track, handle } = useOutgoing(
     { ...view, snap: view.snap ?? saved ?? null },
-    refresh,
+    refreshLive,
   );
   return { ...view, handle, outgoing, track, retry: refresh };
 }

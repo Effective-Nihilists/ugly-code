@@ -22,6 +22,9 @@ import {
 import type { ChatItem, PendingApproval, ProxySnapshot } from './types';
 
 export const RELAY_TAG = 'ugly-code/1';
+// Legacy links strip unknown fields (including targetRun). A separate tag
+// keeps them from processing calls intended for a specific upgraded link.
+export const DIRECT_TAG = 'ugly-code/direct/1';
 
 /** Calls on the computer itself (no session). */
 export const COMPUTER_METHODS = [
@@ -105,6 +108,7 @@ export const RemoteCallInputSchema = z.object({
   computerId: ComputerIdSchema,
   callId: RelayIdSchema,
   targetRun: RunIdSchema.optional(),
+  direct: z.boolean().optional(),
   viewerId: RelayIdSchema,
   sessionId: SessionIdSchema.optional(),
   method: z.enum([...COMPUTER_METHODS, ...SESSION_METHODS]),
@@ -133,7 +137,7 @@ export type RemoteEventInput = z.infer<typeof RemoteEventInputSchema>;
 
 export const RelayFrameSchema = z.discriminatedUnion('kind', [
   RemoteCallInputSchema.extend({
-    r: z.literal(RELAY_TAG),
+    r: z.enum([RELAY_TAG, DIRECT_TAG]),
     kind: z.literal('call'),
   }),
   RemoteReplyInputSchema.extend({
@@ -364,6 +368,7 @@ export const HistoryPageSchema = z.object({
 export type HistoryPage = z.infer<typeof HistoryPageSchema>;
 
 export const RemoteSnapshotSchema = z.object({
+  direct: z.boolean().optional(),
   supportsTargetRun: z.boolean().optional(),
   snap: ProxySnapshotSchema,
   seq: z.number().int().nonnegative(),

@@ -194,6 +194,7 @@ export function createSessionController(
     // a real turn or starting another proxy.
     let rootId: string | undefined;
     let recovered: ChatItem[] = [];
+    let fromDisk = false;
     let readingRoot = false;
     let reread = false;
     function show(snap: ProxySnapshot, refresh = false): void {
@@ -207,6 +208,7 @@ export function createSessionController(
       if (rootId !== root?.id) {
         rootId = root?.id;
         recovered = [];
+        fromDisk = false;
         refresh = true;
       }
       if (!root) {
@@ -215,13 +217,36 @@ export function createSessionController(
       }
       const items = snap.items.filter((item) => !isRoot(item));
       const ids = new Set(items.map((item) => item.id));
+      // Rollout ids differ from live item ids. Only fill gaps in the
+      // affected turns, keeping tools, queue and controls from the live task.
       const missing = recovered.filter(
-        (item) => !ids.has(item.id) && !isRoot(item),
+        (item) =>
+          !ids.has(item.id) &&
+          !isRoot(item) &&
+          (!fromDisk ||
+            !items.some(
+              (live) =>
+                live.turn === item.turn &&
+                (live.kind === 'user' || live.kind === 'assistant') &&
+                live.kind === item.kind &&
+                live.text === item.text,
+            )),
       );
       const end = items.findIndex(
         (item) => item.kind === 'turnEnd' && item.turn === snap.turn,
       );
-      items.splice(end < 0 ? items.length : end, 0, ...missing);
+      if (fromDisk) {
+        for (const row of missing) {
+          const at = items.findIndex(
+            (i) =>
+              i.turn > row.turn ||
+              (i.turn === row.turn &&
+                (i.kind === 'turnEnd' ||
+                  (row.kind === 'user' && i.kind !== 'user'))),
+          );
+          items.splice(at < 0 ? items.length : at, 0, row);
+        }
+      } else items.splice(end < 0 ? items.length : end, 0, ...missing);
       publish({
         snap: {
           ...snap,
@@ -239,9 +264,35 @@ export function createSessionController(
       }
       readingRoot = true;
       const before = recovered;
-      void handle
-        .subagent(root.id)
-        .then((rows) => {
+      const readRoot = async () => {
+        try {
+          const rows = await handle.subagent(root.id);
+          if (rows.length || !handle.savedTranscript)
+            return { rows, disk: false };
+        } catch (error) {
+          if (!handle.savedTranscript) throw error;
+          console.warn(
+            '[chat-sync] Codex child read failed, checking saved conversation',
+            {
+              task: handle.id,
+              error: error instanceof Error ? error.name : 'unknown',
+            },
+          );
+        }
+        const saved = await handle.savedTranscript();
+        if (saved.sessionId !== snap.sessionId || saved.harness !== 'codex')
+          throw new Error('Unexpected saved conversation');
+        const rows = saved.items.filter(
+          (item) =>
+            (item.kind === 'user' || item.kind === 'assistant') &&
+            item.turn >= root.turn &&
+            item.turn <= snap.turn,
+        );
+        return { rows, disk: true };
+      };
+      void readRoot()
+        .then(({ rows, disk }) => {
+          if (!rows.length && recovered.length) return;
           if (!dead() && rootId === root.id && st.current) {
             // A native event can overtake the transcript read.
             const merged = new Map(rows.map((item) => [item.id, item]));
@@ -250,6 +301,7 @@ export function createSessionController(
               for (const item of recovered)
                 if (!old.has(item)) merged.set(item.id, item);
             }
+            fromDisk = disk;
             recovered = [...merged.values()];
             show(st.current);
           }

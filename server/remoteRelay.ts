@@ -9,6 +9,7 @@ import { computerStatus } from './remoteOffline';
 import {
   MAX_CALL_BYTES,
   MAX_FRAME_BYTES,
+  DIRECT_TAG,
   RELAY_TAG,
   jsonBytes,
   type AwayReason,
@@ -206,8 +207,10 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
     ): Promise<{ delivered: number | null }> {
       sizeCheck(input, MAX_CALL_BYTES, 'request');
       await owned(userId, input.computerId);
+      if (input.direct && !input.targetRun)
+        throw new Error('Missing desktop link');
       const delivered = await d.deliver(userId, {
-        r: RELAY_TAG,
+        r: input.direct ? DIRECT_TAG : RELAY_TAG,
         kind: 'call',
         ...input,
       });
