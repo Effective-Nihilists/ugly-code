@@ -4,8 +4,8 @@ import React from 'react';
 import { Button, useSafeAreaInsets } from 'ugly-app/client';
 import type { RemoteSessionRow } from '../../../shared/harness/remote';
 import { useRouter } from '../../router';
-import { glassBand, GlassTabs } from '../ui/GlassTabs';
-import { useHarnessMode, v } from '../ui/theme';
+import { GlassTabs } from '../ui/GlassTabs';
+import { v } from '../ui/theme';
 import { StatusPill } from './phoneUi';
 
 export type PhoneTab = 'chat' | 'changes' | 'code';
@@ -119,7 +119,6 @@ export function PhoneBar({
   openMenu?: () => void;
   openSessions: () => void;
 }): React.ReactElement {
-  const mode = useHarnessMode();
   return (
     <div
       data-id="phone-header-bar"
@@ -131,7 +130,6 @@ export function PhoneBar({
       <div
         data-id="phone-glass-bar"
         style={{
-          ...glassBand(mode),
           display: 'flex',
           alignItems: 'center',
           borderRadius: 12,

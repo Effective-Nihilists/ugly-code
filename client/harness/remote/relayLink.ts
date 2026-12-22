@@ -38,7 +38,8 @@ export interface RelayLink extends LinkTransport {
 }
 
 const OPEN = 1;
-const PING_MS = 25_000;
+// Discover a stale connection before the phone's 12s call deadline.
+const PING_MS = 7_000;
 const MAX_BACKOFF_MS = 30_000;
 
 const ServerFrameSchema = z.object({
@@ -153,7 +154,7 @@ export function createRelayLink(o: {
           expire();
           return;
         }
-        deadline = setTimeout(expire, 10_000);
+        deadline = setTimeout(expire, 4_000);
         sock.send(JSON.stringify({ type: 'ping', data: {} }));
       }, PING_MS);
       for (const cb of openCbs) cb();

@@ -125,12 +125,12 @@ button[data-id='return-to-session'] {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.su-copy strong,
+.su-copy > strong,
 .su-copy small,
 .su-preview {
   display: block;
 }
-.su-copy strong {
+.su-copy > strong {
   font-weight: 550;
 }
 .su-copy small,
@@ -152,7 +152,10 @@ button[data-id='return-to-session'] {
 button[data-id='return-to-session'] {
   color: var(--h-accent);
   font-size: 13px;
-  align-self: center;
+  align-self: flex-start;
+  display: block;
+  flex-shrink: 0;
+  text-align: left;
   padding: 7px 12px;
   max-width: 90%;
   overflow: hidden;

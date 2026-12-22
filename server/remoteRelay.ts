@@ -259,7 +259,7 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
             sessionId: input.sessionId,
           }),
         };
-      const agent = input.harness === 'codex' ? 'Codex' : 'Claude';
+      const agent = input.harness === 'codex' ? 'Code' : 'Claude';
       const done = input.kind === 'turn_done';
       const sent = await d.push(userId, {
         title: done ? `${agent} finished` : `${agent} is waiting for you`,

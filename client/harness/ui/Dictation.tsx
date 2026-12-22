@@ -9,18 +9,70 @@ export type DictationStatus =
 
 export function Dictation({
   socket,
+  waveform,
   onText,
   onStatus,
   onError,
 }: {
   socket: UglyBotSocket;
+  waveform: React.RefObject<SVGSVGElement | null>;
   onText: (text: string) => void;
   onStatus: (status: DictationStatus) => void;
   onError: (text: string | null) => void;
 }) {
-  const { start, finish, stop, listening, finalizing, error } = useSTT(socket, {
-    mode: 'batch',
-  });
+  // Meter the same PCM16 chunks STT sends. No second microphone or
+  // recording buffer, and no composer renders on the audio path.
+  const metered = React.useMemo<UglyBotSocket>(
+    () => ({
+      acquire: () => socket.acquire(),
+      release: () => {
+        socket.release();
+      },
+      on: (event, handler) => socket.on(event, handler),
+      ...(socket.onClose ? { onClose: socket.onClose.bind(socket) } : {}),
+      send(type, data) {
+        socket.send(type, data);
+        const bars = waveform.current?.children;
+        if (
+          type !== 'stt:audio' ||
+          !bars ||
+          !('audio' in data) ||
+          typeof data.audio !== 'string'
+        )
+          return;
+        const samples = atob(data.audio);
+        const count = bars.length;
+        // Shift one group per chunk and plot four peak envelopes.
+        const step = 4;
+        for (let i = 0; i < count; i++) {
+          const bar = bars[i];
+          let height = 2;
+          if (i < count - step)
+            height = Number(bars[i + step].getAttribute('height'));
+          else {
+            const group = i - count + step;
+            const size = Math.floor(samples.length / (step * 2));
+            let peak = 0;
+            for (let j = group * size * 2; j < (group + 1) * size * 2; j += 2) {
+              const pcm =
+                samples.charCodeAt(j) | (samples.charCodeAt(j + 1) << 8);
+              peak = Math.max(peak, Math.abs((pcm << 16) >> 16));
+            }
+            height = 2 + Math.round(22 * Math.sqrt(peak / 32768));
+          }
+          bar.setAttribute('height', String(height));
+          bar.setAttribute('y', String(13 - height / 2));
+        }
+      },
+    }),
+    [socket, waveform],
+  );
+  const { start, finish, stop, listening, finalizing, error } = useSTT(
+    metered,
+    {
+      mode: 'batch',
+    },
+  );
   // A release belongs to the pointer or key that started this recording.
   // Invalidate pending transcripts on cancellation and session changes.
   const active = React.useRef<{ press: Press | null } | null>(null);

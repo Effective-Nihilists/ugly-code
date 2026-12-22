@@ -243,7 +243,7 @@ describe('remote relay', () => {
       sessionId: 's1',
       harness: 'codex',
     });
-    expect(pushes[0]?.text.title).toBe('Codex is waiting for you');
+    expect(pushes[0]?.text.title).toBe('Code is waiting for you');
   });
 
   it('links completion pushes to the session without including transcript text', async () => {
@@ -263,7 +263,7 @@ describe('remote relay', () => {
         text: {
           computerId,
           sessionId: 's1',
-          title: 'Codex finished',
+          title: 'Code finished',
           body: 'Fix leads finished. Open it to see the result.',
         },
       },

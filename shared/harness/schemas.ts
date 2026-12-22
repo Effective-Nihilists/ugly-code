@@ -187,6 +187,8 @@ export const UsageInfoSchema = z.object({
   costUsd: z.number().optional(),
   lastCostUsd: z.number().optional(),
   contextPct: z.number().optional(),
+  contextTokens: z.number().optional(),
+  contextWindow: z.number().optional(),
   fiveHourPct: z.number().optional(),
   weekPct: z.number().optional(),
   fiveHourResetsAt: z.number().optional(),

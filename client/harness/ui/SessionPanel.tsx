@@ -50,10 +50,11 @@ const PANEL_CSS = `
 .h-panel-group{font-size:12px;font-weight:600;color:var(--h-muted);margin:10px 12px 4px}
 .h-panel-body{container-type:size;flex:1;min-height:0;display:flex;flex-direction:column}
 .h-panel-content{display:flex;flex-direction:column;min-height:100cqh}
-.h-panel-body:has([data-id="usage-badge"]){--usage-space:56px}
-.h-panel-body .h-prow :focus{scroll-margin-bottom:var(--usage-space,0px)}
-[data-id="panel-usage"]{position:sticky;bottom:0;margin-top:auto;pointer-events:none}
-[data-id="panel-usage"] [data-id="usage-badge"]{pointer-events:auto}
+.h-panel-body .h-prow :focus{scroll-margin-bottom:100px}
+.h-panel-controls{position:sticky;bottom:0;margin-top:auto;padding:8px 12px 12px;display:grid;gap:7px;pointer-events:none;background:linear-gradient(transparent,var(--h-bg) 95%)}
+.h-panel-controls > *{pointer-events:auto;min-width:0}
+.h-panel-controls .h-psearch input{background:color-mix(in srgb,var(--h-surface) 82%,transparent);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+[data-id="panel-usage"]:empty{display:none}
 .h-prow:hover{background:var(--h-raised)}
 .h-prow:has(>button[aria-current="page"]){background:transparent}
 .h-selection{transition:none;position:absolute;inset:0 8px auto;border-radius:10px;background:var(--h-accentSoft);pointer-events:none}
@@ -483,19 +484,20 @@ export function SessionPanel({
                 </React.Fragment>
               ))}
             </div>
-            <div data-id="panel-usage">{usageBadge}</div>
+            <div className="h-panel-controls">
+              {' '}
+              <Input
+                data-id="panel-search"
+                className="h-psearch"
+                placeholder="Search"
+                aria-label="Search sessions"
+                value={query}
+                onChange={setQuery}
+              />
+              <div data-id="panel-usage">{usageBadge}</div>
+            </div>
           </div>
         </ScrollView>
-      </div>
-      <div style={{ padding: '8px 12px 12px' }}>
-        <Input
-          data-id="panel-search"
-          className="h-psearch"
-          placeholder="Search"
-          aria-label="Search sessions"
-          value={query}
-          onChange={setQuery}
-        />
       </div>
     </nav>
   );

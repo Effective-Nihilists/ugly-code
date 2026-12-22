@@ -95,7 +95,7 @@ const LIVE: Record<
   'ask-2': {
     state: 'needs_you',
     pending: 1,
-    updatePreview: 'Should I apply the migration to staging?',
+    updatePreview: 'Should I apply the **migration** to `staging`?',
   },
   'work-3': { state: 'running', pending: 0, turnStartedAt: NOW - 5000 },
   'bg-6': { state: 'idle', pending: 0, agents: 1 },
@@ -551,7 +551,9 @@ test('the usage badge stays over scrolling sessions and leaves the last row acce
   await expect(badge).toBeVisible();
   const last = page.locator('[data-id="panel-row-bg-6"]');
   await expect(last).toBeAttached();
-  const top = await badge.evaluate((el) => el.getBoundingClientRect().top);
+  const top = await page
+    .locator('[data-id="panel-search"] input')
+    .evaluate((el) => el.getBoundingClientRect().top);
   expect(
     await last.evaluate((el) => el.getBoundingClientRect().bottom),
   ).toBeGreaterThan(top);
@@ -559,9 +561,11 @@ test('the usage badge stays over scrolling sessions and leaves the last row acce
   await expect
     .poll(() => last.evaluate((el) => el.getBoundingClientRect().bottom))
     .toBeLessThanOrEqual(top);
-  expect(await badge.evaluate((el) => el.getBoundingClientRect().top)).toEqual(
-    top,
-  );
+  expect(
+    await page
+      .locator('[data-id="panel-search"] input')
+      .evaluate((el) => el.getBoundingClientRect().top),
+  ).toEqual(top);
   await last.click();
   await switchedTo(page, 'bg-6');
 });
@@ -828,7 +832,10 @@ test("New session opens the picker on this session's folder and agent; Cmd or Ct
   expect(
     Math.abs((await btn.boundingBox())!.y - (await settings.boundingBox())!.y),
   ).toBeLessThan(5);
-  expect((await search.boundingBox())!.y).toBeGreaterThan(
+  expect((await search.boundingBox())!.width).toEqual(
+    (await page.locator('[data-id="usage-badge"]').boundingBox())!.width,
+  );
+  expect((await search.boundingBox())!.y).toBeLessThan(
     (await page.locator('[data-id="panel-usage"]').boundingBox())!.y,
   );
   await page.screenshot({ path: 'test-results/harness-panel-new.png' });
@@ -929,6 +936,8 @@ test('composer updates keep questions and return to the draft', async ({
   await expect(dialog).toContainText(
     'Should I apply the migration to staging?',
   );
+  await expect(dialog.locator('.su-preview strong')).toHaveText('migration');
+  await expect(dialog.locator('.su-preview code')).toHaveText('staging');
   await dialog.locator('[data-id="updates-mark-read"]').click();
   await expect(page.locator('[data-id="new-done-4"]')).toHaveCount(0);
   await expect(button).toHaveAccessibleName('Other sessions, 1 question');

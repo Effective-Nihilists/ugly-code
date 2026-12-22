@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   createPageRelay,
+  LostReply,
   type RelayIo,
 } from '../../../client/harness/remote/remoteClient';
 import { openRemoteProxy } from '../../../client/harness/remote/remoteProxy';
@@ -66,6 +67,23 @@ function setup(
   };
   return { relay: createPageRelay(io), sent };
 }
+
+it('retries a lost directory reply once after the desktop reconnects', async () => {
+  vi.useFakeTimers();
+  try {
+    const { relay } = setup(() => ({ ok: true, result: [] }));
+    const call = vi.spyOn(relay, 'call').mockRejectedValueOnce(new LostReply());
+    const result = remoteFileSource(relay, C, S).tree('/w', '/w');
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(await result).toEqual([]);
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(call.mock.calls[0].slice(0, 3)).toEqual(
+      call.mock.calls[1].slice(0, 3),
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 const ok = (result: unknown) => ({ ok: true as const, result });
 

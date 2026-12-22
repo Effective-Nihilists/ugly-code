@@ -945,7 +945,19 @@ function reduce(s: CodexState, note: CodexNotification, ctx: Ctx): Out {
         100,
         Math.round((100 * used) / modelContextWindow),
       );
-      return { state: s, events: [{ type: 'usage', usage: { contextPct } }] };
+      return {
+        state: s,
+        events: [
+          {
+            type: 'usage',
+            usage: {
+              contextPct,
+              contextTokens: used,
+              contextWindow: modelContextWindow,
+            },
+          },
+        ],
+      };
     }
     case 'error':
       return note.params.willRetry

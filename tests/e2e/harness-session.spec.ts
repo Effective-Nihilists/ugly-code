@@ -2036,7 +2036,9 @@ test('the composer lines up with the message column in every layout', async ({
   await expectAligned(page);
 });
 
-test('chat text, tool rows and panels can be selected', async ({ page }) => {
+test('chat text and tool rows remain selectable while the sidebar stays inert', async ({
+  page,
+}) => {
   await installScriptedNative(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
@@ -2051,7 +2053,7 @@ test('chat text, tool rows and panels can be selected', async ({ page }) => {
       if (!n) return false;
       return getComputedStyle(n.parentElement!).userSelect !== 'none';
     });
-    expect(selectable, id).toBe(true);
+    expect(selectable, id).toBe(id !== 'session-panel');
   }
   // Drag across the message, as a reader does.
   const box = (await page.locator('[data-id="assistant-a1"]').boundingBox())!;

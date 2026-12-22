@@ -1,4 +1,5 @@
 import React from 'react';
+import { parseMarkdown, type MdastNode } from 'ugly-app/markdown/shared';
 import { Pressable } from 'ugly-app/client';
 import { harnessQuery } from '../../../shared/harness/harnessRoute';
 import { useRouter } from '../../router';
@@ -7,6 +8,33 @@ import { useSessionList } from './useSessionList';
 import { markSessionsSeen, useSeen } from './useSeen';
 import { saveUpdatePosition } from './useStickToBottom';
 import './SessionUpdates.css';
+
+// Keep the whole row a single navigation target. A preview never opens
+// embedded links, loads images or runs rich output.
+function previewNode(node: MdastNode): React.ReactNode {
+  if (node.type === 'image' || node.type === 'imageReference') return node.alt;
+  if (node.type === 'inlineCode' || node.type === 'code')
+    return <code>{node.value}</code>;
+  if ('value' in node) return node.value;
+  if (!('children' in node)) return ' ';
+  const content = node.children.map((child: MdastNode, i: number) => (
+    <React.Fragment key={i}>
+      {i && ['root', 'list', 'tableRow'].includes(node.type) ? ' · ' : null}
+      {previewNode(child)}
+    </React.Fragment>
+  ));
+  switch (node.type) {
+    case 'heading':
+    case 'strong':
+      return <strong>{content}</strong>;
+    case 'emphasis':
+      return <em>{content}</em>;
+    case 'delete':
+      return <s>{content}</s>;
+    default:
+      return content;
+  }
+}
 
 export interface UpdateRow {
   sessionId: string;
@@ -173,7 +201,11 @@ export function SessionUpdates({
           <strong>{row.title}</strong>
           <small>{row.repo}</small>
           {row.updatePreview && (
-            <span className="su-preview">{row.updatePreview}</span>
+            <span className="su-preview">
+              {previewNode(
+                parseMarkdown(row.updatePreview, { streaming: true }),
+              )}
+            </span>
           )}
         </span>
         <span aria-hidden="true">›</span>

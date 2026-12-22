@@ -1599,6 +1599,9 @@ test('compact context uses the session command and preserves the draft', async (
           c.payload.method === 'send',
       )
       .map((c) => c.payload.payload);
+  await expect(compact).toHaveText('');
+  await compact.hover();
+  await expect(page.getByRole('tooltip')).toContainText('12% used');
   await page.screenshot({ path: info.outputPath('compact-phone.png') });
   await compact.click();
   await page.locator('[data-id="compact-context-cancel"]').click();
@@ -1615,6 +1618,7 @@ test('compact context uses the session command and preserves the draft', async (
     emit({ type: 'queued', queued: ['/compact'] });
   });
   await expect(compact).toBeDisabled();
+  await expect(compact.locator('.activity-spinner')).toBeVisible();
 });
 
 test('idle compaction starts immediately without sending the draft', async ({
@@ -1678,8 +1682,12 @@ test('push to talk appends only on release and Escape discards without sending',
       ),
     )
     .toBe(true);
+  await expect(
+    page.locator('[data-id="voice-waveform"] rect:not([height="2"])').first(),
+  ).toBeVisible();
   await expect(input).toHaveValue('Please');
   await page.mouse.up();
+  await expect(page.locator('[data-id="voice-waveform"]')).toHaveCount(0);
   await expect(input).toHaveValue('Please review the changes');
   const track = () =>
     page.evaluate(

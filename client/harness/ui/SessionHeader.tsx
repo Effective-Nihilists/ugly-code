@@ -481,7 +481,7 @@ export function UsageBadge({
         ...(desktop
           ? {
               boxSizing: 'border-box',
-              margin: '10px 8px',
+              width: '100%',
               padding: '0 8px',
               gap: 6,
               fontSize: 11.5,

@@ -799,6 +799,7 @@ function LiveTabs({
           flexDirection: 'column',
         }}
       >
+        {previousTitle && <ReturnToSession title={previousTitle} />}
         {error}
         {tab === 'chat' && (
           <>
@@ -903,7 +904,7 @@ function LiveTabs({
                 </Note>
               </div>
             )}
-            {previousTitle && <ReturnToSession title={previousTitle} />}
+
             {(handle !== null || startAndSend) && (
               <Composer
                 updates={updates}

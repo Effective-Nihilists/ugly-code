@@ -162,6 +162,8 @@ export interface UsageInfo {
   costUsd?: number;
   lastCostUsd?: number;
   contextPct?: number;
+  contextTokens?: number;
+  contextWindow?: number;
   fiveHourPct?: number;
   weekPct?: number;
   /** Epoch seconds when the 5-hour window resets. */

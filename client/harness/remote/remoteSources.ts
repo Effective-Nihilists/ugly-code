@@ -27,7 +27,7 @@ import {
 } from '../../../shared/harness/schemas';
 import type { HarnessKind } from '../../../shared/harness/types';
 import type { ChangesSource, FileSource, FolderSource } from '../ui/sources';
-import type { PageRelay } from './remoteClient';
+import { LostReply, NOT_CONNECTED, type PageRelay } from './remoteClient';
 
 export const MALFORMED_REPLY = 'Your computer sent a malformed reply.';
 /** Starting an agent in a new folder can take a while on the computer (Codex also
@@ -216,7 +216,21 @@ export function remoteFileSource(
 ): FileSource {
   const call = sessionCaller(relay, computerId, sessionId);
   return {
-    tree: (dir) => call('tree', z.array(TreeEntrySchema), { dir }),
+    async tree(dir) {
+      const read = () => call('tree', z.array(TreeEntrySchema), { dir });
+      try {
+        return await read();
+      } catch (error) {
+        // The link may be restarting. Retry only the idempotent directory read.
+        if (
+          !(error instanceof LostReply) &&
+          !(error instanceof Error && error.message === NOT_CONNECTED)
+        )
+          throw error;
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        return read();
+      }
+    },
     read: (path) => call('readFile', CodeFileResultSchema, { path }),
   };
 }

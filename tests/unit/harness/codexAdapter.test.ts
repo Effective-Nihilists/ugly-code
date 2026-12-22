@@ -464,7 +464,12 @@ describe('codex adapter: turns, usage, rate limits', () => {
         },
       }),
     ]);
-    expect(r.events).toEqual([{ type: 'usage', usage: { contextPct: 25 } }]);
+    expect(r.events).toEqual([
+      {
+        type: 'usage',
+        usage: { contextPct: 25, contextTokens: 64600, contextWindow: 258400 },
+      },
+    ]);
   });
 
   it('falls back to total, and skips usage with no window or another thread', () => {
@@ -475,7 +480,10 @@ describe('codex adapter: turns, usage, rate limits', () => {
       }),
     ]);
     expect(fallback.events).toEqual([
-      { type: 'usage', usage: { contextPct: 50 } },
+      {
+        type: 'usage',
+        usage: { contextPct: 50, contextTokens: 500, contextWindow: 1000 },
+      },
     ]);
     const none = run([
       n('thread/tokenUsage/updated', {

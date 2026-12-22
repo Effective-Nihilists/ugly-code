@@ -3,6 +3,7 @@
 // driven from a phone over the Ugly Proxy. This navigates with `native.fs.readdir` (a
 // proxyable channel), so it works identically on desktop and proxied mobile.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Button } from 'ugly-app/client';
 import { native } from 'ugly-app/native';
 import type { HostDirent } from 'ugly-app/native';
 import { Folder, FileText, ArrowUp, Check } from 'lucide-react';
@@ -57,6 +58,7 @@ export function FilePickerContent({
 }) {
   const [path, setPath] = useState(() => resolveStart(startPath));
   const [raw, setRaw] = useState<HostDirent[]>([]);
+  const failedDir = React.useRef(path);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showHidden, setShowHidden] = useState(false);
@@ -75,6 +77,7 @@ export function FilePickerContent({
         setPath(dir);
         return true;
       } catch (e) {
+        failedDir.current = dir;
         // console.error is captured to the project's server error_log (ugly-app Logger),
         // so proxied readdir failures are diagnosable without the webview console.
         console.error('[FilePicker] readdir failed', {
@@ -187,7 +190,20 @@ export function FilePickerContent({
         {loading ? (
           <div style={muted}>Loading…</div>
         ) : error ? (
-          <div style={{ ...muted, color: 'var(--error)' }}>{error}</div>
+          <div style={{ ...muted, color: 'var(--error)' }}>
+            {error}
+            <div>
+              <Button
+                variant="ghost"
+                data-id="retry-directory"
+                onClick={() => {
+                  void load(failedDir.current);
+                }}
+              >
+                Try again
+              </Button>
+            </div>
+          </div>
         ) : entries.length === 0 ? (
           <div style={muted}>Empty folder</div>
         ) : (

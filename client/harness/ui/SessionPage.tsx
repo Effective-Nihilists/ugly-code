@@ -845,6 +845,9 @@ function Loaded({
         ref={bar.ref}
         className={overlay ? 'session-top overlay' : 'session-top'}
       >
+        {fromUpdate && (
+          <ReturnToSession title={previousTitle ?? 'previous session'} />
+        )}
         <SessionHeader
           {...(!compact && hasFiles ? { onFiles: openFiles } : {})}
           onUndo={askUndo}
@@ -1045,9 +1048,6 @@ function Loaded({
                 />
               </div>
             </div>
-            {fromUpdate && (
-              <ReturnToSession title={previousTitle ?? 'previous session'} />
-            )}
             <RunningAgentsStrip
               agents={agents}
               onOpen={openAgent}

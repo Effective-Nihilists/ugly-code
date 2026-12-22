@@ -16,6 +16,7 @@ import {
   type CodexPermission,
 } from '../../../shared/harness/codexPermissions';
 import React from 'react';
+import { ContextGauge } from './ContextGauge';
 import { Dictation, type DictationStatus } from './Dictation';
 import { Button, Pressable, useAppOptional } from 'ugly-app/client';
 import type { HarnessKind, ProxySnapshot } from '../../../shared/harness/types';
@@ -407,6 +408,7 @@ export function Composer({
   const [menuOpen, setMenuOpen] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const socket = useAppOptional()?.uglyBotSocket;
+  const waveform = React.useRef<SVGSVGElement>(null);
   const [dictating, setDictating] = React.useState<DictationStatus>(null);
   const draft = useChatDraft(snap.sessionId || sessionId, computerId, setError);
   const { text, setText, files } = draft;
@@ -577,6 +579,13 @@ export function Composer({
 
   // Use the normal command path without submitting or clearing the user's draft.
   const [compacting, setCompacting] = React.useState(false);
+  const compactQueued = snap.queued.some((q) => q.trim() === '/compact');
+  // The command resolves when accepted, before the compaction finishes.
+  const [compactActive, setCompactActive] = React.useState(false);
+  React.useEffect(() => {
+    if (compactQueued || compacting) setCompactActive(true);
+    else if (!running) setCompactActive(false);
+  }, [compactQueued, compacting, running]);
   const compact = (): void => {
     if (!handle || compacting) return;
     const queued = running || snap.queued.length > 0;
@@ -908,79 +917,97 @@ export function Composer({
           gap: 8,
         }}
       >
-        {dictating && (
-          <div role="status" style={{ color: v('muted'), fontSize: 13 }}>
-            {dictating}
-          </div>
-        )}
         <StagedFiles draft={draft} claude={snap.harness === 'claude'} />
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
-          <textarea
-            ref={ref}
-            data-id="composer-input"
-            aria-label={`Message ${harnessLabel(snap.harness)}`}
-            rows={2}
-            value={text}
-            placeholder={suggestion || placeholder}
-            onChange={(e) => {
-              setText(e.target.value);
-              setActive(0);
-              setMenuOpen(true);
-            }}
-            onKeyDown={onKeyDown}
+          <div
             style={{
-              width: '100%',
+              position: 'relative',
+              flex: 1,
               minWidth: 0,
-              background: 'transparent',
-              border: 0,
-              color: v('text'),
-              fontSize: 15,
-              resize: 'none',
-              outline: 'none',
-              fontFamily: 'inherit',
-              lineHeight: 1.5,
-              padding: 0,
-              boxSizing: 'border-box',
-              maxHeight: MAX_INPUT_PX,
+              display: 'flex',
             }}
-          />
+          >
+            {dictating && (
+              <div
+                role="status"
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'center',
+                  color: v('muted'),
+                  fontSize: 12,
+                }}
+              >
+                {dictating !== 'Transcribing…' && (
+                  <svg
+                    ref={waveform}
+                    data-id="voice-waveform"
+                    aria-hidden="true"
+                    width="100%"
+                    height="26"
+                    viewBox="0 0 240 26"
+                    preserveAspectRatio="none"
+                    fill={v('accent')}
+                  >
+                    {Array.from({ length: 60 }, (_, i) => (
+                      <rect
+                        key={i}
+                        x={4 * i}
+                        y={12}
+                        width="2.5"
+                        height={2}
+                        rx={1.25}
+                      />
+                    ))}
+                  </svg>
+                )}
+                {dictating}
+              </div>
+            )}
+            <textarea
+              ref={ref}
+              readOnly={!!dictating}
+              data-id="composer-input"
+              aria-label={`Message ${harnessLabel(snap.harness)}`}
+              rows={2}
+              value={text}
+              placeholder={suggestion || placeholder}
+              onChange={(e) => {
+                setText(e.target.value);
+                setActive(0);
+                setMenuOpen(true);
+              }}
+              onKeyDown={onKeyDown}
+              style={{
+                visibility: dictating ? 'hidden' : 'visible',
+                width: '100%',
+                minWidth: 0,
+                background: 'transparent',
+                border: 0,
+                color: v('text'),
+                fontSize: 15,
+                resize: 'none',
+                outline: 'none',
+                fontFamily: 'inherit',
+                lineHeight: 1.5,
+                padding: 0,
+                boxSizing: 'border-box',
+                maxHeight: MAX_INPUT_PX,
+              }}
+            />
+          </div>
           {handle &&
             (snap.harness === 'codex' ||
               snap.slashCommands.includes('compact')) &&
             snap.turn > 0 &&
             snap.state !== 'error' && (
-              <Button
-                data-id="compact-context"
-                aria-label="Compact context"
-                variant="ghost"
-                disabled={
-                  compacting || snap.queued.some((q) => q.trim() === '/compact')
-                }
-                onClick={compact}
-                style={{
-                  flexShrink: 0,
-                  gap: 5,
-                  color: v('muted'),
-                  padding: '0 7px',
-                  height: 34,
-                  fontSize: 12,
-                }}
-              >
-                <svg
-                  aria-hidden="true"
-                  width="16"
-                  height="16"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="M3 3l5 5M3 8h5V3M17 17l-5-5m5 0h-5v5" />
-                </svg>
-                Compact
-              </Button>
+              <ContextGauge
+                usage={snap.usage}
+                busy={compacting || compactQueued || (compactActive && running)}
+                onCompact={compact}
+              />
             )}
           {suggestion && (
             <Pressable
@@ -1117,6 +1144,7 @@ export function Composer({
               key={snap.sessionId || sessionId}
               socket={socket}
               onError={setError}
+              waveform={waveform}
               onStatus={setDictating}
               onText={(spoken) => {
                 setText((cur) =>

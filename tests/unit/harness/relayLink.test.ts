@@ -158,9 +158,9 @@ describe('relay link', () => {
 it('reconnects when a half-open socket stops answering pings and ignores late frames', async () => {
   const { link, sockets } = setup();
   sockets[0].fire('open');
-  await vi.advanceTimersByTimeAsync(25000);
+  await vi.advanceTimersByTimeAsync(7000);
   sockets[0].fire('message', JSON.stringify({ type: 'pong' }));
-  await vi.advanceTimersByTimeAsync(35000);
+  await vi.advanceTimersByTimeAsync(11000);
   expect(link.state()).toBe('closed');
   await vi.advanceTimersByTimeAsync(1000);
   expect(sockets).toHaveLength(2);
