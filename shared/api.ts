@@ -442,6 +442,7 @@ export const requests = defineRequests({
     input: z.object({
       computerId: ComputerIdSchema,
       sessionId: SessionIdSchema,
+      sessionTitle: z.string().trim().min(1).max(120).optional(),
       /** Names the agent in the push; absent means Claude. */
       harness: z.enum(['claude', 'codex']).optional(),
       /** What happened; absent (an older desktop) means needs_you. */

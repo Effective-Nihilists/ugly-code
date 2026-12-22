@@ -1,8 +1,18 @@
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import {
+  realpath,
+  mkdtemp,
+  mkdir,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it, expect, vi } from 'vitest';
-import { readGeneratedImage } from '../../../client/harness/index/readGeneratedImage';
+import {
+  readChatPreview,
+  readGeneratedImage,
+} from '../../../client/harness/index/readGeneratedImage';
 import { MAX_FRAME_BYTES } from '../../../shared/harness/remote';
 
 it('reads only bounded chunks in the selected Codex session, without following links', async () => {
@@ -29,5 +39,47 @@ it('reads only bounded chunks in the selected Codex session, without following l
   } finally {
     vi.unstubAllEnvs();
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it('previews a sibling image only for its exact assistant link, including from a parent workspace', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'preview-')));
+  try {
+    const cwd = join(root, 'project');
+    const path = join(root, 'previews', 'my phone.png');
+    await mkdir(cwd);
+    await mkdir(join(root, 'previews'));
+    await writeFile(path, 'abc');
+    const text = '[Mobile preview](../previews/my%20phone.png)';
+    const messages = async () => [{ kind: 'assistant', text }];
+    expect((await readChatPreview(path, cwd, 0, messages)).data).toEqual(
+      'YWJj',
+    );
+    expect(
+      (
+        await readChatPreview(
+          join(root, '..', 'previews', 'my phone.png'),
+          root,
+          1,
+          messages,
+        )
+      ).data,
+    ).toEqual('YmM=');
+    await expect(
+      readChatPreview(path, cwd, 0, async () => [{ kind: 'user', text }]),
+    ).rejects.toThrow('not linked');
+    await expect(
+      readChatPreview(path + 'x.png', cwd, 0, messages),
+    ).rejects.toThrow('not linked');
+    await expect(
+      readChatPreview(path + '.txt', cwd, 0, messages),
+    ).rejects.toThrow('Invalid');
+    const link = join(cwd, 'link.png');
+    await symlink(path, link);
+    await expect(readChatPreview(link, cwd, 0, messages)).rejects.toThrow(
+      'Invalid',
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

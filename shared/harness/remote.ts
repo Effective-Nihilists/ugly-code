@@ -59,6 +59,7 @@ export const SESSION_METHODS = [
   'commit',
   'tree',
   'readFile',
+  'chatPreview',
   'generatedImage',
   'uploadChunk',
   'attachDesktopFile',

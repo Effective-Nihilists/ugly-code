@@ -1047,6 +1047,12 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
                               text: 'Earlier message ' + i,
                             })),
                             ...SNAPSHOT.items,
+                            {
+                              kind: 'assistant',
+                              id: 'preview',
+                              turn: 1,
+                              text: '[Mobile preview](../previews/phone.png)',
+                            },
                           ],
                     },
                     seq: 0,
@@ -1094,15 +1100,20 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
                             tools: ['Search notes'],
                           },
                         ]
-                      : input.method === 'aiComments.list'
+                      : input.method === 'chatPreview'
                         ? {
-                            scanId: 'empty',
-                            comments: [],
-                            next: null,
-                            truncated: false,
-                            timedOut: false,
+                            data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+                            size: 68,
                           }
-                        : { ok: true };
+                        : input.method === 'aiComments.list'
+                          ? {
+                              scanId: 'empty',
+                              comments: [],
+                              next: null,
+                              truncated: false,
+                              timedOut: false,
+                            }
+                          : { ok: true };
     await page.evaluate(
       (frame) => {
         window.dispatchEvent(
@@ -1163,6 +1174,9 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
     'retrying',
   );
   const transcript = page.locator('[data-id="chat-list"]');
+  await page.getByText('Mobile preview', { exact: true }).click();
+  await expect(page.locator('[data-id="chat-preview-image"]')).toBeVisible();
+  await page.keyboard.press('Escape');
   await transcript.evaluate((el) => {
     el.scrollTop -= 140;
   });

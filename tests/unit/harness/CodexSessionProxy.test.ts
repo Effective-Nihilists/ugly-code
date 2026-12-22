@@ -291,6 +291,35 @@ const metas = (h: H) =>
   );
 
 describe('CodexSessionProxy start', () => {
+  it('recovers a missing prompt and reply before going idle', async () => {
+    const h = harness();
+    await h.proxy.start();
+    h.app.results.set('thread/turns/list', () => ({
+      data: [
+        {
+          id: 't1',
+          status: 'completed',
+          items: [
+            userItem('u', 'What is left?'),
+            { type: 'agentMessage', id: 'a', text: 'Done' },
+          ],
+        },
+      ],
+      nextCursor: null,
+    }));
+    h.app.note('turn/started', {
+      threadId: THREAD,
+      turn: { id: 't1', status: 'inProgress' },
+    });
+    complete(h, 't1');
+    await flush();
+    expect(items(h).map((i) => i.kind)).toEqual([
+      'user',
+      'assistant',
+      'turnEnd',
+    ]);
+  });
+
   it('waits for a previous writer to exit when resuming after reload', async () => {
     const h = harness({ resume: true, turns: [] });
     let attempts = 0;

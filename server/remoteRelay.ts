@@ -52,7 +52,7 @@ export const COMPUTER_TTL_MS = 30 * 24 * 3600_000;
 /** At most this many computers per user; a new one replaces the least recently seen. */
 export const MAX_COMPUTERS = 20;
 
-/** A fork's turn ended (design ruling 14): fixed words, no session content. */
+/** Fallback copy when the desktop has no title for the fork. */
 export const FORK_DONE_TITLE = 'A fork finished';
 export const FORK_DONE_BODY = 'Open it to compare.';
 
@@ -243,17 +243,18 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
       input: {
         computerId: string;
         sessionId: string;
+        sessionTitle?: string;
         harness?: 'claude' | 'codex';
         kind?: 'needs_you' | 'fork_done' | 'turn_done';
       },
     ): Promise<{ sent: boolean }> {
-      const row = await owned(userId, input.computerId);
-      // No session content: the push provider and the short link keep what they are given.
+      await owned(userId, input.computerId);
+      const name = input.sessionTitle ?? 'A session';
       if (input.kind === 'fork_done')
         return {
           sent: await d.push(userId, {
             title: FORK_DONE_TITLE,
-            body: FORK_DONE_BODY,
+            body: input.sessionTitle ?? FORK_DONE_BODY,
             computerId: input.computerId,
             sessionId: input.sessionId,
           }),
@@ -263,8 +264,8 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
       const sent = await d.push(userId, {
         title: done ? `${agent} finished` : `${agent} is waiting for you`,
         body: done
-          ? `A session on ${row.name} finished. Open it to see the result.`
-          : `A session on ${row.name} needs your answer.`,
+          ? `${name} finished. Open it to see the result.`
+          : `${name} needs your answer.`,
         computerId: input.computerId,
         sessionId: input.sessionId,
       });

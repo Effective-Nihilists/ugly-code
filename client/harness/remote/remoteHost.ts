@@ -120,6 +120,12 @@ export interface HostWorkspace {
     path: string,
   ): Promise<import('../../../shared/harness/chatFiles').ChatFile>;
   uploadChunk?(sessionId: string, part: unknown): Promise<{ offset: number }>;
+  chatPreview?(
+    sessionId: string,
+    path: string,
+    cwd: string,
+    offset: number,
+  ): Promise<{ data: string; size: number }>;
   generatedImage?(
     sessionId: string,
     name: string,
@@ -225,6 +231,7 @@ const WORKSPACE_METHODS = new Set<string>([
   'commit',
   'tree',
   'readFile',
+  'chatPreview',
   'generatedImage',
   'uploadChunk',
   'attachDesktopFile',
@@ -812,6 +819,16 @@ export function createRemoteHost(o: {
       throw new Error('That session is not on this computer.');
     if (f.method.startsWith('aiComments.')) return handleAi(f, sessionId, cwd);
     switch (f.method) {
+      case 'chatPreview': {
+        const { path, offset } = z
+          .object({
+            path: z.string().min(1).max(4096),
+            offset: z.number().int().nonnegative(),
+          })
+          .parse(f.payload);
+        if (!ws.chatPreview) throw new Error('Image unavailable.');
+        return ws.chatPreview(sessionId, path, cwd, offset);
+      }
       case 'resolveChatFile': {
         const { path } = ReadFilePayloadSchema.parse(f.payload);
         // Prefer the exact path. A workspace session may contain links relative
@@ -1336,10 +1353,28 @@ export function createRemoteHost(o: {
           /* a busy proxy answers next tick */
         }
       }
+      const notificationName = async (id: string) => {
+        const thread = presence.find((s) => s.sessionId === id)?.threadId ?? id;
+        try {
+          const rows = await o.listRows(thread);
+          const title = (
+            rows.find((r) => r.sessionId === thread) ??
+            rows.find((r) => r.sessionId === id)
+          )?.title
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 120);
+          return title ? { sessionTitle: title } : {};
+        } catch {
+          // A slow or unavailable index shouldn't prevent the alert.
+          return {};
+        }
+      };
       for (const sessionId of policy.decide(now, presence)) {
         try {
           const harness = o.tasks.harnessOf?.(sessionId);
           await o.link.post('remoteNotify', {
+            ...(await notificationName(sessionId)),
             computerId: o.computer().id,
             sessionId,
             ...(harness === 'codex' ? { harness } : {}),
@@ -1376,6 +1411,7 @@ export function createRemoteHost(o: {
         try {
           const harness = o.tasks.harnessOf?.(sessionId);
           await o.link.post('remoteNotify', {
+            ...(await notificationName(sessionId)),
             computerId: o.computer().id,
             sessionId,
             kind: activeForks.has(sessionId) ? 'fork_done' : 'turn_done',

@@ -361,6 +361,45 @@ describe('codex adapter: turns, usage, rate limits', () => {
       turn: { id: 't1', status, items: [], ...extra },
     });
 
+  it('persists the streamed answer when the final item is missing', () => {
+    const r = run([
+      n('item/agentMessage/delta', {
+        threadId: MAIN,
+        turnId: 't1',
+        itemId: 'a1',
+        delta: 'All done',
+      }),
+      turn('completed'),
+    ]);
+    expect(lastItems(r.events).get('a1')).toMatchObject({
+      kind: 'assistant',
+      text: 'All done',
+    });
+  });
+
+  it('recovers the prompt and final answer from the completed turn', () => {
+    const r = run([
+      turn('completed', {
+        items: [
+          {
+            type: 'userMessage',
+            id: 'u1',
+            content: [{ type: 'text', text: 'What is left?' }],
+          },
+          { type: 'agentMessage', id: 'a1', text: 'All done' },
+        ],
+      }),
+    ]);
+    expect(lastItems(r.events).get('u1')).toMatchObject({
+      kind: 'user',
+      text: 'What is left?',
+    });
+    expect(lastItems(r.events).get('a1')).toMatchObject({
+      kind: 'assistant',
+      text: 'All done',
+    });
+  });
+
   it('warns with the error message on a failed turn and clears streaming', () => {
     const r = run([
       n('item/agentMessage/delta', {

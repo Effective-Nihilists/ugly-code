@@ -654,6 +654,8 @@ function onItem(
     loc.kind === 'main' &&
     it.type === 'agentMessage' &&
     phase === 'completed' &&
+    row !== null &&
+    it.id === s.streamingItemId &&
     out.state.streaming !== ''
   ) {
     const { streamingItemId: _i, ...rest } = out.state;
@@ -675,8 +677,31 @@ function settleRunningTools(s: CodexState): Out {
   return putMain(s, changed);
 }
 
-function onTurnCompleted(s: CodexState, turn: Turn): Out {
+function onTurnCompleted(s: CodexState, turn: Turn, ctx?: Ctx): Out {
   let out: Out = settleRunningTools(s);
+  // Live item/completed can be absent. Replay already consumed all turn items.
+  if (ctx && turn.status === 'completed') {
+    const rows: ChatItem[] = [];
+    for (const item of turn.items) {
+      if (item.type !== 'agentMessage' && item.type !== 'userMessage') continue;
+      const row = mapItem(item, ctx.turn, ctx.cwd, 'completed');
+      if (row?.kind !== 'assistant' && row?.kind !== 'user') continue;
+      const previous = s.items.get(row.id);
+      if (previous?.kind !== row.kind || previous.text !== row.text)
+        rows.push(row);
+    }
+    const id = s.streamingItemId;
+    if (
+      id &&
+      s.streaming.trim() &&
+      !rows.some((r) => r.id === id) &&
+      !turn.items.some(
+        (i) => i.type === 'agentMessage' && i.id === id && i.text.trim(),
+      )
+    )
+      rows.push({ kind: 'assistant', id, turn: ctx.turn, text: s.streaming });
+    out = merge(out, putMain(out.state, rows));
+  }
   if (turn.status === 'failed') {
     const msg = turn.error?.message.trim() ?? '';
     const text = msg !== '' ? msg : 'The turn failed.';
@@ -907,7 +932,7 @@ function reduce(s: CodexState, note: CodexNotification, ctx: Ctx): Out {
       };
     }
     case 'turn/completed':
-      return onTurnCompleted(s, note.params.turn);
+      return onTurnCompleted(s, note.params.turn, ctx);
     case 'thread/tokenUsage/updated': {
       // `total` is the thread's running sum over every request (it passes the
       // window on a long thread); `last` is the latest request, whose tokens

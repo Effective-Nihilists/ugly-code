@@ -8,7 +8,8 @@ import { sessionRunningAgents } from '../ui/subagentModel';
 import { RunningAgentsStrip, useRunningAgentsPopup } from '../ui/RunningAgents';
 import { PhoneAgent } from './PhoneAgent';
 import { agentSummary } from '../ui/homeModel';
-import { ImageHost } from '../ui/GeneratedImage';
+import { imageMime } from '../../../shared/harness/chatFiles';
+import { GeneratedImage, ImageHost } from '../ui/GeneratedImage';
 import { RemoteFileContext } from '../ui/FileLink';
 import { useSavedHistory } from './useSavedHistory';
 import { SettingsButton } from '../ui/AppSettings';
@@ -615,11 +616,17 @@ function LiveTabs({
     path: string;
     line: number;
   } | null>(null);
+  const [preview, setPreview] = React.useState('');
   const [fileNote, setFileNote] = React.useState('');
   const fileRequest = React.useRef(0);
   const openChatFile = React.useCallback(
     (path: string) => {
       const request = ++fileRequest.current;
+      if (imageMime(path)) {
+        setFileNote('');
+        setPreview(path);
+        return;
+      }
       const show = (target: string) => {
         if (request !== fileRequest.current) return;
         setFileNote('');
@@ -912,6 +919,20 @@ function LiveTabs({
               />
             )}
           </>
+        )}
+        {preview && (
+          <Modal
+            title={preview.split('/').pop() ?? 'Preview'}
+            width={760}
+            onClose={() => {
+              setPreview('');
+            }}
+            data-id="chat-preview"
+          >
+            <ImageHost.Provider value={{ computerId, sessionId }}>
+              <GeneratedImage key={preview} path={preview} preview />
+            </ImageHost.Provider>
+          </Modal>
         )}
         {file !== null && (
           // The Code tab is read-only; this view is where an @ai comment is added.

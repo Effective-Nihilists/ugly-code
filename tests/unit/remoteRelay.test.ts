@@ -207,7 +207,7 @@ describe('remote relay', () => {
     expect(delivered).toEqual([]);
   });
 
-  it('notify pushes to the caller with no session content', async () => {
+  it('notify falls back to generic copy for older desktops', async () => {
     const { h, pushes } = setup();
     await h.remoteRegisterComputer('alice', {
       computerId: 'mbp-abcd1234',
@@ -224,7 +224,7 @@ describe('remote relay', () => {
         userId: 'alice',
         text: {
           title: 'Claude is waiting for you',
-          body: 'A session on MacBook needs your answer.',
+          body: 'A session needs your answer.',
           computerId: 'mbp-abcd1234',
           sessionId: 's1',
         },
@@ -253,6 +253,7 @@ describe('remote relay', () => {
     await h.remoteNotify('alice', {
       computerId,
       sessionId: 's1',
+      sessionTitle: 'Fix leads',
       harness: 'codex',
       kind: 'turn_done',
     });
@@ -263,13 +264,13 @@ describe('remote relay', () => {
           computerId,
           sessionId: 's1',
           title: 'Codex finished',
-          body: 'A session on MacBook finished. Open it to see the result.',
+          body: 'Fix leads finished. Open it to see the result.',
         },
       },
     ]);
   });
 
-  it('relay fork_done push carries no session text', async () => {
+  it('fork_done uses generic copy when the title is unavailable', async () => {
     const { h, pushes } = setup();
     await h.remoteRegisterComputer('alice', {
       computerId: 'mbp-abcd1234',
@@ -309,7 +310,7 @@ describe('remote relay', () => {
     });
     expect(pushes[0]?.text).toEqual({
       title: 'Claude is waiting for you',
-      body: 'A session on MacBook needs your answer.',
+      body: 'A session needs your answer.',
       computerId: 'mbp-abcd1234',
       sessionId: 's1',
     });

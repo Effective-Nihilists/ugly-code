@@ -1369,9 +1369,52 @@ export class CodexSessionProxy implements HarnessProxy {
     this.publishState();
   }
 
-  /** Record the end of turn n, add its turn-end row, then let the next message go. */
-  private async finishTurn(n: number): Promise<void> {
+  // A completed turn can arrive without either message notification. Only
+  // consult history for incomplete turns, and never replay another turn.
+  private async recoverMessages(n: number, id: string) {
+    const { app, threadId } = this;
+    if (!app || !threadId) return;
+    let user = false,
+      assistant = false;
+    for (const row of this.adapter.items.values()) {
+      if (row.turn !== n) continue;
+      if (row.kind === 'user') user = true;
+      if (row.kind === 'assistant') assistant = true;
+    }
+    if (user && assistant) return;
     try {
+      const page = await app.call(
+        'thread/turns/list',
+        {
+          threadId,
+          cursor: null,
+          limit: 1,
+          sortDirection: 'desc',
+          itemsView: 'full',
+        },
+        ThreadTurnsListResultSchema,
+        { timeoutMs: 3000 },
+      );
+      const saved = page.data.at(0);
+      if (saved?.id !== id || this.turn !== n || this.app !== app) return;
+      for (const item of saved.items) {
+        if (item.type !== 'userMessage' && item.type !== 'agentMessage')
+          continue;
+        if (!this.adapter.items.has(item.id))
+          this.reduce({
+            method: 'item/completed',
+            params: { threadId, turnId: id, item },
+          });
+      }
+    } catch (e) {
+      console.warn('CodexSessionProxy: could not recover turn messages', e);
+    }
+  }
+
+  /** Record the end of turn n, add its turn-end row, then let the next message go. */
+  private async finishTurn(n: number, completed?: string): Promise<void> {
+    try {
+      if (completed) await this.recoverMessages(n, completed);
       const own = this.ownTurnSnapshots.get(n);
       if (own !== undefined) {
         this.ownTurnSnapshots.delete(n);
@@ -1464,7 +1507,12 @@ export class CodexSessionProxy implements HarnessProxy {
       if (this.runningTurnId === note.params.turn.id)
         this.runningTurnId = undefined;
       if (this.queued.length) this.publishQueued();
-      const ending = this.finishTurn(n);
+      const ending = this.finishTurn(
+        n,
+        note.params.turn.status === 'completed'
+          ? note.params.turn.id
+          : undefined,
+      );
       this.ending = ending;
       void ending.finally(() => {
         if (this.ending === ending) this.ending = null;

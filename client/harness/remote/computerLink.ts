@@ -16,7 +16,10 @@ import { attachDesktopFile, uploadChunk } from '../index/chatUploads';
 // reconnect and every 5 minutes; a rejected token or another account stops it).
 // While it is on, anyone signed in to that account can use this computer's sessions
 // from a browser: there is no per-phone pairing.
-import { readGeneratedImage } from '../index/readGeneratedImage';
+import {
+  readGeneratedImage,
+  readChatPreview,
+} from '../index/readGeneratedImage';
 import { queueStore } from '../proxy/queueStore';
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -906,6 +909,17 @@ export function createHostWorkspace(o: {
     attachDesktopFile,
     uploadChunk,
     generatedImage: readGeneratedImage,
+    async chatPreview(sessionId, path, cwd, offset) {
+      return readChatPreview(
+        path,
+        cwd,
+        offset,
+        async () =>
+          (await liveSnapshot(sessionId))?.items ??
+          (await this.history?.(sessionId))?.items ??
+          [],
+      );
+    },
     readFile: (path, cwd) => readCodeFile(fs, path, cwd),
     ai: {
       // The same list the desktop builds (useSessionAssets): tool and turn-row paths resolved

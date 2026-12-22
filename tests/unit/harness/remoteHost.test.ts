@@ -579,7 +579,10 @@ describe('remote host (computer link)', () => {
     h.advance(15_000);
     await h.host.tick();
     expect(h.posts.filter((p) => p.name === 'remoteNotify')).toEqual([
-      { name: 'remoteNotify', input: { computerId: ME, sessionId: 's1' } },
+      {
+        name: 'remoteNotify',
+        input: { computerId: ME, sessionId: 's1', sessionTitle: 'Fix leads' },
+      },
     ]);
   });
 
@@ -625,7 +628,12 @@ describe('remote host (computer link)', () => {
     expect(h.posts.filter((p) => p.name === 'remoteNotify')).toEqual([
       {
         name: 'remoteNotify',
-        input: { computerId: ME, sessionId: 's1', kind: 'fork_done' },
+        input: {
+          computerId: ME,
+          sessionId: 's1',
+          sessionTitle: 'Fix leads',
+          kind: 'fork_done',
+        },
       },
     ]);
   });
@@ -731,7 +739,12 @@ describe('remote host (computer link)', () => {
     expect(h.posts.filter((p) => p.name === 'remoteNotify')).toEqual([
       {
         name: 'remoteNotify',
-        input: { computerId: ME, sessionId: 's1', kind: 'turn_done' },
+        input: {
+          computerId: ME,
+          sessionId: 's1',
+          sessionTitle: 'Fix leads',
+          kind: 'turn_done',
+        },
       },
     ]);
   });

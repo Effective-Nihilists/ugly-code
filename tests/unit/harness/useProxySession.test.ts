@@ -780,3 +780,28 @@ it('waits for slow history without reporting an agent failure', async () => {
   expect(s.last().snap).not.toBeNull();
   c.dispose();
 });
+
+it('checks a running phone turn early when the last event goes missing', async () => {
+  const h = fakeHandle(async () =>
+    snap({ state: 'running', cursor: { run: 'r', seq: 1 } }),
+  );
+  Object.assign(h.handle, { id: 'remote:computer:s1' });
+  const s = setup(h, {
+    looking: { now: () => true, subscribe: () => () => {} },
+  });
+  const c = createSessionController(
+    { sessionId: 's1', cwd: '/r', resume: true },
+    s.deps,
+    (v) => s.views.push(v),
+  );
+  c.start();
+  await flush();
+  vi.mocked(h.handle.ping).mockResolvedValueOnce({ run: 'r', seq: 2 });
+  vi.mocked(h.handle.attach).mockResolvedValueOnce(
+    snap({ state: 'idle', cursor: { run: 'r', seq: 2 } }),
+  );
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(s.last().snap?.state).toBe('idle');
+  expect(h.handle.send).not.toHaveBeenCalled();
+  c.dispose();
+});

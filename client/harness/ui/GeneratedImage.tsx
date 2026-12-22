@@ -2,6 +2,8 @@ import React from 'react';
 import { Button } from 'ugly-app/client';
 import { z } from 'zod';
 import { loadPreview, MAX_IMAGE_FILE } from '../native/loadPreview';
+import { ImageViewer } from './ImageViewer';
+import { imageMime } from '../../../shared/harness/chatFiles';
 import { pageRelay } from '../remote/remoteClient';
 
 export const ImageHost = React.createContext<{
@@ -18,6 +20,7 @@ async function readImage(
   computerId: string | undefined,
   sessionId: string | undefined,
   signal: AbortSignal,
+  preview: boolean,
 ) {
   if (!computerId || !sessionId) {
     const result = await loadPreview(path, 'image');
@@ -31,8 +34,8 @@ async function readImage(
     signal.throwIfAborted();
     const reply = await pageRelay().call(
       computerId,
-      'generatedImage',
-      { sessionId, payload: { name, offset } },
+      preview ? 'chatPreview' : 'generatedImage',
+      { sessionId, payload: preview ? { path, offset } : { name, offset } },
       chunk,
     );
     bytes ??= new Uint8Array(reply.size);
@@ -42,12 +45,20 @@ async function readImage(
     bytes.set(data, offset);
     offset += data.length;
   } while (offset < bytes.length);
-  return URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+  return URL.createObjectURL(
+    new Blob([bytes], { type: imageMime(path) ?? 'image/png' }),
+  );
 }
 
-export function GeneratedImage({ path }: { path: string }) {
+export function GeneratedImage({
+  path,
+  preview = false,
+}: {
+  path: string;
+  preview?: boolean;
+}) {
   const host = React.useContext(ImageHost);
-  const [attempt, retry] = React.useState(host ? 0 : 1);
+  const [attempt, retry] = React.useState(host && !preview ? 0 : 1);
   const [url, show] = React.useState('');
   const [failed, fail] = React.useState(false);
   const computerId = host?.computerId;
@@ -58,7 +69,7 @@ export function GeneratedImage({ path }: { path: string }) {
     let objectUrl: string | undefined;
     fail(false);
     show('');
-    void readImage(path, computerId, sessionId, controller.signal)
+    void readImage(path, computerId, sessionId, controller.signal, preview)
       .then((value) => {
         if (controller.signal.aborted) URL.revokeObjectURL(value);
         else {
@@ -73,7 +84,7 @@ export function GeneratedImage({ path }: { path: string }) {
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [path, attempt, computerId, sessionId]);
+  }, [path, attempt, computerId, sessionId, preview]);
   if (failed || !attempt)
     return (
       <Button
@@ -86,7 +97,22 @@ export function GeneratedImage({ path }: { path: string }) {
         {failed ? 'Image unavailable · Retry' : 'Load generated image'}
       </Button>
     );
-  if (!url) return <span role="status">Loading generated image…</span>;
+  if (!url)
+    return (
+      <span role="status">
+        {preview ? 'Loading preview…' : 'Loading generated image…'}
+      </span>
+    );
+  if (preview)
+    return (
+      <div style={{ height: '65dvh' }}>
+        <ImageViewer
+          src={url}
+          alt={path.split('/').pop() ?? 'Preview'}
+          id="chat-preview-image"
+        />
+      </div>
+    );
   return (
     <a
       data-id="generated-image"

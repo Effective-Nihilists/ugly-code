@@ -271,7 +271,23 @@ export function createSessionController(
           );
         });
     };
-    timer = setInterval(ping, PING_MS);
+    // A lost completion event otherwise leaves a phone waiting for the
+    // entire presence interval. Check sooner only during a visible remote turn.
+    let ticks = 0;
+    timer = setInterval(
+      () => {
+        ticks++;
+        if (
+          !remote ||
+          ticks >= 5 ||
+          (looking.now() && st.current?.state === 'running')
+        ) {
+          ticks = 0;
+          ping();
+        }
+      },
+      remote ? PING_MS / 5 : PING_MS,
+    );
     refreshLive = (reason, reported) => {
       const repair = reason !== 'focus' && reason !== 'send';
       const before = st.current;
