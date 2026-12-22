@@ -1,3 +1,4 @@
+import { launchesViewer } from '../proxy/viewerGuard';
 import { CODEX_RETRY_PREFIX } from '../../../shared/harness/codexRetry';
 import { updatePreview } from '../proxy/updatePreview';
 import { cleanInput } from '../../../shared/harness/richOutput';
@@ -1624,6 +1625,8 @@ export class CodexSessionProxy implements HarnessProxy {
     switch (req.method) {
       case 'item/commandExecution/requestApproval': {
         const p = req.params;
+        if (launchesViewer(unwrapShell(p.command ?? '')))
+          return Promise.resolve({ decision: 'decline' });
         return this.ask<ApprovalResponse>(id, {
           toolName: 'Bash',
           input: {

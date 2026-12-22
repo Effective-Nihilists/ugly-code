@@ -26,6 +26,9 @@ export const pages = definePages({
     h?: string;
   }>({ auth: false }),
   // The previous studio shell, kept reachable.
+  'git': definePage<{ path: string; computerId?: string; sha?: string }>({
+    auth: false,
+  }),
   'classic': definePage<{}>({ auth: false }),
   'auth-demo': definePage<{}>({ auth: false }),
   'user/:userId': definePage<{ userId: string }>(),

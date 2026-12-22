@@ -1001,6 +1001,18 @@ describe('CodexSessionProxy approvals and questions', () => {
     reason: 'clean up',
   };
 
+  it('declines opening a desktop viewer from an agent command', async () => {
+    const h = await running();
+    expect(
+      await h.app.ask(
+        'item/commandExecution/requestApproval',
+        { ...cmd, command: "/bin/zsh -lc 'open demo.html'" },
+        7,
+      ),
+    ).toEqual({ decision: 'decline' });
+    expect(h.proxy.attach().pending).toHaveLength(0);
+  });
+
   it.each([
     [{ behavior: 'allow' } as const, 'accept'],
     [{ behavior: 'allow', always: true } as const, 'acceptForSession'],

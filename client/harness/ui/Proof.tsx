@@ -1,7 +1,8 @@
 import React from 'react';
-import { Pressable } from 'ugly-app/client';
-import { savePreference } from './preferences';
-import { DISPLAY, useHarnessMode, v } from './theme';
+import { Modal, Pressable } from 'ugly-app/client';
+import { useRouter } from '../../router';
+import { choices, usePreference, savePreference } from './preferences';
+import { DISPLAY, themeVars, useHarnessMode, v } from './theme';
 
 export function ProofBrand(): React.ReactElement {
   return (
@@ -60,13 +61,57 @@ export function ProofRibbon(): React.ReactElement {
 
 export function ThemeToggle(): React.ReactElement {
   const dark = useHarnessMode() === 'dark';
-  const next = dark ? 'Light' : 'Dark';
+  const router = useRouter();
+  const preference = usePreference('theme');
   return (
     <Pressable
       data-id="proof-theme"
-      aria-label={`Switch to ${next.toLowerCase()} mode`}
+      aria-label={`Choose theme, ${preference}`}
       onPress={() => {
-        savePreference('theme', next);
+        const popup = router.openPopup(
+          <Modal
+            title="Theme"
+            data-id="theme-picker"
+            width={340}
+            onClose={() => {
+              popup.hide();
+            }}
+          >
+            <div
+              style={{
+                ...themeVars(dark ? 'dark' : 'light'),
+                display: 'grid',
+                gap: 4,
+              }}
+            >
+              {choices.theme.map((value) => (
+                <Pressable
+                  as="button"
+                  data-id={'theme-' + value}
+                  key={value}
+                  aria-pressed={value === preference}
+                  onPress={() => {
+                    savePreference('theme', value);
+                    popup.hide();
+                  }}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    padding: '12px 14px',
+                    borderRadius: 10,
+                    color: v('text'),
+                    background:
+                      value === preference ? v('accentSoft') : 'transparent',
+                  }}
+                >
+                  {value}
+                  {value === preference && <span aria-hidden="true">✓</span>}
+                </Pressable>
+              ))}
+            </div>
+          </Modal>,
+          { mode: 'transient' },
+        );
       }}
       style={{
         width: 44,

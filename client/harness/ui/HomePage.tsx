@@ -967,7 +967,7 @@ export default function HarnessHome(): React.ReactElement {
               <div
                 className={showAll || query ? 'git-home' : 'git-home recent'}
               >
-                <RepositoryList sessions={model.rows} query={query} />
+                <RepositoryList query={query} />
                 <div
                   role="table"
                   aria-label="Sessions"

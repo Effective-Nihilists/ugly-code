@@ -16,6 +16,7 @@ import type { AppPages } from '../shared/pages';
 export const allPages = {
   ['']: lazyPage(() => import('./pages/HomeGate')),
   ['s/:sessionId']: lazyPage(() => import('./pages/SessionPage')),
+  ['git']: lazyPage(() => import('./pages/RepositoryPage')),
   ['classic']: lazyPage(() => import('./pages/ClassicPage')),
   ['auth-demo']: lazyPage(() => import('./pages/AuthDemoPage')),
   ['user/:userId']: lazyPage(() => import('./pages/UserPage')),

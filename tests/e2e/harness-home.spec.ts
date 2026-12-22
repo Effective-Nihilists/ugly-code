@@ -136,6 +136,13 @@ async function installScriptedNative(
                   payload: { op: string; remote?: string };
                 }
               ).payload;
+              if (op === 'history')
+                return Promise.resolve({
+                  items: [
+                    { number: 0, sha: '1'.repeat(40), title: 'First commit' },
+                    { number: 1, sha: 'f'.repeat(40), title: 'Second commit' },
+                  ],
+                });
               if (op === 'list')
                 return Promise.resolve({
                   paths: ['/w/relay', '/w/scratchpad', '/w/overhaul'],
@@ -148,6 +155,7 @@ async function installScriptedNative(
                 return Promise.resolve({
                   path: '/w/overhaul',
                   host: 'Local only',
+                  head: '1'.repeat(40),
                   branch: 'main',
                 });
               if (op === 'inspect')
@@ -912,6 +920,11 @@ test('Proof appearance persists across reloads and keeps session actions visible
   await expect(home).toHaveCSS('color-scheme', 'light');
   await page.screenshot({ path: info.outputPath('light.png') });
   await toggle.click();
+  await expect(page.locator('[data-id="theme-Auto"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await page.locator('[data-id="theme-Dark"]').click();
   await page.reload();
   await expect(home).toHaveCSS('color-scheme', 'dark');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -919,6 +932,7 @@ test('Proof appearance persists across reloads and keeps session actions visible
   await expect(page.locator('[data-id="new-session"]')).toBeInViewport();
   await page.screenshot({ path: info.outputPath('dark.png') });
   await toggle.click();
+  await page.locator('[data-id="theme-Auto"]').click();
   await expect(home).toHaveCSS('color-scheme', 'light');
 });
 
@@ -1076,7 +1090,16 @@ test('Git local overview resumes the linked session without GitHub tabs', async 
 }) => {
   await installScriptedNative(page, true);
   await page.goto('/');
-  await page.locator('[data-id="git-repo-/w/overhaul"]').click();
+  const favorite = page.locator('[data-id="git-favorite-/w/overhaul"]');
+  await favorite.click();
+  await page.reload();
+  await expect(favorite).toHaveAttribute('aria-pressed', 'true');
+  const link = page.locator('[data-id^="git-repo-"]').first();
+  await expect(link).toHaveAttribute('href', '/git?path=%2Fw%2Foverhaul');
+  await link.click();
+  await expect(page).toHaveURL(/\/git\?path=/);
+  await page.reload();
+  await expect(page.locator('[data-id="git-page"]')).toBeVisible();
   const repo = page.locator('[data-id="git-workspace"]');
   await expect(repo).toContainText('Local only');
   await expect(repo.locator('[data-id="git-tab-Pull requests"]')).toHaveCount(
@@ -1131,8 +1154,9 @@ test('GitHub picker fills the clone URL and waits for confirmation', async ({
   await installScriptedNative(page, true);
   await page.goto('/');
   const id = (name: string) => page.locator('[data-id="' + name + '"]');
+  await id('git-add').click();
   await id('git-clone').click();
-  await id('new-session-start').click();
+  await expect(id('git-choose-folder')).toBeDisabled();
   await id('git-search-toggle').click();
   await id('git-search-query').locator('input').fill('demo/relay');
   await id('git-search-submit').click();
@@ -1140,6 +1164,8 @@ test('GitHub picker fills the clone URL and waits for confirmation', async ({
   await expect(id('git-url').locator('input')).toHaveValue(
     'https://github.com/demo/relay.git',
   );
+  await id('git-choose-folder').click();
+  await id('new-session-start').click();
   await expect(id('clone-popup')).toContainText('/w/relay');
   await expect(id('git-clone-submit')).toBeEnabled();
   expect(
@@ -1151,4 +1177,27 @@ test('GitHub picker fills the clone URL and waits for confirmation', async ({
       ).__nativeCalls.some((c) => c.payload?.payload?.op === 'clone'),
     ),
   ).toBe(false);
+});
+
+test('Git aligns commit subjects and gives the branch field a full row on phones', async ({
+  page,
+}) => {
+  await installScriptedNative(page, true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/git?path=%2Fw%2Foverhaul');
+  const id = (key: string) => page.locator('[data-id="' + key + '"]');
+  await id('git-tab-History').click();
+  const first = page.getByText('First commit', { exact: true });
+  const second = page.getByText('Second commit', { exact: true });
+  await expect(first).toBeVisible();
+  expect((await first.boundingBox())?.x).toEqual(
+    (await second.boundingBox())?.x,
+  );
+  await id('git-tab-Branches').click();
+  const input = page.getByLabel('Local branch', { exact: true });
+  await expect(input).toBeVisible();
+  expect((await input.boundingBox())!.width).toBeGreaterThan(300);
+  await input.fill('feature/test');
+  await expect(id('git-operation-create')).toBeEnabled();
+  await expect(id('git-home')).toHaveAttribute('href', '/');
 });

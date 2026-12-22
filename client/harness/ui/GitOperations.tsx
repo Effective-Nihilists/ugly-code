@@ -143,7 +143,8 @@ export function GitOperations({
           <>
             <Input
               data-id="git-target"
-              placeholder="Local branch name"
+              label="Local branch"
+              placeholder="e.g. feature/new-header"
               value={target}
               onChange={setTarget}
             />

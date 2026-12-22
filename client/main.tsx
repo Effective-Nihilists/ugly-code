@@ -14,6 +14,34 @@ import './styles.css';
 // before bootstrap, so even boot-time errors are captured.
 initClientLogger();
 
+// Delegation also covers streamed Markdown, lazy pages and popup portals.
+function describeLink(event: Event): void {
+  const link =
+    event.target instanceof Element ? event.target.closest('a[href]') : null;
+  if (!(link instanceof HTMLAnchorElement)) return;
+  if (link.dataset.localFile) {
+    link.title =
+      'Open local file · ' + link.dataset.localFile + '\n' + link.href;
+    return;
+  }
+  const label =
+    (link.getAttribute('aria-label') ?? link.textContent).trim() || 'Link';
+  const action = link.hasAttribute('download')
+    ? 'Download'
+    : link.target === '_blank'
+      ? 'Open in new tab'
+      : link.protocol === 'mailto:'
+        ? 'Compose email'
+        : link.protocol === 'tel:'
+          ? 'Call'
+          : 'Open';
+  link.title = action + ' · ' + label + '\n' + link.href;
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('mouseover', describeLink);
+  document.addEventListener('focusin', describeLink);
+}
+
 bootstrapApp({
   requests,
   RouterProvider,

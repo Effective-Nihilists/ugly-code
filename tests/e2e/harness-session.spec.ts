@@ -435,6 +435,11 @@ async function installScriptedNative(page: Page): Promise<void> {
             if (payload.method === 'ping') return Promise.resolve({ ok: true });
           }
           if (channel === 'task.call' && payload.id === 'harness-index') {
+            if (
+              payload.method === 'gitWorkspace' &&
+              (payload.payload as { op?: string })?.op === 'resolveBlob'
+            )
+              return Promise.resolve({ path: '/w/overhaul/docs/plan.md' });
             if (payload.method === 'computer')
               return Promise.resolve({
                 id: 'e2e-mac-abcd2345',
@@ -2065,6 +2070,8 @@ test('chat text and tool rows remain selectable while the sidebar stays inert', 
     });
     expect(selectable, id).toBe(id !== 'session-panel');
   }
+  // Let the tool expansion finish before measuring a screen coordinate.
+  await page.locator('[data-id="assistant-a1"]').scrollIntoViewIfNeeded();
   // Drag across the message, as a reader does.
   const box = (await page.locator('[data-id="assistant-a1"]').boundingBox())!;
   await page.mouse.move(box.x + 2, box.y + 8);
@@ -2362,4 +2369,57 @@ test('virtual chat loads another page on upward scroll and keeps the reading pos
     el.scrollTop = 0;
   });
   await expect(page.locator('[data-id="assistant-older-0"]')).toBeInViewport();
+});
+
+test('GitHub documents offer an in-app copy, the original URL and a destination tooltip', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await expect(page.locator('[data-id="assistant-a3"]')).toBeVisible();
+  const url = 'https://github.com/example/overhaul/blob/main/docs/plan.md';
+  await emitFromPage(page, [
+    {
+      type: 'items',
+      items: [
+        {
+          kind: 'assistant',
+          id: 'linked',
+          turn: 1,
+          text: '[Migration plan](' + url + ')',
+        },
+      ],
+    },
+  ]);
+  const link = page.getByRole('link', { name: 'Migration plan' });
+  await expect(page.locator('[data-id="md-github-original"]')).toHaveAttribute(
+    'href',
+    url,
+  );
+  await link.hover();
+  await expect(link).toHaveAttribute(
+    'title',
+    /Open local file.*plan.md\nhttps:\/\/github.com/,
+  );
+  await link.click();
+  await expect(page.locator('[data-id="file-preview-popup"]')).toBeVisible();
+});
+
+test('brief idle gaps do not remove the working row', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await expect(page.locator('[data-id="assistant-a3"]')).toBeVisible();
+  const indicator = page.locator('[data-id="working-indicator"]');
+  const state = (value: string) =>
+    emitFromPage(page, [{ type: 'state', state: value }]);
+  await emitFromPage(page, [{ type: 'pending', pending: [] }]);
+  await state('running');
+  await expect(indicator).toBeVisible();
+  const original = await indicator.elementHandle();
+  await state('idle');
+  await page.waitForTimeout(120);
+  await state('running');
+  expect(await original!.evaluate((el) => el.isConnected)).toBe(true);
+  await state('idle');
+  await expect(indicator).toHaveCount(0);
 });

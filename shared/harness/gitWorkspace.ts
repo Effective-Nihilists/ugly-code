@@ -33,6 +33,7 @@ const body = z.string().max(12000);
 export const GitRequest = z.discriminatedUnion('op', [
   GitOperation,
   z.object({ op: z.literal('list') }),
+  z.object({ op: z.literal('resolveBlob'), path, url: z.string().max(4096) }),
   z.object({
     op: z.literal('clone'),
     path,

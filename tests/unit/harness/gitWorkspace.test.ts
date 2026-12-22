@@ -105,6 +105,21 @@ describe('repository workspace', () => {
     expect((await request({ op: 'list' })).paths).toEqual([second]);
     expect(git('rev-parse', 'HEAD')).toBe(head);
   });
+  it('offers local GitHub documents only from the matching checkout, ref and tracked path', async () => {
+    fixture();
+    const url = 'https://github.com/example/widget/blob/main/hello';
+    const resolve = (href: string) => request({ op: 'resolveBlob', url: href });
+    expect((await resolve(url)).path).toBe(join(path, 'hello'));
+    for (const href of [
+      url.replace('example', 'other'),
+      url.replace('main', 'other'),
+      url.replace('hello', '.git/config'),
+      url.replace('hello', '..%2Fsecret'),
+      url.replace('github.com', 'example.com'),
+    ]) {
+      expect((await resolve(href)).path).toBeUndefined();
+    }
+  });
   it('loads a local checkout, tracked changes and commit patches', async () => {
     await writeFile(join(path, 'hello'), 'next\n');
     expect(await request({ op: 'inspect' })).toMatchObject({

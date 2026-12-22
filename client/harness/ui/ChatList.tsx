@@ -553,6 +553,25 @@ export function ChatList({
   const codeSize = usePreference('code');
 
   const { away, pin } = useStickToBottom(boxRef);
+  // Agents can briefly report idle between consecutive tool rounds. Only
+  // smooth the indicator. Approvals, input controls and status stay live.
+  const [workingSession, setWorkingSession] = React.useState<string>();
+  React.useEffect(() => {
+    if (snap.state === 'running' && !snap.pending.length) {
+      setWorkingSession(snap.sessionId);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setWorkingSession(undefined);
+    }, 450);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [snap.sessionId, snap.state, snap.pending.length]);
+  const working =
+    snap.pending.length === 0 &&
+    (snap.state === 'running' ||
+      (snap.state === 'idle' && workingSession === snap.sessionId));
   const epoch = snap.items.reduce(
     (n, i) => (i.kind === 'turnEnd' ? n + 1 : n),
     0,
@@ -645,7 +664,7 @@ export function ChatList({
           streaming
         />
       )}
-      {snap.state === 'running' && snap.pending.length === 0 && (
+      {working && (
         <div
           data-id="working-indicator"
           role="status"

@@ -5,6 +5,7 @@ import {
   rmdir,
   readFile,
   realpath,
+  stat,
   rename,
   writeFile,
 } from 'node:fs/promises';
@@ -75,6 +76,61 @@ function diff(text: string) {
   return { diff: text.slice(0, end), truncated: end < text.length };
 }
 let writes = Promise.resolve();
+// Resolve only tracked files in the session checkout or a direct child checkout.
+// A GitHub link can point to a private repo the browser cannot authenticate to.
+async function resolveBlob(cwd: string, href: string): Promise<GitResult> {
+  const url = new URL(href);
+  if (
+    url.origin !== 'https://github.com' ||
+    url.username ||
+    url.password ||
+    url.hash ||
+    url.search
+  )
+    return {};
+  const [, owner, repo, kind, ref, ...parts] = url.pathname
+    .split('/')
+    .map(decodeURIComponent);
+  if (
+    kind !== 'blob' ||
+    !owner ||
+    !repo ||
+    !ref ||
+    !parts.length ||
+    !/^[a-z0-9-]+$/i.test(owner) ||
+    !/^[\w.-]+$/.test(repo) ||
+    [repo, ...parts].some(
+      (p) => !p || p === '.' || p === '..' || /[\\/]/.test(p),
+    )
+  )
+    return {};
+  const file = parts.join('/');
+  for (const dir of [cwd, join(cwd, repo)]) {
+    try {
+      if ((await realpath(dir)) !== dir) continue;
+      const git = (...args: string[]) =>
+        run(dir, 'git', ['--literal-pathspecs', ...args]);
+      if ((await realpath(await git('rev-parse', '--show-toplevel'))) !== dir)
+        continue;
+      const origin = remoteInfo(
+        await git('remote', 'get-url', 'origin'),
+      ).github;
+      if (origin?.toLowerCase() !== (owner + '/' + repo).toLowerCase())
+        continue;
+      const branch = await git('branch', '--show-current');
+      if (branch !== ref) continue;
+      const path = join(dir, file);
+      if ((await realpath(path)) !== path || !(await stat(path)).isFile())
+        continue;
+      await git('ls-files', '--error-unmatch', '--', file);
+      return { path };
+    } catch {
+      /* No matching local checkout. Keep the web destination. */
+    }
+  }
+  return {};
+}
+
 export async function gitWorkspace(
   raw: unknown,
   stateDir = join(homedir(), '.ugly-code'),
@@ -108,6 +164,7 @@ export async function gitWorkspace(
     }
     if (q.op === 'remove') return await save(q.path, true);
     const cwd = await realpath(q.path);
+    if (q.op === 'resolveBlob') return await resolveBlob(cwd, q.url);
     const git = (...args: string[]) =>
       run(cwd, 'git', ['-c', 'protocol.ext.allow=never', ...args]);
     if (q.op === 'clone') {

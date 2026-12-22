@@ -12,9 +12,13 @@ import {
 import { normalize } from '../../../shared/harness/paths';
 import { assetKind } from '../assets/sessionAssets';
 import { loadPreview } from '../native/loadPreview';
-import { Button } from 'ugly-app/client';
+import { Button, Link } from 'ugly-app/client';
 import { ImageHost } from './GeneratedImage';
-import { FileLink } from './FileLink';
+import { GitReply } from '../../../shared/harness/gitWorkspace';
+import { call } from '../index/folderClient';
+import { callParsed } from '../remote/remoteSources';
+import { pageRelay } from '../remote/remoteClient';
+import { FileLink, RemoteFileContext, useOpenFile } from './FileLink';
 import { LinkedText } from './LinkedText';
 import { MONO, useHarnessMode, v } from './theme';
 
@@ -27,6 +31,95 @@ interface Ctx {
   linkify: boolean;
   /** Folder of the markdown file being shown: its relative links and images resolve here. */
   base: string | undefined;
+}
+
+function CheckoutLink({
+  href,
+  cwd,
+  path,
+  children,
+}: {
+  href: string;
+  cwd: string;
+  path: string;
+  children: React.ReactNode;
+}) {
+  const remoteOpen = React.useContext(RemoteFileContext);
+  const localOpen = useOpenFile(cwd);
+  return (
+    <Link
+      href={href}
+      className="h-md-link"
+      data-id="md-link"
+      data-local-file={path}
+      title={'Open local file · ' + path + '\n' + href}
+      onClick={() => {
+        if (remoteOpen) remoteOpen(path);
+        else localOpen(path, false);
+      }}
+    >
+      {children}
+    </Link>
+  );
+}
+
+function GitHubDocument({
+  href,
+  cwd,
+  children,
+}: {
+  href: string;
+  cwd: string;
+  children: React.ReactNode;
+}) {
+  const host = React.useContext(ImageHost);
+  const computerId = host?.computerId;
+  const [local, setLocal] = React.useState<string>();
+  React.useEffect(() => {
+    if (!cwd.startsWith('/')) return;
+    let active = true;
+    const payload = { op: 'resolveBlob', path: cwd, url: href };
+    const lookup = computerId
+      ? callParsed(
+          pageRelay(),
+          computerId,
+          'gitWorkspace',
+          { payload },
+          GitReply,
+        )
+      : call(GitReply, 'gitWorkspace', payload);
+    void lookup
+      .then((result) => {
+        if (active) setLocal(result.path);
+      })
+      .catch(() => {
+        /* Web link stays available. */
+      });
+    return () => {
+      active = false;
+    };
+  }, [computerId, cwd, href]);
+  const web = (
+    <a
+      className="h-md-link"
+      data-id={local ? 'md-github-original' : 'md-link'}
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      {local ? 'GitHub' : children}
+    </a>
+  );
+  return local ? (
+    <>
+      <CheckoutLink path={local} cwd={cwd} href={href}>
+        {children}
+      </CheckoutLink>{' '}
+      · {web}
+    </>
+  ) : (
+    web
+  );
 }
 
 const WEB_URL = /^(?:https?:|mailto:|tel:|sms:|ftp:)/i;
@@ -519,6 +612,18 @@ function Node({
               local
             />
           );
+      }
+      if (
+        !image &&
+        /^https:\/\/github\.com\/[^/]+\/[^/]+\/blob\//i.test(href)
+      ) {
+        return (
+          <GitHubDocument key={ctx.cwd + href} href={href} cwd={ctx.cwd}>
+            {plainText(n).trim()
+              ? kids(n, { ...ctx, linkify: false, inLink: true })
+              : label}
+          </GitHubDocument>
+        );
       }
       if (WEB_URL.test(href)) {
         return (

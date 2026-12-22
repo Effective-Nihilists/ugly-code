@@ -157,7 +157,7 @@ export function FileLink({
       data-id={`file-link-${abs}`}
       ref={anchorRef}
       tabIndex={0}
-      title={row ? abs : undefined}
+      title={`Open file in Ugly Code — ${abs}`}
       style={
         row
           ? {

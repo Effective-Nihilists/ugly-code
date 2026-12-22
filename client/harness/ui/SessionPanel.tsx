@@ -508,7 +508,7 @@ export function SessionPanel({
             </div>
           </div>
         </ScrollView>
-        <RepositoryList sessions={model.rows} query={query} compact />
+        <RepositoryList query={query} compact />
       </div>
     </nav>
   );

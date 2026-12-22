@@ -1,3 +1,4 @@
+import { FavoriteStar } from './FavoriteStar';
 import { GitSearch } from './GitSearch';
 import React from 'react';
 import { ChevronDown, ChevronRight, GitBranch, FolderGit2 } from 'lucide-react';
@@ -50,6 +51,16 @@ type Target = Computer & {
   head?: string;
   draft?: string;
 };
+const gitInputs = `
+[data-id="git-target"]{flex:1 1 100%;display:grid;gap:6px}
+[data-id="git-target"] label{font-size:13px;font-weight:600;color:var(--h-muted)}
+:is([data-id="git-workspace"],[data-id="clone-popup"]) input:not([type=checkbox]){
+  width:100%;min-width:0;box-sizing:border-box;min-height:42px;padding:10px 12px;
+  border-radius:10px;background:var(--h-surface);color:var(--h-text);border:1px solid var(--h-line);
+  font:inherit;font-size:16px;
+}
+:is([data-id="git-workspace"],[data-id="clone-popup"]) input:focus-visible{outline:2px solid var(--h-accent);outline-offset:1px}
+`;
 const row: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
@@ -98,13 +109,30 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 function useOpen() {
   const router = useRouter();
   return (target: Target) => {
+    if (target.draft === undefined) {
+      router.push('git', {
+        path: target.path,
+        ...(target.computerId ? { computerId: target.computerId } : {}),
+        ...(target.sha ? { sha: target.sha } : {}),
+      });
+      return;
+    }
     const popup = router.openPopup(
-      <Repository
-        {...target}
-        close={() => {
+      <Modal
+        title={repoName(target.path)}
+        width={1040}
+        data-id="git-review-popup"
+        onClose={() => {
           popup.hide();
         }}
-      />,
+      >
+        <Repository
+          {...target}
+          close={() => {
+            popup.hide();
+          }}
+        />
+      </Modal>,
       { mode: 'transient' },
     );
   };
@@ -118,24 +146,27 @@ export function GitLink({
   sha: string | undefined;
   children: React.ReactNode;
 }) {
-  const open = useOpen();
   return path ? (
-    <Pressable
+    <Link
+      to="git"
+      params={{
+        path,
+        ...(target.computerId ? { computerId: target.computerId } : {}),
+        ...(target.sha ? { sha: target.sha } : {}),
+      }}
       data-id={'git-link-' + path}
       aria-label={'Open Git repository ' + path}
       style={{
+        textDecoration: 'none',
         flex: 1,
         minWidth: 0,
         color: v('accent'),
         textAlign: 'left',
         fontWeight: 600,
       }}
-      onPress={() => {
-        open({ ...target, path });
-      }}
     >
       {children}
-    </Pressable>
+    </Link>
   ) : null;
 }
 const reviewTarget = z.object({
@@ -195,25 +226,55 @@ export function ReviewLink({
   );
 }
 
+function useRepoFavorites(computerId?: string) {
+  const storageKey = 'ugly-code:git-favorites:' + (computerId ?? 'local');
+  const read = React.useCallback(() => {
+    try {
+      return localStorage.getItem(storageKey) ?? '[]';
+    } catch {
+      return '[]';
+    }
+  }, [storageKey]);
+  const subscribe = React.useCallback((notify: () => void) => {
+    window.addEventListener(refresh, notify);
+    window.addEventListener('storage', notify);
+    return () => {
+      window.removeEventListener(refresh, notify);
+      window.removeEventListener('storage', notify);
+    };
+  }, []);
+  const raw = React.useSyncExternalStore(subscribe, read, read);
+  const favorites = React.useMemo(() => {
+    try {
+      return new Set(z.array(z.string()).parse(JSON.parse(raw)));
+    } catch {
+      return new Set<string>();
+    }
+  }, [raw]);
+  return {
+    favorites,
+    toggleFavorite: (path: string) => {
+      const next = new Set(favorites);
+      if (!next.delete(path)) next.add(path);
+      localStorage.setItem(storageKey, JSON.stringify([...next]));
+      window.dispatchEvent(new Event(refresh));
+    },
+  };
+}
+
 export function RepositoryList({
   computerId,
-  sessions = [],
   query = '',
   compact = false,
-}: Computer & {
-  query?: string;
-  compact?: boolean;
-  sessions?: readonly SessionRow[];
-}) {
-  const open = useOpen();
+}: Computer & { query?: string; compact?: boolean }) {
   const router = useRouter();
+  const { favorites, toggleFavorite } = useRepoFavorites(computerId);
   const [expanded, toggle] = React.useState(!computerId);
   const [more, showMore] = React.useState(false);
   const [version, reload] = React.useReducer((n: number) => n + 1, 0);
   const [repos, set] = React.useState<
     { path: string; branch?: string | undefined; saved: boolean }[]
   >([]);
-  const [busy, wait] = React.useState(false);
   const [error, fail] = React.useState('');
   React.useEffect(() => {
     if (!expanded) return;
@@ -252,50 +313,22 @@ export function RepositoryList({
       window.removeEventListener(refresh, reload);
     };
   }, [computerId, expanded, version]);
-  function pick(clone: boolean) {
+  function pick() {
     const popup = router.openPopup(
-      <NewSessionPopup
-        root={null}
-        folders={folders(computerId)}
-        pickLabel={clone ? 'Choose clone destination' : 'Add local repository'}
-        onClose={() => {
+      <AddRepository
+        computerId={computerId}
+        close={() => {
           popup.hide();
-        }}
-        onStart={(path) => {
-          popup.hide();
-          if (clone) {
-            const dialog = router.openPopup(
-              <Clone
-                path={path}
-                computerId={computerId}
-                close={() => {
-                  dialog.hide();
-                }}
-              />,
-              { mode: 'transient' },
-            );
-            return;
-          }
-          wait(true);
-          fail('');
-          void request(computerId, { op: 'save', path })
-            .then((r) => {
-              open({ computerId, path: r.path ?? path });
-            })
-            .catch((e: unknown) => {
-              fail(errorText(e));
-            })
-            .finally(() => {
-              wait(false);
-            });
         }}
       />,
       { mode: 'transient' },
     );
   }
-  const matched = repos.filter((r) =>
-    r.path.toLowerCase().includes(query.trim().toLowerCase()),
-  );
+  const matched = repos
+    .filter((r) => r.path.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort(
+      (a, b) => Number(favorites.has(b.path)) - Number(favorites.has(a.path)),
+    );
   const limit = compact ? 4 : 8;
   return (
     <section
@@ -310,95 +343,101 @@ export function RepositoryList({
         minWidth: 0,
       }}
     >
-      <Pressable
-        data-id="git-toggle"
-        aria-expanded={expanded}
-        style={{
-          ...row,
-          fontWeight: 650,
-          fontSize: compact ? 14 : 17,
-          width: '100%',
-        }}
-        onPress={() => {
-          toggle(!expanded);
-        }}
-      >
-        {expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}Git
-        repositories {busy && <ActivitySpinner size={12} />}
-      </Pressable>
+      <div style={{ ...row, flexWrap: 'nowrap' }}>
+        <Pressable
+          data-id="git-toggle"
+          aria-expanded={expanded}
+          style={{
+            ...row,
+            fontWeight: 650,
+            fontSize: compact ? 14 : 17,
+            flex: 1,
+            minWidth: 0,
+          }}
+          onPress={() => {
+            toggle(!expanded);
+          }}
+        >
+          {expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}Git
+          repositories
+        </Pressable>
+        <Button
+          data-id="git-add"
+          aria-label="Add repository"
+          variant={compact ? 'ghost' : 'secondary'}
+          onClick={pick}
+          style={
+            compact ? { width: 34, height: 34, padding: 0, fontSize: 22 } : {}
+          }
+        >
+          {compact ? '＋' : '＋ Add repository'}
+        </Button>
+      </div>
       {expanded && (
         <>
-          <div style={{ ...row, marginTop: 8 }}>
-            <Button
-              data-id="git-add"
-              variant="secondary"
-              onClick={() => {
-                pick(false);
-              }}
-            >
-              Add local
-            </Button>
-            <Button
-              data-id="git-clone"
-              variant="ghost"
-              onClick={() => {
-                pick(true);
-              }}
-            >
-              Clone
-            </Button>
-          </div>
           {error && <div role="alert">{error}</div>}
           {repos.length > 0 && !matched.length && (
             <div style={muted}>No matching repositories</div>
           )}
           {matched.slice(0, more ? undefined : limit).map((r) => (
-            <Pressable
+            <div
               key={r.path}
-              data-id={'git-repo-' + r.path}
-              aria-label={'Open ' + r.path}
-              onPress={() => {
-                open({
-                  computerId,
-                  path: r.path,
-                  sessions: sessions.filter(
-                    (session) => session.cwd === r.path,
-                  ),
-                });
-              }}
-              style={{ ...entry, flexWrap: 'nowrap' }}
+              style={{ ...entry, flexWrap: 'nowrap', boxSizing: 'border-box' }}
             >
-              <FolderGit2
-                size={16}
-                color={r.saved ? v('accent') : v('muted')}
+              <Link
+                data-id={'git-repo-' + r.path}
+                aria-label={'Open ' + r.path}
+                to="git"
+                params={{ path: r.path, ...(computerId ? { computerId } : {}) }}
+                style={{
+                  ...row,
+                  flex: 1,
+                  minWidth: 0,
+                  color: 'inherit',
+                  textDecoration: 'none',
+                  flexWrap: 'nowrap',
+                }}
+              >
+                <FolderGit2
+                  size={16}
+                  color={r.saved ? v('accent') : v('muted')}
+                />
+                <span style={{ minWidth: 0, flex: 1, display: 'grid' }}>
+                  <strong>{repoName(r.path)}</strong>
+                  <span
+                    style={{
+                      ...muted,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    {r.path}
+                  </span>
+                </span>
+                {!compact && r.branch && (
+                  <span
+                    style={{
+                      ...muted,
+                      maxWidth: '32%',
+                      overflow: 'hidden',
+                      whiteSpace: 'nowrap',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    <GitBranch size={11} /> {r.branch}
+                  </span>
+                )}
+              </Link>
+              <FavoriteStar
+                idPrefix="git-favorite"
+                sessionId={r.path}
+                on={favorites.has(r.path)}
+                onToggle={() => {
+                  toggleFavorite(r.path);
+                }}
               />
-              <span style={{ minWidth: 0, flex: 1, display: 'grid' }}>
-                <strong>{repoName(r.path)}</strong>
-                <span
-                  style={{
-                    ...muted,
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  }}
-                >
-                  {r.path}
-                </span>
-              </span>
-              {!compact && r.branch && (
-                <span
-                  style={{
-                    ...muted,
-                    maxWidth: '32%',
-                    overflow: 'hidden',
-                    whiteSpace: 'nowrap',
-                    textOverflow: 'ellipsis',
-                  }}
-                >
-                  <GitBranch size={11} /> {r.branch}
-                </span>
-              )}
-            </Pressable>
+            </div>
           ))}
           {matched.length > limit && (
             <Button
@@ -419,71 +458,140 @@ export function RepositoryList({
   );
 }
 
-function Clone({ path, computerId, close }: Target & { close: () => void }) {
+function AddRepository({
+  computerId,
+  close,
+}: Computer & { close: () => void }) {
   const mode = useHarnessMode();
   const open = useOpen();
+  const [tab, select] = React.useState<'local' | 'clone'>('local');
+  const [local, setLocal] = React.useState('');
+  const [folder, setFolder] = React.useState('');
+  const [picking, pick] = React.useState(false);
+  const clone = tab === 'clone';
+  const path = clone ? folder : local;
   const [url, setUrl] = React.useState('');
   const [name, setName] = React.useState('');
   const [branch, setBranch] = React.useState('');
   const [error, fail] = React.useState('');
   const [busy, wait] = React.useState(false);
-  const dir = name || repoName(url).replace(/\.git$/, '');
+  const dir = name.trim() || repoName(url.trim()).replace(/\.git$/, '');
+  if (picking)
+    return (
+      <NewSessionPopup
+        root={null}
+        folders={folders(computerId)}
+        pickLabel={
+          clone ? 'Choose clone destination' : 'Choose local repository'
+        }
+        onClose={() => {
+          pick(false);
+        }}
+        onStart={(value) => {
+          if (clone) setFolder(value);
+          else setLocal(value);
+          pick(false);
+        }}
+      />
+    );
   return (
     <Modal
-      title="Clone repository"
+      title="Add repository"
       data-id="clone-popup"
       width={530}
       onClose={close}
     >
-      <div style={{ ...themeVars(mode), ...stack }}>
-        <GitSearch
-          computerId={computerId}
-          onSelect={(value) => {
-            setUrl(value);
-            setName('');
-            setBranch('');
+      <div style={{ ...themeVars(mode), ...stack, color: v('text') }}>
+        <style>{gitInputs}</style>
+        <GlassTabs
+          tabs={[
+            { key: 'local', label: 'Add local' },
+            { key: 'clone', label: 'Clone' },
+          ]}
+          selected={tab}
+          onSelect={(k) => {
+            select(k);
             fail('');
           }}
+          idPrefix="git-"
+          ariaLabel="Repository source"
+          height={38}
+          disabled={busy}
+          showTrack
         />
-        <Input
-          data-id="git-url"
-          placeholder="HTTPS or SSH URL"
-          value={url}
-          onChange={setUrl}
-        />
-        <Input
-          data-id="git-directory"
-          placeholder={dir || 'Directory name'}
-          value={name}
-          onChange={setName}
-        />
-        <Input
-          data-id="git-branch"
-          placeholder="Default branch"
-          value={branch}
-          onChange={setBranch}
-        />
-        <span style={{ overflowWrap: 'anywhere' }}>
-          {path}/{dir}
-        </span>
+        {clone && (
+          <>
+            <GitSearch
+              computerId={computerId}
+              onSelect={(value) => {
+                setUrl(value);
+                setName('');
+                setBranch('');
+                fail('');
+              }}
+            />
+            <Input
+              data-id="git-url"
+              label="Repository URL"
+              placeholder="HTTPS or SSH URL"
+              value={url}
+              onChange={setUrl}
+            />
+            <Input
+              data-id="git-directory"
+              label="Directory name"
+              placeholder={dir || 'Directory name'}
+              value={name}
+              onChange={setName}
+            />
+            <Input
+              data-id="git-branch"
+              label="Branch (optional)"
+              placeholder="Default branch"
+              value={branch}
+              onChange={setBranch}
+            />
+          </>
+        )}
+        <Button
+          data-id="git-choose-folder"
+          disabled={busy || (clone && !url.trim())}
+          variant="secondary"
+          onClick={() => {
+            pick(true);
+            fail('');
+          }}
+        >
+          {clone ? 'Choose destination folder' : 'Choose repository folder'}
+        </Button>
+        {path && (
+          <span style={{ overflowWrap: 'anywhere' }}>
+            {clone ? path.replace(/\/$/, '') + '/' + dir : path}
+          </span>
+        )}
         {error && <span role="alert">{error}</span>}
         <Button
-          data-id="git-clone-submit"
-          disabled={busy || !url || !dir}
+          data-id={clone ? 'git-clone-submit' : 'git-local-submit'}
+          disabled={busy || !path || (clone && (!url.trim() || !dir))}
           onClick={() => {
             wait(true);
-            void request(computerId, {
-              op: 'clone',
-              url,
-              path,
-              name: dir,
-              branch: branch || undefined,
-            })
+            void request(
+              computerId,
+              clone
+                ? {
+                    op: 'clone',
+                    url: url.trim(),
+                    path,
+                    name: dir,
+                    branch: branch.trim() || undefined,
+                  }
+                : { op: 'save', path },
+            )
               .then((r) => {
-                if (r.path) {
-                  close();
-                  open({ computerId, path: r.path });
-                }
+                if (clone && !r.path)
+                  throw new Error('Clone did not return a repository path.');
+                close();
+                open({ computerId, path: r.path ?? path });
               })
               .catch((e: unknown) => {
                 fail(errorText(e));
@@ -491,7 +599,13 @@ function Clone({ path, computerId, close }: Target & { close: () => void }) {
               });
           }}
         >
-          {busy ? <ActivitySpinner size={16} /> : 'Clone repository'}
+          {busy ? (
+            <ActivitySpinner size={16} />
+          ) : clone ? (
+            'Clone repository'
+          ) : (
+            'Add repository'
+          )}
         </Button>
       </div>
     </Modal>
@@ -507,7 +621,7 @@ type Tab =
   | 'Branches'
   | 'Pull requests'
   | 'Issues';
-function Repository({
+export function Repository({
   computerId,
   path,
   close,
@@ -520,7 +634,7 @@ function Repository({
   creation,
   baseSha,
   draft,
-}: Target & { close: () => void }) {
+}: Target & { close?: () => void }) {
   const mode = useHarnessMode();
   const router = useRouter();
   const open = useOpen();
@@ -780,7 +894,7 @@ function Repository({
                   }),
                 );
             }
-            close();
+            close?.();
             if (computerId)
               router.push(':computerId/:sessionId', {
                 computerId,
@@ -811,7 +925,7 @@ function Repository({
     void request(computerId, q, info.selectedRemote)
       .then((r) => {
         if (q.op === 'worktree' && r.path) {
-          close();
+          close?.();
           open({ path: r.path, computerId });
           return;
         }
@@ -918,599 +1032,597 @@ function Repository({
       .filter(Boolean)
       .join('\n');
   return (
-    <Modal
+    <div
       data-id="git-workspace"
-      title={repoName(path)}
-      width={1040}
-      onClose={close}
+      style={{
+        ...themeVars(mode),
+        ...stack,
+        color: v('text'),
+        fontFamily: SANS,
+        fontSize: 14,
+        overflowWrap: 'anywhere',
+      }}
     >
-      <div
-        style={{
-          ...themeVars(mode),
-          ...stack,
-          color: v('text'),
-          fontFamily: SANS,
-          fontSize: 14,
-          overflowWrap: 'anywhere',
-        }}
-      >
-        <div style={row}>
-          <span style={{ ...muted, flex: 1 }}>
-            {path}
-            <br />
-            {info.host} · {info.branch}
-          </span>
-          {remotes.length > 1 && (
-            <div style={{ width: '100%', ...stack }}>
-              <span style={muted}>Repository remote</span>
-              <div style={{ overflowX: 'auto' }}>
-                <div style={{ minWidth: remotes.length * 130 }}>
-                  <GlassTabs
-                    tabs={remotes.map((r) => ({ key: r.name, label: r.name }))}
-                    selected={info.selectedRemote ?? ''}
-                    onSelect={(name) => {
-                      if (name !== info.selectedRemote) {
-                        go('Overview');
-                        setRemote(name);
-                      }
-                    }}
-                    ariaLabel="Repository remote"
-                    idPrefix="git-remote-"
-                    height={34}
-                    showTrack
-                    disabled={busy || !!pending || detail !== undefined}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-          {action('New session', () => {
-            start();
-          })}
-          {action(
-            'Refresh',
-            () => {
-              reload();
-            },
-            comments.length > 0 || !!body,
-          )}
-        </div>
-        <div style={{ overflowX: 'auto' }}>
-          <div style={{ minWidth: info.github ? 720 : 460 }}>
-            <GlassTabs
-              tabs={tabs.map((k) => ({ key: k, label: k }))}
-              selected={tab}
-              onSelect={(k) => {
-                go(k);
-              }}
-              ariaLabel="Repository"
-              idPrefix="git-tab-"
-              showTrack
-              height={36}
-              disabled={busy || !!pending}
-            />
-          </div>
-        </div>
-        {detail !== undefined && (
-          <div>
-            {action(
-              'Back to ' + tab,
-              () => {
-                go(tab);
-              },
-              !!pending,
-            )}
-          </div>
-        )}
-        {error && (
-          <span role="alert" style={{ color: v('del') }}>
-            {error}
-          </span>
-        )}
-        {notice &&
-          (notice.startsWith('https://') ? (
-            <a
-              data-id="git-open-result"
-              href={notice}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {notice}
-            </a>
-          ) : (
-            <span role="status">{notice}</span>
-          ))}
-        {busy ? (
-          <ActivitySpinner size={18} />
-        ) : pending ? (
-          <div style={stack}>
-            <strong>
-              {pending.op === 'merge'
-                ? 'Merge into ' + (data.base ?? '') + ' using ' + method + '?'
-                : pending.op === 'create'
-                  ? 'Publish ' + pending.branch + ' → ' + pending.base + '?'
-                  : pending.op === 'review'
-                    ? pending.event.replaceAll('_', ' ') +
-                      ' as ' +
-                      (data.user ?? '') +
-                      '?'
-                    : 'Post comment?'}
-            </strong>
-            <span>
-              {pending.op === 'create' && (
-                <span>
-                  {data.user} · {sourceRepo?.github ?? info.github} →{' '}
-                </span>
-              )}
-              {info.github} {data.head?.slice(0, 10)}
-            </span>
-            {pending.op === 'create' && (
-              <strong>
-                {pending.title} · {pending.draft ? 'Draft' : 'Ready'}
-              </strong>
-            )}
-            {'body' in pending && (
-              <div style={{ whiteSpace: 'pre-wrap' }}>{pending.body}</div>
-            )}
-            {pending.op === 'review' &&
-              pending.comments.map((c, i) => (
-                <div key={i}>
-                  {c.path} · {c.side} {c.line} — {c.body}
-                </div>
-              ))}
-            <div style={row}>
-              {action('Cancel', () => {
-                confirm(undefined);
-              })}
-              {action('Confirm ' + pending.op, () => {
-                submit(pending);
-              })}
-            </div>
-          </div>
-        ) : (
-          <>
-            {tab === 'Code' && (
-              <div
-                style={{
-                  height: '58vh',
-                  minHeight: 260,
-                  display: 'flex',
-                  flexDirection: 'column',
-                }}
-              >
-                <CodeView
-                  cwd={path}
-                  files={source}
-                  compact={window.innerWidth < 760}
-                  assets={[]}
-                  active
-                  readOnly
-                  onAsk={(text) => {
-                    start(text);
+      <style>{gitInputs}</style>
+      <div style={row}>
+        <span style={{ ...muted, flex: 1 }}>
+          {path}
+          <br />
+          {info.host} · {info.branch}
+        </span>
+        {remotes.length > 1 && (
+          <div style={{ width: '100%', ...stack }}>
+            <span style={muted}>Repository remote</span>
+            <div style={{ overflowX: 'auto' }}>
+              <div style={{ minWidth: remotes.length * 130 }}>
+                <GlassTabs
+                  tabs={remotes.map((r) => ({ key: r.name, label: r.name }))}
+                  selected={info.selectedRemote ?? ''}
+                  onSelect={(name) => {
+                    if (name !== info.selectedRemote) {
+                      go('Overview');
+                      setRemote(name);
+                    }
                   }}
+                  ariaLabel="Repository remote"
+                  idPrefix="git-remote-"
+                  height={34}
+                  showTrack
+                  disabled={busy || !!pending || detail !== undefined}
                 />
               </div>
+            </div>
+          </div>
+        )}
+        {action('New session', () => {
+          start();
+        })}
+        {action(
+          'Refresh',
+          () => {
+            reload();
+          },
+          comments.length > 0 || !!body,
+        )}
+      </div>
+      <div style={{ overflowX: 'auto' }}>
+        <div style={{ minWidth: info.github ? 720 : 460 }}>
+          <GlassTabs
+            tabs={tabs.map((k) => ({ key: k, label: k }))}
+            selected={tab}
+            onSelect={(k) => {
+              go(k);
+            }}
+            ariaLabel="Repository"
+            idPrefix="git-tab-"
+            showTrack
+            height={36}
+            disabled={busy || !!pending}
+          />
+        </div>
+      </div>
+      {detail !== undefined && (
+        <div>
+          {action(
+            'Back to ' + tab,
+            () => {
+              go(tab);
+            },
+            !!pending,
+          )}
+        </div>
+      )}
+      {error && (
+        <span role="alert" style={{ color: v('del') }}>
+          {error}
+        </span>
+      )}
+      {notice &&
+        (notice.startsWith('https://') ? (
+          <a
+            data-id="git-open-result"
+            href={notice}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {notice}
+          </a>
+        ) : (
+          <span role="status">{notice}</span>
+        ))}
+      {busy ? (
+        <ActivitySpinner size={18} />
+      ) : pending ? (
+        <div style={stack}>
+          <strong>
+            {pending.op === 'merge'
+              ? 'Merge into ' + (data.base ?? '') + ' using ' + method + '?'
+              : pending.op === 'create'
+                ? 'Publish ' + pending.branch + ' → ' + pending.base + '?'
+                : pending.op === 'review'
+                  ? pending.event.replaceAll('_', ' ') +
+                    ' as ' +
+                    (data.user ?? '') +
+                    '?'
+                  : 'Post comment?'}
+          </strong>
+          <span>
+            {pending.op === 'create' && (
+              <span>
+                {data.user} · {sourceRepo?.github ?? info.github} →{' '}
+              </span>
             )}
-            {info.path && (
-              <GitOperations
-                key={tab + (info.selectedRemote ?? '')}
-                tab={tab}
-                info={info}
-                path={path}
-                busy={busy}
-                run={async (q) => {
-                  wait(true);
-                  fail('');
-                  try {
-                    await request(computerId, q);
-                    notify('Repository updated.');
-                    reload();
-                    return undefined;
-                  } catch (e) {
-                    const msg = errorText(e);
-                    fail(msg);
-                    wait(false);
-                    return msg;
-                  }
+            {info.github} {data.head?.slice(0, 10)}
+          </span>
+          {pending.op === 'create' && (
+            <strong>
+              {pending.title} · {pending.draft ? 'Draft' : 'Ready'}
+            </strong>
+          )}
+          {'body' in pending && (
+            <div style={{ whiteSpace: 'pre-wrap' }}>{pending.body}</div>
+          )}
+          {pending.op === 'review' &&
+            pending.comments.map((c, i) => (
+              <div key={i}>
+                {c.path} · {c.side} {c.line} — {c.body}
+              </div>
+            ))}
+          <div style={row}>
+            {action('Cancel', () => {
+              confirm(undefined);
+            })}
+            {action('Confirm ' + pending.op, () => {
+              submit(pending);
+            })}
+          </div>
+        </div>
+      ) : (
+        <>
+          {tab === 'Code' && (
+            <div
+              style={{
+                height: '58vh',
+                minHeight: 260,
+                display: 'flex',
+                flexDirection: 'column',
+              }}
+            >
+              <CodeView
+                cwd={path}
+                files={source}
+                compact={window.innerWidth < 760}
+                assets={[]}
+                active
+                readOnly
+                onAsk={(text) => {
+                  start(text);
                 }}
               />
-            )}
-            {tab === 'Overview' && info.path && (
-              <>
-                <div style={row}>
-                  <strong>{info.github ?? info.host}</strong>
-                  {action(saved ? 'Unsave' : 'Save repository', () => {
-                    submit({ op: saved ? 'remove' : 'save', path });
-                  })}
-                </div>
-                {sessions.length > 0 && (
-                  <section>
-                    <strong>Sessions in this checkout</strong>
-                    {sessions.map((session) => {
-                      const params = {
-                        sessionId: session.sessionId,
-                        cwd: session.cwd,
-                        ...harnessQuery(session.harness),
-                      };
-                      return (
-                        <Link
-                          to="s/:sessionId"
-                          params={params}
-                          data-id={'git-resume-' + session.sessionId}
-                          key={session.sessionId}
-                          style={{
-                            ...entry,
-                            color: 'inherit',
-                            textDecoration: 'none',
-                          }}
-                          onClick={() => {
-                            close();
-                            router.push('s/:sessionId', params);
-                          }}
-                        >
-                          {session.status === 'working' && (
-                            <ActivitySpinner size={12} />
-                          )}{' '}
-                          {session.title}
-                          <span style={muted}>{session.harness}</span>
-                        </Link>
-                      );
-                    })}
-                  </section>
-                )}
-                <strong>Working tree</strong>
-                <div style={{ whiteSpace: 'pre-wrap' }}>
-                  {info.status?.length ? info.status : 'Clean'}
-                </div>
-                <strong>Worktrees</strong>
-                <div style={{ whiteSpace: 'pre-wrap' }}>{info.trees}</div>
-              </>
-            )}
-            {tab === 'Branches' && (
-              <div style={{ whiteSpace: 'pre-wrap' }}>{info.branches}</div>
-            )}
-            {pr &&
-              detail === undefined &&
-              action('New pull request', () => {
-                go(tab, 'new');
-              })}
-            {form && (
-              <>
-                <span>
-                  From {info.branch} on {sourceRepo?.github ?? info.github} into{' '}
-                  {info.github}. Push this branch before creating a pull
-                  request.
-                </span>
-                {sources.length > 1 && (
-                  <>
-                    <span style={muted}>Source remote</span>
-                    <div style={{ overflowX: 'auto' }}>
-                      <div style={{ minWidth: sources.length * 120 }}>
-                        <GlassTabs
-                          ariaLabel="Source remote"
-                          tabs={sources.map((r) => ({
-                            key: r.name,
-                            label: r.name,
-                          }))}
-                          selected={headRemote ?? info.selectedRemote ?? ''}
-                          onSelect={(name) => {
-                            setHeadRemote(name);
-                            compare('');
-                            setData({});
-                          }}
-                          idPrefix="git-source-"
-                          showTrack
-                          height={34}
-                        />
-                      </div>
-                    </div>
-                  </>
-                )}
-                <Input
-                  data-id="git-base"
-                  placeholder="Base branch"
-                  value={base}
-                  onChange={(text) => {
-                    setBase(text);
-                    compare('');
-                    setData({});
-                  }}
-                />
-                <Input
-                  data-id="git-title"
-                  placeholder="Title"
-                  value={title}
-                  onChange={setTitle}
-                />
-                {field('Description', body, write)}
-                {action(
-                  'Compare branches',
-                  () => {
-                    if (compareBase === base) reload();
-                    else compare(base);
-                  },
-                  !base || (!fork && base === info.branch),
-                )}
-                {creation &&
-                  draft &&
-                  data.head &&
-                  (head === data.head && baseSha === data.baseSha ? (
-                    action('Insert agent draft', () => {
-                      const [first, ...rest] = draft.split('\n');
-                      if (!title) setTitle(first);
-                      write(
-                        [body, title ? draft : rest.join('\n').trim()]
-                          .filter(Boolean)
-                          .join('\n\n'),
-                      );
-                    })
-                  ) : (
-                    <strong>
-                      The comparison changed. Request a fresh draft.
-                    </strong>
-                  ))}
-                <div style={row}>
-                  {[true, false].map((d) => (
-                    <React.Fragment key={String(d)}>
-                      {action(
-                        d ? 'Create draft' : 'Ready for review',
-                        () => {
-                          confirm({
-                            op: 'create',
-                            expectedUser: data.user ?? '',
-                            ...(sourceRepo?.github
-                              ? {
-                                  headRemote: sourceRepo.name,
-                                  headGithub: sourceRepo.github,
-                                }
-                              : {}),
-                            head: data.head ?? '',
-                            expectedBaseSha: data.baseSha ?? '',
-                            github: info.github ?? '',
-                            path,
-                            base,
-                            branch: info.branch ?? '',
-                            title,
-                            body,
-                            draft: d,
-                          });
-                        },
-                        !title.trim() ||
-                          !base ||
-                          (!fork && base === info.branch) ||
-                          !data.head ||
-                          !data.baseSha ||
-                          !data.user ||
-                          data.base !== base,
-                      )}
-                    </React.Fragment>
-                  ))}
-                </div>
-              </>
-            )}
-            {data.items?.length === 0 && (
-              <span>No open {tab.toLowerCase()}.</span>
-            )}
-            {data.items?.map((r) => (
-              <Pressable
-                key={r.number}
-                data-id={'git-item-' + String(r.number)}
-                style={entry}
-                onPress={() => {
-                  go(tab, r.sha ?? r.number);
-                }}
-              >
-                <span style={muted}>
-                  {r.sha?.slice(0, 8) ?? '#' + String(r.number)}
-                </span>
-                {r.title}
-              </Pressable>
-            ))}
-            {data.title && (
-              <>
-                <a
-                  data-id="git-open-item"
-                  href={data.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{ color: v('accent'), fontWeight: 650 }}
-                >
-                  #{detail} {data.title}
-                </a>
-                {review && (
-                  <span>
-                    {data.branch} → {data.base} · {review.head.slice(0, 10)} ·{' '}
-                    {data.state}
-                  </span>
-                )}
-                <div style={{ whiteSpace: 'pre-wrap' }}>{data.body}</div>
-                {data.discussion && (
-                  <details>
-                    <summary>Discussion</summary>
-                    <div style={{ whiteSpace: 'pre-wrap' }}>
-                      {data.discussion}
-                    </div>
-                  </details>
-                )}
-              </>
-            )}
-            {(data.title ?? data.diff) && (
+            </div>
+          )}
+          {info.path && (
+            <GitOperations
+              key={tab + (info.selectedRemote ?? '')}
+              tab={tab}
+              info={info}
+              path={path}
+              busy={busy}
+              run={async (q) => {
+                wait(true);
+                fail('');
+                try {
+                  await request(computerId, q);
+                  notify('Repository updated.');
+                  reload();
+                  return undefined;
+                } catch (e) {
+                  const msg = errorText(e);
+                  fail(msg);
+                  wait(false);
+                  return msg;
+                }
+              }}
+            />
+          )}
+          {tab === 'Overview' && info.path && (
+            <>
               <div style={row}>
-                {action(form ? 'Draft in chat' : 'Ask in chat', () => {
-                  start(prompt);
+                <strong>{info.github ?? info.host}</strong>
+                {action(saved ? 'Unsave' : 'Save repository', () => {
+                  submit({ op: saved ? 'remove' : 'save', path });
                 })}
-                {tab === 'Issues' &&
-                  typeof detail === 'number' &&
-                  action('Create pull request', () => {
-                    go('Pull requests', 'new');
-                    setTitle(data.title ?? '');
-                    write('Closes #' + String(detail));
-                  })}
-                {review &&
-                  action('Try in worktree', () => {
-                    submit({ op: 'worktree', ...review });
-                  })}
               </div>
-            )}
-            {data.truncated && (
-              <strong>
-                Partial diff. Open the full change before reviewing.
-              </strong>
-            )}
-            {data.diff !== undefined &&
-              (!current ? (
-                <span>No tracked changes.</span>
-              ) : (
-                <>
-                  <div style={{ maxHeight: 140, overflowY: 'auto' }}>
-                    {files.map((f, i) => (
-                      <Pressable
-                        key={f.path}
-                        data-id={'git-file-' + String(i)}
+              {sessions.length > 0 && (
+                <section>
+                  <strong>Sessions in this checkout</strong>
+                  {sessions.map((session) => {
+                    const params = {
+                      sessionId: session.sessionId,
+                      cwd: session.cwd,
+                      ...harnessQuery(session.harness),
+                    };
+                    return (
+                      <Link
+                        to="s/:sessionId"
+                        params={params}
+                        data-id={'git-resume-' + session.sessionId}
+                        key={session.sessionId}
                         style={{
                           ...entry,
-                          background: i === file ? v('accentSoft') : undefined,
+                          color: 'inherit',
+                          textDecoration: 'none',
                         }}
-                        onPress={() => {
-                          pick(i);
+                        onClick={() => {
+                          close?.();
+                          router.push('s/:sessionId', params);
                         }}
                       >
-                        {f.path} +{f.added} −{f.removed}
-                      </Pressable>
-                    ))}
-                  </div>
-                  <div style={{ overflow: 'auto', maxHeight: '44vh' }}>
-                    <FileBody
-                      key={current.path}
-                      file={current}
-                      onLine={
-                        review
-                          ? (line, side) => {
-                              edit([
-                                ...comments,
-                                { line, side, path: current.path, body: '' },
-                              ]);
-                            }
-                          : undefined
-                      }
-                    />
+                        {session.status === 'working' && (
+                          <ActivitySpinner size={12} />
+                        )}{' '}
+                        {session.title}
+                        <span style={muted}>{session.harness}</span>
+                      </Link>
+                    );
+                  })}
+                </section>
+              )}
+              <strong>Working tree</strong>
+              <div style={{ whiteSpace: 'pre-wrap' }}>
+                {info.status?.length ? info.status : 'Clean'}
+              </div>
+              <strong>Worktrees</strong>
+              <div style={{ whiteSpace: 'pre-wrap' }}>{info.trees}</div>
+            </>
+          )}
+          {tab === 'Branches' && (
+            <div style={{ whiteSpace: 'pre-wrap' }}>{info.branches}</div>
+          )}
+          {pr &&
+            detail === undefined &&
+            action('New pull request', () => {
+              go(tab, 'new');
+            })}
+          {form && (
+            <>
+              <span>
+                From {info.branch} on {sourceRepo?.github ?? info.github} into{' '}
+                {info.github}. Push this branch before creating a pull request.
+              </span>
+              {sources.length > 1 && (
+                <>
+                  <span style={muted}>Source remote</span>
+                  <div style={{ overflowX: 'auto' }}>
+                    <div style={{ minWidth: sources.length * 120 }}>
+                      <GlassTabs
+                        ariaLabel="Source remote"
+                        tabs={sources.map((r) => ({
+                          key: r.name,
+                          label: r.name,
+                        }))}
+                        selected={headRemote ?? info.selectedRemote ?? ''}
+                        onSelect={(name) => {
+                          setHeadRemote(name);
+                          compare('');
+                          setData({});
+                        }}
+                        idPrefix="git-source-"
+                        showTrack
+                        height={34}
+                      />
+                    </div>
                   </div>
                 </>
-              ))}
-            {typeof detail === 'number' && data.title && (
-              <>
-                {comments.map((c, i) => (
-                  <div key={i} style={stack}>
-                    <div style={row}>
-                      {c.path} · {c.side} {c.line}
-                      {action('Remove', () => {
-                        edit(comments.filter((_, j) => i !== j));
-                      })}
-                    </div>
-                    {field('Line comment', c.body, (text) => {
-                      edit(
-                        comments.map((a, j) =>
-                          j === i ? { ...a, body: text } : a,
-                        ),
-                      );
-                    })}
-                  </div>
+              )}
+              <Input
+                data-id="git-base"
+                placeholder="Base branch"
+                value={base}
+                onChange={(text) => {
+                  setBase(text);
+                  compare('');
+                  setData({});
+                }}
+              />
+              <Input
+                data-id="git-title"
+                placeholder="Title"
+                value={title}
+                onChange={setTitle}
+              />
+              {field('Description', body, write)}
+              {action(
+                'Compare branches',
+                () => {
+                  if (compareBase === base) reload();
+                  else compare(base);
+                },
+                !base || (!fork && base === info.branch),
+              )}
+              {creation &&
+                draft &&
+                data.head &&
+                (head === data.head && baseSha === data.baseSha ? (
+                  action('Insert agent draft', () => {
+                    const [first, ...rest] = draft.split('\n');
+                    if (!title) setTitle(first);
+                    write(
+                      [body, title ? draft : rest.join('\n').trim()]
+                        .filter(Boolean)
+                        .join('\n\n'),
+                    );
+                  })
+                ) : (
+                  <strong>
+                    The comparison changed. Request a fresh draft.
+                  </strong>
                 ))}
-                {draft &&
-                  detail === number &&
-                  review &&
-                  (head === review.head &&
-                  baseSha === review.expectedBaseSha ? (
-                    action('Insert latest agent reply', () => {
-                      write([body, draft].filter(Boolean).join('\n\n'));
-                    })
-                  ) : (
-                    <strong>
-                      This agent reviewed an older commit. Ask for a fresh
-                      review.
-                    </strong>
-                  ))}
-                {field('Feedback', body, write)}
-                {review ? (
-                  <>
-                    <div style={{ overflowX: 'auto' }}>
-                      <div style={{ minWidth: 380 }}>
-                        <GlassTabs
-                          ariaLabel="Review decision"
-                          idPrefix="git-verdict-"
-                          selected={verdict}
-                          onSelect={vote}
-                          tabs={[
-                            { key: 'COMMENT', label: 'Comment' },
-                            {
-                              key: 'REQUEST_CHANGES',
-                              label: 'Request changes',
-                            },
-                            { key: 'APPROVE', label: 'Approve' },
-                          ]}
-                          showTrack
-                        />
-                      </div>
-                    </div>
+              <div style={row}>
+                {[true, false].map((d) => (
+                  <React.Fragment key={String(d)}>
                     {action(
-                      'Preview review',
+                      d ? 'Create draft' : 'Ready for review',
                       () => {
                         confirm({
-                          op: 'review',
-                          ...review,
+                          op: 'create',
+                          expectedUser: data.user ?? '',
+                          ...(sourceRepo?.github
+                            ? {
+                                headRemote: sourceRepo.name,
+                                headGithub: sourceRepo.github,
+                              }
+                            : {}),
+                          head: data.head ?? '',
+                          expectedBaseSha: data.baseSha ?? '',
+                          github: info.github ?? '',
+                          path,
+                          base,
+                          branch: info.branch ?? '',
+                          title,
                           body,
-                          event: verdict,
-                          comments,
+                          draft: d,
                         });
                       },
-                      comments.some((c) => !c.body.trim()) ||
-                        (!body.trim() &&
-                          (verdict === 'REQUEST_CHANGES' ||
-                            (verdict === 'COMMENT' && !comments.length))),
+                      !title.trim() ||
+                        !base ||
+                        (!fork && base === info.branch) ||
+                        !data.head ||
+                        !data.baseSha ||
+                        !data.user ||
+                        data.base !== base,
                     )}
-                    <div style={row}>
+                  </React.Fragment>
+                ))}
+              </div>
+            </>
+          )}
+          {data.items?.length === 0 && (
+            <span>No open {tab.toLowerCase()}.</span>
+          )}
+          {data.items?.map((r) => (
+            <Pressable
+              key={r.number}
+              data-id={'git-item-' + String(r.number)}
+              style={{ ...entry, flexWrap: 'nowrap', alignItems: 'baseline' }}
+              onPress={() => {
+                go(tab, r.sha ?? r.number);
+              }}
+            >
+              <span
+                style={{
+                  ...muted,
+                  fontFamily: 'ui-monospace, monospace',
+                  flex: '0 0 9ch',
+                }}
+              >
+                {r.sha?.slice(0, 8) ?? '#' + String(r.number)}
+              </span>
+              <span style={{ flex: 1, minWidth: 0 }}>{r.title}</span>
+            </Pressable>
+          ))}
+          {data.title && (
+            <>
+              <a
+                data-id="git-open-item"
+                href={data.url}
+                target="_blank"
+                rel="noreferrer"
+                style={{ color: v('accent'), fontWeight: 650 }}
+              >
+                #{detail} {data.title}
+              </a>
+              {review && (
+                <span>
+                  {data.branch} → {data.base} · {review.head.slice(0, 10)} ·{' '}
+                  {data.state}
+                </span>
+              )}
+              <div style={{ whiteSpace: 'pre-wrap' }}>{data.body}</div>
+              {data.discussion && (
+                <details>
+                  <summary>Discussion</summary>
+                  <div style={{ whiteSpace: 'pre-wrap' }}>
+                    {data.discussion}
+                  </div>
+                </details>
+              )}
+            </>
+          )}
+          {(data.title ?? data.diff) && (
+            <div style={row}>
+              {action(form ? 'Draft in chat' : 'Ask in chat', () => {
+                start(prompt);
+              })}
+              {tab === 'Issues' &&
+                typeof detail === 'number' &&
+                action('Create pull request', () => {
+                  go('Pull requests', 'new');
+                  setTitle(data.title ?? '');
+                  write('Closes #' + String(detail));
+                })}
+              {review &&
+                action('Try in worktree', () => {
+                  submit({ op: 'worktree', ...review });
+                })}
+            </div>
+          )}
+          {data.truncated && (
+            <strong>
+              Partial diff. Open the full change before reviewing.
+            </strong>
+          )}
+          {data.diff !== undefined &&
+            (!current ? (
+              <span>No tracked changes.</span>
+            ) : (
+              <>
+                <div style={{ maxHeight: 140, overflowY: 'auto' }}>
+                  {files.map((f, i) => (
+                    <Pressable
+                      key={f.path}
+                      data-id={'git-file-' + String(i)}
+                      style={{
+                        ...entry,
+                        background: i === file ? v('accentSoft') : undefined,
+                      }}
+                      onPress={() => {
+                        pick(i);
+                      }}
+                    >
+                      {f.path} +{f.added} −{f.removed}
+                    </Pressable>
+                  ))}
+                </div>
+                <div style={{ overflow: 'auto', maxHeight: '44vh' }}>
+                  <FileBody
+                    key={current.path}
+                    file={current}
+                    onLine={
+                      review
+                        ? (line, side) => {
+                            edit([
+                              ...comments,
+                              { line, side, path: current.path, body: '' },
+                            ]);
+                          }
+                        : undefined
+                    }
+                  />
+                </div>
+              </>
+            ))}
+          {typeof detail === 'number' && data.title && (
+            <>
+              {comments.map((c, i) => (
+                <div key={i} style={stack}>
+                  <div style={row}>
+                    {c.path} · {c.side} {c.line}
+                    {action('Remove', () => {
+                      edit(comments.filter((_, j) => i !== j));
+                    })}
+                  </div>
+                  {field('Line comment', c.body, (text) => {
+                    edit(
+                      comments.map((a, j) =>
+                        j === i ? { ...a, body: text } : a,
+                      ),
+                    );
+                  })}
+                </div>
+              ))}
+              {draft &&
+                detail === number &&
+                review &&
+                (head === review.head && baseSha === review.expectedBaseSha ? (
+                  action('Insert latest agent reply', () => {
+                    write([body, draft].filter(Boolean).join('\n\n'));
+                  })
+                ) : (
+                  <strong>
+                    This agent reviewed an older commit. Ask for a fresh review.
+                  </strong>
+                ))}
+              {field('Feedback', body, write)}
+              {review ? (
+                <>
+                  <div style={{ overflowX: 'auto' }}>
+                    <div style={{ minWidth: 380 }}>
                       <GlassTabs
-                        ariaLabel="Merge method"
-                        idPrefix="git-method-"
-                        selected={method}
-                        onSelect={strategy}
+                        ariaLabel="Review decision"
+                        idPrefix="git-verdict-"
+                        selected={verdict}
+                        onSelect={vote}
                         tabs={[
-                          { key: 'squash', label: 'Squash' },
-                          { key: 'merge', label: 'Merge' },
-                          { key: 'rebase', label: 'Rebase' },
+                          { key: 'COMMENT', label: 'Comment' },
+                          {
+                            key: 'REQUEST_CHANGES',
+                            label: 'Request changes',
+                          },
+                          { key: 'APPROVE', label: 'Approve' },
                         ]}
                         showTrack
                       />
-                      {action(
-                        'Preview merge',
-                        () => {
-                          confirm({ op: 'merge', ...review, method });
-                        },
-                        !!data.truncated ||
-                          !data.state?.startsWith('open · clean'),
-                      )}
                     </div>
-                  </>
-                ) : (
-                  action(
-                    'Preview comment',
+                  </div>
+                  {action(
+                    'Preview review',
                     () => {
                       confirm({
-                        op: 'comment',
-                        github: info.github ?? '',
-                        number: detail,
-                        path,
+                        op: 'review',
+                        ...review,
                         body,
+                        event: verdict,
+                        comments,
                       });
                     },
-                    !body.trim(),
-                  )
-                )}
-              </>
-            )}
-          </>
-        )}
-      </div>
-    </Modal>
+                    comments.some((c) => !c.body.trim()) ||
+                      (!body.trim() &&
+                        (verdict === 'REQUEST_CHANGES' ||
+                          (verdict === 'COMMENT' && !comments.length))),
+                  )}
+                  <div style={row}>
+                    <GlassTabs
+                      ariaLabel="Merge method"
+                      idPrefix="git-method-"
+                      selected={method}
+                      onSelect={strategy}
+                      tabs={[
+                        { key: 'squash', label: 'Squash' },
+                        { key: 'merge', label: 'Merge' },
+                        { key: 'rebase', label: 'Rebase' },
+                      ]}
+                      showTrack
+                    />
+                    {action(
+                      'Preview merge',
+                      () => {
+                        confirm({ op: 'merge', ...review, method });
+                      },
+                      !!data.truncated ||
+                        !data.state?.startsWith('open · clean'),
+                    )}
+                  </div>
+                </>
+              ) : (
+                action(
+                  'Preview comment',
+                  () => {
+                    confirm({
+                      op: 'comment',
+                      github: info.github ?? '',
+                      number: detail,
+                      path,
+                      body,
+                    });
+                  },
+                  !body.trim(),
+                )
+              )}
+            </>
+          )}
+        </>
+      )}
+    </div>
   );
 }
