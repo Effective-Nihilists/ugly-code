@@ -17,7 +17,12 @@ import {
   type AiRound,
 } from '../../../shared/harness/aiComments';
 import type { AiScan } from '../../../shared/harness/aiCommentSchemas';
-import { ToolDetails, ToolLinks, OutputHost, RichOutput } from './ToolDetails';
+import {
+  ToolDetails,
+  ToolSummaryExtras,
+  OutputHost,
+  RichOutput,
+} from './ToolDetails';
 import { cleanInput } from '../../../shared/harness/richOutput';
 import { FullMessage } from './fullMessage';
 import { ApprovalCard } from './ApprovalCard';
@@ -314,7 +319,7 @@ function ToolGroupRow({
           <span data-id={`${id}-summary`}>{toolGroupSummary(done)}</span>
         </Pressable>
       )}
-      <ToolLinks tools={tools} />
+      <ToolSummaryExtras tools={tools} />
       {open && done.length > 0 && (
         <div
           data-id={`${id}-steps`}

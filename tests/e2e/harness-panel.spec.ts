@@ -393,9 +393,9 @@ test('the panel lists sessions with one mark each on desktop, and hides on a pho
   ).toBeGreaterThanOrEqual(
     await pinned.evaluate((el) => el.getBoundingClientRect().right),
   );
-  await expect(star.locator('..')).toHaveCSS('opacity', '0');
+  await expect(star.locator('svg')).toHaveCSS('opacity', '0');
   await pinned.hover();
-  await expect(star.locator('..')).toHaveCSS('opacity', '1');
+  await expect(star.locator('svg')).toHaveCSS('opacity', '1');
   const badge = panel.locator('[data-id="usage-badge"]');
   await expect(badge).toHaveCSS('white-space', 'nowrap');
   await expect(badge).toHaveCSS('backdrop-filter', /blur/);
@@ -413,10 +413,21 @@ test('the panel lists sessions with one mark each on desktop, and hides on a pho
   await expect(page.locator('[data-id="panel-row-bg-6"]')).not.toContainText(
     '7715ca53',
   );
-  await expect(panel.locator('[data-id="mark-working-bg-6"]')).toHaveAttribute(
-    'aria-label',
-    'Working',
+  const spinner = panel.locator('[data-id="mark-working-bg-6"]');
+  await expect(spinner).toHaveAttribute('aria-label', 'Working');
+  const workingStar = panel.locator('[data-id="panel-star-bg-6"]');
+  const center = (el: Element) => {
+    const rect = el.getBoundingClientRect();
+    return rect.left + rect.width / 2;
+  };
+  expect(await spinner.evaluate(center)).toBeCloseTo(
+    await workingStar.evaluate(center),
+    0,
   );
+  await expect(spinner.locator('..')).toHaveCSS('opacity', '1');
+  await workingStar.hover();
+  await expect(spinner.locator('..')).toHaveCSS('opacity', '0');
+  await expect(workingStar.locator('svg')).toHaveCSS('opacity', '1');
 
   await expect(page.locator('[data-id="panel-row-cur-1"]')).toHaveAttribute(
     'aria-current',

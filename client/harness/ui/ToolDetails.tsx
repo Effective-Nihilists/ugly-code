@@ -251,22 +251,42 @@ export function ToolDetails({ item, cwd }: { item: ToolItem; cwd: string }) {
           ))}
         </>
       )}
+      <ToolLinks item={item} />
       <FullMessage item={item} />
     </div>
   );
 }
 
-export function ToolLinks({ tools }: { tools: ToolItem[] }) {
-  const urls = new Set<string>();
+function ToolLinks({ item }: { item: ToolItem }) {
+  const urls = new Set([
+    ...(item.links ?? destinations(scrub(item.resultText ?? ''))),
+    ...destinations(JSON.stringify(cleanInput(item.input))),
+  ]);
+  return (
+    <>
+      {[...urls]
+        .filter(
+          (href) => /^https?:\/\//i.test(href) && !href.includes('[redacted]'),
+        )
+        .map((href) => (
+          <div key={href}>
+            <a
+              data-id="tool-link"
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {href}
+            </a>
+          </div>
+        ))}
+    </>
+  );
+}
+
+export function ToolSummaryExtras({ tools }: { tools: ToolItem[] }) {
   let media = 0;
   for (const t of tools) {
-    for (const href of [
-      ...(t.links ?? destinations(scrub(t.resultText ?? ''))),
-      ...destinations(JSON.stringify(cleanInput(t.input))),
-    ]) {
-      if (/^https?:\/\//i.test(href) && !href.includes('[redacted]'))
-        urls.add(href);
-    }
     media += t.blocks?.filter((b) => b.mime).length ?? 0;
   }
   return (
@@ -276,18 +296,6 @@ export function ToolLinks({ tools }: { tools: ToolItem[] }) {
           {media} media {media === 1 ? 'file' : 'files'}
         </span>
       )}
-      {[...urls].map((href) => (
-        <div key={href}>
-          <a
-            data-id="tool-link"
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {href}
-          </a>
-        </div>
-      ))}
       {tools
         .filter((t) => t.clipped)
         .map((t) => (

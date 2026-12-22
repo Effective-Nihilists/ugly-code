@@ -1595,10 +1595,9 @@ test('tool steps fold into one small line; open shows every step in full; failur
     await expect(group.locator('[data-id="tools-g1-summary"]')).toHaveText(
       'Ran 2 commands, read 1 file',
     );
-    await expect(group.locator('[data-id="tool-link"]')).toHaveAttribute(
-      'href',
-      'https://example.net/run/1',
-    );
+    const links = group.locator('[data-id="tool-link"]');
+    await expect(links).toHaveCount(0);
+    await expect(group).toContainText('1 media file');
     // Completed and failed groups toggle independently.
     await expect(page.locator('[data-id="tool-g1"]')).toHaveCount(0);
     const failures = group.locator('[data-id="tools-g1-failed"]');
@@ -1627,7 +1626,9 @@ test('tool steps fold into one small line; open shows every step in full; failur
     await expect(page.locator('[data-id="tool-g5"]')).toContainText('stopped');
     await expect(failures).toHaveAttribute('aria-expanded', 'false');
     await page.locator('[data-id="tools-g1-toggle"]').click();
+    await expect(links).toHaveCount(0);
     await page.locator('[data-id="tool-g3-toggle"]').click();
+    await expect(links).toHaveAttribute('href', 'https://example.net/run/1');
     await expect(page.locator('[data-id="tool-g3-full"]')).toContainText(
       'Details at https://example.net/run/1',
     );
@@ -2247,12 +2248,13 @@ test('rich assistant previews require no external requests', async ({
           kind: 'assistant',
           id: 'rich',
           turn: 2,
-          text: '![Sample](https://example.org/image.png)\n\n$y=x^2$\n\n```mermaid\nflowchart LR\nA-->B\n```',
+          text: '[Guide](https://example.org/guide)\n\n![Sample](https://example.org/image.png)\n\n$y=x^2$\n\n```mermaid\nflowchart LR\nA-->B\n```',
         },
       ],
     },
   ]);
   const md = page.locator('[data-id="assistant-rich"]');
+  await expect(md.getByRole('link', { name: 'Guide' })).toBeVisible();
   await expect(md.locator('[data-id="preview-shared-image"]')).toBeVisible();
   await expect(md.locator('math')).toHaveCount(1);
   await md.locator('[data-id="diagram-preview"]').click();

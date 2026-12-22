@@ -4,7 +4,7 @@
 import { agentSummary } from '../ui/homeModel';
 import { SettingsButton } from './AppSettings';
 import { TaskTime } from './TaskTime';
-import { FavoriteStar, FAVORITE_ROW_CSS } from './FavoriteStar';
+import { FavoriteStar } from './FavoriteStar';
 import React from 'react';
 import { Input, Pressable, ScrollView } from 'ugly-app/client';
 import type { SessionRow } from '../../../shared/harness/types';
@@ -37,9 +37,16 @@ const PANEL_CSS = `
 .h-psearch input{width:100%;height:32px;box-sizing:border-box;padding:0 12px;border-radius:6px;border:1px solid var(--h-line);background:var(--h-bg);color:var(--h-text);font:inherit;font-size:13px;outline:none;transition:border-color .15s,box-shadow .15s}
 .h-psearch input::placeholder{color:var(--h-muted)}
 .h-psearch input:focus{border-color:var(--h-accent);box-shadow:0 0 0 3px var(--h-accentSoft)}
-${FAVORITE_ROW_CSS}
 .h-prow{display:flex;align-items:center;border-radius:10px;padding:0 4px}
 .h-prow>button{all:unset;box-sizing:border-box;flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:8px 4px 8px 8px;border-radius:10px;cursor:pointer}
+.h-panel-mark{display:flex;align-items:center;justify-content:center;pointer-events:none}
+@media (hover:hover){
+  .h-prow .h-panel-mark{position:absolute;transition:opacity .15s}
+  .h-panel-star svg{opacity:0;transition:opacity .15s}
+  .h-prow:hover .h-panel-mark,.h-panel-star:focus-within .h-panel-mark{opacity:0}
+  .h-prow:hover .h-panel-star svg,.h-panel-star:focus-within svg{opacity:1}
+}
+@media (hover:none){.h-panel-star{margin-left:14px}.h-panel-mark{position:absolute;right:100%}}
 .h-panel-group{font-size:12px;font-weight:600;color:var(--h-muted);margin:10px 12px 4px}
 .h-panel-body{container-type:size;flex:1;min-height:0;display:flex;flex-direction:column}
 .h-panel-content{display:flex;flex-direction:column;min-height:100cqh}
@@ -142,24 +149,19 @@ function PanelRow({
             {row.fork !== undefined ? ` · ${forkOfText(row.fork)}` : ''}
           </span>
         </span>
-        <span
-          style={{
-            width: 10,
-            display: 'flex',
-            justifyContent: 'center',
-            flexShrink: 0,
-          }}
-        >
-          <SessionMarkIcon mark={mark} sessionId={row.sessionId} />
-        </span>
       </Pressable>
-      <div className="h-fav">
+      <div className="h-panel-star">
         <FavoriteStar
           idPrefix="panel-star"
           sessionId={row.sessionId}
           on={favorite}
           onToggle={onToggleFavorite}
           size={30}
+          status={
+            <span className="h-panel-mark" aria-hidden="true">
+              <SessionMarkIcon mark={mark} sessionId={row.sessionId} />
+            </span>
+          }
         />
       </div>
     </div>

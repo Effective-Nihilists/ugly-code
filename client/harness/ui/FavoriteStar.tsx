@@ -12,12 +12,14 @@ export function FavoriteStar({
   on,
   onToggle,
   size = 32,
+  status,
   idPrefix = 'favorite',
 }: {
   sessionId: string;
   on: boolean;
   onToggle: () => void;
   size?: number;
+  status?: React.ReactNode;
   idPrefix?: string;
 }): React.ReactElement {
   return (
@@ -27,6 +29,7 @@ export function FavoriteStar({
       aria-pressed={on}
       onPress={onToggle}
       style={{
+        position: 'relative',
         width: size,
         height: size,
         borderRadius: size / 2,
@@ -37,6 +40,7 @@ export function FavoriteStar({
         color: on ? v('accent') : v('muted'),
       }}
     >
+      {status}
       <svg
         width="16"
         height="16"
