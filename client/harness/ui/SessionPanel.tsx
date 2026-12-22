@@ -330,9 +330,7 @@ export function SessionPanel({
   };
 
   return (
-    <nav
-      aria-label="Sessions"
-      data-id="session-panel"
+    <div
       style={{
         width: PANEL_WIDTH,
         flexShrink: 0,
@@ -347,171 +345,186 @@ export function SessionPanel({
         paddingLeft: 'var(--safe-area-inset-left)',
       }}
     >
-      <style>{PANEL_CSS}</style>
-      <div
+      <nav
+        aria-label="Sessions"
+        data-id="session-panel"
         style={{
           display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          height: 'var(--session-header-height)',
-          flexShrink: 0,
-          padding: '0 12px 0 16px',
+          flexDirection: 'column',
+          flex: 1,
+          minHeight: 0,
         }}
       >
-        <Pressable
-          data-id="panel-toggle-sessions"
-          aria-label="Toggle session list"
-          aria-expanded={expanded}
-          onPress={() => {
-            toggle(!expanded);
-          }}
-          style={{ color: v('muted'), padding: '8px 0' }}
-        >
-          {expanded ? '⌄' : '›'}
-        </Pressable>
-        <Link
-          to=""
-          params={{}}
-          data-id="panel-manage"
-          aria-label="Manage sessions"
-          style={{
-            flex: 1,
-            fontWeight: 600,
-            fontSize: 22,
-            letterSpacing: '-.04em',
-            textAlign: 'left',
-            border: 0,
-            background: 'transparent',
-            fontFamily: 'var(--font-heading)',
-            padding: '6px 0',
-            color: v('text'),
-          }}
-        >
-          Sessions
-        </Link>
+        <style>{PANEL_CSS}</style>
         <div
-          className="h-pnew"
-          onClickCapture={(e) => {
-            newMod.current = e.metaKey || e.ctrlKey;
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            height: 'var(--session-header-height)',
+            flexShrink: 0,
+            padding: '0 12px 0 16px',
           }}
         >
           <Pressable
-            as="button"
-            data-id="panel-new"
-            aria-label="New session"
+            data-id="panel-toggle-sessions"
+            aria-label="Toggle session list"
+            aria-expanded={expanded}
             onPress={() => {
-              const newTab = newMod.current;
-              newMod.current = false;
-              onNew(newTab);
+              toggle(!expanded);
             }}
-            activeOpacity={0.7}
+            style={{ color: v('muted'), padding: '8px 0' }}
           >
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              aria-hidden="true"
+            {expanded ? '⌄' : '›'}
+          </Pressable>
+          <Link
+            to=""
+            params={{}}
+            data-id="panel-manage"
+            aria-label="Manage sessions"
+            style={{
+              flex: 1,
+              fontWeight: 600,
+              fontSize: 22,
+              letterSpacing: '-.04em',
+              textAlign: 'left',
+              border: 0,
+              background: 'transparent',
+              fontFamily: 'var(--font-heading)',
+              padding: '6px 0',
+              color: v('text'),
+            }}
+          >
+            Sessions
+          </Link>
+          <div
+            className="h-pnew"
+            onClickCapture={(e) => {
+              newMod.current = e.metaKey || e.ctrlKey;
+            }}
+          >
+            <Pressable
+              as="button"
+              data-id="panel-new"
+              aria-label="New session"
+              onPress={() => {
+                const newTab = newMod.current;
+                newMod.current = false;
+                onNew(newTab);
+              }}
+              activeOpacity={0.7}
             >
-              <path d="M12 5v14M5 12h14" />
-            </svg>
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </Pressable>
+          </div>
+          <SettingsButton id="panel-settings" initial={current} />
+          <Pressable
+            data-id="panel-collapse"
+            aria-label="Hide session list"
+            onPress={onCollapse}
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: 15,
+              color: v('muted'),
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <PanelToggleIcon />
           </Pressable>
         </div>
-        <SettingsButton id="panel-settings" initial={current} />
-        <Pressable
-          data-id="panel-collapse"
-          aria-label="Hide session list"
-          onPress={onCollapse}
-          style={{
-            width: 30,
-            height: 30,
-            borderRadius: 15,
-            color: v('muted'),
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <PanelToggleIcon />
-        </Pressable>
-      </div>
-      <div className="h-panel-body">
-        <ScrollView data-id="panel-scroll" pageDataStore={scrollStore}>
-          <div className="h-panel-content">
-            {/* A list of buttons; the arrow keys move focus between them. */}
-            <div
-              ref={listRef}
-              data-id="panel-list"
-              onKeyDown={onKeyDown}
-              style={{
-                position: 'relative',
-                display: expanded ? 'flex' : 'none',
-                flexDirection: 'column',
-                gap: 2,
-                padding: '0 8px 4px',
-              }}
-            >
-              <div className="h-selection" ref={selection} aria-hidden="true" />
-              {error !== null && rawRows === null && (
-                <div style={{ padding: 12, color: v('del'), fontSize: 13 }}>
-                  Could not load sessions.
-                </div>
-              )}
-              {rawRows === null && error === null && (
-                <div style={{ padding: 12, color: v('muted'), fontSize: 13 }}>
-                  Loading...
-                </div>
-              )}
-              {rawRows !== null && rows.length === 0 && (
-                <div style={{ padding: 12, color: v('muted'), fontSize: 13 }}>
-                  No sessions found.
-                </div>
-              )}
-              {rows.map((r, i) => (
-                <React.Fragment key={r.sessionId}>
-                  {i === 0 && favorites.has(r.sessionId) && (
-                    <h3 className="h-panel-group">Favorites</h3>
-                  )}
-                  {i > 0 &&
-                    favorites.has(rows[i - 1].sessionId) &&
-                    !favorites.has(r.sessionId) && (
-                      <h3 className="h-panel-group">Other sessions</h3>
+        <div className="h-panel-body">
+          <ScrollView data-id="panel-scroll" pageDataStore={scrollStore}>
+            <div className="h-panel-content">
+              {/* A list of buttons; the arrow keys move focus between them. */}
+              <div
+                ref={listRef}
+                data-id="panel-list"
+                onKeyDown={onKeyDown}
+                style={{
+                  position: 'relative',
+                  display: expanded ? 'flex' : 'none',
+                  flexDirection: 'column',
+                  gap: 2,
+                  padding: '0 8px 4px',
+                }}
+              >
+                <div
+                  className="h-selection"
+                  ref={selection}
+                  aria-hidden="true"
+                />
+                {error !== null && rawRows === null && (
+                  <div style={{ padding: 12, color: v('del'), fontSize: 13 }}>
+                    Could not load sessions.
+                  </div>
+                )}
+                {rawRows === null && error === null && (
+                  <div style={{ padding: 12, color: v('muted'), fontSize: 13 }}>
+                    Loading...
+                  </div>
+                )}
+                {rawRows !== null && rows.length === 0 && (
+                  <div style={{ padding: 12, color: v('muted'), fontSize: 13 }}>
+                    No sessions found.
+                  </div>
+                )}
+                {rows.map((r, i) => (
+                  <React.Fragment key={r.sessionId}>
+                    {i === 0 && favorites.has(r.sessionId) && (
+                      <h3 className="h-panel-group">Favorites</h3>
                     )}
-                  <PanelRow
-                    drag={dragProps(r.sessionId)}
-                    row={r}
-                    favorite={favorites.has(r.sessionId)}
-                    onToggleFavorite={() => {
-                      onToggleFavorite(r.sessionId);
-                    }}
-                    current={r.sessionId === currentId}
-                    unseen={unseen.has(r.sessionId)}
-                    onOpen={() => {
-                      onOpen(r);
-                    }}
-                  />
-                </React.Fragment>
-              ))}
+                    {i > 0 &&
+                      favorites.has(rows[i - 1].sessionId) &&
+                      !favorites.has(r.sessionId) && (
+                        <h3 className="h-panel-group">Other sessions</h3>
+                      )}
+                    <PanelRow
+                      drag={dragProps(r.sessionId)}
+                      row={r}
+                      favorite={favorites.has(r.sessionId)}
+                      onToggleFavorite={() => {
+                        onToggleFavorite(r.sessionId);
+                      }}
+                      current={r.sessionId === currentId}
+                      unseen={unseen.has(r.sessionId)}
+                      onOpen={() => {
+                        onOpen(r);
+                      }}
+                    />
+                  </React.Fragment>
+                ))}
+              </div>
+              <div className="h-panel-controls">
+                {' '}
+                <Input
+                  data-id="panel-search"
+                  className="h-psearch"
+                  placeholder="Search"
+                  aria-label="Search sessions and repositories"
+                  value={query}
+                  onChange={setQuery}
+                />
+                <div data-id="panel-usage">{usageBadge}</div>
+              </div>
             </div>
-            <div className="h-panel-controls">
-              {' '}
-              <Input
-                data-id="panel-search"
-                className="h-psearch"
-                placeholder="Search"
-                aria-label="Search sessions and repositories"
-                value={query}
-                onChange={setQuery}
-              />
-              <div data-id="panel-usage">{usageBadge}</div>
-            </div>
-          </div>
-        </ScrollView>
-        <RepositoryList query={query} compact current={repository} />
-      </div>
-    </nav>
+          </ScrollView>
+          <RepositoryList query={query} compact current={repository} />
+        </div>
+      </nav>
+    </div>
   );
 }

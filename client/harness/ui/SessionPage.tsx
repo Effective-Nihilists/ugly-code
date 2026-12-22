@@ -146,7 +146,6 @@ function Shell({
   const frame = React.useContext(SessionFrameContext);
   return (
     <div
-      data-id="session-page"
       style={{
         flex: 1,
         minWidth: 0,
@@ -155,6 +154,7 @@ function Shell({
       }}
     >
       <div
+        data-id="session-page"
         style={{
           flex: 1,
           minWidth: 0,
@@ -162,11 +162,11 @@ function Shell({
           display: 'flex',
           flexDirection: 'column',
           boxSizing: 'border-box',
-          paddingTop: 'var(--safe-area-inset-top)',
-          paddingBottom: 'var(--safe-area-inset-bottom)',
-          paddingLeft:
+          marginTop: 'var(--safe-area-inset-top)',
+          marginBottom: 'var(--safe-area-inset-bottom)',
+          marginLeft:
             frame?.panelOpen === true ? 0 : 'var(--safe-area-inset-left)',
-          paddingRight: 'var(--safe-area-inset-right)',
+          marginRight: 'var(--safe-area-inset-right)',
         }}
       >
         {children}
@@ -929,7 +929,13 @@ function Loaded({
       <div
         className={overlay ? 'session-chat-body' : undefined}
         style={{
-          ...(overlay ? { '--h-pad-top': `${bar.height}px` } : {}),
+          // Leave the header's top padding clear of scrolling bubbles so
+          // the blurred background meets the status bar at the page colour.
+          ...(overlay
+            ? {
+                '--h-pad-top': `max(0px, ${bar.height}px - min(10px, var(--safe-area-inset-top, 0px)))`,
+              }
+            : {}),
           flex: 1,
           minHeight: 0,
           display: 'flex',

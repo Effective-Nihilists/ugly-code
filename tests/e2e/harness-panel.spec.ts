@@ -400,6 +400,37 @@ test('chat joins the sidebar spinner in phase and respects reduced motion', asyn
   await expect(chat).toHaveCount(0);
 });
 
+test('tablet session controls and scrolling content clear the status bar', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1342, height: 1084 });
+  await installScriptedNative(page);
+  await open(page, 'cur-1', '/w/overhaul');
+  await expect(page.locator('[data-id="assistant-a-cur-1"]')).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty('--safe-area-inset-top', '32px');
+    document.documentElement.style.setProperty(
+      '--safe-area-inset-bottom',
+      '20px',
+    );
+  });
+  for (const id of [
+    'session-panel',
+    'session-page',
+    'panel-toggle-sessions',
+    'session-header',
+  ]) {
+    const rect = await page.locator(`[data-id="${id}"]`).boundingBox();
+    expect(rect?.y, id).toBeGreaterThanOrEqual(32);
+    expect(rect!.y + rect!.height, id).toBeLessThanOrEqual(1064);
+  }
+  await expect
+    .poll(
+      async () => (await page.locator('.session-chat-body').boundingBox())?.y,
+    )
+    .toBe(42);
+});
+
 test('the panel lists sessions with one mark each on desktop, and hides on a phone', async ({
   page,
 }) => {
