@@ -1,3 +1,4 @@
+import { gitSearch } from '../index/gitSearch';
 import { gitWorkspace } from './gitWorkspace';
 import { ArchiveRequest } from '../../../shared/harness/codexArchive';
 import { codexArchive } from './codexArchive';
@@ -431,6 +432,7 @@ defineTask({
       }
     },
     homeDir: () => folders.homeDir(),
+    gitSearch: (payload: unknown) => gitSearch(payload),
     gitWorkspace: (payload: unknown) => gitWorkspace(payload),
     pickerStart: () => folders.pickerStart(),
     setLastFolder: async (p: unknown) => {

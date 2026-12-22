@@ -156,15 +156,28 @@ export async function gitWorkspace(
           '--',
         ),
       );
-    const remotes = (await git('remote')).split('\n');
-    const info = remoteInfo(
-      await git(
-        'remote',
-        'get-url',
-        remotes.includes('origin') ? 'origin' : (remotes[0] ?? ''),
-      ).catch(() => ''),
-    );
+    const names = (await git('remote')).split('\n').filter(Boolean);
+    const selectedRemote =
+      q.remote ?? (names.includes('origin') ? 'origin' : names.at(0));
+    async function remoteByName(name: string) {
+      if (!names.includes(name))
+        throw new GitError(
+          'The configured remote changed. Refresh the repository.',
+        );
+      return remoteInfo(
+        await git('remote', 'get-url', '--', name).catch(() => ''),
+      );
+    }
+    const info = selectedRemote
+      ? await remoteByName(selectedRemote)
+      : remoteInfo('');
     if (q.op === 'inspect') {
+      const remotes = [];
+      for (const name of names)
+        remotes.push({
+          name,
+          ...(name === selectedRemote ? info : await remoteByName(name)),
+        });
       const [branch, status, branches, trees] = await Promise.all([
         git('branch', '--show-current'),
         git('status', '--short'),
@@ -174,6 +187,8 @@ export async function gitWorkspace(
       return {
         path,
         ...info,
+        selectedRemote,
+        remotes,
         ...(await operationInfo(path)),
         branch: branch || (await git('rev-parse', '--short', 'HEAD')),
         status: status.slice(0, 6000),
@@ -181,7 +196,7 @@ export async function gitWorkspace(
         trees: trees.slice(0, 4000),
       };
     }
-    if (!info.github)
+    if (!selectedRemote || !info.github)
       throw new GitError('This checkout has no supported GitHub remote.');
     const github = info.github;
     if ('github' in q && q.github !== github)
@@ -192,6 +207,7 @@ export async function gitWorkspace(
       endpoint: string,
       method = 'GET',
       input?: unknown,
+      repo = github,
     ): Promise<unknown> =>
       JSON.parse(
         await run(
@@ -205,7 +221,7 @@ export async function gitWorkspace(
             method,
             endpoint.startsWith('/')
               ? endpoint
-              : 'repos/' + github + '/' + endpoint,
+              : 'repos/' + repo + '/' + endpoint,
             ...(input ? ['--input', '-'] : []),
           ],
           input,
@@ -224,9 +240,37 @@ export async function gitWorkspace(
       };
     }
     if (q.op === 'compare' || q.op === 'create') {
-      if (q.base === q.branch)
+      const source = q.headRemote ? await remoteByName(q.headRemote) : info;
+      if (!source.github || source.github !== (q.headGithub ?? github))
+        throw new GitError(
+          'The GitHub head remote changed. Refresh before continuing.',
+        );
+      const headRepo = source.github;
+      const fork = headRepo.toLowerCase() !== github.toLowerCase();
+      if (fork) {
+        // GitHub can resolve a SHA through any fork in a network. Verify
+        // that the configured branches belong to the selected repositories.
+        const network = async (repo: string) => {
+          const identity = z
+            .object({
+              id: z.number(),
+              full_name: z.string(),
+              source: z.object({ id: z.number() }).optional(),
+            })
+            .parse(await api('/repos/' + repo));
+          if (identity.full_name.toLowerCase() !== repo.toLowerCase())
+            throw new GitError(
+              'A GitHub repository moved. Update the remote and refresh.',
+            );
+          return identity.source?.id ?? identity.id;
+        };
+        const [a, b] = await Promise.all([network(github), network(headRepo)]);
+        if (a !== b)
+          throw new GitError('Choose a fork of the selected base repository.');
+      }
+      if (!fork && q.base === q.branch)
         throw new GitError('Choose a different base branch.');
-      const revision = async (branch: string) => {
+      const revision = async (branch: string, repo: string) => {
         await git('check-ref-format', 'refs/heads/' + branch);
         const ref = z.object({
           object: z.object({ sha: z.string().regex(/^[a-f0-9]{40}$/) }),
@@ -235,12 +279,15 @@ export async function gitWorkspace(
           await api(
             'git/ref/heads/' +
               branch.split('/').map(encodeURIComponent).join('/'),
+            'GET',
+            undefined,
+            repo,
           ),
         ).object.sha;
       };
       const [head, baseSha, local, current] = await Promise.all([
-        revision(q.branch),
-        revision(q.base),
+        revision(q.branch, headRepo),
+        revision(q.base, github),
         git('rev-parse', 'HEAD'),
         git('branch', '--show-current'),
       ]);
@@ -248,6 +295,9 @@ export async function gitWorkspace(
         throw new GitError(
           'Push the current branch to this repository and refresh before opening a pull request.',
         );
+      const user = z
+        .object({ login: z.string() })
+        .parse(await api('/user')).login;
       if (q.op === 'compare') {
         const patch = await run(path, 'gh', [
           'api',
@@ -259,6 +309,7 @@ export async function gitWorkspace(
         ]);
         return {
           ...diff(patch),
+          user,
           head,
           baseSha,
           base: q.base,
@@ -269,11 +320,18 @@ export async function gitWorkspace(
         throw new GitError(
           'The pull request branches changed. Preview the latest diff before creating the pull request.',
         );
+      if (q.expectedUser !== user)
+        throw new GitError(
+          'The authenticated GitHub account changed. Preview again before continuing.',
+        );
+      const [owner, repoName] = headRepo.split('/');
       const created = item.parse(
         await api('pulls', 'POST', {
           title: q.title,
           body: q.body,
-          head: q.branch,
+          ...(fork
+            ? { head: owner + ':' + q.branch, head_repo: repoName }
+            : { head: q.branch }),
           base: q.base,
           draft: q.draft,
         }),
@@ -391,7 +449,7 @@ export async function gitWorkspace(
         '--no-tags',
         '--no-recurse-submodules',
         '--',
-        remotes.includes('origin') ? 'origin' : (remotes[0] ?? ''),
+        selectedRemote,
         'refs/pull/' + String(q.number) + '/head',
       );
       if ((await git('rev-parse', 'FETCH_HEAD')) !== q.head)

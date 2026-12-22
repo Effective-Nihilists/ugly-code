@@ -111,6 +111,19 @@ async function installScriptedNative(
                 sessionId: 'thr-9',
                 limits: { fiveHourPct: 42, weekPct: 61, at: 1 },
               });
+            if (payload.method === 'pickerStart')
+              return Promise.resolve({ home: '/w', start: '/w' });
+            if (payload.method === 'listDir')
+              return Promise.resolve({
+                path: '/w',
+                parent: '/',
+                entries: [],
+                isRepo: false,
+              });
+            if (payload.method === 'gitSearch')
+              return Promise.resolve({
+                items: [{ name: 'demo/relay', private: true }],
+              });
             if (payload.method === 'findRepos')
               return Promise.resolve({
                 repos: [],
@@ -118,8 +131,11 @@ async function installScriptedNative(
                 refreshing: false,
               });
             if (payload.method === 'gitWorkspace') {
-              const { op } = (payload as unknown as { payload: { op: string } })
-                .payload;
+              const { op, remote } = (
+                payload as unknown as {
+                  payload: { op: string; remote?: string };
+                }
+              ).payload;
               if (op === 'list')
                 return Promise.resolve({
                   paths: ['/w/relay', '/w/scratchpad', '/w/overhaul'],
@@ -137,12 +153,26 @@ async function installScriptedNative(
               if (op === 'inspect')
                 return Promise.resolve({
                   path: '/w/relay',
-                  github: 'demo/relay',
+                  github: remote === 'upstream' ? 'base/relay' : 'demo/relay',
+                  selectedRemote: remote ?? 'origin',
+                  remotes: [
+                    {
+                      name: 'origin',
+                      host: 'github.com',
+                      github: 'demo/relay',
+                    },
+                    {
+                      name: 'upstream',
+                      host: 'github.com',
+                      github: 'base/relay',
+                    },
+                  ],
                   host: 'github.com',
                   branch: 'retry',
                 });
               if (op === 'compare')
                 return Promise.resolve({
+                  user: 'reviewer',
                   head: 'a'.repeat(40),
                   baseSha: 'b'.repeat(40),
                   base: 'main',
@@ -1054,4 +1084,71 @@ test('Git local overview resumes the linked session without GitHub tabs', async 
   );
   await repo.locator('[data-id="git-resume-live-1"]').click();
   await expect(page).toHaveURL(/\/s\/live-1/);
+});
+
+test('Git compares a fork against the selected upstream before creating a draft', async ({
+  page,
+}) => {
+  await installScriptedNative(page, true);
+  await page.goto('/');
+  const id = (name: string) => page.locator('[data-id="' + name + '"]');
+  await id('git-repo-/w/relay').click();
+  await id('git-remote-upstream').click();
+  await expect(id('git-workspace')).toContainText('base/relay');
+  await id('git-tab-Pull requests').click();
+  await id('git-new-pull-request').click();
+  await id('git-source-origin').click();
+  await id('git-title').locator('input').fill('Fix reconnect');
+  await id('git-compare-branches').click();
+  await expect(id('git-file-0')).toContainText('retry.ts');
+  await id('git-create-draft').click();
+  await expect(id('git-workspace')).toContainText('demo/relay → base/relay');
+  await id('git-confirm-create').click();
+  const calls = await page.evaluate(() =>
+    (
+      window as unknown as {
+        __nativeCalls: { payload?: { payload?: { op: string } } }[];
+      }
+    ).__nativeCalls
+      .map((c) => c.payload?.payload)
+      .filter((p) => p?.op === 'compare' || p?.op === 'create'),
+  );
+  const refs = {
+    remote: 'upstream',
+    github: 'base/relay',
+    headRemote: 'origin',
+    headGithub: 'demo/relay',
+  };
+  expect(calls).toMatchObject([
+    { ...refs, op: 'compare' },
+    { ...refs, op: 'create', expectedUser: 'reviewer', draft: true },
+  ]);
+});
+
+test('GitHub picker fills the clone URL and waits for confirmation', async ({
+  page,
+}) => {
+  await installScriptedNative(page, true);
+  await page.goto('/');
+  const id = (name: string) => page.locator('[data-id="' + name + '"]');
+  await id('git-clone').click();
+  await id('new-session-start').click();
+  await id('git-search-toggle').click();
+  await id('git-search-query').locator('input').fill('demo/relay');
+  await id('git-search-submit').click();
+  await id('git-search-result-demo/relay').click();
+  await expect(id('git-url').locator('input')).toHaveValue(
+    'https://github.com/demo/relay.git',
+  );
+  await expect(id('clone-popup')).toContainText('/w/relay');
+  await expect(id('git-clone-submit')).toBeEnabled();
+  expect(
+    await page.evaluate(() =>
+      (
+        window as unknown as {
+          __nativeCalls: { payload?: { payload?: { op: string } } }[];
+        }
+      ).__nativeCalls.some((c) => c.payload?.payload?.op === 'clone'),
+    ),
+  ).toBe(false);
 });

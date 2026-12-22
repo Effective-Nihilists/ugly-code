@@ -1,3 +1,4 @@
+import { gitSearch } from '../index/gitSearch';
 import { isGitRepo } from '../index/folderScan';
 import { gitWorkspace } from '../index/gitWorkspace';
 // The computer link's brain (runs in the harness-index task). It answers phone
@@ -217,6 +218,7 @@ const PICKER_METHODS = new Set<string>([
   'listDir',
   'findRepos',
   'gitWorkspace',
+  'gitSearch',
   'gitFile',
   'newSession',
 ]);
@@ -1209,6 +1211,8 @@ export function createRemoteHost(o: {
             }
           : file;
       }
+      case 'gitSearch':
+        return gitSearch(f.payload);
       case 'gitWorkspace':
         return gitWorkspace(f.payload);
       case 'findRepos': {

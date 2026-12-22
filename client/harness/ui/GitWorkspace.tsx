@@ -1,3 +1,4 @@
+import { GitSearch } from './GitSearch';
 import React from 'react';
 import { ChevronDown, ChevronRight, GitBranch, FolderGit2 } from 'lucide-react';
 import { Button, Input, Modal, Pressable } from 'ugly-app/client';
@@ -42,6 +43,8 @@ type Target = Computer & {
   sessions?: readonly SessionRow[];
   sha?: string | undefined;
   number?: number | undefined;
+  remote?: string | undefined;
+  headRemote?: string | undefined;
   creation?: string | undefined;
   baseSha?: string | undefined;
   head?: string;
@@ -70,16 +73,21 @@ const entry: React.CSSProperties = {
 const refresh = 'git-repositories-changed';
 const folders = (id?: string) =>
   id ? remoteFolderSource(pageRelay(), id) : localFolderSource;
-async function request(id: string | undefined, q: GitAction) {
+async function request(
+  id: string | undefined,
+  q: GitAction,
+  selectedRemote?: string,
+) {
+  const payload = selectedRemote ? { ...q, remote: selectedRemote } : q;
   const result = id
     ? await callParsed(
         pageRelay(),
         id,
         'gitWorkspace',
-        { payload: q, timeoutMs: 120000 },
+        { payload, timeoutMs: 120000 },
         GitReply,
       )
-    : GitReply.safeParse(await call(z.unknown(), 'gitWorkspace', q)).data;
+    : GitReply.safeParse(await call(z.unknown(), 'gitWorkspace', payload)).data;
   if (!result) throw new Error('Restart the computer link for Git support.');
   if (result.error) throw new Error(result.error);
   if (['save', 'remove', 'clone', 'worktree'].includes(q.op))
@@ -133,6 +141,8 @@ export function GitLink({
 const reviewTarget = z.object({
   path: z.string(),
   number: z.number().optional(),
+  remote: z.string().optional(),
+  headRemote: z.string().optional(),
   creation: z.string().optional(),
   baseSha: z.string().optional(),
   head: z.string(),
@@ -426,6 +436,15 @@ function Clone({ path, computerId, close }: Target & { close: () => void }) {
       onClose={close}
     >
       <div style={{ ...themeVars(mode), ...stack }}>
+        <GitSearch
+          computerId={computerId}
+          onSelect={(value) => {
+            setUrl(value);
+            setName('');
+            setBranch('');
+            fail('');
+          }}
+        />
         <Input
           data-id="git-url"
           placeholder="HTTPS or SSH URL"
@@ -496,6 +515,8 @@ function Repository({
   number,
   head,
   sessions = [],
+  remote: initialRemote,
+  headRemote: initialHead,
   creation,
   baseSha,
   draft,
@@ -503,6 +524,8 @@ function Repository({
   const mode = useHarnessMode();
   const router = useRouter();
   const open = useOpen();
+  const [remote, setRemote] = React.useState(initialRemote);
+  const [headRemote, setHeadRemote] = React.useState(initialHead);
   const [info, setInfo] = React.useState<GitResult>({});
   const [saved, mark] = React.useState(false);
   const [tab, select] = React.useState<Tab>(
@@ -558,6 +581,13 @@ function Repository({
         : localFileSource,
     [path, computerId],
   );
+  const remotes = info.remotes ?? [];
+  const sources = remotes.filter((r) => r.github);
+  const sourceRepo = sources.find(
+    (r) => r.name === (headRemote ?? info.selectedRemote),
+  );
+  const fork =
+    sourceRepo?.github !== undefined && sourceRepo.github !== info.github;
   const tabs: Tab[] = ['Overview', 'Code', 'Changes', 'History', 'Branches'];
   if (info.github) tabs.push('Pull requests', 'Issues');
   React.useEffect(() => {
@@ -569,16 +599,22 @@ function Repository({
     const isLive = () => live;
     async function load() {
       const [repo, list] = await Promise.all([
-        request(computerId, { op: 'inspect', path }),
+        request(computerId, { op: 'inspect', remote, path }),
         request(computerId, { op: 'list' }),
       ]);
       if (!live) return;
       setInfo(repo);
       mark(list.paths?.includes(path) ?? false);
       let q: GitAction | undefined;
+      const from = repo.remotes?.find((r) => r.name === headRemote);
+      if (form && headRemote && !from?.github)
+        throw new Error('Select a GitHub source remote.');
       if (form && compareBase && repo.github && repo.branch)
         q = {
           op: 'compare',
+          ...(from?.github
+            ? { headRemote: from.name, headGithub: from.github }
+            : {}),
           path,
           github: repo.github,
           branch: repo.branch,
@@ -596,7 +632,7 @@ function Repository({
             ? { op: pr ? 'pull' : 'issue', path, number: detail }
             : { op: pr ? 'pulls' : 'issues', path };
       if (q) {
-        const result = await request(computerId, q);
+        const result = await request(computerId, q, repo.selectedRemote);
         if (isLive()) setData(result);
       }
     }
@@ -610,7 +646,18 @@ function Repository({
     return () => {
       live = false;
     };
-  }, [path, computerId, version, detail, tab, pr, form, compareBase]);
+  }, [
+    path,
+    computerId,
+    version,
+    detail,
+    tab,
+    pr,
+    form,
+    compareBase,
+    remote,
+    headRemote,
+  ]);
   // Keep unsent review text across trips to chat, scoped to the exact comparison.
   const draftKey =
     typeof detail === 'number' && data.title
@@ -662,6 +709,7 @@ function Repository({
     }
   }, [draftKey, loadedKey, body, comments]);
   function go(next: Tab, d?: number | string) {
+    setHeadRemote(undefined);
     compare('');
     setTitle('');
     select(next);
@@ -706,6 +754,8 @@ function Repository({
                   key(id, computerId),
                   JSON.stringify({
                     path,
+                    remote: info.selectedRemote,
+                    headRemote,
                     creation: base,
                     head: data.head,
                     baseSha: data.baseSha,
@@ -723,6 +773,7 @@ function Repository({
                   key(id, computerId),
                   JSON.stringify({
                     path,
+                    remote: info.selectedRemote,
                     number: detail,
                     head: data.head,
                     baseSha: data.baseSha,
@@ -757,7 +808,7 @@ function Repository({
     wait(true);
     fail('');
     confirm(undefined);
-    void request(computerId, q)
+    void request(computerId, q, info.selectedRemote)
       .then((r) => {
         if (q.op === 'worktree' && r.path) {
           close();
@@ -889,6 +940,30 @@ function Repository({
             <br />
             {info.host} · {info.branch}
           </span>
+          {remotes.length > 1 && (
+            <div style={{ width: '100%', ...stack }}>
+              <span style={muted}>Repository remote</span>
+              <div style={{ overflowX: 'auto' }}>
+                <div style={{ minWidth: remotes.length * 130 }}>
+                  <GlassTabs
+                    tabs={remotes.map((r) => ({ key: r.name, label: r.name }))}
+                    selected={info.selectedRemote ?? ''}
+                    onSelect={(name) => {
+                      if (name !== info.selectedRemote) {
+                        go('Overview');
+                        setRemote(name);
+                      }
+                    }}
+                    ariaLabel="Repository remote"
+                    idPrefix="git-remote-"
+                    height={34}
+                    showTrack
+                    disabled={busy || !!pending || detail !== undefined}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
           {action('New session', () => {
             start();
           })}
@@ -962,6 +1037,11 @@ function Repository({
                     : 'Post comment?'}
             </strong>
             <span>
+              {pending.op === 'create' && (
+                <span>
+                  {data.user} · {sourceRepo?.github ?? info.github} →{' '}
+                </span>
+              )}
               {info.github} {data.head?.slice(0, 10)}
             </span>
             {pending.op === 'create' && (
@@ -1013,7 +1093,7 @@ function Repository({
             )}
             {info.path && (
               <GitOperations
-                key={tab}
+                key={tab + (info.selectedRemote ?? '')}
                 tab={tab}
                 info={info}
                 path={path}
@@ -1088,9 +1168,35 @@ function Repository({
             {form && (
               <>
                 <span>
-                  From {info.branch} on {info.github}. Push this branch before
-                  creating a pull request.
+                  From {info.branch} on {sourceRepo?.github ?? info.github} into{' '}
+                  {info.github}. Push this branch before creating a pull
+                  request.
                 </span>
+                {sources.length > 1 && (
+                  <>
+                    <span style={muted}>Source remote</span>
+                    <div style={{ overflowX: 'auto' }}>
+                      <div style={{ minWidth: sources.length * 120 }}>
+                        <GlassTabs
+                          ariaLabel="Source remote"
+                          tabs={sources.map((r) => ({
+                            key: r.name,
+                            label: r.name,
+                          }))}
+                          selected={headRemote ?? info.selectedRemote ?? ''}
+                          onSelect={(name) => {
+                            setHeadRemote(name);
+                            compare('');
+                            setData({});
+                          }}
+                          idPrefix="git-source-"
+                          showTrack
+                          height={34}
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
                 <Input
                   data-id="git-base"
                   placeholder="Base branch"
@@ -1114,7 +1220,7 @@ function Repository({
                     if (compareBase === base) reload();
                     else compare(base);
                   },
-                  !base || base === info.branch,
+                  !base || (!fork && base === info.branch),
                 )}
                 {creation &&
                   draft &&
@@ -1142,6 +1248,13 @@ function Repository({
                         () => {
                           confirm({
                             op: 'create',
+                            expectedUser: data.user ?? '',
+                            ...(sourceRepo?.github
+                              ? {
+                                  headRemote: sourceRepo.name,
+                                  headGithub: sourceRepo.github,
+                                }
+                              : {}),
                             head: data.head ?? '',
                             expectedBaseSha: data.baseSha ?? '',
                             github: info.github ?? '',
@@ -1155,9 +1268,10 @@ function Repository({
                         },
                         !title.trim() ||
                           !base ||
-                          base === info.branch ||
+                          (!fork && base === info.branch) ||
                           !data.head ||
                           !data.baseSha ||
+                          !data.user ||
                           data.base !== base,
                       )}
                     </React.Fragment>

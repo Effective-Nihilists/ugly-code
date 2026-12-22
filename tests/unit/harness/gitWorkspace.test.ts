@@ -263,6 +263,8 @@ describe('repository workspace', () => {
     const patch = 'diff --git a/hello b/hello';
     const endpoint = 'repos/' + github + '/';
     gh.mockImplementation((args) => {
+      if (args.includes('/user'))
+        return JSON.stringify({ login: expectedUser });
       if (args.includes(endpoint + 'git/ref/heads/' + branch))
         return JSON.stringify({ object: { sha: head } });
       if (args.includes(endpoint + 'git/ref/heads/' + base))
@@ -287,6 +289,7 @@ describe('repository workspace', () => {
     });
     const create = {
       op: 'create',
+      expectedUser,
       github,
       base,
       branch,
@@ -307,6 +310,111 @@ describe('repository workspace', () => {
     expect(gh).toHaveBeenCalledWith(
       expect.arrayContaining(['POST', endpoint + 'pulls']),
       { title: 'Feature', body: 'Summary', draft: true, base, head: branch },
+    );
+  });
+  it('picks a configured remote for reads and never returns credentials', async () => {
+    fixture();
+    git(
+      'remote',
+      'add',
+      'upstream',
+      'https://secret@github.com/other/widget.git',
+    );
+    const inspected = await request({ op: 'inspect', remote: 'upstream' });
+    expect(inspected).toMatchObject({
+      selectedRemote: 'upstream',
+      github: 'other/widget',
+      remotes: [
+        { name: 'origin', github },
+        { name: 'upstream', github: 'other/widget' },
+      ],
+    });
+    expect(JSON.stringify(inspected)).not.toContain('secret');
+    expect((await request({ op: 'inspect' })).selectedRemote).toBe('origin');
+    await request({ op: 'pulls', remote: 'upstream' });
+    expect(gh).toHaveBeenCalledWith(
+      expect.arrayContaining(['repos/other/widget/pulls?per_page=50']),
+      undefined,
+    );
+    git('remote', 'remove', 'upstream');
+    expect((await request({ op: 'pulls', remote: 'upstream' })).error).toMatch(
+      /changed/,
+    );
+  });
+  it('compares and publishes the selected fork with equal branch names, guarding account, remotes and ancestry', async () => {
+    fixture();
+    const baseRepo = 'upstream/project';
+    git('remote', 'add', 'upstream', 'git@github.com:' + baseRepo + '.git');
+    const comparison = {
+      remote: 'upstream',
+      github: baseRepo,
+      headRemote: 'origin',
+      headGithub: github,
+      branch: 'main',
+      base: 'main',
+    };
+    let sourceId = 1;
+    gh.mockImplementation((args) => {
+      if (args.includes('/user'))
+        return JSON.stringify({ login: expectedUser });
+      if (args.includes('/repos/' + github))
+        return JSON.stringify({
+          id: 2,
+          source: { id: sourceId },
+          full_name: github,
+        });
+      if (args.includes('/repos/' + baseRepo))
+        return JSON.stringify({ id: 1, full_name: baseRepo });
+      if (args.includes('repos/' + github + '/git/ref/heads/main'))
+        return JSON.stringify({ object: { sha: head } });
+      if (args.includes('repos/' + baseRepo + '/git/ref/heads/main'))
+        return JSON.stringify({ object: { sha: expectedBaseSha } });
+      if (
+        args.includes(
+          'repos/' + baseRepo + '/compare/' + expectedBaseSha + '...' + head,
+        )
+      )
+        return 'patch';
+      if (args.includes('POST')) return JSON.stringify(row());
+      throw new Error('Unexpected endpoint');
+    });
+    expect(await request({ op: 'compare', ...comparison })).toMatchObject({
+      user: expectedUser,
+      head,
+      baseSha: expectedBaseSha,
+      diff: 'patch',
+    });
+    const create = {
+      op: 'create',
+      ...comparison,
+      expectedUser,
+      head,
+      expectedBaseSha,
+      title: 'Update',
+      body: 'Body',
+      draft: true,
+    };
+    expect(
+      (await request({ ...create, expectedUser: 'somebody' })).error,
+    ).toMatch(/account changed/);
+    expect(
+      (await request({ ...create, headGithub: 'other/fork' })).error,
+    ).toMatch(/remote changed/);
+    sourceId = 3;
+    expect((await request(create)).error).toMatch(/fork/);
+    expect(gh.mock.calls.some(([args]) => args.includes('POST'))).toBe(false);
+    sourceId = 1;
+    expect(await request(create)).toEqual({ url: row().html_url });
+    expect(gh).toHaveBeenCalledWith(
+      expect.arrayContaining(['POST', 'repos/' + baseRepo + '/pulls']),
+      {
+        title: 'Update',
+        body: 'Body',
+        draft: true,
+        base: 'main',
+        head: 'example:main',
+        head_repo: 'widget',
+      },
     );
   });
   it('does not leak raw gh failures', async () => {

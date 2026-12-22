@@ -30,6 +30,7 @@ export const COMPUTER_METHODS = [
   'listDir',
   'findRepos',
   'gitWorkspace',
+  'gitSearch',
   'gitFile',
   'newSession',
   'setFavorite',

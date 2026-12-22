@@ -33,7 +33,8 @@ export function GitOperations({
     request: GitOperation;
     label: string;
   }>();
-  const { branch, head, remote } = info;
+  const { branch, head } = info;
+  const remote = info.selectedRemote ?? info.remote;
   if (!branch || !head) return null;
   const base = { op: 'operate', path, branch, head } as const;
   const files = info.paths ?? [];

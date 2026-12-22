@@ -57,13 +57,17 @@ export async function gitOperation(q: GitOperation): Promise<GitResult> {
     return {
       error: 'The checkout changed. Refresh and review the new revision.',
     };
-  const remote = info.remote;
+  const remote = q.remote;
   const target = q.target;
   switch (q.operation) {
     case 'fetch':
     case 'push':
     case 'pull': {
-      if (!remote || q.remote !== remote || remote.startsWith('-'))
+      if (
+        !remote ||
+        remote.startsWith('-') ||
+        !(await git(path, 'remote')).split('\n').includes(remote)
+      )
         return { error: 'Refresh to check the remote.' };
       if (q.operation === 'fetch') {
         await git(path, 'fetch', '--', remote);

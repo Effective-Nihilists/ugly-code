@@ -9,7 +9,18 @@ const branch = z
 const number = z.number().int().positive();
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
 const github = z.string().min(1);
+const remote = z.string().min(1).max(255).optional();
+const comparison = {
+  path,
+  github,
+  remote,
+  headRemote: remote,
+  headGithub: github.optional(),
+  base: branch,
+  branch,
+};
 const pull = {
+  remote,
   path,
   number,
   head: sha,
@@ -40,9 +51,10 @@ export const GitRequest = z.discriminatedUnion('op', [
       'history',
     ]),
     path,
+    remote,
   }),
   z.object({ op: z.literal('commit'), path, sha }),
-  z.object({ op: z.enum(['pull', 'issue']), path, number }),
+  z.object({ op: z.enum(['pull', 'issue']), path, number, remote }),
   z.object({ op: z.literal('worktree'), ...pull }),
   z.object({
     op: z.literal('review'),
@@ -67,6 +79,7 @@ export const GitRequest = z.discriminatedUnion('op', [
   }),
   z.object({
     op: z.literal('comment'),
+    remote,
     github,
     path,
     number,
@@ -74,19 +87,14 @@ export const GitRequest = z.discriminatedUnion('op', [
   }),
   z.object({
     op: z.literal('compare'),
-    github,
-    path,
-    base: branch,
-    branch,
+    ...comparison,
   }),
   z.object({
     op: z.literal('create'),
     head: sha,
     expectedBaseSha: sha,
-    github,
-    path,
-    base: branch,
-    branch,
+    expectedUser: z.string().min(1),
+    ...comparison,
     title: z.string().min(1).max(256),
     body,
     draft: z.boolean(),
@@ -100,6 +108,16 @@ export const GitReply = z.object({
   branch: z.string().optional(),
   baseSha: sha.optional(),
   remote: z.string().optional(),
+  selectedRemote: remote,
+  remotes: z
+    .array(
+      z.object({
+        name: z.string(),
+        host: z.string(),
+        github: github.optional(),
+      }),
+    )
+    .optional(),
   host: z.string().optional(),
   github: z.string().optional(),
   status: z.string().optional(),
