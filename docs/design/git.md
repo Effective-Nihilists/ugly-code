@@ -1,0 +1,46 @@
+# Git in Ugly Code
+
+Git is a top-level destination from Home and Sessions on desktop and phone. Keep the existing coding tabs. The [interactive review demo](github-review.html) illustrates the GitHub review flow inside one repository. Its sample sidebar predates this repository-first navigation.
+
+## Moving between Code and Git
+
+- In Code, make each repository heading and the selected repository name or path a link to its Git detail page. Reuse the project rows and selection in `SessionCode.tsx`. Keep Commit, file selection and the repository picker independent.
+- Open the exact checkout on the selected computer. For a worktree, show its parent repository and active branch. For a historical revision, open that commit in History. In multi-repo sessions each heading opens its own repository.
+- Provide Back to session and preserve the tab, selected file, scroll position, draft and uncommitted edits. Opening Git neither stops the agent nor switches branches.
+- If the repository is new to Git, open it directly with an option to save it to the list. Link access must work without GitHub sign-in.
+
+## Repository library
+
+Show saved repositories grouped by computer. Each row shows the repository name, branch or detached commit, working tree status, remote host or Local only, and connected sessions. Distinguish duplicate names by path. Support search and a computer picker. Keep unavailable computers visible with their last known status.
+
+**Add local repository** opens the selected computer’s folder picker. Offer recently used session repositories and a preview of repositories found directly under a chosen parent folder. The user selects which to add. Resolve subfolders to their Git root and deduplicate by computer and canonical path. Group worktrees without collapsing distinct checkouts. Adding an existing GitHub clone requires no further clone or remote change. Removing a saved entry leaves its files intact.
+
+**Clone repository** accepts an HTTPS or SSH Git URL from any host. Also offer a searchable GitHub repository picker when connected. Show the destination computer, parent folder, editable directory name and optional branch. Preview the final path and check for collisions before cloning. Show progress, cancel and retry. On success, open the repository and offer Start coding session.
+
+Use the selected computer’s Git credentials or SSH agent. Keep credentials out of URLs, history, logs and prompts. Invoke Git with argument arrays, validate transports and destinations on the computer, and never overwrite an existing directory. Request desktop attention if authentication requires it. Cloning does not run project setup, tests or an AI turn.
+
+## Inside a repository
+
+| Area | Availability | Actions |
+| --- | --- | --- |
+| Overview | Every repository | See checkout status, worktrees, remotes and linked sessions. Start or resume Codex or Claude here. |
+| Changes and history | Every repository | Inspect diffs, stage, commit, browse history and review a commit or branch comparison privately with AI. |
+| Branches and remotes | Every repository | Create or switch branches, manage worktrees, configure remotes, and fetch, pull or push when a remote is available. |
+| Pull requests and issues | Supported GitHub remotes | Browse issues and PRs, inspect checks, review, comment, create and merge according to permissions. |
+
+Detect providers from configured remotes. Allow an explicit remote selection for forks and multiple hosts. Keep the push remote and PR base distinct. Offer GitHub connection within the relevant repository. A disconnected GitHub account, unsupported forge or local-only repository retains all applicable Git actions. Keep hosting features behind a provider interface so other forges can be added later.
+
+## Coding sessions and pull requests
+
+1. **Review.** Open a PR from its repository. Show the diff alongside a private session, with a switch between them on phones. Bind the review to the repository, PR number, base and head commits. Load discussion, checks and changed files. Ask what is wrong, inspect findings at their lines, and draft selected feedback.
+2. **Send feedback.** Let the user edit individual drafts, remove comments and choose Comment, Request changes or Approve. Preview the exact outgoing review and identity. Require confirmation before posting. Preserve manual edits across rewrites. If the head changes, identify outdated comments and recheck their anchors before submission.
+3. **Try locally.** Fetch the reviewed revision into a separate worktree. Offer a dedicated coding session and explicit test execution. Keep the current checkout and author’s branch untouched. Show which commit produced each result.
+4. **Land.** Recheck the latest commit, approvals, checks, conflicts and repository rules. Show the target branch, supported merge methods and linked issues. Confirm separately and pass the reviewed head SHA to the provider. A stale head requires a fresh review.
+5. **Create.** Start from an issue or existing coding session. Choose the repository, working branch and base, inspect the diff and let the agent draft the title, description, test notes and issue link. Preview any push and confirm publication as a draft or ready for review. Link the PR back to the session. For other Git hosts, offer push and a copyable change summary.
+
+## Delivery order
+
+1. Build the repository library, add and clone flows, computer routing and Code links. Verify local-only, SSH, HTTPS, nested folders, worktrees, duplicate names and offline computers.
+2. Expose shared Git operations and session launch. Reuse existing repository discovery, change queries, commit history and worktree helpers. Validate dirty checkout protections and concurrent agent activity.
+3. Add GitHub connection, remote selection, issues, PR browsing and creation. Test forks, private repositories, missing scopes and read-only collaborators.
+4. Connect AI review, local testing, submission, re-review and merge. Test outdated lines, new commits during confirmation, failed checks, merge conflicts and reconnects. Reconcile remote state before retrying writes to avoid duplicate comments or PRs.
