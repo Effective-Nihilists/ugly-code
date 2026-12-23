@@ -2,10 +2,11 @@
 // and highlighted fenced code. Parsed with the framework's mdast parser and rendered
 // as React, so path-looking spans in prose and inline code still become FileLinks
 // (through LinkedText) once the turn has ended.
+import { diagramImage, type DiagramKind } from './markdownDiagram';
 import hljs from 'highlight.js/lib/common';
 import React from 'react';
 import {
-  renderLatexAsync,
+  loadKatex,
   parseMarkdown,
   type MdastNode,
 } from 'ugly-app/markdown/shared';
@@ -23,6 +24,7 @@ import { LinkedText } from './LinkedText';
 import { MONO, useHarnessMode, v } from './theme';
 
 interface Ctx {
+  streaming: boolean;
   cwd: string;
   epoch: number;
   definitions: ReadonlyMap<string, string>;
@@ -152,91 +154,150 @@ export function resolveMdRef(url: string, baseDir: string): string | null {
   return normalize(p.startsWith('/') ? p : `${baseDir}/${p}`);
 }
 
-function Formula({ value, display }: { value: string; display: boolean }) {
+function Formula({
+  value,
+  display,
+  fenced = false,
+}: {
+  value: string;
+  display: boolean;
+  fenced?: boolean;
+}) {
   const [math, setMath] = React.useState('');
+  const [source, toggle] = React.useState(false);
   React.useEffect(() => {
     let alive = true;
     if (value.length < 10000)
-      void renderLatexAsync(value, { throwOnError: true, output: 'mathml' })
-        .then((html) => {
-          if (alive) setMath(html);
+      void loadKatex()
+        .then((katex) => {
+          if (alive)
+            setMath(
+              katex.renderToString(value, {
+                throwOnError: true,
+                trust: false,
+                output: 'mathml',
+                displayMode: display,
+                maxSize: 50,
+              }),
+            );
         })
         .catch(() => {
-          /* Keep source on a parse or load failure. */
+          // Keep source on a parse or load failure.
         });
     return () => {
       alive = false;
     };
-  }, [value]);
-  // Only KaTeX MathML, with its default untrusted mode. Never insert model HTML.
-  return math ? (
-    <span
-      title={value}
-      style={{ display: display ? 'block' : 'inline', overflowX: 'auto' }}
-      dangerouslySetInnerHTML={{ __html: math }}
-    />
-  ) : (
-    <code className="h-md-inline">{value}</code>
+  }, [value, display]);
+  const result =
+    math && !source ? (
+      <span
+        title={value}
+        style={
+          display
+            ? { display: 'block', overflowX: 'auto', marginBlock: '0.75em' }
+            : undefined
+        }
+        dangerouslySetInnerHTML={{ __html: math }}
+      />
+    ) : fenced ? (
+      <CodeBlock value={value} />
+    ) : (
+      <code className="h-md-inline">{value}</code>
+    );
+  if (!fenced || !math) return result;
+  return (
+    <div>
+      {result}
+      <Button
+        data-id="math-preview"
+        variant="ghost"
+        onClick={() => {
+          toggle(!source);
+        }}
+      >
+        {source ? 'Preview formula' : 'Show source'}
+      </Button>
+    </div>
   );
 }
 
-function Diagram({ value }: { value: string }) {
-  const [open, toggle] = React.useState(false);
-  const [preview, setPreview] = React.useState('');
+function Diagram({
+  value,
+  kind,
+  streaming,
+}: {
+  value: string;
+  kind: DiagramKind;
+  streaming: boolean;
+}) {
+  const [source, toggle] = React.useState(false);
+  const [preview, setPreview] = React.useState<string | null>();
+  const tooLarge = value.length > (kind === 'SVG' ? 250000 : 30000);
   React.useEffect(() => {
-    if (!open) return;
-    let live = true;
-    let url = '';
-    void import('mermaid')
-      .then(async ({ render }) => {
-        const { svg } = await render('chart' + crypto.randomUUID(), value);
-        if (!live) return;
-        // Render as an inert image. No SVG document, scripts or external resources.
-        url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-        setPreview(url);
-      })
-      .catch(() => {
-        if (live) setPreview('error');
-      });
-    return () => {
-      live = false;
-      if (url) URL.revokeObjectURL(url);
+    if (tooLarge) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const start = () => {
+      void diagramImage(kind, value, signal)
+        .then((url) => {
+          if (!signal.aborted) setPreview(url);
+        })
+        .catch(() => {
+          if (!signal.aborted) setPreview(null);
+        });
     };
-  }, [open, value]);
+    // Don't run a new layout on every streamed token.
+    const timer = streaming ? window.setTimeout(start, 350) : undefined;
+    if (!streaming) start();
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [value, kind, streaming, tooLarge]);
+  if (tooLarge || preview === null) return <CodeBlock value={value} />;
   return (
     <div>
-      {value.length <= 30000 && (
-        <Button
-          data-id="diagram-preview"
-          variant="ghost"
-          onClick={() => {
-            setPreview('');
-            toggle(!open);
+      {source ? (
+        <CodeBlock value={value} />
+      ) : preview ? (
+        <img
+          src={preview}
+          alt={kind + ' diagram'}
+          style={{
+            display: 'block',
+            maxWidth: '100%',
+            height: 'auto',
+            margin: '0 auto',
+            background: 'white',
           }}
-        >
-          {open ? 'Show source' : 'Preview diagram'}
-        </Button>
-      )}
-      {open && preview !== 'error' ? (
-        preview ? (
-          <img
-            src={preview}
-            alt="Mermaid diagram"
-            style={{ maxWidth: '100%', background: 'white' }}
-            onError={() => {
-              setPreview('error');
-            }}
-          />
-        ) : (
-          <span>Rendering diagram…</span>
-        )
+          onError={() => {
+            setPreview(null);
+          }}
+        />
       ) : (
-        <>
-          {preview === 'error' && 'Preview unavailable'}
-          <CodeBlock value={value} />
-        </>
+        <span role="status">Rendering diagram…</span>
       )}
+      <Button
+        data-id="diagram-preview"
+        variant="ghost"
+        onClick={() => {
+          toggle(!source);
+        }}
+      >
+        {source ? 'Preview diagram' : 'Show source'}
+      </Button>
     </div>
+  );
+}
+
+function diagram(kind: DiagramKind, value: string, ctx: Ctx) {
+  return (
+    <Diagram
+      key={kind + value}
+      kind={kind}
+      value={value}
+      streaming={ctx.streaming}
+    />
   );
 }
 
@@ -423,9 +484,59 @@ function CodeBlock({
   );
 }
 
+// The framework parser prioritizes display math, sometimes leaving earlier
+// inline delimiters in a text node. Recover them only in prose, never code.
+function mathChildren(children: MdastNode[]): MdastNode[] {
+  const result: MdastNode[] = [];
+  let consumedDollar = false;
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i];
+    if (child.type !== 'text') {
+      result.push(child);
+      continue;
+    }
+    const text = consumedDollar ? child.value.slice(1) : child.value;
+    consumedDollar = false;
+    // GitHub's $`...`$ form keeps Markdown punctuation out of the formula.
+    const code = children.at(i + 1);
+    const end = children.at(i + 2);
+    if (
+      text.endsWith('$') &&
+      code?.type === 'inlineCode' &&
+      end?.type === 'text' &&
+      end.value.startsWith('$')
+    ) {
+      result.push(
+        { type: 'text', value: text.slice(0, -1) },
+        { type: 'latex', value: code.value, displayMode: false },
+      );
+      consumedDollar = true;
+      i++;
+      continue;
+    }
+    const delimiters =
+      /\\\[([\s\S]+?)\\\]|\$\$([^$]+?)\$\$|\\\((.+?)\\\)|(?<!\$)\$(?![\s$])([^\n$]*?[^\s$])\$(?![\d$])/g;
+    let start = 0;
+    for (const match of text.matchAll(delimiters)) {
+      if (match.index > start)
+        result.push({ type: 'text', value: text.slice(start, match.index) });
+      result.push({
+        type: 'latex',
+        value: match.slice(1).join('').trim(),
+        displayMode: !!(match[1] || match[2]),
+      });
+      start = match.index + match[0].length;
+    }
+    if (!start && text === child.value) result.push(child);
+    else if (start < text.length)
+      result.push({ type: 'text', value: text.slice(start) });
+  }
+  return result;
+}
+
 function kids(n: MdastNode, ctx: Ctx): React.ReactNode {
   if (!('children' in n)) return null;
-  return n.children.map((c: MdastNode, i: number) => (
+  return mathChildren(n.children).map((c: MdastNode, i: number) => (
     <Node key={i} node={c} ctx={ctx} />
   ));
 }
@@ -462,8 +573,19 @@ function Node({
   switch (n.type) {
     case 'root':
       return <>{kids(n, ctx)}</>;
-    case 'paragraph':
+    case 'paragraph': {
+      // CommonMark splits single-line SVG into inline HTML nodes.
+      const first = n.children.at(0);
+      if (
+        first?.type === 'html' &&
+        /^<svg[\s>]/.test(first.value) &&
+        n.children.every((c) => c.type === 'html' || c.type === 'text')
+      ) {
+        const svg = plainText(n);
+        if (/<\/svg>\s*$/.test(svg)) return diagram('SVG', svg, ctx);
+      }
       return <p>{kids(n, ctx)}</p>;
+    }
     case 'heading': {
       const H = `h${n.depth}` as const;
       return <H>{kids(n, ctx)}</H>;
@@ -503,14 +625,34 @@ function Node({
       );
     case 'break':
       return <br />;
-    case 'code':
+    case 'code': {
+      const lang = n.lang?.toLowerCase();
+      if (
+        lang === 'math' ||
+        lang === 'latex' ||
+        lang === 'tex' ||
+        lang === 'katex'
+      )
+        return <Formula key={n.value} value={n.value} display fenced />;
+      if (lang === 'svg') return diagram('SVG', n.value, ctx);
+      if (lang === 'mermaid' || lang === 'mmd')
+        return diagram('Mermaid', n.value, ctx);
+      if (lang === 'dot' || lang === 'graphviz')
+        return diagram('Graphviz', n.value, ctx);
       return (
         <CodeBlock value={n.value} {...(n.lang ? { lang: n.lang } : {})} />
       );
+    }
     case 'mermaid':
-      return <Diagram key={n.value} value={n.value} />;
+      return diagram('Mermaid', n.value, ctx);
     case 'latex':
-      return <Formula key={n.value} value={n.value} display={n.displayMode} />;
+      return (
+        <Formula
+          key={String(n.displayMode) + n.value}
+          value={n.value}
+          display={n.displayMode}
+        />
+      );
     case 'blockquote':
     case 'callout':
       return <blockquote>{kids(n, ctx)}</blockquote>;
@@ -656,6 +798,8 @@ function Node({
       );
     }
     case 'html':
+      if (/^<svg[\s>]/.test(n.value) && /<\/svg>\s*$/.test(n.value))
+        return diagram('SVG', n.value, ctx);
       return <>{n.value}</>;
     case 'tableRow':
     case 'tableCell':
@@ -696,8 +840,15 @@ export function Markdown({
     [text, streaming],
   );
   const ctx = React.useMemo<Ctx>(
-    () => ({ cwd, epoch, linkify, base, definitions: definitions(ast) }),
-    [cwd, epoch, linkify, base, ast],
+    () => ({
+      cwd,
+      epoch,
+      linkify,
+      base,
+      streaming,
+      definitions: definitions(ast),
+    }),
+    [cwd, epoch, linkify, base, streaming, ast],
   );
   return (
     <div

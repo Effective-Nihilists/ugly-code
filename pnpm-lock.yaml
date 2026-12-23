@@ -62,6 +62,9 @@ importers:
       '@tanstack/virtual-core':
         specifier: ^3.17.0
         version: 3.17.1
+      '@viz-js/viz':
+        specifier: 3.32.0
+        version: 3.32.0
       anser:
         specifier: ^2.3.5
         version: 2.3.5
@@ -1960,6 +1963,9 @@ packages:
 
   '@vitest/utils@3.2.6':
     resolution: {integrity: sha512-lI23nIs4bnT3T8NIoh+vFaz5s2/DdP0Jgt2jxwgWljvwn82cLJtyi/If+fjFyoLMGIOz0U/fKvWE0d4jsNQEfg==}
+
+  '@viz-js/viz@3.32.0':
+    resolution: {integrity: sha512-4x3oFIx35qrAi96E1/Z9+4oUEa5aUYvKrQALlRHVx7f7RxPtkOCEyI3XP/DfgPn1wDlvkgUDAb8PJHurDI2Dtw==}
 
   '@vscode/markdown-it-katex@1.1.2':
     resolution: {integrity: sha512-+4IIv5PgrmhKvW/3LpkpkGg257OViEhXkOOgCyj5KMsjsOfnRXkni8XAuuF9Ui5p3B8WnUovlDXAQNb8RJ/RaQ==}
@@ -6852,6 +6858,8 @@ snapshots:
       '@vitest/pretty-format': 3.2.6
       loupe: 3.2.1
       tinyrainbow: 2.0.0
+
+  '@viz-js/viz@3.32.0': {}
 
   '@vscode/markdown-it-katex@1.1.2':
     dependencies:

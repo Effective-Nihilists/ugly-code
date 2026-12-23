@@ -331,7 +331,7 @@ function TextFile({
   React.useEffect(() => {
     if (views !== null || f.loaded?.kind !== 'text') return;
     const fv = fileViews(abs, f.loaded.text);
-    if (fv.initial === 'markdown' && (!local || !f.loaded.editable)) {
+    if (fv.views.includes('markdown') && (!local || !f.loaded.editable)) {
       fv.views = ['preview', 'source'];
       fv.initial = 'preview';
     }

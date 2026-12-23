@@ -105,12 +105,46 @@ describe('relative references in a markdown file', () => {
   });
 });
 
-it('offers explicit image and diagram previews without sending a remote request', () => {
+it('previews local diagrams automatically and keeps remote images opt-in', () => {
   const out = html(
     '![photo](https://example.net/photo.png)\n\n```mermaid\nflowchart LR\nA-->B\n```',
   );
   expect(out).toContain('href="https://example.net/photo.png"');
   expect(out).not.toContain('src="https://example.net/photo.png"');
   expect(out).toContain('Preview image');
-  expect(out).toContain('Preview diagram');
+  expect(out).toContain('Rendering diagram');
+  expect(out).not.toContain('flowchart LR');
+});
+
+it('keeps code, prices, and ordinary HTML literal beside inline math', () => {
+  const out = html(
+    'Costs $10 and $20. `$raw$` and $x^2$ with \\(a_i\\) before $$b$$.\n\n<script>alert(1)</script>',
+  );
+  expect(out).toContain('Costs $10 and $20.');
+  expect(out).toContain('>$raw$</code>');
+  for (const expr of ['x^2', 'a_i', 'b'])
+    expect(out).toContain('>' + expr + '</code>');
+  expect(out).not.toContain('<script>');
+});
+
+it.each(['mermaid', 'MMD', 'dot', 'graphviz', 'SVG'])(
+  'recognizes %s fences',
+  (lang) => {
+    expect(html('~~~' + lang + '\nexample\n~~~')).toContain(
+      'Rendering diagram',
+    );
+  },
+);
+
+it.each(['math', 'tex', 'latex', 'KaTeX'])(
+  'recognizes %s display math without highlighting its source',
+  (lang) => {
+    expect(html('~~~' + lang + '\nx^2\n~~~')).toContain('<code>x^2</code>');
+  },
+);
+
+it('keeps oversized diagrams as readable code', () => {
+  const out = html('~~~mermaid\n' + 'A-->B\n'.repeat(6000) + '~~~');
+  expect(out).toContain('md-code-block');
+  expect(out).not.toContain('Rendering diagram');
 });

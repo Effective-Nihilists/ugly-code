@@ -2539,7 +2539,7 @@ test('rich assistant previews require no external requests', async ({
           kind: 'assistant',
           id: 'rich',
           turn: 2,
-          text: '[Guide](https://example.org/guide)\n\n![Sample](https://example.org/image.png)\n\n$y=x^2$\n\n```mermaid\nflowchart LR\nA-->B\n```',
+          text: '[Guide](https://example.org/guide)\n\n![Sample](https://example.org/image.png)\n\n$y=x^2$ and \\(a_i\\) with $$z$$.\n\n$`x_i`$\n\n```katex\n\\frac{1}{2}\n```\n\n```mermaid\nflowchart TD\nGame --> Engine[Engine 3.2]\nGame --> UI[UI 1.4]\nEngine --> Text[Text 2.4.9]\nUI --> Text\nstyle Text fill:#287a45,color:#fff\n```\n\n```dot\ndigraph { A -> B }\n```\n\n```svg\n<svg width="50" height="50" onload="window.injected=true"><image href="https://example.org/unwanted.png"/><circle r="12"/></svg>\n```\n\n```mermaid\nnot-a-diagram\n```',
         },
       ],
     },
@@ -2547,8 +2547,26 @@ test('rich assistant previews require no external requests', async ({
   const md = page.locator('[data-id="assistant-rich"]');
   await expect(md.getByRole('link', { name: 'Guide' })).toBeVisible();
   await expect(md.locator('[data-id="preview-shared-image"]')).toBeVisible();
-  await expect(md.locator('math')).toHaveCount(1);
-  await md.locator('[data-id="diagram-preview"]').click();
+  await expect(md.locator('math')).toHaveCount(5);
+  await expect(md.locator('math[display="block"]')).toHaveCount(2);
+  for (const name of ['Mermaid', 'Graphviz', 'SVG']) {
+    const img = md.getByRole('img', { name: name + ' diagram' });
+    await expect(img).toBeVisible();
+    await expect
+      .poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth))
+      .toBeGreaterThan(0);
+  }
+  await expect(md.locator('svg[onload]')).toHaveCount(0);
+  await expect(md.locator('pre')).toHaveText('not-a-diagram');
+  const formula = md.locator('[data-id="math-preview"]');
+  await formula.click();
+  await expect(md).toContainText('\\frac{1}{2}');
+  await formula.click();
+  await expect(md.locator('math')).toHaveCount(5);
+  const toggle = md.locator('[data-id="diagram-preview"]').first();
+  await toggle.click();
+  await expect(md).toContainText('Game --> Engine');
+  await toggle.click();
   await expect(md.locator('img[alt="Mermaid diagram"]')).toBeVisible();
   expect(sent).toEqual([]);
 });

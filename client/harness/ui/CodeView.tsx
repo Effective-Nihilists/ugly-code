@@ -40,7 +40,7 @@ import { codeInsertPlan } from './codeInsertPlan';
 import { CodeTree } from './CodeTree';
 import { ConfirmPopup } from './ConfirmPopup';
 import { useOpenFilePopup } from './FileLink';
-import { isMarkdownPath } from './fileViewMode';
+import { isMarkdownPath, preferMarkdownPreview } from './fileViewMode';
 import { LazyFileEditor } from './LazyFileEditor';
 import { LspStatusChip } from './LspStatusChip';
 import { MediaViewer } from './MediaViewer';
@@ -372,6 +372,8 @@ export function CodeView({
     void readSelected(selected).then((r) => {
       if (!alive) return;
       loadedPathRef.current = selected;
+      if (isMarkdownPath(selected) && r.kind === 'text')
+        setPreview(preferMarkdownPreview(r.text));
       setLoaded(r);
     });
     return () => {
@@ -957,7 +959,7 @@ export function CodeView({
   const md =
     selected !== null && loaded.kind === 'text' && isMarkdownPath(selected);
   const markdownEditor = md && canEdit && !preview && !raw;
-  const markdownPreview = md && (preview || (!canEdit && !raw));
+  const markdownPreview = md && !raw && (preview || !canEdit);
   const media = selected === null ? null : mediaKindForPath(selected);
   const svg = selected?.toLowerCase().endsWith('.svg') === true;
   /** The media viewer is up: any non-svg media file, or an svg on Preview. */
@@ -1046,8 +1048,8 @@ export function CodeView({
                 <Pressable
                   data-id="code-mode-raw"
                   aria-label="Show raw Markdown"
-                  aria-pressed={raw && !preview}
-                  style={pill(raw && !preview)}
+                  aria-pressed={raw}
+                  style={pill(raw)}
                   onPress={() => {
                     setRaw(true);
                     setPreview(false);
@@ -1062,6 +1064,7 @@ export function CodeView({
                   aria-pressed={markdownPreview}
                   style={pill(markdownPreview)}
                   onPress={() => {
+                    setRaw(false);
                     setPreview(true);
                     setSel(null);
                   }}

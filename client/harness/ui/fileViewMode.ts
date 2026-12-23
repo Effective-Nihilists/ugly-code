@@ -38,9 +38,20 @@ export function isMarkdownPath(path: string): boolean {
   return e === 'md' || e === 'markdown' || e === 'mdx';
 }
 
+// Open diagrams in the same reader as chat. The visual editor can normalize
+// unsupported nodes (notably raw SVG) even before the first edit.
+export function preferMarkdownPreview(text: string): boolean {
+  return /^ {0,3}(?:<svg[\s>]|(?:`{3,}|~{3,})[ \t]*(?:mermaid|mmd|svg|dot|graphviz|math|latex|katex|tex)\b)/im.test(
+    text,
+  );
+}
+
 export function fileViews(path: string, text: string): FileViews {
   if (isMarkdownPath(path))
-    return { views: ['markdown', 'source', 'preview'], initial: 'markdown' };
+    return {
+      views: ['markdown', 'source', 'preview'],
+      initial: preferMarkdownPreview(text) ? 'preview' : 'markdown',
+    };
   if (isHtmlPath(path))
     return { views: ['preview', 'source'], initial: 'preview' };
   if (ext(path) === 'json') {

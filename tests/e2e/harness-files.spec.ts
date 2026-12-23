@@ -14,7 +14,9 @@ const SHOTS = process.env['HARNESS_SHOTS'] ?? '';
 const LONG = `${CWD}/lib/src/a-very-long-file-name-that-would-wrap-across-lines-in-the-rail.ts`;
 const OUTSIDE = '/private/tmp/scratch/canvas/project/AiMoments.dc.html';
 const SPEC = `${CWD}/app/docs/spec.md`;
+const DIAGRAMS = `${CWD}/app/docs/diagrams.md`;
 const PATHS = [
+  DIAGRAMS,
   `${CWD}/app/docs/img/logo.svg`,
   SPEC,
   `${CWD}/app/server/a.ts`,
@@ -90,6 +92,8 @@ const FILES: Record<string, string> = {
   [LONG]: 'export {};\n',
   [SPEC]:
     '# Spec title\n\nSome **bold** words and a [guide](./guide.md#start).\n\n![Logo](img/logo.svg)\n\n- one\n- two\n',
+  [DIAGRAMS]:
+    'Inline $x^2$\n\n```math\nx+y\n```\n\n```mermaid\nflowchart LR\nA-->B\n```\n\n<svg width="40" height="40"><circle r="10"/></svg>\n',
   [`${CWD}/app/docs/guide.md`]: '# Guide\n',
   [`${CWD}/app/docs/img/logo.svg`]:
     '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#c33"/></svg>',
@@ -111,6 +115,12 @@ const DIFFS: Record<string, string> = {
     '@@ -1 +1 @@',
     '-# Old title',
     '+# Spec title',
+    'diff --git a/docs/diagrams.md b/docs/diagrams.md',
+    '--- a/docs/diagrams.md',
+    '+++ b/docs/diagrams.md',
+    '@@ -1 +1 @@',
+    '-Old',
+    '+Inline $x^2$',
     '',
   ].join('\n'),
   [`${CWD}/lib`]: [
@@ -447,6 +457,44 @@ test('HTML renders by default with its relative script, Source shows the editor'
     ),
   ).toContainText('Static title');
 });
+
+for (const target of ['popup', 'code']) {
+  test(
+    'Markdown diagrams open in Preview without changing the file in ' + target,
+    async ({ page }) => {
+      if (target === 'popup') await openFromFiles(page, DIAGRAMS);
+      else {
+        await page.locator('[data-id="tab-code"]').click();
+        await page.locator(`[data-id="code-file-${DIAGRAMS}"]`).click();
+      }
+      const view = page.locator(
+        target === 'popup'
+          ? '[data-id="file-markdown-preview"]'
+          : '[data-id="code-markdown-preview"]',
+      );
+      await expect(view.locator('math')).toHaveCount(2);
+      await expect(
+        view.getByRole('img', { name: 'Mermaid diagram' }),
+      ).toBeVisible();
+      await expect(
+        view.getByRole('img', { name: 'SVG diagram' }),
+      ).toBeVisible();
+      await expect(
+        page.locator('[data-id="file-editor-dirty"],[data-id="code-dirty"]'),
+      ).toHaveCount(0);
+      await page
+        .locator(
+          target === 'popup'
+            ? '[data-id="file-view-source"]'
+            : '[data-id="code-mode-raw"]',
+        )
+        .click();
+      await expect(page.locator('[data-id="code-editor"]')).toContainText(
+        '<circle r="10"/>',
+      );
+    },
+  );
+}
 
 test('Markdown opens in the editor, supports relative links and images on Preview and saves Raw edits', async ({
   page,
