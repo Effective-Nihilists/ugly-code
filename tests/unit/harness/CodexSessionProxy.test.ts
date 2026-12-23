@@ -1602,3 +1602,19 @@ describe('Codex desktop extensions', () => {
     expect(await pending).toMatchObject({ success: false });
   });
 });
+
+it('drains the active turn on upgrade without dispatching the next queued message', async () => {
+  const h = harness();
+  await h.proxy.start();
+  await h.proxy.send('active');
+  await h.proxy.send('queued');
+  let drained = false;
+  const finish = h.proxy.prepareUpgrade().then(() => {
+    drained = true;
+  });
+  await flush();
+  expect(drained).toBe(false);
+  complete(h, 'turn-1');
+  await finish;
+  expect(h.proxy.attach().queued).toEqual(['queued']);
+});

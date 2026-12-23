@@ -74,6 +74,7 @@ import {
 import { ClaudePermissionSchema } from '../../../shared/harness/claudePermissions';
 import { SessionChoiceSchema } from '../../../shared/harness/sessionChoice';
 import { ERROR_EXIT_MS, SessionProxy, type ProxyDeps } from './SessionProxy';
+import { restartTarget } from './proxyRestart';
 import type { HarnessProxy } from './harnessProxy';
 import {
   CodexSessionProxy,
@@ -376,35 +377,55 @@ function startCodex(): { proxy: CodexSessionProxy; started: Promise<void> } {
   return { proxy, started };
 }
 
-const codex = params.harness === 'codex' ? startCodex() : undefined;
-const { proxy, started: ready } = codex ?? startClaude();
-const started = ready.then(async () => {
-  const pick = await loadPermission(choiceFs, homedir(), params.harness);
-  try {
-    if (pick?.harness === 'claude' && proxy instanceof SessionProxy)
-      await proxy.changePermission(pick.mode);
-    if (pick?.harness === 'codex' && codex)
-      codex.proxy.setPermission(
-        pick.mode ?? (pick.fullAccess ? 'full' : 'configured'),
-      );
-  } catch (e) {
-    // A CLI may have disabled a previously supported mode. Leave its actual
-    // permissions in place, and keep the session available to change them.
-    console.warn('harness-proxy: saved permission unavailable', e);
-  }
-});
-void started.catch(() => undefined); // startup failures are logged by the launchers
+let proxy: HarnessProxy;
+let started: Promise<void>;
+let codex: ReturnType<typeof startCodex> | undefined;
+const persistent =
+  (globalThis as { uglyTask?: { lifecycle?: boolean } }).uglyTask?.lifecycle ===
+    true &&
+  !!params.origin &&
+  params.harness === 'codex' &&
+  !params.resume;
+function initialize(saved?: string) {
+  Object.assign(params, restartTarget(params, saved));
+  codex = params.harness === 'codex' ? startCodex() : undefined;
+  const running = codex ?? startClaude();
+  proxy = running.proxy;
+  started = running.started.then(async () => {
+    const pick = await loadPermission(choiceFs, homedir(), params.harness);
+    try {
+      if (pick?.harness === 'claude' && proxy instanceof SessionProxy)
+        await proxy.changePermission(pick.mode);
+      if (pick?.harness === 'codex' && codex)
+        codex.proxy.setPermission(
+          pick.mode ?? (pick.fullAccess ? 'full' : 'configured'),
+        );
+    } catch (e) {
+      // A CLI may have disabled a previously supported mode. Leave its actual
+      // permissions in place, and keep the session available to change them.
+      console.warn('harness-proxy: saved permission unavailable', e);
+    }
+  });
+  void started.catch(() => undefined); // startup failures are logged by the launchers
+
+  watchIdle();
+  return started;
+}
+if (!persistent) void initialize();
 
 // Exit on our own once the session ended (so the next open starts a fresh one) or
 // after IDLE_STOP_MS with nothing running and no viewer pinging.
 let exiting = false;
-setInterval(() => {
-  if (exiting || !proxy.shouldExit(Date.now())) return;
-  exiting = true;
-  // Codex: end the app-server first (stdin closed, then signals) so it never outlives us.
-  const closing = codex !== undefined ? codex.proxy.close() : Promise.resolve();
-  void closing.catch(() => undefined).then(() => process.exit(0));
-}, 1000);
+function watchIdle() {
+  setInterval(() => {
+    if (exiting || !proxy.shouldExit(Date.now())) return;
+    exiting = true;
+    // Codex: end the app-server first (stdin closed, then signals) so it never outlives us.
+    const closing =
+      codex !== undefined ? codex.proxy.close() : Promise.resolve();
+    void closing.catch(() => undefined).then(() => process.exit(0));
+  }, 1000);
+}
 
 const SendP = z.object({
   text: z.string(),
@@ -454,7 +475,26 @@ async function readHistory(before: string, exact = false) {
 // Per-session task only. A token pins one immutable page during phone transfer.
 const chunks = pageTransfer();
 
-defineTask({
+defineTask<{ threadId?: string }>({
+  upgrade: { strategy: 'graceful', timeoutMs: 5000, onTimeout: 'defer' },
+  ...(persistent
+    ? {
+        state: z.object({ threadId: z.string().min(1).optional() }),
+        async onStart(ctx) {
+          await initialize(ctx.state.threadId);
+          if (codex) await ctx.saveState({ threadId: codex.proxy.sessionId() });
+        },
+      }
+    : {}),
+  async onShutdown({ reason }) {
+    exiting = true;
+    if (
+      reason === 'upgrade' &&
+      (proxy instanceof SessionProxy || proxy instanceof CodexSessionProxy)
+    )
+      await proxy.prepareUpgrade();
+    await codex?.proxy.close();
+  },
   onCall: {
     outputChunk,
     historyPage: async (p: unknown) => {

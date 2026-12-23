@@ -1,3 +1,5 @@
+import { requireTaskReload, taskBuild } from 'ugly-app/native';
+import { buildId } from '../../../shared/Build';
 // The phone's side of the relay (runs in a page). Calls go out as
 // `POST /api/remoteCall` with the page's session cookie; replies and session
 // events arrive on the page's own app socket as `pushNotification` frames (the
@@ -136,6 +138,7 @@ export function createPageRelay(io: RelayIo): PageRelay {
       const dispatch = async () => {
         const sent = DeliveredSchema.safeParse(
           await io.post('remoteCall', {
+            uiBuildId: buildId,
             computerId,
             callId,
             viewerId,
@@ -184,6 +187,7 @@ const ApiReplySchema = z.object({
 export function browserRelayIo(): RelayIo {
   return {
     async post(name, input) {
+      if (name === 'remoteCall') taskBuild();
       const res = await fetch(`/api/${name}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -198,6 +202,8 @@ export function browserRelayIo(): RelayIo {
         await res.json().catch(() => ({})),
       );
       const body = parsed.success ? parsed.data : {};
+      if (body.error?.includes('CLIENT_UPGRADE_REQUIRED'))
+        throw requireTaskReload();
       if (!res.ok || body.error !== undefined)
         throw new Error(
           friendlyError(body.error ?? `Request failed (${res.status})`),

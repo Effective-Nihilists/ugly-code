@@ -207,6 +207,10 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
     ): Promise<{ delivered: number | null }> {
       sizeCheck(input, MAX_CALL_BYTES, 'request');
       await owned(userId, input.computerId);
+      if (input.uiBuildId !== buildId)
+        throw new Error(
+          'CLIENT_UPGRADE_REQUIRED: Reload this page to reconnect.',
+        );
       if (input.direct && !input.targetRun)
         throw new Error('Missing desktop link');
       const delivered = await d.deliver(userId, {

@@ -1,3 +1,4 @@
+import { buildId } from '../../../shared/Build';
 import { gitSearch } from '../index/gitSearch';
 import { isGitRepo } from '../index/folderScan';
 import { gitWorkspace } from '../index/gitWorkspace';
@@ -1268,6 +1269,8 @@ export function createRemoteHost(o: {
     f: Extract<RelayFrame, { kind: 'call' }>,
   ): Promise<void> => {
     try {
+      if (f.uiBuildId && f.uiBuildId !== buildId)
+        throw new Error('The desktop link is updating. Reconnect in a moment.');
       let result: unknown;
       if (f.method === 'list') {
         const c = o.computer();

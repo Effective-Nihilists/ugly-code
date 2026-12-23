@@ -75,6 +75,7 @@ for (const [sig, n] of Object.entries(SIGNAL_CODES)) {
 }
 
 defineTask({
+  upgrade: 'replace',
   onCall: {
     open: (p: unknown) => pool.open(parse(LspOpenRequestSchema, p, 'open')),
     send: (p: unknown) => {

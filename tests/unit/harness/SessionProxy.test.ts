@@ -2442,3 +2442,19 @@ describe('Claude spending limits', () => {
     expect(next.deps.saveChoice).not.toHaveBeenCalled();
   });
 });
+
+it('drains the active turn on upgrade without dispatching the next queued message', async () => {
+  const h = harness();
+  await h.proxy.start();
+  await h.proxy.send('active');
+  await h.proxy.send('queued');
+  let drained = false;
+  const finish = h.proxy.prepareUpgrade().then(() => {
+    drained = true;
+  });
+  await flush();
+  expect(drained).toBe(false);
+  h.feed(result());
+  await finish;
+  expect(h.proxy.attach().queued).toEqual(['queued']);
+});

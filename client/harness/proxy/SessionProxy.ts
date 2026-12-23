@@ -1222,7 +1222,16 @@ export class SessionProxy implements HarnessProxy {
   }
 
   /** Send the next queued message once nothing is running. */
+  private drainingForUpgrade = false;
+  async prepareUpgrade(): Promise<void> {
+    this.drainingForUpgrade = true;
+    // The retiring task no longer accepts answers. Leave interactive requests for resume.
+    while (this.busy() && !this.pending.size && this.state !== 'error')
+      await new Promise<void>((resolve) => setTimeout(resolve, 250));
+  }
+
   private drain(): void {
+    if (this.drainingForUpgrade) return;
     if (this.busy() || this.state === 'error') return;
     const next = this.queued.prepare();
     if (next === undefined) return;

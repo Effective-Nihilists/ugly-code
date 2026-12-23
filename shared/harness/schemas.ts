@@ -290,6 +290,7 @@ export const ProxyEventSchema = z
 /** Start params handed to the harness-proxy task. */
 export const ProxyParamsSchema = z
   .object({
+    upgrading: z.boolean().optional(),
     sessionId: z.string().min(1),
     cwd: z.string().min(1),
     resume: z.boolean(),

@@ -12,6 +12,7 @@ import type { ClaudePermission } from '../../../shared/harness/claudePermissions
 import { native, taskEntryUrl } from 'ugly-app/native';
 import { buildId } from '../../../shared/Build';
 import {
+  ProxyParamsSchema,
   ChatCursorSchema,
   ChatItemSchema,
   ProxyEventSchema,
@@ -128,9 +129,62 @@ export interface ProxyHandle {
  *  only exists once Codex started it. */
 const ProxyTaskParamsSeenSchema = z.object({ resume: z.boolean() });
 
+// Page-id Codex tasks must be upgraded under their original id before probing
+// for the actual thread id. The host serializes ensures and handles the drain.
+export async function versionedProxyTasks(
+  origin = typeof location === 'undefined' ? undefined : location.origin,
+) {
+  let tasks = await withTimeout(native.task.enum(), 5000);
+  if (!origin || !/^\d+$/.test(buildId)) return tasks;
+  // Another tab may already have replaced a page-id writer. Wait until
+  // it can answer status before deciding the requested thread has no owner.
+  const starting = tasks.filter(
+    (t) =>
+      t.kind === 'harness-proxy' &&
+      t.origin === origin &&
+      t.id.startsWith('harness:codex:') &&
+      t.status === 'starting',
+  );
+  if (starting.length) {
+    await Promise.all(
+      starting.map((t) => waitForTaskRunning(t.id, () => native.task.enum())),
+    );
+    tasks = await native.task.enum();
+  }
+  const older = tasks.filter(
+    (t) =>
+      t.kind === 'harness-proxy' &&
+      t.origin === origin &&
+      t.upgrade &&
+      t.buildId &&
+      /^\d+$/.test(t.buildId) &&
+      BigInt(t.buildId) < BigInt(buildId) &&
+      t.status === 'running',
+  );
+  if (!older.length) return tasks;
+  await Promise.all(
+    older.map(async (t) => {
+      const params = ProxyParamsSchema.parse(t.params);
+      if (
+        params.origin !== origin ||
+        t.id !== proxyTaskId(params.harness, params.sessionId)
+      )
+        throw new Error('Cannot verify the session to upgrade.');
+      await native.task.ensure({
+        id: t.id,
+        kind: t.kind,
+        entry: taskEntryUrl('harness-proxy', buildId, origin),
+        params: { ...params, upgrading: true },
+      });
+      await waitForTaskRunning(t.id, () => native.task.enum());
+    }),
+  );
+  return native.task.enum();
+}
+
 /** Live running tasks with this prefix. */
 async function runningTasks(prefix: string) {
-  return (await withTimeout(native.task.enum(), 5000)).filter(
+  return (await versionedProxyTasks()).filter(
     (t) => t.status === 'running' && t.id.startsWith(prefix),
   );
 }
@@ -150,7 +204,7 @@ export const CODEX_TASK_UNANSWERED =
   'A new Codex session on this computer did not say which thread it runs. Try again in a moment.';
 
 const nativeLookup: CodexTaskLookup = {
-  enum: () => withTimeout(native.task.enum(), 5000),
+  enum: () => versionedProxyTasks(),
   call: (id, method, payload) => native.task.call(id, method, payload),
 };
 

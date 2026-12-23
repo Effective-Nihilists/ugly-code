@@ -48,12 +48,27 @@ function setup() {
 }
 
 const CALL = {
+  uiBuildId: buildId,
   computerId: 'mbp-abcd1234',
   callId: 'call-1234-abcd',
   viewerId: 'view-1234-abcd',
 };
 
 describe('remote relay', () => {
+  it.each([undefined, 'old'])(
+    'refuses stale UI build %s before dispatch',
+    async (uiBuildId) => {
+      const { h, delivered } = setup();
+      await h.remoteRegisterComputer('alice', {
+        computerId: CALL.computerId,
+        name: 'MacBook',
+      });
+      await expect(
+        h.remoteCall('alice', { ...CALL, uiBuildId, method: 'list' }),
+      ).rejects.toThrow('CLIENT_UPGRADE_REQUIRED');
+      expect(delivered).toEqual([]);
+    },
+  );
   it('registers, renames and lists only the caller’s computers', async () => {
     const { h } = setup();
     await h.remoteRegisterComputer('alice', {

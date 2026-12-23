@@ -407,6 +407,10 @@ function liveOf(p: unknown): string[] {
 }
 
 defineTask({
+  upgrade: { strategy: 'graceful', timeoutMs: 10000, onTimeout: 'force' },
+  async onShutdown({ reason }) {
+    if (reason === 'upgrade') await link.goingAway('update');
+  },
   onCall: {
     outputChunk,
     list: async (p: unknown) => allRows(liveOf(p)),

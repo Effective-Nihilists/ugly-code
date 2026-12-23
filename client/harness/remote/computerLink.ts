@@ -90,6 +90,7 @@ import {
 } from '../native/readCodeFile';
 import {
   findLiveCodexTaskIn,
+  versionedProxyTasks,
   openProxy,
   proxyTaskId,
   sessionIdFromNew,
@@ -484,7 +485,7 @@ export function createHostTasks(o: {
   listRows(live: string[]): Promise<SessionRow[]>;
 } {
   const task: TaskApi = o.task ?? {
-    enum: () => native.task.enum(),
+    enum: () => versionedProxyTasks(o.origin),
     call: (id, method, payload) => native.task.call(id, method, payload),
     listen: (id, cb) => native.task.listen(id, cb),
   };
@@ -1182,8 +1183,12 @@ export function startComputerLink(o: {
         });
       }
       await host.register();
-      // A deploy happened: move to the new bundle, once per build, with no phone watching.
-      if (bootOn) await updater?.check(serverBuild, host.status().watching);
+      // A lifecycle-aware host drains watchers before switching the link.
+      const managed =
+        (globalThis as { uglyTask?: { lifecycle?: boolean } }).uglyTask
+          ?.lifecycle === true;
+      if (bootOn)
+        await updater?.check(serverBuild, managed ? 0 : host.status().watching);
     } finally {
       verifying = false;
     }
