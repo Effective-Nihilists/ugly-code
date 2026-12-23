@@ -6,7 +6,7 @@ import { UserMessage } from './ChatFiles';
 import { usePreference } from './preferences';
 import { GeneratedImage } from './GeneratedImage';
 import React from 'react';
-import { ChatWindow } from './ChatWindow';
+import { ChatWindow, MESSAGE_INSET } from './ChatWindow';
 import { Pressable } from 'ugly-app/client';
 import type {
   ApprovalDecision,
@@ -554,6 +554,7 @@ export function ChatList({
   const messageSize = usePreference('text');
   const codeSize = usePreference('code');
 
+  const previousMessage = React.useRef<() => void>(null);
   const { away, pin } = useStickToBottom(boxRef);
   const epoch = snap.items.reduce(
     (n, i) => (i.kind === 'turnEnd' ? n + 1 : n),
@@ -619,7 +620,11 @@ export function ChatList({
       }}
     >
       {outgoing?.map((m) => (
-        <div key={m.id} data-id="outgoing-message">
+        <div
+          key={m.id}
+          data-id="outgoing-message"
+          data-message-key={'outgoing:' + m.id}
+        >
           <ItemRow
             item={{ kind: 'user', id: m.id, text: m.text, turn: snap.turn + 1 }}
             cwd={snap.cwd}
@@ -710,7 +715,7 @@ export function ChatList({
   }, []);
   // A plain function, not a component: a component made here would remount every render.
   const itemBlock = (item: ChatItem): React.ReactElement => (
-    <div style={{ paddingTop: 22 }}>
+    <div style={{ paddingTop: MESSAGE_INSET }}>
       {ai &&
         (plan?.before.get(item.id) ?? []).map((r) => (
           <div key={r.userItemId} style={{ marginBottom: 22 }}>
@@ -751,6 +756,11 @@ export function ChatList({
         }
       >
         <ChatWindow
+          previousMessage={previousMessage}
+          isMessage={(row) =>
+            row.kind === 'item' &&
+            (row.item.kind === 'assistant' || row.item.kind === 'user')
+          }
           away={away}
           data={rows}
           onEarlier={onEarlier}
@@ -809,33 +819,53 @@ export function ChatList({
           }
         />
         {away && (
-          <Pressable
-            data-id="chat-jump-latest"
-            aria-label="Jump to latest message"
-            onPress={pin}
+          <div
             style={{
               position: 'absolute',
               left: '50%',
               bottom: 'calc(var(--chat-overlap, 0px) + 12px)',
               transform: 'translateX(-50%)',
-              height: 32,
-              padding: '0 14px',
-              borderRadius: 16,
-              background: v('surface'),
-              color: v('text'),
-              boxShadow: 'var(--h-shadow)',
-              border: `1px solid ${v('line')}`,
-              fontSize: 13,
-              fontWeight: 500,
               display: 'flex',
-              alignItems: 'center',
-              gap: 6,
+              gap: 8,
+              whiteSpace: 'nowrap',
             }}
           >
-            <span aria-hidden="true">↓</span> Jump to latest
-          </Pressable>
+            <Pressable
+              data-id="chat-jump-previous"
+              aria-label="Jump to previous message"
+              onPress={() => {
+                previousMessage.current?.();
+              }}
+              style={jumpStyle}
+            >
+              <span aria-hidden="true">↑</span> Previous
+            </Pressable>
+            <Pressable
+              data-id="chat-jump-latest"
+              aria-label="Jump to latest message"
+              onPress={pin}
+              style={jumpStyle}
+            >
+              <span aria-hidden="true">↓</span> Jump to latest
+            </Pressable>
+          </div>
         )}
       </div>
     </OutputHost.Provider>
   );
 }
+
+const jumpStyle: React.CSSProperties = {
+  height: 36,
+  padding: '0 12px',
+  borderRadius: 18,
+  background: v('surface'),
+  color: v('text'),
+  boxShadow: 'var(--h-shadow)',
+  border: `1px solid ${v('line')}`,
+  fontSize: 13,
+  fontWeight: 500,
+  display: 'flex',
+  alignItems: 'center',
+  gap: 6,
+};

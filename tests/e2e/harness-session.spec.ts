@@ -1812,6 +1812,76 @@ for (const mode of ['finish', 'force']) {
   );
 }
 
+for (const count of [8, 85]) {
+  test(`previous message centers successive starts across ${count} replies`, async ({
+    page,
+  }) => {
+    await installScriptedNative(page);
+    await page.setViewportSize({
+      width: count === 8 ? 320 : 1100,
+      height: 700,
+    });
+    await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+    const list = page.locator('[data-id="chat-list"]');
+    await expect(page.locator('[data-id="assistant-a2"]')).toBeVisible();
+    const reply = 'A paragraph of the long assistant response.\n\n'.repeat(40);
+    await emitFromPage(page, [
+      { type: 'pending', pending: [] },
+      { type: 'state', state: 'running' },
+      {
+        type: 'items',
+        items: Array.from({ length: count }, (_, i) => ({
+          kind: 'assistant',
+          id: `msg${i}`,
+          turn: 2,
+          text: i < count - 3 ? 'One line' : reply,
+        })),
+      },
+      { type: 'streaming', text: reply },
+    ]);
+    const previous = page.locator('[data-id="chat-jump-previous"]');
+    await expect(page.locator('[data-id="streaming-text"]')).toBeVisible();
+    await expect
+      .poll(() =>
+        list.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop),
+      )
+      .toBeLessThan(3);
+    await list.evaluate((el) => {
+      el.scrollTop -= 100;
+    });
+    await expect(previous).toBeVisible();
+    for (const id of [
+      'streaming-text',
+      `assistant-msg${count - 1}`,
+      `assistant-msg${count - 2}`,
+    ]) {
+      await previous.click();
+      await expect
+        .poll(
+          () =>
+            list.evaluate((el, target) => {
+              const row = el.querySelector(`[data-id="${target}"]`);
+              const overlap =
+                parseFloat(
+                  getComputedStyle(el).getPropertyValue('--chat-overlap'),
+                ) || 0;
+              return row
+                ? Math.abs(
+                    row.getBoundingClientRect().top -
+                      el.getBoundingClientRect().top -
+                      (el.clientHeight - overlap) / 2,
+                  )
+                : Infinity;
+            }, id),
+          { timeout: 3500 },
+        )
+        .toBeLessThan(6);
+    }
+    await page.locator('[data-id="chat-jump-latest"]').click();
+    await expect(previous).toHaveCount(0);
+  });
+}
+
 test('the chat follows new and streaming messages at the bottom, and offers a jump when scrolled up', async ({
   page,
 }) => {

@@ -2,6 +2,8 @@ import { elementScroll } from '@tanstack/virtual-core';
 import React from 'react';
 import { useVirtualizer } from '../../studio/common/hooks/useVirtualizer';
 
+export const MESSAGE_INSET = 22;
+
 /** Keep a stable scroll element while switching between search, live and saved
  * history. The virtualizer anchors prepends by message ID and corrects estimates
  * as variable-height rows mount. The composer owns following the newest turn. */
@@ -12,7 +14,11 @@ export function ChatWindow<T extends { id: string }>({
   bottom,
   renderItem,
   onEarlier,
+  previousMessage,
+  isMessage,
 }: {
+  previousMessage: React.Ref<() => void>;
+  isMessage: (row: T) => boolean;
   away: boolean;
   data: readonly T[];
   top: React.ReactNode;
@@ -67,6 +73,57 @@ export function ChatWindow<T extends { id: string }>({
       list.current.scrollTop += correction.delta;
     if (adjustment.current === correction) adjustment.current = null;
     else if (adjustment.current) adjustment.current.delta -= correction.delta;
+  });
+  // Layout can settle after a jump (for example when the composer loses
+  // focus). Keep stepping past the last target until the reader moves.
+  const lastJump = React.useRef<{ key: string; top: number } | null>(null);
+  React.useImperativeHandle(previousMessage, () => () => {
+    const el = list.current;
+    if (!el) return;
+    const prior = lastJump.current;
+    const skip =
+      prior && Math.abs(el.scrollTop - prior.top) < 2 ? prior.key : undefined;
+    const jump = (key: string, top: number) => {
+      el.scrollTop = Math.max(0, top);
+      lastJump.current = { key, top: el.scrollTop };
+    };
+    const box = el.getBoundingClientRect();
+    const overlap =
+      parseFloat(getComputedStyle(el).getPropertyValue('--chat-overlap')) || 0;
+    const center = (box.height - overlap) / 2;
+    // The streaming reply and pending sends live outside the virtual rows.
+    for (const node of Array.from(
+      el.querySelectorAll<HTMLElement>(
+        '[data-id="outgoing-message"],[data-id="streaming-text"]',
+      ),
+    ).reverse()) {
+      const delta = node.getBoundingClientRect().top - box.top - center;
+      const key = node.dataset.messageKey ?? 'streaming';
+      if (key !== skip && delta < -2) {
+        jump(key, el.scrollTop + delta);
+        return;
+      }
+    }
+    // Use the measured start, including for an unmounted message above a
+    // long group of tools. Ignore rounding around the previous jump target.
+    const midpoint = el.scrollTop + center;
+    const index =
+      virtual.getVirtualItemForOffset(midpoint)?.index ?? data.length - 1;
+    for (let i = index; i >= 0; i--) {
+      const key = 'row:' + data[i].id;
+      if (key === skip || !isMessage(data[i])) continue;
+      const row = el.querySelector<HTMLElement>(
+        `[role="listitem"][data-index="${i}"]`,
+      );
+      const start = row
+        ? row.getBoundingClientRect().top - box.top + el.scrollTop
+        : virtual.measurementsCache[i].start;
+      if (start + MESSAGE_INSET >= midpoint - 2) continue;
+      jump(key, start + MESSAGE_INSET - center);
+      return;
+    }
+    if (el.scrollTop > 0) el.scrollTop = 0;
+    else onEarlier?.();
   });
   const previous = React.useRef(0);
   return (
