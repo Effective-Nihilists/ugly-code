@@ -244,6 +244,7 @@ export class SessionProxy implements HarnessProxy {
   private query: QueryLike | undefined;
   /** A prompt (ours or injected) is in flight, or its turn end is still being recorded. */
   private turnActive = false;
+  private stoppingTurn = false;
   /** A send is snapshotting before it reaches the query. */
   private dispatching = false;
   /** The message being snapshotted, not yet sent; shown first in the queue. */
@@ -382,7 +383,7 @@ export class SessionProxy implements HarnessProxy {
       allowDangerouslySkipPermissions: true,
       onElicitation: (r, { signal }) =>
         new Promise((resolve) => {
-          if (signal.aborted) {
+          if (signal.aborted || this.stoppingTurn) {
             resolve({ action: 'cancel' });
             return;
           }
@@ -616,7 +617,7 @@ export class SessionProxy implements HarnessProxy {
     choice: PendingChoice,
     signal: AbortSignal,
   ): Promise<ChoiceOutcome> {
-    if (this.ended() || signal.aborted)
+    if (this.ended() || this.stoppingTurn || signal.aborted)
       return Promise.resolve({ kind: 'cancelled' });
     const id = newId();
     return new Promise<ChoiceOutcome>((resolve) => {
@@ -728,8 +729,9 @@ export class SessionProxy implements HarnessProxy {
     const back = this.queued.clear();
     if (back.length > 0) this.publishQueued();
     if (this.state === 'idle' && back.length) return back;
-    // Nobody waits for a choice once the turn stops; tool approvals are aborted by the SDK.
-    this.cancelPending((e) => e.approval.choice !== undefined);
+    // The SDK may never abort its permission signal after an interrupt.
+    this.stoppingTurn = this.turnActive || this.dispatching;
+    this.cancelPending();
     if (this.dispatching) {
       this.stopAfterDispatch = true;
       return back;
@@ -1022,6 +1024,8 @@ export class SessionProxy implements HarnessProxy {
       mcpServer?: { name: string; source: string };
     },
   ): Promise<PermissionResult> {
+    if (this.stoppingTurn)
+      return Promise.resolve({ behavior: 'deny', message: 'Turn stopped' });
     const id = o.toolUseID ?? newId();
     // A main-thread request means a turn of ours is in flight (the CLI may have started
     // it). A sub-agent's request, e.g. a background one while idle, only asks.
@@ -1182,6 +1186,7 @@ export class SessionProxy implements HarnessProxy {
 
   /** Snapshot turn n+1, then hand the message to the query. */
   private async dispatch(text: string): Promise<void> {
+    this.stoppingTurn = false;
     this.setSuggestion('');
     this.dispatching = true;
     this.ending = null; // the turn before is fully over once we send
@@ -1284,7 +1289,10 @@ export class SessionProxy implements HarnessProxy {
       console.warn('SessionProxy: recording the turn end failed', e);
     } finally {
       // A turn the CLI started meanwhile keeps running.
-      if (this.adapter.turn === turn) this.turnActive = false;
+      if (this.adapter.turn === turn) {
+        this.turnActive = false;
+        this.stoppingTurn = false;
+      }
       this.turnEndedAt = this.d.now();
       this.touch();
       this.publishState();
@@ -1302,12 +1310,15 @@ export class SessionProxy implements HarnessProxy {
     this.drain(); // a no-op while busy
   }
 
-  /** Cancel the matching entries (every entry when no filter) and publish once. */
-  private cancelPending(
-    which: (e: PendingEntry) => boolean = () => true,
-  ): void {
-    const gone = [...this.pending].filter(([, e]) => which(e));
-    if (gone.length === 0) return;
+  close(): void {
+    this.drainingForUpgrade = true;
+    this.stoppingTurn = true;
+    this.cancelPending();
+  }
+
+  private cancelPending(): void {
+    if (!this.pending.size) return;
+    const gone = [...this.pending];
     for (const [id, e] of gone) {
       this.pending.delete(id);
       e.cleanup();
@@ -1354,7 +1365,7 @@ export class SessionProxy implements HarnessProxy {
         type: 'usage',
         usage: { costUsd: 0, lastCostUsd: 0, categories: [], contextPct: 0 },
       });
-      this.cancelPending(() => true);
+      this.cancelPending();
       this.setSuggestion('');
     }
     if (e.type === 'streaming') this.streamingText = e.text;
@@ -1499,6 +1510,7 @@ export class SessionProxy implements HarnessProxy {
 
   /** Number it n+1 and snapshot it like a sent message, so its turn end, Review and Undo work. */
   private beginOwnTurn(): void {
+    this.stoppingTurn = false;
     this.setSuggestion('');
     const turn = this.adapter.turn + 1;
     this.adapter = { ...this.adapter, turn };

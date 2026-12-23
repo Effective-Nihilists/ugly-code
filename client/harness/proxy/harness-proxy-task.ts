@@ -493,6 +493,7 @@ defineTask<{ threadId?: string }>({
       (proxy instanceof SessionProxy || proxy instanceof CodexSessionProxy)
     )
       await proxy.prepareUpgrade();
+    else if (proxy instanceof SessionProxy) proxy.close();
     await codex?.proxy.close();
   },
   onCall: {

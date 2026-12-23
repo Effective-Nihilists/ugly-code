@@ -412,6 +412,7 @@ export class CodexSessionProxy implements HarnessProxy {
   private dispatching = false;
   private dispatchingText: string | null = null;
   private stopAfterDispatch = false;
+  private stoppingTurn = false;
   private stopOnStart: number | undefined;
   private recoveredInterrupt: string | undefined;
   private queued = new PendingQueue();
@@ -875,6 +876,8 @@ export class CodexSessionProxy implements HarnessProxy {
     const back = this.queued.clear();
     if (back.length > 0) this.publishQueued();
     if (this.state === 'idle' && back.length) return back;
+    // Requests may arrive after Stop but before turn/completed.
+    this.stoppingTurn = this.turnActive || this.dispatching;
     this.cancelPending();
     if (this.dispatching) {
       this.stopAfterDispatch = true;
@@ -1202,6 +1205,10 @@ export class CodexSessionProxy implements HarnessProxy {
 
   /** Close the app-server (the task exits right after). */
   async close(): Promise<void> {
+    if (!this.drainingForUpgrade) {
+      this.stoppingTurn = true;
+      this.cancelPending();
+    }
     await this.app?.close();
   }
 
@@ -1274,6 +1281,7 @@ export class CodexSessionProxy implements HarnessProxy {
     // Lock the policy before snapshotting so later changes only affect future turns.
     const permission = this.permission;
     this.turnPermission = permission;
+    this.stoppingTurn = false;
     this.dispatching = true;
     this.ending = null;
     this.dispatchingText = text;
@@ -1414,6 +1422,7 @@ export class CodexSessionProxy implements HarnessProxy {
       this.awaitingStart = undefined;
       return;
     }
+    this.stoppingTurn = false;
     // Codex started a turn by itself: number it n+1 and snapshot it like a sent one.
     const n = this.turn + 1;
     this.turn = n;
@@ -1595,6 +1604,10 @@ export class CodexSessionProxy implements HarnessProxy {
     this.reduce(note);
     if (note.method === 'turn/completed' && main) {
       const n = this.turnOf.get(note.params.turn.id) ?? this.turn;
+      if (n === this.turn && note.params.turn.status === 'interrupted') {
+        this.stoppingTurn = true;
+        this.cancelPending();
+      }
       if (this.runningTurnId === note.params.turn.id)
         this.runningTurnId = undefined;
       if (this.queued.length) this.publishQueued();
@@ -1957,7 +1970,7 @@ export class CodexSessionProxy implements HarnessProxy {
   ): Promise<R> {
     const id = `codex-${String(requestId)}`;
     return new Promise<R>((resolve) => {
-      if (this.state === 'error') {
+      if (this.stoppingTurn || this.state === 'error') {
         resolve(o.cancelled);
         return;
       }

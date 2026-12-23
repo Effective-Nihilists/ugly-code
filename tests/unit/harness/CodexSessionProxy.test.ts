@@ -1668,3 +1668,48 @@ it('returns queued drafts even if Codex rejects the interrupt', async () => {
   expect(h.proxy.status().state).toBe('running');
   await expect(h.proxy.interrupt()).rejects.toThrow('timeout');
 });
+
+it.each(['interrupt', 'external', 'shutdown'])(
+  'cancels Codex permission requests on %s, including late requests',
+  async (mode) => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('first');
+    runTurn(h, 'turn-1');
+    const ask = (id: number, turnId = 'turn-1') =>
+      h.app.ask(
+        'item/permissions/requestApproval',
+        {
+          threadId: THREAD,
+          turnId,
+          itemId: 'p',
+          permissions: { network: { enabled: true } },
+        },
+        id,
+      );
+    const pending = ask(81);
+    await flush();
+    expect(h.proxy.attach().pending).toHaveLength(1);
+    if (mode === 'shutdown') await h.proxy.close();
+    else if (mode === 'external') complete(h, 'turn-1', 'interrupted');
+    else await h.proxy.interrupt();
+    const denied = { permissions: {}, scope: 'turn' };
+    expect(h.proxy.attach().pending).toEqual([]);
+    expect(await pending).toEqual(denied);
+    expect(
+      h.proxy.answer('codex-81', { behavior: 'allow', always: true }),
+    ).toEqual({ ok: false });
+    expect(await ask(82)).toEqual(denied);
+    expect(h.proxy.status().pending).toBe(0);
+    if (mode === 'shutdown') return;
+    if (mode === 'interrupt') complete(h, 'turn-1', 'interrupted');
+    await flush();
+    await h.proxy.send('second');
+    runTurn(h, 'turn-2');
+    const next = ask(83, 'turn-2');
+    await flush();
+    expect(h.proxy.attach().pending).toHaveLength(1);
+    h.proxy.answer('codex-83', { behavior: 'deny', message: 'no' });
+    expect(await next).toEqual(denied);
+  },
+);

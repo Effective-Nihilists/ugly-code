@@ -1621,20 +1621,23 @@ describe('SessionProxy choices', () => {
     expect(h.proxy.attach().pending).toHaveLength(0);
   });
 
-  it('interrupt cancels a waiting choice and frees send', async () => {
+  it('interrupt cancels every approval without waiting for SDK abort and frees send', async () => {
     const h = harness();
     await h.proxy.start();
     await h.proxy.send('make a logo');
-    // A tool approval waits next to the choice; Stop must leave it to the SDK.
+    // Both requests must settle even if the SDK never aborts the tool.
     const ac = new AbortController();
     const tool = h.canUse()('Bash', {}, { signal: ac.signal, toolUseID: 't1' });
     const p = h.proxy.askChoice(budget, sig());
     expect(h.proxy.attach().pending).toHaveLength(2);
     expect(await h.proxy.interrupt()).toEqual([]);
     expect(await p).toEqual({ kind: 'cancelled' });
-    expect(h.proxy.attach().pending.map((x) => x.id)).toEqual(['t1']);
-    ac.abort(); // the SDK aborts its own permission requests
-    await tool;
+    expect(await tool).toMatchObject({ behavior: 'deny' });
+    expect(h.proxy.answer('t1', { behavior: 'allow' })).toEqual({ ok: false });
+    expect(
+      await h.canUse()('Bash', {}, { signal: sig(), toolUseID: 'late' }),
+    ).toMatchObject({ behavior: 'deny' });
+    ac.abort(); // A late SDK abort cannot revive a cancelled card.
     expect(h.proxy.attach().pending).toHaveLength(0);
     expect(h.proxy.attach().state).not.toBe('needs_you');
     h.feed(result({ subtype: 'error_during_execution' }));
@@ -1642,6 +1645,11 @@ describe('SessionProxy choices', () => {
     expect(h.proxy.attach().state).toBe('idle');
     expect(await h.proxy.send('next')).toEqual({ queued: false });
     expect(h.prompts).toHaveLength(2);
+    const next = h.canUse()('Bash', {}, { signal: sig(), toolUseID: 'next' });
+    expect(h.proxy.attach().pending.map((x) => x.id)).toEqual(['next']);
+    h.proxy.close();
+    expect(await next).toMatchObject({ behavior: 'deny' });
+    expect(h.proxy.attach().pending).toEqual([]);
   });
 
   it('interrupt while idle cancels the choice and the next send is not queued', async () => {
