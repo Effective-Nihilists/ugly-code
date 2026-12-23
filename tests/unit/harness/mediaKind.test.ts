@@ -28,7 +28,8 @@ describe('mediaKindForPath', () => {
     expect(mediaKindForPath('/a/Makefile')).toBeNull();
     expect(mediaKindForPath('/a.png/readme')).toBeNull();
   });
-  it('caps video at 100 MB and the rest at 20 MB', () => {
+  it('caps video at 100 MB, models at 32 MB and images and audio at 20 MB', () => {
+    expect(MEDIA_CAP_BYTES.ugm).toBe(32 * 1024 * 1024);
     expect(MEDIA_CAP_BYTES.video).toBe(100 * 1024 * 1024);
     expect(MEDIA_CAP_BYTES.image).toBe(20 * 1024 * 1024);
     expect(MEDIA_CAP_BYTES.audio).toBe(20 * 1024 * 1024);

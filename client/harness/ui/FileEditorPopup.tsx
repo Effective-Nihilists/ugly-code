@@ -36,6 +36,8 @@ import { LazyFileEditor } from './LazyFileEditor';
 import { LocalFilesContext } from './localFiles';
 import { LspStatusChip } from './LspStatusChip';
 import { Markdown } from './Markdown';
+import { MarkdownFileEditor } from './MarkdownFileEditor';
+import { MediaViewer } from './MediaViewer';
 import { localFileSource } from './sources';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
@@ -329,9 +331,13 @@ function TextFile({
   React.useEffect(() => {
     if (views !== null || f.loaded?.kind !== 'text') return;
     const fv = fileViews(abs, f.loaded.text);
+    if (fv.initial === 'markdown' && (!local || !f.loaded.editable)) {
+      fv.views = ['preview', 'source'];
+      fv.initial = 'preview';
+    }
     setViews(fv);
     setView(fv.initial);
-  }, [f.loaded, views, abs]);
+  }, [f.loaded, views, abs, local]);
 
   if (f.loaded === null) {
     return (
@@ -375,9 +381,9 @@ function TextFile({
   const text = f.dirty ?? f.loaded.text;
   const json = view === 'tree' ? parseJson(text) : null;
   const md = isMarkdownPath(abs);
-  // Markdown reads rendered; Save lives with Source (or wherever edits are waiting).
+  const label = (x: FileView) => (md && x === 'source' ? 'Raw' : VIEW_LABEL[x]);
   const showSave =
-    f.loaded.editable && (!md || view === 'source' || f.hasDirty);
+    f.loaded.editable && (!md || view !== 'preview' || f.hasDirty);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
       <div
@@ -389,14 +395,14 @@ function TextFile({
               <Pressable
                 key={x}
                 data-id={`file-view-${x}`}
-                aria-label={`Show ${VIEW_LABEL[x]}`}
+                aria-label={`Show ${label(x)}`}
                 aria-pressed={view === x}
                 onPress={() => {
                   setView(x);
                 }}
                 style={pill(view === x)}
               >
-                {VIEW_LABEL[x]}
+                {label(x)}
               </Pressable>
             ))}
           </div>
@@ -471,6 +477,17 @@ function TextFile({
           fontSize: 13,
         }}
       >
+        {view === 'markdown' && f.loaded.editable && local && (
+          <MarkdownFileEditor
+            path={abs}
+            cwd={cwd}
+            text={text}
+            onChange={f.edit}
+            onSave={() => {
+              void f.save();
+            }}
+          />
+        )}
         {view === 'preview' && md && (
           <div
             data-id="file-markdown-preview"
@@ -544,7 +561,8 @@ export function FileEditorPopup({
   const router = useRouter();
   const name = abs.slice(abs.lastIndexOf('/') + 1);
   const kind = assetKind(abs);
-  const media = kind === 'image' || kind === 'pdf' || kind === 'video';
+  const ugm = abs.toLowerCase().endsWith('.ugm');
+  const media = ugm || kind === 'image' || kind === 'pdf' || kind === 'video';
   const dirtyRef = React.useRef(false);
   const onDirtyChange = React.useCallback((d: boolean) => {
     dirtyRef.current = d;
@@ -624,7 +642,18 @@ export function FileEditorPopup({
             </span>
           )}
         </div>
-        {media ? (
+        {ugm ? (
+          <div style={{ height: BODY_H, display: 'flex' }}>
+            <MediaViewer
+              path={abs}
+              kind="ugm"
+              mime="application/octet-stream"
+              local={local}
+              cwd={cwd}
+              active
+            />
+          </div>
+        ) : media ? (
           <FilePreview path={abs} kind={kind} />
         ) : (
           <LocalFilesContext.Provider value={local}>

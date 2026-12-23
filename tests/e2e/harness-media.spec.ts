@@ -1,3 +1,4 @@
+import { triangle } from '../fixtures/ugm';
 import { expect, test, type Page } from '@playwright/test';
 import { expectClean } from 'ugly-app/playwright';
 
@@ -34,7 +35,8 @@ const MP4 = `${CWD}/app/clip.mp4`;
 const WAV = `${CWD}/app/tone.wav`;
 const SVG = `${CWD}/app/icon.svg`;
 const BIG = `${CWD}/app/huge.png`;
-const PATHS = [PNG, MP4, WAV, SVG, BIG];
+const UGM = CWD + '/app/model.ugm';
+const PATHS = [PNG, MP4, WAV, SVG, BIG, UGM];
 
 const SNAPSHOT = {
   sessionId: SID,
@@ -71,6 +73,7 @@ const FILES: Record<string, string> = {
   [SVG]:
     '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#c33"/></svg>',
   [BIG]: 'x',
+  [UGM]: bin(Buffer.from(triangle(2, Buffer.from(PNG_B64, 'base64')))),
 };
 // huge.png reports 21 MB without holding it.
 const SIZES: Record<string, number> = { [BIG]: 21 * 1024 * 1024 };
@@ -200,6 +203,34 @@ for (const vp of VIEWPORTS) {
       if (await toggle.isVisible()) await toggle.click();
       await page.locator(`[data-id="code-file-${path}"]`).click();
     }
+
+    test('UGM viewer inspects the embedded mesh and supports camera controls', async ({
+      page,
+    }) => {
+      await open(page, UGM);
+      await expect(page.locator('[data-id="ugm-stats"]')).toContainText(
+        'Textured',
+      );
+      const viewer = page.locator('[data-id="ugm-viewer"]');
+      if (
+        await page.evaluate(
+          async () => !!(await navigator.gpu?.requestAdapter()),
+        )
+      ) {
+        await page.locator('[data-id="ugm-in"]').click({ timeout: 6000 });
+        await page.locator('[data-id="ugm-canvas"]').press('ArrowLeft');
+        await page.locator('[data-id="ugm-reset"]').click();
+      } else await expect(viewer).toContainText('WebGPU is unavailable');
+      await page.locator('[data-id="ugm-texture-0"]').click();
+      await expect(page.locator('[data-id="ugm-map"]')).toHaveJSProperty(
+        'naturalWidth',
+        1,
+      );
+      await page.locator('[data-id="ugm-level-0"]').click();
+      await expect(page.locator('[data-id="ugm-stats"]')).toContainText(
+        'Textured',
+      );
+    });
 
     test('an image, a video and a sound each show', async ({ page }) => {
       await open(page, PNG);

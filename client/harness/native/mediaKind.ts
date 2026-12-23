@@ -1,7 +1,8 @@
 // Which files the Code tab shows as media instead of text, and how big they may be.
-export type MediaKind = 'image' | 'video' | 'audio';
+export type MediaKind = 'image' | 'video' | 'audio' | 'ugm';
 
 const MIME: Record<string, { kind: MediaKind; mime: string }> = {
+  ugm: { kind: 'ugm', mime: 'application/octet-stream' },
   png: { kind: 'image', mime: 'image/png' },
   jpg: { kind: 'image', mime: 'image/jpeg' },
   jpeg: { kind: 'image', mime: 'image/jpeg' },
@@ -24,6 +25,7 @@ const MIME: Record<string, { kind: MediaKind; mime: string }> = {
 };
 
 export const MEDIA_CAP_BYTES: Record<MediaKind, number> = {
+  ugm: 32 * 1024 * 1024,
   image: 20 * 1024 * 1024,
   audio: 20 * 1024 * 1024,
   video: 100 * 1024 * 1024,

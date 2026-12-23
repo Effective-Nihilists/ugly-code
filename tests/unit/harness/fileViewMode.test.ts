@@ -1,3 +1,4 @@
+import { preserveImagePaths } from '../../../client/harness/ui/markdownFileText';
 import { describe, expect, it } from 'vitest';
 import { fileViews, parseJson } from '../../../client/harness/ui/fileViewMode';
 import { inlineHtmlAssets } from '../../../client/harness/ui/htmlInline';
@@ -24,11 +25,11 @@ describe('fileViews', () => {
     expect(r.initial).toBe('source');
     expect(r.note).toMatch(/^This JSON does not parse/);
   });
-  it('markdown opens rendered, with source as the other view', () => {
+  it('markdown opens in the rich editor, with raw source and preview available', () => {
     for (const p of ['/a/x.md', '/a/X.MD', '/a/x.markdown', '/a/x.mdx']) {
       expect(fileViews(p, '# hi')).toEqual({
-        views: ['preview', 'source'],
-        initial: 'preview',
+        views: ['markdown', 'source', 'preview'],
+        initial: 'markdown',
       });
     }
   });
@@ -82,5 +83,19 @@ describe('inlineHtmlAssets', () => {
     const html =
       '<script src="https://cdn.x/a.js"></script><script src="/abs.js"></script><img src="missing.png"><script src="../secret.txt"></script><a href="other.html">x</a>';
     expect(await inlineHtmlAssets(html, '/p/index.html', read)).toBe(html);
+  });
+});
+
+describe('Markdown image paths after a visual edit', () => {
+  it('retains parent directories, fragments, and distinct relative paths even when their resolved URLs coincide', () => {
+    const original = '![a](../img/a.png#left) and ![b](./img/a.png)';
+    const exported = 'new ![a](/img/a.png) and ![b](/img/a.png)';
+    expect(preserveImagePaths(original, exported)).toBe('new ' + original);
+  });
+
+  it('keeps code samples and changed destinations intact', () => {
+    const original = '![x](./a.jpg)';
+    const next = '\n~~~\n![x](/a.jpg)\n~~~\n\n![x](/b.jpg)\n';
+    expect(preserveImagePaths(original, next)).toBe(next);
   });
 });

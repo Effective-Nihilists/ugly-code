@@ -11,6 +11,8 @@ import { MEDIA_CAP_BYTES, type MediaKind } from '../native/mediaKind';
 import { useOpenFilePopup } from './FileLink';
 import { v } from './theme';
 
+const UgmViewer = React.lazy(() => import('./UgmViewer'));
+
 type State =
   | { kind: 'loading' }
   | { kind: 'ready'; url: string }
@@ -166,6 +168,11 @@ export function MediaViewer({
         boxSizing: 'border-box',
       }}
     >
+      {kind === 'ugm' && (
+        <React.Suspense fallback="Loading model…">
+          <UgmViewer key={state.url} url={state.url} />
+        </React.Suspense>
+      )}
       {kind === 'image' && (
         <ImageViewer
           key={path}

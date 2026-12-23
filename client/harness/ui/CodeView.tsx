@@ -45,6 +45,7 @@ import { LazyFileEditor } from './LazyFileEditor';
 import { LspStatusChip } from './LspStatusChip';
 import { MediaViewer } from './MediaViewer';
 import { Markdown } from './Markdown';
+import { MarkdownFileEditor } from './MarkdownFileEditor';
 import { localFileSource, type FileSource } from './sources';
 import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 
@@ -138,7 +139,7 @@ export function CodeView({
   ai,
   openAt,
   files = localFileSource,
-  readOnly = false,
+  readOnly: policy = false,
   review,
 }: {
   cwd: string;
@@ -154,11 +155,16 @@ export function CodeView({
   /** The session's @ai comments; absent means no @ai actions. */
   ai?: CodeViewAi;
   /** Open this file at this line (the @ai tray's "open"); a new `nonce` repeats the request. */
-  openAt?: { path: string; line: number; nonce: number };
+  openAt?: {
+    path: string;
+    line: number;
+    nonce: number;
+    revealSource?: boolean;
+  };
   /** Where the tree and file text come from; defaults to this computer. */
   files?: FileSource;
-  /** Hides Edit and Save; "Ask about selection" stays. */
-  readOnly?: boolean;
+  /** Git permits local Markdown edits only. Remote sources are always read-only. */
+  readOnly?: boolean | 'exceptMarkdown';
   review?: {
     path: string;
     changes: { added: number[]; removed: number[] };
@@ -185,6 +191,11 @@ export function CodeView({
   const loadedPathRef = React.useRef<string | null>(null);
   /** The user picked Read for this file. Edit is the default when the file can be edited. */
   const [readChosen, setReadChosen] = React.useState(false);
+  const readOnly =
+    files !== localFileSource ||
+    policy === true ||
+    (policy === 'exceptMarkdown' && !(selected && isMarkdownPath(selected)));
+  const [raw, setRaw] = React.useState(false);
   const edit = !readChosen && canEditFile(readOnly, loaded);
   /** A markdown file shown rendered (the chat's renderer) instead of in the editor. */
   const [preview, setPreview] = React.useState(false);
@@ -390,8 +401,15 @@ export function CodeView({
   const chooseRef = React.useRef<(abs: string) => void>(() => undefined);
   React.useEffect(() => {
     if (openAt === undefined) return;
-    revealRef.current = { path: openAt.path, line: openAt.line };
+    // A normal selection in the session tree carries an implicit first
+    // change line. Only explicit source jumps should leave the rich editor.
+    const reveal =
+      openAt.revealSource !== false || !isMarkdownPath(openAt.path);
+    revealRef.current = reveal
+      ? { path: openAt.path, line: openAt.line }
+      : null;
     setPreview(false);
+    setRaw(reveal);
     chooseRef.current(openAt.path);
   }, [openAt?.nonce]);
   React.useEffect(() => {
@@ -425,6 +443,9 @@ export function CodeView({
       const go = (): void => {
         setExternal(viewOnly);
         setReadChosen(false);
+        setRaw(
+          revealRef.current?.path === abs || pendingView.current?.path === abs,
+        );
         setPreview(abs.toLowerCase().endsWith('.svg'));
         setSelected(abs);
         if (compact) setListOpen(false);
@@ -536,7 +557,7 @@ export function CodeView({
   };
 
   // Language servers: only for this computer's files in a view that can edit (not the phone).
-  const lspEnabled = files === localFileSource && !readOnly;
+  const lspEnabled = files === localFileSource && policy === false;
   const lsp = useEditorLsp({
     path: selected !== null && loaded.kind === 'text' ? selected : '',
     sessionRoot: cwd,
@@ -935,6 +956,8 @@ export function CodeView({
   const canEdit = canEditFile(readOnly, loaded);
   const md =
     selected !== null && loaded.kind === 'text' && isMarkdownPath(selected);
+  const markdownEditor = md && canEdit && !preview && !raw;
+  const markdownPreview = md && (preview || (!canEdit && !raw));
   const media = selected === null ? null : mediaKindForPath(selected);
   const svg = selected?.toLowerCase().endsWith('.svg') === true;
   /** The media viewer is up: any non-svg media file, or an svg on Preview. */
@@ -1003,49 +1026,94 @@ export function CodeView({
           )}
         {selected !== null && (canEdit || md || svg) && (
           <div style={{ display: 'flex', gap: 4 }}>
-            {(md || svg) && (
-              <Pressable
-                data-id="code-mode-preview"
-                aria-label={
-                  svg ? 'Show the image' : 'Show the markdown rendered'
-                }
-                aria-pressed={preview}
-                onPress={() => {
-                  setPreview(true);
-                  setSel(null);
-                }}
-                style={pill(preview)}
-              >
-                Preview
-              </Pressable>
-            )}
-            <Pressable
-              data-id="code-mode-read"
-              aria-label="Read the file"
-              aria-pressed={!edit && !preview}
-              onPress={() => {
-                setReadChosen(true);
-                setPreview(false);
-                setSel(null);
-              }}
-              style={pill(!edit && !preview)}
-            >
-              Read
-            </Pressable>
-            {canEdit && (
-              <Pressable
-                data-id="code-mode-edit"
-                aria-label="Edit the file"
-                aria-pressed={edit && !preview}
-                onPress={() => {
-                  setReadChosen(false);
-                  setPreview(false);
-                  setSel(null);
-                }}
-                style={pill(edit && !preview)}
-              >
-                Edit
-              </Pressable>
+            {md ? (
+              <>
+                {canEdit && (
+                  <Pressable
+                    data-id="code-mode-markdown"
+                    aria-label="Edit Markdown"
+                    aria-pressed={markdownEditor}
+                    style={pill(markdownEditor)}
+                    onPress={() => {
+                      setRaw(false);
+                      setPreview(false);
+                      setSel(null);
+                    }}
+                  >
+                    Markdown
+                  </Pressable>
+                )}
+                <Pressable
+                  data-id="code-mode-raw"
+                  aria-label="Show raw Markdown"
+                  aria-pressed={raw && !preview}
+                  style={pill(raw && !preview)}
+                  onPress={() => {
+                    setRaw(true);
+                    setPreview(false);
+                    setSel(null);
+                  }}
+                >
+                  Raw
+                </Pressable>
+                <Pressable
+                  data-id="code-mode-preview"
+                  aria-label="Preview Markdown"
+                  aria-pressed={markdownPreview}
+                  style={pill(markdownPreview)}
+                  onPress={() => {
+                    setPreview(true);
+                    setSel(null);
+                  }}
+                >
+                  Preview
+                </Pressable>
+              </>
+            ) : (
+              <>
+                {svg && (
+                  <Pressable
+                    data-id="code-mode-preview"
+                    aria-label="Show the image"
+                    aria-pressed={preview}
+                    onPress={() => {
+                      setPreview(true);
+                      setSel(null);
+                    }}
+                    style={pill(preview)}
+                  >
+                    Preview
+                  </Pressable>
+                )}
+                <Pressable
+                  data-id="code-mode-read"
+                  aria-label="Read the file"
+                  aria-pressed={!edit && !preview}
+                  onPress={() => {
+                    setReadChosen(true);
+                    setPreview(false);
+                    setSel(null);
+                  }}
+                  style={pill(!edit && !preview)}
+                >
+                  Read
+                </Pressable>
+                {canEdit && (
+                  <Pressable
+                    data-id="code-mode-edit"
+                    aria-label="Edit the file"
+                    aria-pressed={edit && !preview}
+                    onPress={() => {
+                      setReadChosen(false);
+                      setPreview(false);
+                      setSel(null);
+                    }}
+                    style={pill(edit && !preview)}
+                  >
+                    Edit
+                  </Pressable>
+                )}
+              </>
             )}
           </div>
         )}
@@ -1181,7 +1249,22 @@ export function CodeView({
           active={active}
         />
       )}
-      {selected !== null && loaded.kind === 'text' && md && preview && (
+      {selected !== null && loaded.kind === 'text' && markdownEditor && (
+        <MarkdownFileEditor
+          key={selected}
+          path={selected}
+          cwd={cwd}
+          text={dirty ?? loaded.text}
+          onChange={(next) => {
+            hasDirtyRef.current = next !== loaded.text;
+            setDirty(next);
+          }}
+          onSave={() => {
+            void save();
+          }}
+        />
+      )}
+      {selected !== null && loaded.kind === 'text' && markdownPreview && (
         <div
           data-id="code-markdown-preview"
           style={{
@@ -1204,7 +1287,8 @@ export function CodeView({
       {selected !== null &&
         !showMedia &&
         loaded.kind === 'text' &&
-        !(md && preview) && (
+        !markdownPreview &&
+        !markdownEditor && (
           <div
             ref={paneRef}
             data-id="code-editor-host"

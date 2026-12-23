@@ -163,7 +163,12 @@ export function SessionCode(props: Props): React.ReactElement {
   const [dirty, setDirty] = React.useState(false);
   const [notice, setNotice] = React.useState('');
   const [browse, setBrowse] = React.useState(true);
-  const [jump, setJump] = React.useState({ index: 0, nonce: 0, line: 0 });
+  const [jump, setJump] = React.useState({
+    index: 0,
+    nonce: 0,
+    line: 0,
+    revealSource: false,
+  });
   const [only, setOnly] = React.useState<string[]>([]);
 
   const historical = React.useMemo(
@@ -198,7 +203,12 @@ export function SessionCode(props: Props): React.ReactElement {
   const reset = (next: Pick | null, line = 0) => {
     setPick(next);
 
-    setJump((j) => ({ index: 0, nonce: j.nonce + 1, line }));
+    setJump((j) => ({
+      index: 0,
+      nonce: j.nonce + 1,
+      line,
+      revealSource: line > 0,
+    }));
   };
   const open = (root: string, path: string) => {
     if (!guard()) return;
@@ -577,7 +587,12 @@ export function SessionCode(props: Props): React.ReactElement {
   const index = jump.index < marks.jumps.length ? jump.index : 0;
   const move = (direction: number) => {
     const next = (index + direction + marks.jumps.length) % marks.jumps.length;
-    setJump((j) => ({ index: next, nonce: j.nonce + 1, line: 0 }));
+    setJump((j) => ({
+      index: next,
+      nonce: j.nonce + 1,
+      line: 0,
+      revealSource: true,
+    }));
   };
   const line = jump.line || marks.jumps[index] || 1;
   const gitView = raw || deleted;
@@ -792,7 +807,12 @@ export function SessionCode(props: Props): React.ReactElement {
                     compact={false}
                     active={active && !raw}
                     cwd={chosen.root}
-                    openAt={{ path: abs, line, nonce: jump.nonce }}
+                    openAt={{
+                      path: abs,
+                      line,
+                      nonce: jump.nonce,
+                      revealSource: jump.revealSource,
+                    }}
                     review={{
                       changes: marks,
                       path: abs,

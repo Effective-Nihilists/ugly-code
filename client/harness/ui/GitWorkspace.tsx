@@ -1269,7 +1269,7 @@ export function Repository({
                 compact={window.innerWidth < 760}
                 assets={[]}
                 active
-                readOnly
+                readOnly={computerId ? true : 'exceptMarkdown'}
                 onAsk={(text) => {
                   start(text);
                 }}

@@ -52,6 +52,7 @@ const KIND_BY_EXT: Record<string, AssetKind> = {
   m4a: 'audio',
   flac: 'audio',
   aac: 'audio',
+  ugm: 'model3d',
   glb: 'model3d',
   gltf: 'model3d',
   ts: 'code',

@@ -362,7 +362,7 @@ test('the files popup keeps each file on one line, tags outside files once', asy
   await expect(row.getByText('outside repo')).toHaveCount(0);
   await expect(rail.locator(`[data-id="file-link-${LONG}"]`)).toHaveAttribute(
     'title',
-    LONG,
+    `Open file in Ugly Code — ${LONG}`,
   );
   await expectClean(page, { allowOverlaps: true });
   await shot(page, 'files-popup');
@@ -448,7 +448,7 @@ test('HTML renders by default with its relative script, Source shows the editor'
   ).toContainText('Static title');
 });
 
-test('markdown hovers and opens rendered, with links and images from its folder; Source edits and saves', async ({
+test('Markdown opens in the editor, supports relative links and images on Preview and saves Raw edits', async ({
   page,
 }) => {
   await page.locator('[data-id="session-menu-open"]').click();
@@ -482,6 +482,11 @@ test('markdown hovers and opens rendered, with links and images from its folder;
 
   await openFromFiles(page, SPEC);
   const popup = page.locator('[data-id="file-preview-popup"]');
+  const rich = popup.locator('[data-id="file-markdown-editor"] .ProseMirror');
+  await expect(rich.locator('h1')).toHaveText('Spec title');
+  await expect(rich).toHaveAttribute('contenteditable', 'true');
+  await expect(popup.locator('[data-id="file-editor-dirty"]')).toHaveCount(0);
+  await popup.locator('[data-id="file-view-preview"]').click();
   await expect(popup.locator('[data-id="file-view-preview"]')).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -515,11 +520,21 @@ test('markdown hovers and opens rendered, with links and images from its folder;
   ).toBe(1);
 });
 
-test('the Code tab shows a markdown file rendered on Preview', async ({
+test('the Code tab shares Markdown edits between visual, raw and preview modes', async ({
   page,
 }) => {
   await page.getByText('Code', { exact: true }).first().click();
   await page.locator(`[data-id="code-file-${SPEC}"]`).click();
+  const rich = page.locator('[data-id="file-markdown-editor"] .ProseMirror');
+  await expect(rich.locator('h1')).toHaveText('Spec title');
+  await expect(page.locator('[data-id="code-dirty"]')).toHaveCount(0);
+  await rich.locator('li').last().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('Rich text edit');
+  await page.locator('[data-id="code-mode-raw"]').click();
+  await expect(page.locator('[data-id="code-editor"]')).toContainText(
+    'Rich text edit',
+  );
   await expect(
     page.locator('[data-id="code-editor-host"] [data-id="code-editor"]'),
   ).toContainText('# Spec title');
@@ -531,18 +546,15 @@ test('the Code tab shows a markdown file rendered on Preview', async ({
   ).toBeVisible();
   await expect(page.locator('[data-id="code-editor"]')).toHaveCount(0);
   await shot(page, 'markdown-code-tab');
-  await page.locator('[data-id="code-mode-read"]').click();
-  await expect(page.locator('[data-id="code-editor"]')).toContainText(
-    '# Spec title',
-  );
-  // Read is a view: the editor takes no typing.
-  await expect(page.locator('[data-id="code-mode-read"]')).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await expect(
-    page.locator('[data-id="code-editor"] .cm-content'),
-  ).toHaveAttribute('contenteditable', 'false');
+  await expect(view).toContainText('Rich text edit');
+  await page.locator('[data-id="code-mode-markdown"]').click();
+  await expect(rich).toContainText('Rich text edit');
+  await rich.click();
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(page.locator('[data-id="code-dirty"]')).toHaveCount(0);
+  expect(
+    (await callsOf(page)).filter((c) => c.channel === 'fs.writeFile'),
+  ).toHaveLength(1);
 });
 
 test('a file outside the session folder opens read-only with a reason', async ({
@@ -633,6 +645,7 @@ test('changing session appearance preserves unsaved Code edits and undo history'
 }) => {
   await page.locator('[data-id="tab-code"]').click();
   await page.locator(`[data-id="code-file-${SPEC}"]`).click();
+  await page.locator('[data-id="code-mode-raw"]').click();
   const host = page.locator('[data-id="code-editor-host"]');
   const editor = host.locator('.cm-content');
   await expect(editor).toHaveAttribute('contenteditable', 'true');

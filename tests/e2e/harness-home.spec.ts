@@ -1,3 +1,4 @@
+import { triangle } from '../fixtures/ugm';
 import { expect, test, type Page } from '@playwright/test';
 import { expectClean } from 'ugly-app/playwright';
 import { scriptedSocket } from './helpers/scriptedSocket';
@@ -47,9 +48,10 @@ const ROWS = [
 async function installScriptedNative(
   page: Page,
   deleteOk: boolean,
+  localFiles: Record<string, string> = {},
 ): Promise<void> {
   await page.addInitScript(
-    ([rows, ok]) => {
+    ([rows, ok, files]) => {
       const w = window as unknown as Record<string, unknown>;
       w['__AUTH_TOKEN__'] =
         'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
@@ -79,9 +81,38 @@ async function installScriptedNative(
         subscribe: () => () => undefined,
         invoke: (
           channel: string,
-          payload: { id?: string; method?: string },
+          payload: { id?: string; method?: string; path?: string },
         ) => {
           calls.push({ channel, payload });
+          if (channel === 'permissions.query' && Object.keys(files).length)
+            return Promise.resolve({
+              granted: {
+                fs: 'granted',
+                process: 'granted',
+                terminal: 'granted',
+              },
+            });
+          if (channel.startsWith('fs.') && Object.keys(files).length) {
+            const path = payload.path ?? '';
+            if (channel === 'fs.readdir')
+              return Promise.resolve({
+                entries: Object.keys(files).map((name) => ({
+                  name,
+                  isDirectory: false,
+                })),
+              });
+            if (channel === 'fs.realpath') return Promise.resolve({ path });
+            const text = files[path.slice(path.lastIndexOf('/') + 1)];
+            if (channel === 'fs.stat')
+              return Promise.resolve({
+                isDirectory: false,
+                isFile: true,
+                size: text?.length ?? 0,
+                mtimeMs: 1,
+              });
+            if (channel === 'fs.readFileBytes')
+              return Promise.resolve({ data: text });
+          }
           if (channel === 'task.enum')
             return Promise.resolve({
               tasks: [liveTask, codexTask, ...started],
@@ -264,7 +295,7 @@ async function installScriptedNative(
         },
       };
     },
-    [ROWS, deleteOk] as const,
+    [ROWS, deleteOk, localFiles] as const,
   );
 }
 
@@ -1368,4 +1399,25 @@ test('Git header and tabs keep their bounds while switching views', async ({
       }
     }
   }
+});
+
+test('Git Code opens Markdown in the editor and embedded UGM geometry in the viewer', async ({
+  page,
+}) => {
+  await installScriptedNative(page, true, {
+    'README.md': '# Wind-Up Brigade',
+    'robot.ugm': Buffer.from(triangle()).toString('latin1'),
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/git?path=%2Fw%2Foverhaul');
+  const id = (key: string) => page.locator('[data-id="' + key + '"]');
+  await id('git-tab-Code').click();
+  await id('code-tree-file-/w/overhaul/README.md').click({ timeout: 7000 });
+  await expect(id('file-markdown-editor').locator('h1')).toHaveText(
+    'Wind-Up Brigade',
+  );
+  await id('code-mode-raw').click();
+  await expect(id('code-editor')).toContainText('# Wind-Up Brigade');
+  await id('code-tree-file-/w/overhaul/robot.ugm').click();
+  await expect(id('ugm-stats')).toContainText('Geometry only');
 });
