@@ -1,3 +1,4 @@
+import { WorkingIndicator } from './ChatDock';
 import { LEGACY_LINK } from '../remote/linkRecovery';
 import { AgentMenu } from './AgentMenu';
 import { agentRow } from '../proxy/agentActivity';
@@ -583,7 +584,9 @@ export function Composer({
     el.after(mirror);
     // The session pane already excludes Studio's title bar and safe areas.
     // Its height also changes when the phone keyboard opens.
-    const pane = composerRef.current?.parentElement;
+    const pane =
+      composerRef.current?.closest('.chat-dock')?.parentElement ??
+      composerRef.current?.parentElement;
     const resize = (editing = false) => {
       if (!el.clientWidth) return;
       // Chromium scrolls just enough for the caret and clips the bottom of
@@ -986,7 +989,7 @@ export function Composer({
       ref={composerRef}
       data-id="composer"
       style={{
-        padding: `var(--h-composer-top, 16px) ${inset}px var(--h-composer-gap, 28px)`,
+        padding: `0px ${inset}px var(--h-composer-gap, 28px)`,
         maxWidth: 760,
         width: '100%',
         margin: '0 auto var(--h-pad-bottom, 0px)',
@@ -1246,7 +1249,7 @@ export function Composer({
         }}
         style={{
           borderRadius: 14,
-          background: v('surface'),
+          background: 'color-mix(in srgb, var(--h-surface) 91%, transparent)',
           boxShadow: 'var(--h-shadow)',
           border: `1px solid ${v('line')}`,
           padding: '14px clamp(8px,2vw,14px) 10px clamp(8px,2vw,20px)',
@@ -1549,43 +1552,46 @@ export function Composer({
               }}
             />
           )}
-          {running && (
-            <Button
-              data-id="composer-stop"
-              aria-label={stopping === 'waiting' ? 'Stopping turn' : 'Stop'}
-              disabled={stopping === 'waiting'}
-              variant="ghost"
-              style={{
-                flexShrink: 0,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: 0,
-                width: 40,
-                height: 40,
-                borderRadius: 7,
-                border: `1px solid ${v('line')}`,
-              }}
-              onClick={stop}
-            >
-              <svg
-                aria-hidden="true"
-                width="14"
-                height="14"
-                viewBox="0 0 14 14"
-                style={{ display: 'block' }}
+          <div className="turn-actions">
+            <WorkingIndicator snap={snap} />
+            {running && (
+              <Button
+                data-id="composer-stop"
+                aria-label={stopping === 'waiting' ? 'Stopping turn' : 'Stop'}
+                disabled={stopping === 'waiting'}
+                variant="ghost"
+                style={{
+                  flexShrink: 0,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: 0,
+                  width: 40,
+                  height: 40,
+                  borderRadius: 7,
+                  border: `1px solid ${v('line')}`,
+                }}
+                onClick={stop}
               >
-                <rect
-                  x="1"
-                  y="1"
-                  width="12"
-                  height="12"
-                  rx="2"
-                  fill="currentColor"
-                />
-              </svg>
-            </Button>
-          )}
+                <svg
+                  aria-hidden="true"
+                  width="14"
+                  height="14"
+                  viewBox="0 0 14 14"
+                  style={{ display: 'block' }}
+                >
+                  <rect
+                    x="1"
+                    y="1"
+                    width="12"
+                    height="12"
+                    rx="2"
+                    fill="currentColor"
+                  />
+                </svg>
+              </Button>
+            )}
+          </div>
           <Button
             data-id="composer-send"
             aria-label="Send"

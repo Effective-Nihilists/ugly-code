@@ -58,6 +58,7 @@ export const pages = definePages({
   // A session on one of the user's computers, from any browser. MUST stay last:
   // routes match in order, and this pattern matches every two-segment path.
   ':computerId/:sessionId': definePage<{
+    agent?: string;
     computerId: string;
     sessionId: string;
     fromUpdate?: string;

@@ -89,6 +89,8 @@ export function PanelToggleIcon(): React.ReactElement {
 }
 
 function PanelRow({
+  computerId,
+  canStar = true,
   agents,
   currentAgent,
   drag,
@@ -99,6 +101,8 @@ function PanelRow({
   onToggleFavorite,
   onOpen,
 }: {
+  computerId?: string;
+  canStar?: boolean;
   agents: AgentRow[];
   currentAgent: string | undefined;
   drag: React.HTMLAttributes<HTMLDivElement>;
@@ -124,10 +128,16 @@ function PanelRow({
       >
         {/* Studio handles trusted split gestures on real links in capture phase. */}
         <Link
-          to="s/:sessionId"
-          params={params}
+          {...(computerId
+            ? {
+                to: ':computerId/:sessionId' as const,
+                params: { computerId, sessionId: row.sessionId },
+              }
+            : { to: 's/:sessionId' as const, params })}
           draggable={false}
-          data-id={`panel-row-${row.sessionId}`}
+          data-id={
+            (computerId ? 'phone-switch-' : 'panel-row-') + row.sessionId
+          }
           aria-label={
             mark === null ? row.title : `${row.title}, ${MARK_LABEL[mark]}`
           }
@@ -169,20 +179,25 @@ function PanelRow({
           </span>
         </Link>
         <div className="h-panel-star">
-          <FavoriteStar
-            idPrefix="panel-star"
-            sessionId={row.sessionId}
-            on={favorite}
-            onToggle={onToggleFavorite}
-            size={30}
-            status={
-              <span className="h-panel-mark" aria-hidden="true">
-                <SessionMarkIcon mark={mark} sessionId={row.sessionId} />
-              </span>
-            }
-          />
+          {canStar ? (
+            <FavoriteStar
+              idPrefix="panel-star"
+              sessionId={row.sessionId}
+              on={favorite}
+              onToggle={onToggleFavorite}
+              size={30}
+              status={
+                <span className="h-panel-mark" aria-hidden="true">
+                  <SessionMarkIcon mark={mark} sessionId={row.sessionId} />
+                </span>
+              }
+            />
+          ) : (
+            <SessionMarkIcon mark={mark} sessionId={row.sessionId} />
+          )}
         </div>
         <AgentMenu
+          computerId={computerId}
           agents={agents}
           session={row}
           currentAgent={currentAgent}
@@ -193,21 +208,7 @@ function PanelRow({
   );
 }
 
-export function SessionPanel({
-  panelRows,
-  pendingRow,
-  currentAgent,
-  snapshotAgents,
-  repository,
-  selectRepository,
-  currentId,
-  favorites,
-  onToggleFavorite,
-  onOpen,
-  onNew,
-  usageBadge,
-  onCollapse,
-}: {
+interface PanelProps {
   panelRows: React.RefObject<readonly SessionRow[] | null>;
   pendingRow?: SessionRow | undefined;
   selectRepository?: ((path: string) => void) | undefined;
@@ -222,7 +223,10 @@ export function SessionPanel({
   onNew: (newTab: boolean) => void;
   usageBadge: React.ReactNode;
   onCollapse: () => void;
-}): React.ReactElement {
+}
+export function SessionPanel(props: PanelProps) {
+  const { currentId, snapshotAgents } = props;
+
   const { rawRows, live, model, error } = useSessionList();
   const current = model.rows.find(
     (row) => row.sessionId === currentId && row.status !== 'not_running',
@@ -241,23 +245,74 @@ export function SessionPanel({
     return bySession;
   }, [live, currentId, snapshotAgents]);
   const seen = useSeen();
+  const unseen = React.useMemo(
+    () => newSessionIds(model.rows, live, seen),
+    [model.rows, live, seen],
+  );
+
+  return (
+    <SessionPanelView
+      {...props}
+      agentsBySession={agentsBySession}
+      unseen={unseen}
+      sessions={model.rows}
+      loading={rawRows === null}
+      failed={error !== null}
+      settings={<SettingsButton id="panel-settings" initial={current} />}
+    />
+  );
+}
+export function SessionPanelView({
+  sessions,
+  loading,
+  failed,
+  agentsBySession,
+  unseen,
+  computerId,
+  settings,
+  starredAllowed,
+  mobileUsage,
+
+  panelRows,
+  pendingRow,
+  currentAgent,
+
+  repository,
+  selectRepository,
+  currentId,
+  favorites,
+  onToggleFavorite,
+  onOpen,
+  onNew,
+  usageBadge,
+  onCollapse,
+}: PanelProps & {
+  mobileUsage?: React.ReactNode;
+  sessions: SessionRow[];
+  loading: boolean;
+  failed: boolean;
+  agentsBySession: Map<string, AgentRow[]>;
+  unseen: Set<string>;
+  computerId?: string;
+  settings: React.ReactNode;
+  starredAllowed?: Set<string>;
+}) {
   const [expanded, toggle] = React.useState(true);
-  const [query, setQueryState] = React.useState(lastQuery);
+  const [query, setQueryState] = React.useState(computerId ? '' : lastQuery);
   const setQuery = (q: string): void => {
-    lastQuery = q;
+    if (!computerId) lastQuery = q;
     setQueryState(q);
   };
-  const [layout, setLayout] = React.useState(readPanelLayout);
+  const [layout, setLayout] = React.useState(() => readPanelLayout(computerId));
   const previousFavorites = React.useRef(favorites);
   const [dragging, setDragging] = React.useState<string | null>(null);
   const [target, setTarget] = React.useState<string | null>(null);
   const candidates = React.useMemo(
     () =>
-      pendingRow &&
-      !model.rows.some((r) => r.sessionId === pendingRow.sessionId)
-        ? [pendingRow, ...model.rows]
-        : model.rows,
-    [pendingRow, model.rows],
+      pendingRow && !sessions.some((r) => r.sessionId === pendingRow.sessionId)
+        ? [pendingRow, ...sessions]
+        : sessions,
+    [pendingRow, sessions],
   );
   const all = React.useMemo(
     () => panelOrder(candidates, favorites, '', layout),
@@ -284,12 +339,12 @@ export function SessionPanel({
     if (changed.length !== 1) return;
     const id = changed[0].sessionId;
     setLayout(
-      savePanelLayout([
-        id,
-        ...all.map((r) => r.sessionId).filter((x) => x !== id),
-      ]),
+      savePanelLayout(
+        [id, ...all.map((r) => r.sessionId).filter((x) => x !== id)],
+        computerId,
+      ),
     );
-  }, [favorites, all]);
+  }, [favorites, all, computerId]);
   const dragProps = (id: string): React.HTMLAttributes<HTMLDivElement> => {
     const valid =
       dragging !== null &&
@@ -321,7 +376,7 @@ export function SessionPanel({
         e.preventDefault();
         const ids = all.map((r) => r.sessionId).filter((x) => x !== dragging);
         ids.splice(index(id), 0, dragging);
-        setLayout(savePanelLayout(ids));
+        setLayout(savePanelLayout(ids, computerId));
         finish();
       },
       onDragEnd: finish,
@@ -337,11 +392,12 @@ export function SessionPanel({
       },
     };
   };
-  const unseen = React.useMemo(
-    () => newSessionIds(model.rows, live, seen),
-    [model.rows, live, seen],
-  );
   const listRef = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    // Filtering a long list from the sticky search field can leave every
+    // match above the visible portion of the scroll view.
+    if (query) listRef.current?.scrollIntoView({ block: 'start' });
+  }, [query]);
   const selection = React.useRef<HTMLDivElement>(null);
   // Both lists scroll independently. Measure the selected row in the shared
   // panel so the same highlight can travel between a chat and a repository.
@@ -425,7 +481,7 @@ export function SessionPanel({
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const buttons = [
       ...(listRef.current?.querySelectorAll<HTMLElement>(
-        '[data-id^="panel-row-"]',
+        '[data-id^="panel-row-"], [data-id^="phone-switch-"]',
       ) ?? []),
     ];
     if (buttons.length === 0) return;
@@ -445,17 +501,18 @@ export function SessionPanel({
   return (
     <div
       style={{
-        width: PANEL_WIDTH,
-        flexShrink: 0,
+        flex: computerId ? '1 1 auto' : undefined,
+        width: computerId ? '100%' : PANEL_WIDTH,
+        flexShrink: computerId ? 1 : 0,
         display: 'flex',
         flexDirection: 'column',
-        borderRight: `1px solid ${v('line')}`,
+        borderRight: computerId ? undefined : `1px solid ${v('line')}`,
         background: v('surface'),
         minHeight: 0,
         boxSizing: 'border-box',
-        paddingTop: 'var(--safe-area-inset-top)',
-        paddingBottom: 'var(--safe-area-inset-bottom)',
-        paddingLeft: 'var(--safe-area-inset-left)',
+        paddingTop: computerId ? 0 : 'var(--safe-area-inset-top)',
+        paddingBottom: computerId ? 0 : 'var(--safe-area-inset-bottom)',
+        paddingLeft: computerId ? 0 : 'var(--safe-area-inset-left)',
       }}
     >
       <nav
@@ -490,26 +547,30 @@ export function SessionPanel({
           >
             {expanded ? '⌄' : '›'}
           </Pressable>
-          <Link
-            to=""
-            params={{}}
-            data-id="panel-manage"
-            aria-label="Manage sessions"
-            style={{
-              flex: 1,
-              fontWeight: 600,
-              fontSize: 22,
-              letterSpacing: '-.04em',
-              textAlign: 'left',
-              border: 0,
-              background: 'transparent',
-              fontFamily: 'var(--font-heading)',
-              padding: '6px 0',
-              color: v('text'),
-            }}
-          >
-            Sessions
-          </Link>
+          {computerId ? (
+            <div style={{ flex: 1, minWidth: 0 }}>{mobileUsage}</div>
+          ) : (
+            <Link
+              to=""
+              params={{}}
+              data-id="panel-manage"
+              aria-label="Manage sessions"
+              style={{
+                flex: 1,
+                fontWeight: 600,
+                fontSize: 22,
+                letterSpacing: '-.04em',
+                textAlign: 'left',
+                border: 0,
+                background: 'transparent',
+                fontFamily: 'var(--font-heading)',
+                padding: '6px 0',
+                color: v('text'),
+              }}
+            >
+              Sessions
+            </Link>
+          )}
           <div
             className="h-pnew"
             onClickCapture={(e) => {
@@ -541,27 +602,32 @@ export function SessionPanel({
               </svg>
             </Pressable>
           </div>
-          <SettingsButton id="panel-settings" initial={current} />
-          <Pressable
-            data-id="panel-collapse"
-            aria-label="Hide session list"
-            onPress={onCollapse}
-            style={{
-              width: 30,
-              height: 30,
-              borderRadius: 15,
-              color: v('muted'),
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <PanelToggleIcon />
-          </Pressable>
+          {settings}
+          {!computerId && (
+            <Pressable
+              data-id="panel-collapse"
+              aria-label="Hide session list"
+              onPress={onCollapse}
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: 15,
+                color: v('muted'),
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <PanelToggleIcon />
+            </Pressable>
+          )}
         </div>
         <div className="h-panel-body">
           <div className="h-selection" ref={selection} aria-hidden="true" />
-          <ScrollView data-id="panel-scroll" pageDataStore={scrollStore}>
+          <ScrollView
+            data-id="panel-scroll"
+            {...(computerId ? {} : { pageDataStore: scrollStore })}
+          >
             <div className="h-panel-content">
               {/* A list of buttons; the arrow keys move focus between them. */}
               <div
@@ -576,17 +642,17 @@ export function SessionPanel({
                   padding: '0 8px 4px',
                 }}
               >
-                {error !== null && rawRows === null && (
+                {failed && loading && (
                   <div style={{ padding: 12, color: v('del'), fontSize: 13 }}>
                     Could not load sessions.
                   </div>
                 )}
-                {rawRows === null && error === null && (
+                {loading && !failed && (
                   <div style={{ padding: 12, color: v('muted'), fontSize: 13 }}>
                     Loading...
                   </div>
                 )}
-                {rawRows !== null && rows.length === 0 && (
+                {!loading && rows.length === 0 && (
                   <div style={{ padding: 12, color: v('muted'), fontSize: 13 }}>
                     No sessions found.
                   </div>
@@ -602,6 +668,10 @@ export function SessionPanel({
                         <h3 className="h-panel-group">Other sessions</h3>
                       )}
                     <PanelRow
+                      computerId={computerId}
+                      canStar={
+                        !starredAllowed || starredAllowed.has(r.sessionId)
+                      }
                       drag={dragProps(r.sessionId)}
                       row={r}
                       agents={agentsBySession.get(r.sessionId) ?? []}
@@ -622,7 +692,6 @@ export function SessionPanel({
                 ))}
               </div>
               <div className="h-panel-controls">
-                {' '}
                 <Input
                   data-id="panel-search"
                   className="h-psearch"
@@ -636,6 +705,7 @@ export function SessionPanel({
             </div>
           </ScrollView>
           <RepositoryList
+            computerId={computerId}
             query={query}
             compact
             current={repository}

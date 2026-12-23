@@ -1,3 +1,4 @@
+import { ChatDock } from './ChatDock';
 import type { SessionRow } from '../../../shared/harness/types';
 import { agentRow } from '../proxy/agentActivity';
 // The session page: composes header, chat, composer and the Code / Changes tabs.
@@ -1140,6 +1141,7 @@ function Loaded({
                 }}
               >
                 <PagedChat
+                  hasComposer={handle !== null}
                   handle={handle}
                   outgoing={view.outgoing}
                   snap={snap}
@@ -1171,26 +1173,28 @@ function Loaded({
                 />
               </div>
             </div>
-            <RunningAgentsStrip agents={agents} onOpen={openAgent} />
-            {handle !== null && (
-              <Composer
-                onStopped={() => {
-                  setStopped(true);
-                }}
-                listedAgents={listedAgents}
-                onOpenAgent={openAgent}
-                key={snap.sessionId || sessionId}
-                sessionId={sessionId}
-                snap={snap}
-                handle={handle}
-                updates={
-                  <LocalSessionUpdates
-                    sessionId={snap.sessionId || sessionId}
-                  />
-                }
-                canPickModel
-              />
-            )}
+            <ChatDock>
+              <RunningAgentsStrip agents={agents} onOpen={openAgent} />
+              {handle !== null && (
+                <Composer
+                  onStopped={() => {
+                    setStopped(true);
+                  }}
+                  listedAgents={listedAgents}
+                  onOpenAgent={openAgent}
+                  key={snap.sessionId || sessionId}
+                  sessionId={sessionId}
+                  snap={snap}
+                  handle={handle}
+                  updates={
+                    <LocalSessionUpdates
+                      sessionId={snap.sessionId || sessionId}
+                    />
+                  }
+                  canPickModel
+                />
+              )}
+            </ChatDock>
           </>
         )}
         {/* Mounted from the first visit and hidden after, so a file, an unsaved buffer and the

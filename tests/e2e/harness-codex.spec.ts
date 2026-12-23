@@ -1024,6 +1024,7 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
   let showQueue = false;
   let finished = false;
   let sends = 0;
+  let confirmed = false;
   let releaseSend!: () => void;
   const sendGate = new Promise<void>((resolve) => {
     releaseSend = resolve;
@@ -1094,6 +1095,7 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
                           ...CLAUDE_ROW,
                           sessionId: 'extra-' + i,
                           title: 'Extra ' + i,
+                          favorite: false,
                           repo: 'overhaul',
                           pending: 0,
                           lastActive: 1000 - i,
@@ -1143,7 +1145,7 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
                                   turn: 1,
                                   paths: [],
                                 },
-                                ...(sends
+                                ...(confirmed
                                   ? [
                                       {
                                         kind: 'user',
@@ -1172,6 +1174,8 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
                         },
                         seq: 0,
                         run: 'run-1',
+                        direct: true,
+                        supportsTargetRun: true,
                         trimmed: false,
                       }
                     : input.method === 'agentHistory'
@@ -1312,7 +1316,7 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
       next.getBoundingClientRect().top - list.getBoundingClientRect().bottom
     );
   });
-  expect(Math.abs(gap)).toBeLessThan(2);
+  expect(gap).toBeLessThan(-40);
   await page.locator('[data-id="chat-jump-latest"]').click();
   const updates = page.locator('[data-id="session-updates"]');
   await expect(updates).toHaveAccessibleName(
@@ -1511,6 +1515,7 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
   await input.fill('Next draft');
   releaseSend();
   await expect(outgoing).toContainText('Sent');
+  confirmed = true;
   await expect(page.locator('[data-id="user-confirmed"]')).toHaveText(
     'Keep this draft',
   );
@@ -1604,16 +1609,22 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
   const last = picker.locator('[data-id="phone-switch-extra-29"]');
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport();
-  await expect
-    .poll(() =>
-      last.evaluate((el) =>
-        Math.abs(
-          el.getBoundingClientRect().bottom -
-            el.closest('.phone-session-picker')!.getBoundingClientRect().bottom,
-        ),
-      ),
-    )
-    .toBeLessThan(5);
+  await expect(picker.locator('[data-id="panel-new"]')).toBeVisible();
+  await expect(picker.locator('[data-id="git-library"]')).toBeVisible();
+  const search = picker.locator('[data-id="panel-search"] input');
+  await expect(search).toBeInViewport();
+  expect(
+    (await last.boundingBox())!.y + (await last.boundingBox())!.height,
+  ).toBeLessThanOrEqual((await search.boundingBox())!.y);
+  await search.fill('Extra 29');
+  await expect(last).toBeInViewport();
+  await expect(picker.locator('[data-id="phone-switch-extra-28"]')).toHaveCount(
+    0,
+  );
+  const favorite = picker.locator('[data-id="panel-star-extra-29"]');
+  await favorite.click();
+  await expect(favorite).toHaveAttribute('aria-pressed', 'true');
+  await search.fill('');
   const switchLink = picker.locator('[data-id="phone-switch-claude-2"]');
   await expect(switchLink).toHaveAttribute('href', '/linked-mac/claude-2');
   await switchLink.click();

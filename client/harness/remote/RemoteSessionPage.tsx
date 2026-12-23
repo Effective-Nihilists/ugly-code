@@ -1,3 +1,4 @@
+import { ChatDock } from '../ui/ChatDock';
 import { RECONNECT_MS } from './linkRecovery';
 import { budgetLines, usageDetailRows } from '../ui/usageModel';
 // A session on one of the user's computers, from the phone: chat, approvals,
@@ -9,7 +10,11 @@ import { HistoryChunk, readChunks } from '../../../shared/harness/historyPage';
 import { sessionRunningAgents } from '../ui/subagentModel';
 import { RunningAgentsStrip } from '../ui/RunningAgents';
 import { PhoneAgent } from './PhoneAgent';
-import { agentSummary } from '../ui/homeModel';
+import { SessionPanelView } from '../ui/SessionPanel';
+import { NewSessionPopup } from '../ui/NewSessionPopup';
+import type { SessionRow } from '../../../shared/harness/types';
+import { SubagentToolId } from '../../../shared/harness/schemas';
+import { agentRow } from '../proxy/agentActivity';
 import { imageMime } from '../../../shared/harness/chatFiles';
 import { GeneratedImage, ImageHost } from '../ui/GeneratedImage';
 import { RemoteFileContext } from '../ui/FileLink';
@@ -95,6 +100,8 @@ import {
   sendRemoteMessage,
 } from './remoteProxy';
 import {
+  remoteFolderSource,
+  startNewRemoteSession,
   readRemoteSessionWork,
   remoteChangesSource,
   remoteReviewQuery,
@@ -102,11 +109,12 @@ import {
 } from './remoteSources';
 import { withSessionWork } from '../ui/sessionWorkModel';
 import { useSessionWork } from '../ui/useSessionWork';
-import { Note, PhoneShell, StatusPill, type PhoneVars } from './phoneUi';
+import { Note, PhoneShell, type PhoneVars } from './phoneUi';
 
 const ParamsSchema = z.object({
   computerId: ComputerIdSchema,
   sessionId: SessionIdSchema,
+  agent: SubagentToolId.optional().catch(undefined),
   fromUpdate: SessionIdSchema.optional().catch(undefined),
 });
 /** How often an open session asks its computer for its name and star. */
@@ -335,6 +343,7 @@ function PhoneSessionMenu({
 }
 
 function SessionPicker({
+  onFavorite,
   snap,
   computerId,
   sessionId,
@@ -345,28 +354,138 @@ function SessionPicker({
   computerId: string;
   sessionId: string;
   snap: ProxySnapshot | null;
+  onFavorite: (id: string, value: boolean) => Promise<void>;
   initial: RemoteSessionRow[];
   onClose: () => void;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, agent?: string) => void;
 }): React.ReactElement {
   const router = useRouter();
   const [rows, setRows] = React.useState(initial);
   const [error, setError] = React.useState(false);
   const mode = useHarnessMode();
+  const [notice, setNotice] = React.useState('');
+  const [loading, setLoading] = React.useState(!initial.length);
+  const changes = React.useRef(0);
+  const pending = React.useRef(new Set<string>());
+  const panelRows = React.useRef<readonly SessionRow[] | null>(null);
+  const folders = React.useMemo(
+    () => remoteFolderSource(pageRelay(), computerId),
+    [computerId],
+  );
   React.useEffect(() => {
     let alive = true;
-    listRemoteSessions(pageRelay(), computerId, { include: sessionId }).then(
-      (r) => {
-        if (alive) setRows(r.sessions);
-      },
-      () => {
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      const before = changes.current;
+      try {
+        const result = await listRemoteSessions(pageRelay(), computerId, {
+          include: sessionId,
+        });
+        if (!alive) return;
+        if (before === changes.current && !pending.current.size)
+          setRows(result.sessions);
+        setError(false);
+      } catch {
         if (alive) setError(true);
-      },
-    );
+      } finally {
+        if (alive) {
+          setLoading(false);
+          timer = setTimeout(() => {
+            void refresh();
+          }, ROW_REFRESH_MS);
+        }
+      }
+    };
+    void refresh();
     return () => {
       alive = false;
+      clearTimeout(timer);
     };
   }, [computerId, sessionId]);
+  const toggleFavorite = (id: string) => {
+    const prev = rows.find((r) => r.sessionId === id)?.favorite;
+    if (prev === undefined || pending.current.has(id)) return;
+    pending.current.add(id);
+    changes.current++;
+    const show = (favorite: boolean) => {
+      setRows((list) =>
+        list.map((r) => (r.sessionId === id ? { ...r, favorite } : r)),
+      );
+    };
+    setNotice('');
+    show(!prev);
+    void onFavorite(id, !prev)
+      .catch(() => {
+        show(prev);
+        setNotice('Could not save the favorite.');
+      })
+      .finally(() => {
+        pending.current.delete(id);
+        changes.current++;
+      });
+  };
+  const sessions = React.useMemo(
+    () =>
+      rows.map((r): SessionRow => ({
+        sessionId: r.sessionId,
+        harness: r.harness ?? 'claude',
+        title: r.title,
+        cwd: r.repo,
+        diskBytes: 0,
+        status: r.status,
+        lastActive: r.lastActive,
+        turnStartedAt: r.turnStartedAt,
+        turnDurationMs: r.turnDurationMs,
+        agents: r.agents,
+        agentNames: r.agentNames,
+        ...(r.fork
+          ? {
+              fork: {
+                ...r.fork,
+                rootSessionId: r.fork.rootSessionId ?? r.fork.sourceSessionId,
+              },
+            }
+          : {}),
+      })),
+    [rows],
+  );
+  const favorites = React.useMemo(
+    () => new Set(rows.filter((r) => r.favorite).map((r) => r.sessionId)),
+    [rows],
+  );
+  const agents = new Map(rows.map((r) => [r.sessionId, r.agentRows ?? []]));
+  if (snap) {
+    const merged = new Map(agents.get(sessionId)?.map((a) => [a.id, a]));
+    for (const item of [...snap.items, ...(snap.nestedAgents ?? [])])
+      if (item.kind === 'subagent') merged.set(item.id, agentRow(item));
+    agents.set(sessionId, [...merged.values()]);
+  }
+  const start = () => {
+    const popup = router.openPopup(
+      <NewSessionPopup
+        root={null}
+        folders={folders}
+        onClose={() => {
+          popup.hide();
+        }}
+        onStart={(cwd, harness) => {
+          popup.hide();
+          setNotice('Starting session…');
+          void startNewRemoteSession(pageRelay(), computerId, cwd, harness)
+            .then((result) => {
+              onClose();
+              onOpen(result.sessionId);
+            })
+            .catch((e: unknown) => {
+              setNotice(
+                e instanceof Error ? e.message : 'Could not start session.',
+              );
+            });
+        }}
+      />,
+      { mode: 'transient' },
+    );
+  };
   const [expanded, setExpanded] = React.useState(false);
   const activeHarness =
     snap?.harness ?? rows.find((r) => r.sessionId === sessionId)?.harness;
@@ -382,6 +501,11 @@ function SessionPicker({
         (r) => !['5-hour', 'Week'].includes(r.label),
       )
     : [];
+  if (snap?.usage.contextPct !== undefined)
+    extra.unshift({
+      label: 'Context used',
+      value: String(Math.round(snap.usage.contextPct)) + '%',
+    });
   const hasDetails = budgets.length > 0 || extra.length > 0;
   return (
     <Modal
@@ -395,186 +519,161 @@ function SessionPicker({
         style={{
           ...themeVars(mode),
           color: v('text'),
+          minHeight: 0,
+          height: '100%',
+          display: 'flex',
+          flexDirection: 'column',
         }}
       >
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'minmax(0, 1fr) 44px 44px',
-            alignItems: 'center',
-            gap: 8,
-            padding: '10px 0',
-          }}
-        >
-          <Button
-            data-id="picker-usage"
-            aria-label={current?.text ?? 'Usage unavailable'}
-            variant="ghost"
-            aria-expanded={hasDetails ? expanded : undefined}
-            disabled={!hasDetails}
-            style={{
-              minHeight: 44,
-              padding: 0,
-              justifyContent: 'flex-start',
-              fontSize: 13,
-            }}
-            onClick={() => {
-              setExpanded(!expanded);
-            }}
-          >
-            {current?.compact ?? 'Usage unavailable'}
-            {hasDetails && (
-              <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
-            )}
-          </Button>
-          <Link
-            to="remote"
-            params={{}}
-            data-id="picker-home"
-            aria-label="Home"
-            title="Home"
-            style={{
-              minHeight: 44,
-              borderRadius: 22,
-              display: 'grid',
-              placeItems: 'center',
-              color: v('text'),
-              textDecoration: 'none',
-              background: v('accentSoft'),
-              fontWeight: 600,
-            }}
-            onClick={() => {
-              onClose();
-              router.push('remote', {});
-            }}
-          >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinejoin="round"
-            >
-              <path d="M3 10 12 2l9 8v11h-6v-7H9v7H3Z" />
-            </svg>
-          </Link>
-          <SettingsButton
-            id="picker-settings"
-            initial={{
-              computerId,
-              sessionId,
-              harness:
-                rows.find((r) => r.sessionId === sessionId)?.harness ??
-                'claude',
-            }}
-            onClose={onClose}
-          />
-        </div>
-        {expanded &&
-          budgets.map((b) => (
-            <div
-              key={b.harness}
-              data-id={'picker-limit-' + b.harness}
-              title={b.title}
-              style={{ fontSize: 13, paddingBottom: 6 }}
-            >
-              {b.text}
-            </div>
-          ))}
-        {expanded && extra.length > 0 && (
-          <div style={{ fontSize: 13, paddingBottom: 10 }}>
-            {extra.map(({ label, value }) => (
-              <div
-                key={label}
-                style={{
-                  display: 'flex',
-                  gap: 10,
-                  justifyContent: 'space-between',
-                  paddingTop: 4,
-                }}
-              >
-                <span>{label}</span>
-                <span>{value}</span>
-              </div>
-            ))}
-          </div>
-        )}
-        {error && (
+        {notice && <Note id="picker-note">{notice}</Note>}
+        {error && rows.length > 0 && (
           <Note id="picker-error" tone="del">
-            {rows.length
-              ? 'Showing the last session list.'
-              : 'Could not reach your computer.'}
+            Showing the last session list.
           </Note>
         )}
-        {!rows.length && !error && (
-          <Note id="picker-loading">Loading sessions…</Note>
-        )}
-        {[...rows]
-          .sort(
-            (a, b) =>
-              Number(!!b.favorite) - Number(!!a.favorite) ||
-              b.lastActive - a.lastActive,
-          )
-          .map((r) => (
-            <Link
-              key={r.sessionId}
-              to=":computerId/:sessionId"
-              params={{ computerId, sessionId: r.sessionId }}
-              data-id={`phone-switch-${r.sessionId}`}
-              aria-label={`${r.title}, ${r.repo}`}
-              aria-current={r.sessionId === sessionId ? 'page' : undefined}
-              onClick={() => {
-                onClose();
-                if (r.sessionId !== sessionId) onOpen(r.sessionId);
-              }}
-              style={{
-                display: 'flex',
-                textDecoration: 'none',
-                boxSizing: 'border-box',
-                width: '100%',
-                alignItems: 'center',
-                gap: 8,
-                minHeight: 58,
-                border: 0,
-                textAlign: 'left',
-                padding: '8px 10px',
-                color: v('text'),
-                background:
-                  r.sessionId === sessionId ? v('accentSoft') : 'transparent',
-                borderRadius: 12,
-              }}
-            >
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <span
-                  style={{
-                    display: 'block',
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    fontWeight: 600,
-                  }}
+        <SessionPanelView
+          computerId={computerId}
+          sessions={sessions}
+          currentId={sessionId}
+          panelRows={panelRows}
+          favorites={favorites}
+          onToggleFavorite={toggleFavorite}
+          starredAllowed={
+            new Set(
+              rows
+                .filter((r) => r.favorite !== undefined)
+                .map((r) => r.sessionId),
+            )
+          }
+          agentsBySession={agents}
+          unseen={
+            new Set(
+              rows
+                .filter((r) => r.unreadAt !== undefined || r.fork?.done)
+                .map((r) => r.sessionId),
+            )
+          }
+          loading={loading || (error && !rows.length)}
+          failed={error}
+          onOpen={(row, agent) => {
+            onClose();
+            if (row.sessionId !== sessionId || agent)
+              onOpen(row.sessionId, agent);
+          }}
+          onNew={start}
+          onCollapse={onClose}
+          selectRepository={(path) => {
+            onClose();
+            router.push('git', { computerId, path });
+          }}
+          settings={
+            <>
+              <Link
+                to="remote"
+                params={{}}
+                data-id="picker-home"
+                aria-label="Home"
+                title="Home"
+                style={{
+                  minHeight: 44,
+                  borderRadius: 22,
+                  display: 'grid',
+                  placeItems: 'center',
+                  color: v('text'),
+                  textDecoration: 'none',
+                  background: v('accentSoft'),
+                  fontWeight: 600,
+                }}
+                onClick={() => {
+                  onClose();
+                  router.push('remote', {});
+                }}
+              >
+                <svg
+                  width="18"
+                  height="18"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinejoin="round"
                 >
-                  {r.favorite ? '★ ' : ''}
-                  {r.title}
-                </span>
-                <span
-                  style={{
-                    display: 'block',
-                    fontSize: 13,
-                    color: v('muted'),
-                    overflowWrap: 'anywhere',
-                  }}
-                >
-                  {r.repo} · {harnessLabel(r.harness ?? 'claude')}
-                  {agentSummary(r)}
-                </span>
-              </span>
-              <StatusPill status={r.status} />
-            </Link>
-          ))}
+                  <path d="M3 10 12 2l9 8v11h-6v-7H9v7H3Z" />
+                </svg>
+              </Link>
+              <SettingsButton
+                id="picker-settings"
+                initial={{
+                  computerId,
+                  sessionId,
+                  harness:
+                    rows.find((r) => r.sessionId === sessionId)?.harness ??
+                    'claude',
+                }}
+                onClose={onClose}
+              />
+            </>
+          }
+          mobileUsage={
+            <>
+              <Button
+                data-id="picker-usage"
+                aria-label={current?.text ?? 'Usage unavailable'}
+                variant="ghost"
+                aria-expanded={hasDetails ? expanded : undefined}
+                disabled={!hasDetails}
+                style={{
+                  minHeight: 44,
+                  padding: 0,
+                  justifyContent: 'flex-start',
+                  fontSize: 13,
+                }}
+                onClick={() => {
+                  setExpanded(!expanded);
+                }}
+              >
+                {current?.compact ?? 'Usage unavailable'}
+                {hasDetails && (
+                  <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
+                )}
+              </Button>
+            </>
+          }
+          usageBadge={
+            <>
+              {expanded &&
+                budgets.map((b) => (
+                  <div
+                    key={b.harness}
+                    data-id={'picker-limit-' + b.harness}
+                    title={b.title}
+                    style={{ fontSize: 13, paddingBottom: 6 }}
+                  >
+                    {b.text}
+                  </div>
+                ))}
+              {expanded && extra.length > 0 && (
+                <div style={{ fontSize: 13, paddingBottom: 10 }}>
+                  {extra.map(({ label, value }) => (
+                    <div
+                      key={label}
+                      style={{
+                        display: 'flex',
+                        gap: 10,
+                        justifyContent: 'space-between',
+                        paddingTop: 4,
+                      }}
+                    >
+                      <span>{label}</span>
+                      <span>{value}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          }
+        />
       </div>
     </Modal>
   );
@@ -582,6 +681,7 @@ function SessionPicker({
 
 /** Shared by saved and live sessions so starting the agent preserves the composer. */
 function LiveTabs({
+  requestedAgent,
   onPauseLink,
   updates,
   details,
@@ -600,6 +700,7 @@ function LiveTabs({
   error,
   onRename,
 }: {
+  requestedAgent: { id: string } | undefined;
   onPauseLink: () => void;
   computerId: string;
   sessionId: string;
@@ -656,6 +757,18 @@ function LiveTabs({
   );
   const cwd = snap.cwd;
   const [agents, setAgents] = React.useState<SubagentItem[]>([]);
+  const openedAgent = React.useRef<typeof requestedAgent>(undefined);
+  React.useEffect(() => {
+    if (!requestedAgent || openedAgent.current === requestedAgent) return;
+    const card = [...snap.items, ...(snap.nestedAgents ?? [])].find(
+      (a) => a.kind === 'subagent' && a.id === requestedAgent.id,
+    );
+    if (card?.kind === 'subagent') {
+      openedAgent.current = requestedAgent;
+      setTab('chat');
+      setAgents([card]);
+    }
+  }, [requestedAgent, snap]);
   const current = agents.at(-1);
   const openAgent = (card: SubagentItem) => {
     setAgents((prev) => [...prev, card]);
@@ -896,9 +1009,6 @@ function LiveTabs({
       <div
         style={{
           ...pads,
-          ...(handle && activeAgents.length && !keyboard.showing
-            ? { '--h-chat-tail-top': '6px', '--h-chat-end-gap': '6px' }
-            : {}),
           position: 'relative',
           flex: 1,
           minHeight: 0,
@@ -922,6 +1032,9 @@ function LiveTabs({
                 <ImageHost.Provider value={{ computerId, sessionId }}>
                   <RemoteFileContext.Provider value={openChatFile}>
                     <PagedChat
+                      hasComposer={
+                        handle !== null || startAndSend !== undefined
+                      }
                       handle={handle}
                       savedReader={(id) =>
                         readChunks(
@@ -963,76 +1076,78 @@ function LiveTabs({
                 </ImageHost.Provider>
               </div>
             </div>
-            {handle && activeAgents.length > 0 && !keyboard.showing && (
-              <RunningAgentsStrip
-                agents={activeAgents}
-                onOpen={openActive}
-                inset={14}
-              />
-            )}
-            {current && (
-              <PhoneAgent
-                key={current.id}
-                fallback={current}
-                open={openAgent}
-                computerId={computerId}
-                snap={snap}
-                handle={handle}
-                close={() => {
-                  setAgents((prev) => prev.slice(0, -1));
+            <ChatDock>
+              {handle && activeAgents.length > 0 && !keyboard.showing && (
+                <RunningAgentsStrip
+                  agents={activeAgents}
+                  onOpen={openActive}
+                  inset={14}
+                />
+              )}
+              {current && (
+                <PhoneAgent
+                  key={current.id}
+                  fallback={current}
+                  open={openAgent}
+                  computerId={computerId}
+                  snap={snap}
+                  handle={handle}
+                  close={() => {
+                    setAgents((prev) => prev.slice(0, -1));
+                  }}
+                />
+              )}
+              {fileNote && <Note id="phone-file-note">{fileNote}</Note>}
+              <AiTray
+                scan={aiComments.scan}
+                scanError={aiComments.error}
+                api={aiApi}
+                items={snap.items}
+                cwd={snap.cwd}
+                open={trayOpen}
+                onToggle={() => {
+                  setTrayOpen((o) => !o);
+                }}
+                onOpenFile={(path, line) => {
+                  setTrayOpen(false);
+                  setFile({ path, line });
+                }}
+                onSend={openSendSheet}
+                onChanged={() => {
+                  aiComments.refresh();
                 }}
               />
-            )}
-            {fileNote && <Note id="phone-file-note">{fileNote}</Note>}
-            <AiTray
-              scan={aiComments.scan}
-              scanError={aiComments.error}
-              api={aiApi}
-              items={snap.items}
-              cwd={snap.cwd}
-              open={trayOpen}
-              onToggle={() => {
-                setTrayOpen((o) => !o);
-              }}
-              onOpenFile={(path, line) => {
-                setTrayOpen(false);
-                setFile({ path, line });
-              }}
-              onSend={openSendSheet}
-              onChanged={() => {
-                aiComments.refresh();
-              }}
-            />
-            {sendNote !== null && (
-              <div style={{ padding: '0 14px 8px' }}>
-                <Note id="phone-send-note" tone="del">
-                  {sendNote}
-                </Note>
-              </div>
-            )}
+              {sendNote !== null && (
+                <div style={{ padding: '0 14px 8px' }}>
+                  <Note id="phone-send-note" tone="del">
+                    {sendNote}
+                  </Note>
+                </div>
+              )}
 
-            {(handle !== null || startAndSend) && (
-              <Composer
-                onPauseLink={onPauseLink}
-                onOpenAgent={(id) => {
-                  const card = [
-                    ...snap.items,
-                    ...(snap.nestedAgents ?? []),
-                  ].find((a) => a.id === id && a.kind === 'subagent');
-                  if (card?.kind === 'subagent') openAgent(card);
-                }}
-                updates={updates}
-                computerId={computerId}
-                {...(startAndSend ? { startAndSend } : {})}
-                sessionId={sessionId}
-                snap={snap}
-                handle={handle}
-                inset={14}
-                onSent={() => {
-                  setSendNote(null);
-                }}
-              />
-            )}
+              {(handle !== null || startAndSend) && (
+                <Composer
+                  onPauseLink={onPauseLink}
+                  onOpenAgent={(id) => {
+                    const card = [
+                      ...snap.items,
+                      ...(snap.nestedAgents ?? []),
+                    ].find((a) => a.id === id && a.kind === 'subagent');
+                    if (card?.kind === 'subagent') openAgent(card);
+                  }}
+                  updates={updates}
+                  computerId={computerId}
+                  {...(startAndSend ? { startAndSend } : {})}
+                  sessionId={sessionId}
+                  snap={snap}
+                  handle={handle}
+                  inset={14}
+                  onSent={() => {
+                    setSendNote(null);
+                  }}
+                />
+              )}
+            </ChatDock>
           </>
         )}
         {preview && (
@@ -1162,6 +1277,7 @@ function LiveTabs({
 }
 
 function Session({
+  agentId,
   onPauseLink,
   computerId,
   sessionId,
@@ -1169,12 +1285,16 @@ function Session({
 }: {
   onPauseLink: () => void;
   fromUpdate: string | undefined;
+  agentId: string | undefined;
   computerId: string;
   sessionId: string;
 }): React.ReactElement {
   const router = useRouter();
   const routerRef = useRouterRef();
   const [info, setInfo] = React.useState<Info>({ kind: 'loading' });
+  const [requestedAgent, requestAgent] = React.useState(
+    agentId ? { id: agentId } : undefined,
+  );
   const [sessionRows, setSessionRows] = React.useState<RemoteSessionRow[]>([]);
   const [starting, setStarting] = React.useState(false);
   const [startError, setStartError] = React.useState<string | null>(null);
@@ -1452,10 +1572,38 @@ function Session({
         computerId={computerId}
         sessionId={sessionId}
         initial={sessionRows}
+        onFavorite={async (id, on) => {
+          edits.current++;
+          try {
+            await setRemoteFavorite(pageRelay(), computerId, id, on);
+            if (id === sessionId) patchRow({ favorite: on });
+            setSessionRows((list) =>
+              list.map((row) =>
+                row.sessionId === id ? { ...row, favorite: on } : row,
+              ),
+            );
+          } finally {
+            edits.current++;
+          }
+        }}
         onClose={() => {
           pop.hide();
         }}
-        onOpen={openSession}
+        onOpen={(id, agent) => {
+          if (!agent) {
+            openSession(id);
+            return;
+          }
+          if (id === sessionId) {
+            requestAgent({ id: agent });
+            return;
+          }
+          router.push(':computerId/:sessionId', {
+            computerId,
+            sessionId: id,
+            agent,
+          });
+        }}
       />,
       { mode: 'transient' },
     );
@@ -1678,6 +1826,7 @@ function Session({
   return (
     <>
       <LiveTabs
+        requestedAgent={requestedAgent}
         onPauseLink={onPauseLink}
         details={details}
         previousTitle={
@@ -1783,6 +1932,7 @@ export default function RemoteSessionPage(
           onPauseLink={() => {
             pause(true);
           }}
+          agentId={parsed.data.agent}
           fromUpdate={parsed.data.fromUpdate}
           key={`${parsed.data.computerId}/${parsed.data.sessionId}`}
           computerId={parsed.data.computerId}

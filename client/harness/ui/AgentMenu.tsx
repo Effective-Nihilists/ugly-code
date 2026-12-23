@@ -9,11 +9,13 @@ import { statusLabel } from './subagentModel';
 import { v } from './theme';
 
 export function AgentMenu({
+  computerId,
   agents,
   session,
   currentAgent,
   onOpen,
 }: {
+  computerId?: string;
   agents: AgentRow[];
   session?: SessionRow;
   currentAgent?: string | undefined;
@@ -76,13 +78,24 @@ export function AgentMenu({
                   return session ? (
                     <Link
                       key={id}
-                      to="s/:sessionId"
-                      params={{
-                        sessionId: session.sessionId,
-                        cwd: session.cwd,
-                        ...harnessQuery(session.harness),
-                        agent: a.id,
-                      }}
+                      {...(computerId
+                        ? {
+                            to: ':computerId/:sessionId' as const,
+                            params: {
+                              computerId,
+                              sessionId: session.sessionId,
+                              agent: a.id,
+                            },
+                          }
+                        : {
+                            to: 's/:sessionId' as const,
+                            params: {
+                              sessionId: session.sessionId,
+                              cwd: session.cwd,
+                              ...harnessQuery(session.harness),
+                              agent: a.id,
+                            },
+                          })}
                       data-id={id}
                       aria-current={currentAgent === a.id ? 'page' : undefined}
                       onClick={select}

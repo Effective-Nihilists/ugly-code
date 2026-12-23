@@ -335,6 +335,14 @@ export const SubagentToolId = z
   .max(200)
   .regex(/^[A-Za-z0-9_-]+(?::[A-Za-z0-9_-]+)?$/);
 
+export const AgentRowsSchema = z.array(
+  z.object({
+    id: SubagentToolId,
+    description: z.string(),
+    status: SubagentStatusSchema,
+  }),
+);
+
 /** `lastTurnEndedAt`: epoch ms the proxy's last turn ended (absent until one does). */
 export const StatusSchema = z
   .object({
@@ -345,16 +353,7 @@ export const StatusSchema = z
     /** Sub-agents running now; absent from proxies started by an older build. */
     agents: z.number().optional(),
     agentNames: z.array(z.string()).optional(),
-    agentRows: z
-      .array(
-        z.object({
-          id: SubagentToolId,
-          description: z.string(),
-          status: SubagentStatusSchema,
-        }),
-      )
-      .optional()
-      .catch(undefined),
+    agentRows: AgentRowsSchema.optional().catch(undefined),
     turnStartedAt: z.number().optional(),
     lastTurnEndedAt: z.number().optional(),
     // Presence (push notifications): absent from proxies started by an older build.

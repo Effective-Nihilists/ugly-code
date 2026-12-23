@@ -13,6 +13,7 @@ import {
 } from './aiCommentSchemas';
 import { ForkRecordSchema } from './forks';
 import {
+  AgentRowsSchema,
   ApprovalDecisionSchema,
   DiffScopeSchema,
   ProxyEventSchema,
@@ -322,6 +323,7 @@ export const ViewerPingSchema = z.object({
 export type ViewerPing = z.infer<typeof ViewerPingSchema>;
 
 export const RemoteSessionRowSchema = z.object({
+  agentRows: AgentRowsSchema.optional(),
   limits: UsageLimitsSchema.optional(),
   /** Unread completion on the computer's clock, omitted for older hosts. */
   unreadAt: z.number().optional(),
@@ -342,6 +344,7 @@ export const RemoteSessionRowSchema = z.object({
   fork: z
     .object({
       sourceSessionId: SessionIdSchema,
+      rootSessionId: SessionIdSchema.optional(),
       sourceTitle: z.string().optional(),
       status: z.enum(['active', 'kept', 'discarded']),
       done: z.boolean().optional(),

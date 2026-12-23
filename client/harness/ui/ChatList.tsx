@@ -1,5 +1,5 @@
 import { CODEX_RETRY_PREFIX } from '../../../shared/harness/codexRetry';
-import { ActivitySpinner } from '../../ActivitySpinner';
+import { WorkingIndicator } from './ChatDock';
 import { UserMessage } from './ChatFiles';
 // The conversation: user bubbles, assistant markdown, compact tool rows, turn-end rows,
 // streaming text and any pending approvals pinned at the bottom.
@@ -514,6 +514,7 @@ function ItemRow({
 }
 
 export function ChatList({
+  hasComposer = false,
   earlier,
   onEarlier,
   visibleItems,
@@ -525,6 +526,7 @@ export function ChatList({
   onOpenSubagent,
   ai,
 }: {
+  hasComposer?: boolean;
   earlier?: React.ReactNode;
   onEarlier?: (() => void) | undefined;
   visibleItems?: ChatItem[] | undefined;
@@ -553,25 +555,6 @@ export function ChatList({
   const codeSize = usePreference('code');
 
   const { away, pin } = useStickToBottom(boxRef);
-  // Agents can briefly report idle between consecutive tool rounds. Only
-  // smooth the indicator. Approvals, input controls and status stay live.
-  const [workingSession, setWorkingSession] = React.useState<string>();
-  React.useEffect(() => {
-    if (snap.state === 'running' && !snap.pending.length) {
-      setWorkingSession(snap.sessionId);
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setWorkingSession(undefined);
-    }, 450);
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [snap.sessionId, snap.state, snap.pending.length]);
-  const working =
-    snap.pending.length === 0 &&
-    (snap.state === 'running' ||
-      (snap.state === 'idle' && workingSession === snap.sessionId));
   const epoch = snap.items.reduce(
     (n, i) => (i.kind === 'turnEnd' ? n + 1 : n),
     0,
@@ -627,12 +610,12 @@ export function ChatList({
 
   const bottom = (
     <div
+      className="chat-tail"
       style={{
         display: 'flex',
         flexDirection: 'column',
         gap: 22,
-        paddingTop: 'var(--h-chat-tail-top, 22px)',
-        paddingBottom: 'var(--h-chat-end-gap, 0px)',
+        paddingBottom: 'calc(var(--chat-overlap, 0px) + 8px)',
       }}
     >
       {outgoing?.map((m) => (
@@ -664,22 +647,7 @@ export function ChatList({
           streaming
         />
       )}
-      {working && (
-        <div
-          data-id="working-indicator"
-          role="status"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            fontSize: 13.5,
-            color: v('muted'),
-          }}
-        >
-          <ActivitySpinner size={18} color={v('accent')} />
-          {snap.streamingText ? 'Writing…' : 'Working…'}
-        </div>
-      )}
+      {!hasComposer && <WorkingIndicator snap={snap} />}
       {snap.pending.map((p) => (
         <ApprovalCard
           key={p.id}
@@ -848,7 +816,7 @@ export function ChatList({
             style={{
               position: 'absolute',
               left: '50%',
-              bottom: 12,
+              bottom: 'calc(var(--chat-overlap, 0px) + 12px)',
               transform: 'translateX(-50%)',
               height: 32,
               padding: '0 14px',

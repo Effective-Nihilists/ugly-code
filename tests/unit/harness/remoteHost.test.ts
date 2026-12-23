@@ -2344,9 +2344,22 @@ describe('remoteRows', () => {
           status: 'not_running' as const,
         },
       ],
-      [{ sessionId: 'a', state: 'idle', pending: 0, agents: 1 }],
+      [
+        {
+          sessionId: 'a',
+          state: 'idle',
+          pending: 0,
+          agents: 1,
+          agentRows: [
+            { id: 'agent-1', description: 'Review', status: 'running' },
+          ],
+        },
+      ],
     );
     expect(out[0]?.status).toBe('working');
+    expect(out[0]?.agentRows).toEqual([
+      { id: 'agent-1', description: 'Review', status: 'running' },
+    ]);
   });
 
   it('lists a live session with no index row yet as a new session', async () => {
@@ -2480,6 +2493,7 @@ describe('remoteRows: forks', () => {
     expect(out.map((r) => r.unreadAt)).toEqual([undefined, 70, 60, undefined]);
     expect(out[1]?.fork).toEqual({
       sourceSessionId: 'src',
+      rootSessionId: 'src',
       sourceTitle: 'The source',
       status: 'active',
       done: true,

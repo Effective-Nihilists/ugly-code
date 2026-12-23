@@ -2449,16 +2449,37 @@ test('clicking a document while checkout lookup is pending waits for the local f
   expect(page.context().pages()).toHaveLength(1);
 });
 
-test('brief idle gaps do not remove the working row', async ({ page }) => {
+test('brief idle gaps keep the working indicator and never move history', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 580 });
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
-  await expect(page.locator('[data-id="assistant-a3"]')).toBeVisible();
+  // Wait for the scripted follow-up so only the status changes below.
+  const last = page.locator('[data-id="assistant-a2"]');
+  await expect(last).toBeVisible();
+  await emitFromPage(page, [{ type: 'pending', pending: [] }]);
   const indicator = page.locator('[data-id="working-indicator"]');
   const state = (value: string) =>
     emitFromPage(page, [{ type: 'state', state: value }]);
-  await emitFromPage(page, [{ type: 'pending', pending: [] }]);
+  await expect
+    .poll(async () =>
+      page
+        .locator('[data-id="chat-list"]')
+        .evaluate(
+          (el) =>
+            el.scrollTop > 0 &&
+            el.scrollHeight - el.scrollTop - el.clientHeight < 3,
+        ),
+    )
+    .toBe(true);
+  const y = (await last.boundingBox())!.y;
   await state('running');
   await expect(indicator).toBeVisible();
+  await expect(
+    page.locator('[data-id="composer"] [data-id="working-indicator"]'),
+  ).toBeVisible();
+  expect((await last.boundingBox())!.y).toBeCloseTo(y, 0);
   const original = await indicator.elementHandle();
   await state('idle');
   await page.waitForTimeout(120);
@@ -2466,6 +2487,7 @@ test('brief idle gaps do not remove the working row', async ({ page }) => {
   expect(await original!.evaluate((el) => el.isConnected)).toBe(true);
   await state('idle');
   await expect(indicator).toHaveCount(0);
+  expect((await last.boundingBox())!.y).toBeCloseTo(y, 0);
 });
 
 test('long drafts keep the final line and send button visible in a short session pane', async ({

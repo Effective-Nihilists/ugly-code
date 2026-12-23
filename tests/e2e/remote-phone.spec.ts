@@ -1765,7 +1765,7 @@ test.describe('phone access', () => {
     const box = await list.boundingBox();
     expect(box!.y).toBeGreaterThanOrEqual(INSETS.top);
     const input = await page.locator('[data-composer-box]').boundingBox();
-    expect(Math.abs(box!.y + box!.height - input!.y)).toBeLessThan(2);
+    expect(box!.y + box!.height).toBeGreaterThan(input!.y + 40);
     await page.screenshot({ path: info.outputPath('phone-glass-bottom.png') });
 
     const growing = setInterval(() => {

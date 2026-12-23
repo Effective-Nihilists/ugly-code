@@ -1463,6 +1463,8 @@ html {
   }
 }
 .phone-session-picker {
+  --session-header-height: 56px;
+  height: min(740px, 90dvh);
   display: flex;
   flex-direction: column;
   /* The dialog is centered. Reserve the larger inset on both sides so
@@ -1484,9 +1486,19 @@ html {
   background: var(--h-accentSoft);
 }
 .phone-session-picker > :last-child {
-  padding: 0 12px !important;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  padding: 0 !important;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.phone-session-picker [data-id='picker-home'] { width:44px;flex-shrink:0; }
+.phone-session-picker .h-panel-controls { background:var(--h-surface); }
+.phone-session-picker .h-psearch input { height:40px;font-size:16px; }
+.phone-session-picker .h-prow { min-height:52px; }
+.phone-session-picker [data-id='picker-usage'] {
+  max-width:100%;
+  white-space:normal;
+  text-align:left;
 }
 
 [data-id='session-frame'] {
@@ -1665,5 +1677,42 @@ html {
   .git-view-tabs {
     grid-column: 2;
     grid-row: 1;
+  }
+}
+
+.chat-dock {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  position: relative;
+  margin-top: calc(-1 * var(--chat-overlap, 0px));
+}
+.chat-tail:not(:empty) { padding-top: 18px; }
+[data-id='chat-list'] {
+  scroll-padding-bottom: calc(var(--chat-overlap, 0px) + 8px);
+  mask-image: linear-gradient(to bottom, black calc(100% - var(--chat-overlap, 0px)), transparent calc(100% - var(--chat-overlap, 0px) + 42px));
+}
+.chat-dock [data-composer-box] {
+  backdrop-filter: blur(15px);
+  -webkit-backdrop-filter: blur(15px);
+}
+.chat-dock [data-id='composer'] { container-type: inline-size; }
+.turn-actions { display:flex; align-items:center; flex-shrink:0; position:relative; gap:8px; }
+.turn-actions:empty { display:none; }
+@container (max-width: 520px) {
+  .turn-actions [data-id='working-indicator'] {
+    position:absolute;
+    top:-5px;
+    right:-3px;
+    pointer-events:none;
+    border-radius:50%;
+    background:var(--h-surface);
+  }
+  .h-composer-actions [data-id='working-indicator'] > span:last-child {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
   }
 }

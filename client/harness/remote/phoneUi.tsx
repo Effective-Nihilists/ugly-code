@@ -12,8 +12,7 @@ import type { RemoteSessionRow } from '../../../shared/harness/remote';
 //   --h-pad-bottom  the bottom safe area
 const SHELL_CSS = `
 [data-phone-shell] { --h-composer-gap: 10px; }
-/* Let messages scroll all the way to the input. Keep the breathing room after the final message. */
-[data-id="remote-session"] { --h-chat-end-gap: 10px; --h-composer-top: 0px; }
+
 [data-phone-shell] .cm-content { padding-bottom: calc(4px + var(--h-pad-bottom, 0px)); }
 `;
 

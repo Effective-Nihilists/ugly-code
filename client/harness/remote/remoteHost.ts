@@ -1292,6 +1292,9 @@ export function createRemoteHost(o: {
         const p = ListPayloadSchema.safeParse(f.payload);
         if (!p.success) throw new Error('Bad list request');
         const sessions = await o.listRows(p.data?.include);
+        // Optional agent menus must never crowd session navigation out of a relay frame.
+        if (jsonBytes(sessions) > MAX_FRAME_BYTES - 4096)
+          for (const row of sessions) delete row.agentRows;
         // Preserve navigation and read markers ahead of optional snippets.
         if (jsonBytes(sessions) > MAX_FRAME_BYTES - 4096)
           for (const row of sessions) delete row.updatePreview;

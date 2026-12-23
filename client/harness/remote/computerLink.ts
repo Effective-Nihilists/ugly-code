@@ -42,6 +42,7 @@ import {
   StatusSchema,
 } from '../../../shared/harness/schemas';
 import type {
+  AgentRow,
   ChatItem,
   HarnessKind,
   ProxyState,
@@ -248,6 +249,7 @@ const fs: ComputerFs = {
 };
 
 export interface LiveStatus {
+  agentRows?: AgentRow[];
   limits?: UsageLimits;
   updatePreview?: string;
   sessionId: string;
@@ -392,6 +394,7 @@ export function remoteRows(
       sessionId: r.sessionId,
       title: r.title,
       repo: rowRepo(r),
+      ...(s?.agentRows?.length ? { agentRows: s.agentRows } : {}),
       ...(r.agents ? { agents: r.agents, agentNames: r.agentNames } : {}),
       ...(r.turnStartedAt !== undefined
         ? { turnStartedAt: r.turnStartedAt }
@@ -414,6 +417,7 @@ export function remoteRows(
         ? {
             fork: {
               sourceSessionId: r.fork.sourceSessionId,
+              rootSessionId: r.fork.rootSessionId,
               status: r.fork.status,
               ...(sourceTitle !== undefined ? { sourceTitle } : {}),
               ...(done.has(r.sessionId) ? { done: true } : {}),
@@ -704,6 +708,7 @@ export function createHostTasks(o: {
                     ? { updatePreview: r.data.updatePreview }
                     : {}),
                   harness: t.harness,
+                  ...(r.data.agentRows ? { agentRows: r.data.agentRows } : {}),
                   ...(r.data.agentNames
                     ? { agentNames: r.data.agentNames }
                     : {}),
