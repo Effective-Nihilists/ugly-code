@@ -1,3 +1,4 @@
+import { recoverLegacyIndex } from './legacyBoot';
 import {
   ArchivePage,
   type ArchiveRequest,
@@ -98,18 +99,20 @@ export function ensureIndexTask(): Promise<void> {
   if (ready) return ready;
   const attempt = withTimeout(
     (async () => {
-      await native.task.ensure({
-        id: INDEX_TASK_ID,
-        entry: taskEntryUrl('harness-index', buildId),
-        kind: 'harness-index',
-        // With an origin, Studio gives the task the user's session token, which
-        // the computer link (phone access) uses. Not secret; no token in params.
-        // Production builds always link to production; only a dev build (Vite dev
-        // server) links to the server it is served from.
-        params: {
-          origin: import.meta.env.DEV ? window.location.origin : PROD_ORIGIN,
-        },
-      });
+      await native.task
+        .ensure({
+          id: INDEX_TASK_ID,
+          entry: taskEntryUrl('harness-index', buildId),
+          kind: 'harness-index',
+          // With an origin, Studio gives the task the user's session token, which
+          // the computer link (phone access) uses. Not secret; no token in params.
+          // Production builds always link to production; only a dev build (Vite dev
+          // server) links to the server it is served from.
+          params: {
+            origin: import.meta.env.DEV ? window.location.origin : PROD_ORIGIN,
+          },
+        })
+        .catch((error: unknown) => recoverLegacyIndex(error, buildId));
       await waitForTaskRunning(INDEX_TASK_ID, () => native.task.enum());
     })(),
     15000,
