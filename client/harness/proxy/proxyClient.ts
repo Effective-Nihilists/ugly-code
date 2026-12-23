@@ -9,7 +9,7 @@ import {
 } from '../../../shared/harness/agentSettings';
 import type { CodexPermission } from '../../../shared/harness/codexPermissions';
 import type { ClaudePermission } from '../../../shared/harness/claudePermissions';
-import { native, taskEntryUrl } from 'ugly-app/native';
+import { native, taskEntryUrl, type TaskInfo } from 'ugly-app/native';
 import { buildId } from '../../../shared/Build';
 import {
   ProxyParamsSchema,
@@ -129,64 +129,105 @@ export interface ProxyHandle {
  *  only exists once Codex started it. */
 const ProxyTaskParamsSeenSchema = z.object({ resume: z.boolean() });
 
-// Page-id Codex tasks must be upgraded under their original id before probing
-// for the actual thread id. The host serializes ensures and handles the drain.
+function needsUpgrade(t: TaskInfo, origin: string): boolean {
+  return (
+    t.kind === 'harness-proxy' &&
+    t.origin === origin &&
+    !!t.upgrade &&
+    !!t.buildId &&
+    /^\d+$/.test(t.buildId) &&
+    BigInt(t.buildId) < BigInt(buildId) &&
+    t.status === 'running'
+  );
+}
+
+async function upgradeProxy(t: TaskInfo, origin: string): Promise<void> {
+  const params = ProxyParamsSchema.parse(t.params);
+  if (
+    params.origin !== origin ||
+    t.id !== proxyTaskId(params.harness, params.sessionId)
+  )
+    throw new Error('Cannot verify the session to upgrade.');
+  await native.task.ensure({
+    id: t.id,
+    kind: t.kind,
+    entry: taskEntryUrl('harness-proxy', buildId, origin),
+    params: { ...params, upgrading: true },
+  });
+  await waitForTaskRunning(t.id, () => native.task.enum());
+}
+
+// The panel, the active session and a visibility refresh can all see the same
+// old task. Share its upgrade, without tying unrelated requests to its drain.
+const upgrading = new Map<string, Promise<void>>();
+function upgradeOnce(t: TaskInfo, origin: string) {
+  const key = JSON.stringify([origin, t.id, t.instanceId, t.buildId]);
+  const existing = upgrading.get(key);
+  if (existing) return existing;
+  const attempt = withTimeout(upgradeProxy(t, origin), 30000).finally(() => {
+    upgrading.delete(key);
+  });
+  upgrading.set(key, attempt);
+  return attempt;
+}
+
+function possiblePageTask(t: { id: string; params?: unknown }): boolean {
+  const p = ProxyTaskParamsSeenSchema.safeParse(t.params);
+  return t.id.startsWith('harness:codex:') && (!p.success || !p.data.resume);
+}
+
+// A targeted open only needs its direct writer, or (if absent) page-id
+// writers that could own the thread. Never infer absence from a slow owner.
 export async function versionedProxyTasks(
   origin = typeof location === 'undefined' ? undefined : location.origin,
+  lookup?: { threadId: string } | 'display',
 ) {
-  let tasks = await withTimeout(native.task.enum(), 5000);
+  const enumerate = () => withTimeout(native.task.enum(), 5000);
+  let tasks = await enumerate();
   if (!origin || !/^\d+$/.test(buildId)) return tasks;
-  // Another tab may already have replaced a page-id writer. Wait until
-  // it can answer status before deciding the requested thread has no owner.
+  if (lookup === 'display') {
+    // Keep the index and active view usable while other tasks start or drain.
+    // Don't send status RPCs to a retiring bundle. The next poll sees its replacement.
+    for (const t of tasks)
+      if (needsUpgrade(t, origin)) {
+        void upgradeOnce(t, origin).catch((error: unknown) => {
+          console.warn('harness proxy: background upgrade failed', t.id, error);
+        });
+      }
+    return tasks.filter((t) => !needsUpgrade(t, origin));
+  }
+  const direct = lookup && proxyTaskId('codex', lookup.threadId);
+  const hasDirect =
+    direct &&
+    tasks.some(
+      (t) =>
+        t.id === direct && (t.status === 'running' || t.status === 'starting'),
+    );
+  const relevant = (t: TaskInfo) =>
+    !direct || t.id === direct || (!hasDirect && possiblePageTask(t));
   const starting = tasks.filter(
     (t) =>
+      relevant(t) &&
       t.kind === 'harness-proxy' &&
       t.origin === origin &&
       t.id.startsWith('harness:codex:') &&
       t.status === 'starting',
   );
   if (starting.length) {
-    await Promise.all(
-      starting.map((t) => waitForTaskRunning(t.id, () => native.task.enum())),
-    );
-    tasks = await native.task.enum();
+    await Promise.all(starting.map((t) => waitForTaskRunning(t.id, enumerate)));
+    tasks = await enumerate();
   }
-  const older = tasks.filter(
-    (t) =>
-      t.kind === 'harness-proxy' &&
-      t.origin === origin &&
-      t.upgrade &&
-      t.buildId &&
-      /^\d+$/.test(t.buildId) &&
-      BigInt(t.buildId) < BigInt(buildId) &&
-      t.status === 'running',
-  );
-  if (!older.length) return tasks;
-  await Promise.all(
-    older.map(async (t) => {
-      const params = ProxyParamsSchema.parse(t.params);
-      if (
-        params.origin !== origin ||
-        t.id !== proxyTaskId(params.harness, params.sessionId)
-      )
-        throw new Error('Cannot verify the session to upgrade.');
-      await native.task.ensure({
-        id: t.id,
-        kind: t.kind,
-        entry: taskEntryUrl('harness-proxy', buildId, origin),
-        params: { ...params, upgrading: true },
-      });
-      await waitForTaskRunning(t.id, () => native.task.enum());
-    }),
-  );
-  return native.task.enum();
-}
-
-/** Live running tasks with this prefix. */
-async function runningTasks(prefix: string) {
-  return (await versionedProxyTasks()).filter(
-    (t) => t.status === 'running' && t.id.startsWith(prefix),
-  );
+  const older = tasks.filter((t) => relevant(t) && needsUpgrade(t, origin));
+  if (older.length) {
+    await Promise.all(older.map((t) => upgradeOnce(t, origin)));
+    tasks = await enumerate();
+  }
+  if (
+    hasDirect &&
+    !tasks.some((t) => t.id === direct && t.status === 'running')
+  )
+    throw new Error(CODEX_TASK_UNANSWERED);
+  return tasks;
 }
 
 /** The task calls the Codex task lookup needs (UglyNative's by default). */
@@ -202,11 +243,6 @@ const CODEX_STATUS_BACKOFF_MS = [500, 1500];
 
 export const CODEX_TASK_UNANSWERED =
   'A new Codex session on this computer did not say which thread it runs. Try again in a moment.';
-
-const nativeLookup: CodexTaskLookup = {
-  enum: () => versionedProxyTasks(),
-  call: (id, method, payload) => native.task.call(id, method, payload),
-};
 
 /**
  * The running Codex proxy task for this thread, or null.
@@ -239,14 +275,7 @@ export async function findLiveCodexTaskIn(
     );
   let tasks = await running();
   if (tasks.some((t) => t.id === direct)) return direct;
-  let fresh = tasks
-    .filter((t) => {
-      const p = ProxyTaskParamsSeenSchema.safeParse(t.params);
-      // Some Studio hosts omit task params. Probe their status too, since
-      // the task id alone cannot identify a newly created Codex thread.
-      return !p.success || !p.data.resume;
-    })
-    .map((t) => t.id);
+  let fresh = tasks.filter(possiblePageTask).map((t) => t.id);
   for (let attempt = 0; ; attempt++) {
     if (fresh.length === 0) return null;
     const answers = await Promise.all(
@@ -279,7 +308,13 @@ export async function findLiveCodexTaskIn(
 
 /** findLiveCodexTaskIn over UglyNative's tasks. */
 export function findLiveCodexTask(threadId: string): Promise<string | null> {
-  return findLiveCodexTaskIn(nativeLookup, threadId);
+  return findLiveCodexTaskIn(
+    {
+      enum: () => versionedProxyTasks(undefined, { threadId }),
+      call: (id, method, payload) => native.task.call(id, method, payload),
+    },
+    threadId,
+  );
 }
 
 async function taskSettings(taskId: string, request: SettingsRequest) {
@@ -625,8 +660,12 @@ export interface LiveProxyStatus {
 
 /** Status of every running harness proxy task; one that errors or does not
  *  answer within 1500 ms (e.g. still loading a big transcript) is skipped. */
-export async function liveProxyStatuses(): Promise<LiveProxyStatus[]> {
-  const running = await runningTasks('harness:');
+export async function liveProxyStatuses(
+  mode?: 'display',
+): Promise<LiveProxyStatus[]> {
+  const running = (await versionedProxyTasks(undefined, mode)).filter(
+    (t) => t.status === 'running' && t.id.startsWith('harness:'),
+  );
   const all = await Promise.all(
     running.map(async (t) => {
       try {

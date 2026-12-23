@@ -94,3 +94,69 @@ it('waits for an in-progress replacement before probing the thread', async () =>
   expect(await versionedProxyTasks(origin)).toEqual([current]);
   expect(native.task.ensure).not.toHaveBeenCalled();
 });
+
+it('opens a direct writer without waiting for unrelated starting or older tasks', async () => {
+  const direct = {
+    ...row,
+    id: 'harness:codex:thread',
+    buildId: '1797980099639',
+    params: { ...row.params, sessionId: 'thread', resume: true },
+  };
+  const tasks = [
+    direct,
+    row,
+    { ...row, id: 'harness:codex:other', status: 'starting' as const },
+  ];
+  vi.mocked(native.task.enum).mockResolvedValue(tasks);
+  expect(await versionedProxyTasks(origin, { threadId: 'thread' })).toEqual(
+    tasks,
+  );
+  expect(native.task.ensure).not.toHaveBeenCalled();
+  expect(native.task.enum).toHaveBeenCalledTimes(1);
+});
+it('does not wait for an unrelated resumed task when looking for a page writer', async () => {
+  const resumed = { ...row, params: { ...row.params, resume: true } };
+  vi.mocked(native.task.enum).mockResolvedValue([
+    resumed,
+    { ...resumed, status: 'starting', id: 'harness:codex:other' },
+  ]);
+  await versionedProxyTasks(origin, { threadId: 'thread' });
+  expect(native.task.ensure).not.toHaveBeenCalled();
+  expect(native.task.enum).toHaveBeenCalledTimes(1);
+});
+it('lists healthy sessions during a slow upgrade and shares that upgrade with a possible owner', async () => {
+  const current = { ...row, buildId: '1797980099639' };
+  const healthy = { ...current, id: 'harness:codex:ready' };
+  const tasks = [row, healthy];
+  vi.mocked(native.task.enum).mockResolvedValue(tasks);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  vi.mocked(native.task.ensure).mockImplementation(async () => {
+    await gate;
+    return { id: row.id };
+  });
+  expect(await versionedProxyTasks(origin, 'display')).toEqual([healthy]);
+  expect(await versionedProxyTasks(origin, 'display')).toEqual([healthy]);
+  let finished = false;
+  const opening = versionedProxyTasks(origin, { threadId: 'thread' }).then(
+    (list) => {
+      finished = true;
+      return list;
+    },
+  );
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(finished).toBe(false);
+  expect(native.task.ensure).toHaveBeenCalledTimes(1);
+  vi.mocked(native.task.enum).mockResolvedValue([current, healthy]);
+  release();
+  expect(await opening).toEqual([current, healthy]);
+});
+it('propagates a failed possible writer upgrade instead of starting a second writer', async () => {
+  vi.mocked(native.task.enum).mockResolvedValue([row]);
+  vi.mocked(native.task.ensure).mockRejectedValue(new Error('drain deferred'));
+  await expect(
+    versionedProxyTasks(origin, { threadId: 'thread' }),
+  ).rejects.toThrow('drain deferred');
+});

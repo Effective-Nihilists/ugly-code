@@ -2019,3 +2019,37 @@ test('Delete Session requires confirmation and stops the task first', async ({
     harness: 'codex',
   });
 });
+
+test('reload restores chat and sidebar while an unrelated Codex task is stuck starting', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex&tab=chat`);
+  const chat = page.locator('[data-id="approval-card-ap1"]');
+  await expect(chat).toBeVisible();
+  await page.evaluate(() => {
+    const tasks = JSON.parse(
+      sessionStorage.getItem('tasks') ?? '[]',
+    ) as unknown[];
+    tasks.push({
+      id: 'harness:codex:stuck',
+      kind: 'harness-proxy',
+      origin: location.origin,
+      status: 'starting',
+      startedAt: Date.now(),
+      params: { resume: false },
+    });
+    sessionStorage.setItem('tasks', JSON.stringify(tasks));
+  });
+  await page.reload();
+  await expect(page.locator(`[data-id="panel-row-${SID}"]`)).toBeVisible({
+    timeout: 5000,
+  });
+  await expect(chat).toBeVisible({ timeout: 5000 });
+  expect(
+    (await callsOf(page)).some(
+      (c) => c.channel === 'task.start' && c.payload.id === TASK,
+    ),
+  ).toBe(false);
+});

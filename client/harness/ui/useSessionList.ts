@@ -44,8 +44,19 @@ async function refresh(): Promise<void> {
   const seq = ++started;
   inFlight++;
   try {
-    const live = await liveProxyStatuses();
-    const rows = await listSessionRowsFromTask(live.map((x) => x.sessionId));
+    // The model overlays live state itself. Start the disk scan immediately
+    // and show saved sessions even if a proxy hasn't responded yet.
+    const scan = listSessionRowsFromTask([]);
+    const statuses = liveProxyStatuses('display');
+    if (state.rows === null)
+      void scan.then(
+        (rows) => {
+          if (seq > applied)
+            apply(seq, { rows, live: state.live, error: null });
+        },
+        () => undefined,
+      );
+    const [rows, live] = await Promise.all([scan, statuses]);
     apply(seq, { rows, live, error: null });
   } catch (e) {
     apply(seq, {

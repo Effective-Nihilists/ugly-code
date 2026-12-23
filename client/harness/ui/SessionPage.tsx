@@ -1278,7 +1278,7 @@ function Resolving({
     // already exists on disk must be resumed.
     resolveSession(sessionId, {
       liveSessionIds: async () =>
-        (await liveProxyStatuses()).map((s) => s.sessionId),
+        (await liveProxyStatuses('display')).map((s) => s.sessionId),
       listRows: listSessionRowsFromTask,
     })
       .then((r) => {
