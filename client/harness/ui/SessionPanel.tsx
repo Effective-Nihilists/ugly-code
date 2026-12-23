@@ -194,6 +194,7 @@ function PanelRow({
 }
 
 export function SessionPanel({
+  pendingRow,
   currentAgent,
   snapshotAgents,
   repository,
@@ -206,6 +207,7 @@ export function SessionPanel({
   usageBadge,
   onCollapse,
 }: {
+  pendingRow?: SessionRow | undefined;
   selectRepository?: ((path: string) => void) | undefined;
   repository?: string | undefined;
   currentId: string;
@@ -251,9 +253,16 @@ export function SessionPanel({
     () => panelOrder(model.rows, favorites, '', layout),
     [model.rows, favorites, layout],
   );
-  const rows = React.useMemo(
+  const filtered = React.useMemo(
     () => (query ? panelOrder(model.rows, favorites, query, layout) : all),
     [model.rows, favorites, query, layout, all],
+  );
+  const rows = React.useMemo(
+    () =>
+      pendingRow && !filtered.some((r) => r.sessionId === pendingRow.sessionId)
+        ? [pendingRow, ...filtered]
+        : filtered,
+    [pendingRow, filtered],
   );
   React.useLayoutEffect(() => {
     const before = previousFavorites.current;
@@ -346,6 +355,12 @@ export function SessionPanel({
       observer.disconnect();
     };
   }, [currentId, currentAgent, rows, agentsBySession]);
+  React.useLayoutEffect(() => {
+    if (!pendingRow) return;
+    listRef.current
+      ?.querySelector<HTMLElement>('a[aria-current="page"]')
+      ?.scrollIntoView({ block: 'nearest' });
+  }, [pendingRow]);
   const newMod = React.useRef(false);
 
   // Up / Down move between rows; Enter (a native button) opens the focused one.

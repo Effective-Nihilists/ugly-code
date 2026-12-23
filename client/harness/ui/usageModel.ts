@@ -17,14 +17,27 @@ function resetText(at: number | undefined): string {
   return ` (resets ${new Date(ms).toLocaleString()})`;
 }
 
-/** One compact badge: "78% of week · 42% context · 212 MB"; null when nothing is known. */
+function remaining(at: number | undefined): string {
+  if (!at) return '';
+  const ms = (at < 1e12 ? at * 1000 : at) - Date.now();
+  if (ms <= 0) return '';
+  const hours = ms / 3600000;
+  const [n, unit] =
+    hours >= 24
+      ? [Math.round(hours / 2.4) / 10, 'day']
+      : hours >= 1
+        ? [Math.floor(hours), 'hour']
+        : [Math.ceil(hours * 60), 'minute'];
+  return ' · ' + String(n) + ' ' + unit + (n === 1 ? '' : 's') + ' left';
+}
+
 export function usageBadgeText(
   u: UsageInfo,
   diskBytes?: number,
 ): string | null {
   const parts: string[] = [];
-  if (u.weekPct !== undefined) parts.push(`${pct(u.weekPct)} of week`);
-  if (u.contextPct !== undefined) parts.push(`${pct(u.contextPct)} context`);
+  if (u.weekPct !== undefined)
+    parts.push(`${pct(u.weekPct)} of week used${remaining(u.weekResetsAt)}`);
   if (diskBytes !== undefined) parts.push(formatBytes(diskBytes));
   const assets = assetBadgeLine(u.assets);
   if (assets !== null) parts.push(assets);
@@ -36,8 +49,6 @@ export function usageDetailRows(
   diskBytes?: number,
 ): { label: string; value: string }[] {
   const rows: { label: string; value: string }[] = [];
-  if (u.contextPct !== undefined)
-    rows.push({ label: 'Context', value: pct(u.contextPct) });
   for (const category of u.categories ?? [])
     rows.push({
       label: category.name,

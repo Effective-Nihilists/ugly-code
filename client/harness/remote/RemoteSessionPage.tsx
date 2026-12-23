@@ -1756,7 +1756,9 @@ export default function RemoteSessionPage(
     const timer = window.setTimeout(() => {
       pause(false);
     }, RECONNECT_MS);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [paused]);
   return (
     <PhoneShell id="remote-session">

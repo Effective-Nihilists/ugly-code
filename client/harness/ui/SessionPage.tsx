@@ -1,3 +1,4 @@
+import type { SessionRow } from '../../../shared/harness/types';
 import { agentRow } from '../proxy/agentActivity';
 // The session page: composes header, chat, composer and the Code / Changes tabs.
 // Route params are parsed with zod. Every session opens through its proxy task
@@ -238,8 +239,18 @@ export function Frame({
         }}
         onStart={(cwd, harness = 'claude') => {
           popup.hide();
-          router.push('s/:sessionId', {
-            sessionId: sessionIdFromNew(),
+          const id = sessionIdFromNew();
+          setPendingRow({
+            sessionId: id,
+            cwd,
+            harness,
+            title: 'New session',
+            status: 'idle',
+            lastActive: Date.now(),
+            diskBytes: 0,
+          });
+          select({
+            sessionId: id,
             cwd,
             new: '1',
             ...harnessQuery(harness),
@@ -252,6 +263,7 @@ export function Frame({
   // Keep the last badge mounted during route lookup. Details belong to the live session only.
   const [badge, setUsage] =
     React.useState<Parameters<SessionFrame['setUsage']>[0]>(null);
+  const [pendingRow, setPendingRow] = React.useState<SessionRow>();
   const [snapshotAgents, setPanelAgents] =
     React.useState<Parameters<SessionFrame['setPanelAgents']>[0]>();
   const frame = React.useMemo<SessionFrame>(
@@ -284,6 +296,9 @@ export function Frame({
       >
         {panelOpen && (
           <SessionPanel
+            pendingRow={
+              pendingRow?.sessionId === sessionId ? pendingRow : undefined
+            }
             usageBadge={badge && <UsageBadge {...badge} desktop />}
             repository={repository}
             selectRepository={selectRepository}
@@ -1330,6 +1345,7 @@ export default function SessionPage(
       window.history.state,
       '',
       path +
+        (next.new === '1' ? '&new=1' : '') +
         '&tab=' +
         (next.tab ?? 'chat') +
         (next.agent ? '&agent=' + encodeURIComponent(next.agent) : ''),

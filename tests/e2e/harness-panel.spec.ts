@@ -929,7 +929,16 @@ test("New session opens the picker on this session's folder and agent; Cmd or Ct
   );
   await page.waitForTimeout(400);
   await page.screenshot({ path: 'test-results/harness-panel-new-popup.png' });
+  const before = await page
+    .locator('[data-id="session-panel"]')
+    .elementHandle();
+  const historySize = await page.evaluate(() => history.length);
   await popup.locator('[data-id="new-session-start"]').click();
+  await expect(
+    page.locator('[data-id^="panel-row-"][aria-current="page"]'),
+  ).toContainText('New session');
+  expect(await before?.evaluate((el) => el.isConnected)).toBe(true);
+  expect(await page.evaluate(() => history.length)).toBe(historySize);
   await expect(page).toHaveURL(/\/s\/[0-9a-f-]{36}\?/);
   expect(new URL(page.url()).searchParams.get('cwd')).toBe('/w/overhaul');
 });

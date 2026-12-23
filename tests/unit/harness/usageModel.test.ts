@@ -10,7 +10,7 @@ describe('usageModel', () => {
   it('formats one compact badge with disk like Home sizes', () => {
     expect(
       usageBadgeText({ weekPct: 78.2, contextPct: 42 }, 212 * 1024 * 1024),
-    ).toBe('78% of week · 42% context · 212 MB');
+    ).toBe('78% of week used · 212 MB');
     expect(usageBadgeText({})).toBeNull();
     expect(usageBadgeText({}, 2200 * 1024 * 1024)).toBe('2.1 GB');
   });
@@ -25,13 +25,12 @@ describe('usageModel', () => {
       1024 * 1024,
     );
     expect(rows.map((r) => r.label)).toEqual([
-      'Context',
       '5-hour',
       'Week',
       'Session disk',
     ]);
-    expect(rows[1].value).toBe('20%');
-    expect(rows[2].value).toMatch(/^30% \(resets .*2026|^30% \(resets .*2025/);
+    expect(rows[0].value).toBe('20%');
+    expect(rows[1].value).toMatch(/^30% \(resets .*2026|^30% \(resets .*2025/);
     expect(usageDetailRows({ weekPct: 30 })[0].value).toBe('30%');
   });
   it('appends the asset spend to the badge', () => {
@@ -45,7 +44,7 @@ describe('usageModel', () => {
           running: [],
         },
       }),
-    ).toBe('10% of week · Assets $0.40 of $5');
+    ).toBe('10% of week used · Assets $0.40 of $5');
   });
 });
 
@@ -87,4 +86,15 @@ describe('noteLimits', () => {
     });
     expect(noteLimits(a, { contextPct: 7 }, 3)).toBe(a);
   });
+});
+
+it('shows the time left in a weekly window in seconds or milliseconds without context usage', () => {
+  const now = Date.now();
+  expect(usageBadgeText({ contextPct: 42 })).toBeNull();
+  expect(
+    usageBadgeText({ weekPct: 31, weekResetsAt: now + 3.1 * 86400000 }),
+  ).toBe('31% of week used · 3.1 days left');
+  expect(usageBadgeText({ weekPct: 31, weekResetsAt: now / 1000 + 4000 })).toBe(
+    '31% of week used · 1 hour left',
+  );
 });
