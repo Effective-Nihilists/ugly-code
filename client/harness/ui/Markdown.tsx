@@ -33,36 +33,6 @@ interface Ctx {
   base: string | undefined;
 }
 
-function CheckoutLink({
-  href,
-  cwd,
-  path,
-  children,
-}: {
-  href: string;
-  cwd: string;
-  path: string;
-  children: React.ReactNode;
-}) {
-  const remoteOpen = React.useContext(RemoteFileContext);
-  const localOpen = useOpenFile(cwd);
-  return (
-    <Link
-      href={href}
-      className="h-md-link"
-      data-id="md-link"
-      data-local-file={path}
-      title={'Open local file · ' + path + '\n' + href}
-      onClick={() => {
-        if (remoteOpen) remoteOpen(path);
-        else localOpen(path, false);
-      }}
-    >
-      {children}
-    </Link>
-  );
-}
-
 function GitHubDocument({
   href,
   cwd,
@@ -74,10 +44,17 @@ function GitHubDocument({
 }) {
   const host = React.useContext(ImageHost);
   const computerId = host?.computerId;
-  const [local, setLocal] = React.useState<string>();
+  const remoteOpen = React.useContext(RemoteFileContext);
+  const localOpen = useOpenFile(cwd);
+  const [local, setLocal] = React.useState<string | null>();
+  const queued = React.useRef(false);
   React.useEffect(() => {
-    if (!cwd.startsWith('/')) return;
+    if (!cwd.startsWith('/')) {
+      setLocal(null);
+      return;
+    }
     let active = true;
+    setLocal(undefined);
     const payload = { op: 'resolveBlob', path: cwd, url: href };
     const lookup = computerId
       ? callParsed(
@@ -90,21 +67,48 @@ function GitHubDocument({
       : call(GitReply, 'gitWorkspace', payload);
     void lookup
       .then((result) => {
-        if (active) setLocal(result.path);
+        if (active) setLocal(result.path ?? null);
       })
       .catch(() => {
-        /* Web link stays available. */
+        if (active) setLocal(null);
       });
     return () => {
       active = false;
+      queued.current = false;
     };
   }, [computerId, cwd, href]);
-  // Keep the agent's URL on the same anchor for copying and modified clicks.
-  if (local)
+  const open = (path: string) => {
+    if (remoteOpen) remoteOpen(path);
+    else localOpen(path, false);
+  };
+  // A plain click can arrive before the task finishes checking the checkout.
+  // Preserve explicit URLs and modifier clicks throughout the lookup.
+  React.useEffect(() => {
+    if (local === undefined || !queued.current) return;
+    queued.current = false;
+    if (local) open(local);
+    else window.open(href, '_blank', 'noopener,noreferrer');
+  }, [local, href]);
+  if (local !== null)
     return (
-      <CheckoutLink path={local} cwd={cwd} href={href}>
+      <Link
+        href={href}
+        className="h-md-link"
+        data-id="md-link"
+        data-local-file={local}
+        aria-busy={local === undefined}
+        title={
+          local
+            ? 'Open local file · ' + local + '\n' + href
+            : 'Checking local files…'
+        }
+        onClick={() => {
+          if (local) open(local);
+          else queued.current = true;
+        }}
+      >
         {children}
-      </CheckoutLink>
+      </Link>
     );
   return (
     <a

@@ -119,7 +119,11 @@ async function resolveBlob(cwd: string, href: string): Promise<GitResult> {
       if (origin?.toLowerCase() !== (owner + '/' + repo).toLowerCase())
         continue;
       const branch = await git('branch', '--show-current');
-      if (branch !== ref) continue;
+      // A permalink may refer to a commit the checkout has moved past.
+      // Only substitute a local file if its bytes still match that revision.
+      // Keep links to other branches, changed documents and unknown commits online.
+      const pinned = branch !== ref;
+      if (pinned && !/^[a-f0-9]{7,40}$/i.test(ref)) continue;
       const path = join(dir, file);
       if ((await realpath(path)) !== path || !(await stat(path)).isFile())
         continue;
@@ -133,6 +137,13 @@ async function resolveBlob(cwd: string, href: string): Promise<GitResult> {
         file,
       );
       if (!files.split('\0').includes(file)) continue;
+      if (pinned) {
+        const commit = await git('rev-parse', '--verify', ref + '^{commit}');
+        if (!commit.startsWith(ref.toLowerCase())) continue;
+        const blob = await git('rev-parse', '--verify', commit + ':' + file);
+        if (blob !== (await git('hash-object', '--no-filters', '--', file)))
+          continue;
+      }
       return { path };
     } catch {
       /* No matching local checkout. Keep the web destination. */

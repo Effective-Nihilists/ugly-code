@@ -439,8 +439,17 @@ async function installScriptedNative(page: Page): Promise<void> {
             if (
               payload.method === 'gitWorkspace' &&
               (payload.payload as { op?: string })?.op === 'resolveBlob'
-            )
+            ) {
+              if (sessionStorage.getItem('holdCheckout'))
+                return new Promise((resolve) => {
+                  window.addEventListener(
+                    'checkoutReady',
+                    () => resolve({ path: '/w/overhaul/docs/plan.md' }),
+                    { once: true },
+                  );
+                });
               return Promise.resolve({ path: '/w/overhaul/docs/plan.md' });
+            }
             if (payload.method === 'computer')
               return Promise.resolve({
                 id: 'e2e-mac-abcd2345',
@@ -2410,6 +2419,34 @@ test('GitHub documents open locally without an extra link and explicit URLs stay
   );
   await link.click();
   await expect(page.locator('[data-id="file-preview-popup"]')).toBeVisible();
+});
+
+test('clicking a document while checkout lookup is pending waits for the local file', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await expect(page.locator('[data-id="assistant-a3"]')).toBeVisible();
+  await page.evaluate(() => sessionStorage.setItem('holdCheckout', 'true'));
+  await emitFromPage(page, [
+    {
+      type: 'items',
+      items: [
+        {
+          kind: 'assistant',
+          id: 'pending-doc',
+          turn: 1,
+          text: '| File |\n|---|\n| [plan.md](https://github.com/example/overhaul/blob/ab12cde/docs/plan.md) |',
+        },
+      ],
+    },
+  ]);
+  const link = page.getByRole('link', { name: 'plan.md' });
+  await expect(link).toHaveAttribute('aria-busy', 'true');
+  await link.click();
+  await page.evaluate(() => window.dispatchEvent(new Event('checkoutReady')));
+  await expect(page.locator('[data-id="file-preview-popup"]')).toBeVisible();
+  expect(page.context().pages()).toHaveLength(1);
 });
 
 test('brief idle gaps do not remove the working row', async ({ page }) => {

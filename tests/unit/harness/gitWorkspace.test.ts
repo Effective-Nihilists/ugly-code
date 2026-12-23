@@ -131,6 +131,24 @@ describe('repository workspace', () => {
       expect((await resolve(href)).path).toBeUndefined();
     }
   });
+  it('opens a pinned GitHub document from a child repo only for an exact local match', async () => {
+    fixture();
+    const dir = join(root, 'widget');
+    git('worktree', 'add', '--detach', dir, 'HEAD');
+    const resolve = (ref: string) =>
+      request({
+        op: 'resolveBlob',
+        path: root,
+        url: 'https://github.com/example/widget/blob/' + ref + '/hello',
+      });
+    const local = join(dir, 'hello');
+    expect((await resolve(head.slice(0, 8))).path).toBe(local);
+    expect((await resolve(head)).path).toBe(local);
+    expect((await resolve('deadbee')).path).toBeUndefined();
+    await writeFile(local, 'new version');
+    expect((await resolve(head)).path).toBeUndefined();
+  });
+
   it('loads a local checkout, tracked changes and commit patches', async () => {
     await writeFile(join(path, 'hello'), 'next\n');
     expect(await request({ op: 'inspect' })).toMatchObject({
