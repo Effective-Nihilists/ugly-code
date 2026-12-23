@@ -555,7 +555,10 @@ export function ChatList({
   const codeSize = usePreference('code');
 
   const previousMessage = React.useRef<() => void>(null);
-  const { away, pin } = useStickToBottom(boxRef);
+  const { away, pin } = useStickToBottom(
+    boxRef,
+    snap.items.length > 0 || !!snap.streamingText,
+  );
   const epoch = snap.items.reduce(
     (n, i) => (i.kind === 'turnEnd' ? n + 1 : n),
     0,

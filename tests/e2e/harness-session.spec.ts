@@ -1812,6 +1812,48 @@ for (const mode of ['finish', 'force']) {
   );
 }
 
+test('history opens at the bottom through initial row measurement', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.addInitScript(() => {
+    sessionStorage.setItem(
+      'choice',
+      JSON.stringify({
+        pending: [],
+        state: 'idle',
+        items: Array.from({ length: 85 }, (_, i) => ({
+          kind: 'assistant',
+          id: 'opening' + i,
+          turn: 1,
+          text: 'Saved message. '.repeat(60),
+        })),
+      }),
+    );
+    const observer = new MutationObserver(() => {
+      const list = document.querySelector<HTMLElement>('[data-id="chat-list"]');
+      if (!list?.querySelector('[role="listitem"]')) return;
+      observer.disconnect();
+      // Reproduce a late change to the composer inset before the first paint.
+      const tail = list.lastElementChild as HTMLElement;
+      tail.style.paddingBottom = '440px';
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          list.dataset.initialGap = String(
+            list.scrollHeight - list.clientHeight - list.scrollTop,
+          );
+          tail.style.removeProperty('padding-bottom');
+        }),
+      );
+    });
+    observer.observe(document, { subtree: true, childList: true });
+  });
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  const list = page.locator('[data-id="chat-list"]');
+  await expect(list).toHaveAttribute('data-initial-gap', /^[012]$/);
+  await expect(list.locator('[data-id="assistant-opening84"]')).toBeVisible();
+});
+
 for (const count of [8, 85]) {
   test(`previous message centers successive starts across ${count} replies`, async ({
     page,
@@ -1850,12 +1892,7 @@ for (const count of [8, 85]) {
       el.scrollTop -= 100;
     });
     await expect(previous).toBeVisible();
-    for (const id of [
-      'streaming-text',
-      `assistant-msg${count - 1}`,
-      `assistant-msg${count - 2}`,
-    ]) {
-      await previous.click();
+    const expectCentered = async (id: string) => {
       await expect
         .poll(
           () =>
@@ -1876,9 +1913,40 @@ for (const count of [8, 85]) {
           { timeout: 3500 },
         )
         .toBeLessThan(6);
+    };
+    for (const id of [
+      'streaming-text',
+      `assistant-msg${count - 1}`,
+      `assistant-msg${count - 2}`,
+    ]) {
+      const reduce = id === `assistant-msg${count - 2}`;
+      await page.emulateMedia({
+        reducedMotion: reduce ? 'reduce' : 'no-preference',
+      });
+      await list.evaluate((el) => {
+        el.dataset.positions = '';
+        const capture = () => {
+          el.dataset.positions += String(el.scrollTop) + ',';
+        };
+        el.addEventListener('scroll', capture);
+        setTimeout(() => el.removeEventListener('scroll', capture), 400);
+      });
+      await previous.click();
+      await expectCentered(id);
+      const steps = await list.evaluate(
+        (el) => new Set(el.dataset.positions?.split(',').filter(Boolean)).size,
+      );
+      if (reduce) expect(steps).toBeLessThanOrEqual(1);
+      else expect(steps).toBeGreaterThan(1);
     }
     await page.locator('[data-id="chat-jump-latest"]').click();
     await expect(previous).toHaveCount(0);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await list.evaluate((el) => {
+      el.scrollTop -= 100;
+    });
+    await previous.dblclick();
+    await expectCentered(`assistant-msg${count - 1}`);
   });
 }
 

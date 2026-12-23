@@ -66,11 +66,33 @@ export function ChatWindow<T extends { id: string }>({
     },
   });
   const rows = virtual.getVirtualItems();
+  const animation = React.useRef<{
+    frame: number;
+    from: number;
+    to: number;
+    written: number;
+  } | null>(null);
+  const cancelJump = React.useCallback(() => {
+    if (animation.current) cancelAnimationFrame(animation.current.frame);
+    animation.current = null;
+  }, []);
+  React.useLayoutEffect(() => {
+    if (!away) cancelJump();
+    return cancelJump;
+  }, [away, cancelJump]);
   const correction = adjustment.current;
   React.useLayoutEffect(() => {
     if (!correction) return;
-    if (away && !short && list.current)
+    if (away && !short && list.current) {
       list.current.scrollTop += correction.delta;
+      // A virtual row measured above the viewport shifts both endpoints.
+      const active = animation.current;
+      if (active) {
+        active.from += correction.delta;
+        active.to += correction.delta;
+        active.written = list.current.scrollTop;
+      }
+    }
     if (adjustment.current === correction) adjustment.current = null;
     else if (adjustment.current) adjustment.current.delta -= correction.delta;
   });
@@ -81,11 +103,36 @@ export function ChatWindow<T extends { id: string }>({
     const el = list.current;
     if (!el) return;
     const prior = lastJump.current;
+    // Repeated clicks step from the requested destination even mid-scroll.
+    const origin = animation.current?.to ?? el.scrollTop;
     const skip =
-      prior && Math.abs(el.scrollTop - prior.top) < 2 ? prior.key : undefined;
+      prior && Math.abs(origin - prior.top) < 2 ? prior.key : undefined;
     const jump = (key: string, top: number) => {
-      el.scrollTop = Math.max(0, top);
-      lastJump.current = { key, top: el.scrollTop };
+      cancelJump();
+      const to = Math.max(0, top);
+      lastJump.current = { key, top: to };
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        el.scrollTop = to;
+        return;
+      }
+      const start = performance.now();
+      const move = { frame: 0, from: el.scrollTop, to, written: el.scrollTop };
+      animation.current = move;
+      const step = (now: number) => {
+        if (Math.abs(el.scrollTop - move.written) > 1) {
+          cancelJump();
+          return;
+        }
+        const progress = Math.min(1, Math.max(0, (now - start) / 280));
+        el.scrollTop = move.to + (move.from - move.to) * (1 - progress) ** 3;
+        move.written = el.scrollTop;
+        if (progress < 1) move.frame = requestAnimationFrame(step);
+        else {
+          animation.current = null;
+          lastJump.current = { key, top: el.scrollTop };
+        }
+      };
+      move.frame = requestAnimationFrame(step);
     };
     const box = el.getBoundingClientRect();
     const overlap =
@@ -99,14 +146,14 @@ export function ChatWindow<T extends { id: string }>({
     ).reverse()) {
       const delta = node.getBoundingClientRect().top - box.top - center;
       const key = node.dataset.messageKey ?? 'streaming';
-      if (key !== skip && delta < -2) {
+      if (key !== skip && el.scrollTop + delta < origin - 2) {
         jump(key, el.scrollTop + delta);
         return;
       }
     }
     // Use the measured start, including for an unmounted message above a
     // long group of tools. Ignore rounding around the previous jump target.
-    const midpoint = el.scrollTop + center;
+    const midpoint = origin + center;
     const index =
       virtual.getVirtualItemForOffset(midpoint)?.index ?? data.length - 1;
     for (let i = index; i >= 0; i--) {
@@ -122,7 +169,7 @@ export function ChatWindow<T extends { id: string }>({
       jump(key, start + MESSAGE_INSET - center);
       return;
     }
-    if (el.scrollTop > 0) el.scrollTop = 0;
+    if (origin > 0) jump('start', 0);
     else onEarlier?.();
   });
   const previous = React.useRef(0);
@@ -139,6 +186,8 @@ export function ChatWindow<T extends { id: string }>({
         scrollbarWidth: 'none',
         overflowAnchor: 'none',
       }}
+      onWheel={cancelJump}
+      onTouchStart={cancelJump}
       onScroll={(e) => {
         const el = e.currentTarget;
         const up = el.scrollTop < previous.current;

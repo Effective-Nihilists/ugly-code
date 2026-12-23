@@ -63,9 +63,33 @@ export function saveUpdatePosition(): void {
 /** `boxRef` wraps the scrolling list (its first `[role="list"]` child). */
 export function useStickToBottom(
   boxRef: React.RefObject<HTMLElement | null>,
+  hasContent: boolean,
 ): StickToBottom {
   const [away, setAway] = React.useState(false);
   const pinRef = React.useRef<() => void>(() => undefined);
+
+  const opening = React.useRef(true);
+  // The first snapshot may arrive after mount. Keep the initial pin instant
+  // while the virtual rows and composer replace their height estimates.
+  React.useLayoutEffect(() => {
+    const el = boxRef.current?.querySelector<HTMLElement>('[role="list"]');
+    if (!el || !hasContent || !opening.current) return;
+    let height = -1;
+    let stable = 0;
+    // A live turn may be growing on every frame when we attach.
+    let framesLeft = 12;
+    const measure = () => {
+      const next = el.scrollHeight - el.clientHeight;
+      stable = next === height ? stable + 1 : 0;
+      height = next;
+      if (stable >= 2 || --framesLeft === 0) opening.current = false;
+      else pending = requestAnimationFrame(measure);
+    };
+    let pending = requestAnimationFrame(measure);
+    return () => {
+      cancelAnimationFrame(pending);
+    };
+  }, [boxRef, hasContent]);
 
   React.useLayoutEffect(() => {
     const el = boxRef.current?.querySelector<HTMLElement>('[role="list"]');
@@ -106,7 +130,7 @@ export function useStickToBottom(
     };
     const follow = (): void => {
       if (!canFollow() || frame) return;
-      if (gapNow() <= AT_BOTTOM_PX || reduced.matches) {
+      if (opening.current || gapNow() <= AT_BOTTOM_PX || reduced.matches) {
         toBottom();
         return;
       }
