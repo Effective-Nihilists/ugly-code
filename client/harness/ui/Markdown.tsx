@@ -2,6 +2,7 @@
 // and highlighted fenced code. Parsed with the framework's mdast parser and rendered
 // as React, so path-looking spans in prose and inline code still become FileLinks
 // (through LinkedText) once the turn has ended.
+import { streamingMarkdown } from './streamingMarkdown';
 import { diagramImage, type DiagramKind } from './markdownDiagram';
 import hljs from 'highlight.js/lib/common';
 import React from 'react';
@@ -24,7 +25,6 @@ import { LinkedText } from './LinkedText';
 import { MONO, useHarnessMode, v } from './theme';
 
 interface Ctx {
-  streaming: boolean;
   cwd: string;
   epoch: number;
   definitions: ReadonlyMap<string, string>;
@@ -221,15 +221,7 @@ function Formula({
   );
 }
 
-function Diagram({
-  value,
-  kind,
-  streaming,
-}: {
-  value: string;
-  kind: DiagramKind;
-  streaming: boolean;
-}) {
+function Diagram({ value, kind }: { value: string; kind: DiagramKind }) {
   const [source, toggle] = React.useState(false);
   const [preview, setPreview] = React.useState<string | null>();
   const tooLarge = value.length > (kind === 'SVG' ? 250000 : 30000);
@@ -237,23 +229,17 @@ function Diagram({
     if (tooLarge) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const start = () => {
-      void diagramImage(kind, value, signal)
-        .then((url) => {
-          if (!signal.aborted) setPreview(url);
-        })
-        .catch(() => {
-          if (!signal.aborted) setPreview(null);
-        });
-    };
-    // Don't run a new layout on every streamed token.
-    const timer = streaming ? window.setTimeout(start, 350) : undefined;
-    if (!streaming) start();
+    void diagramImage(kind, value, signal)
+      .then((url) => {
+        if (!signal.aborted) setPreview(url);
+      })
+      .catch(() => {
+        if (!signal.aborted) setPreview(null);
+      });
     return () => {
-      window.clearTimeout(timer);
       controller.abort();
     };
-  }, [value, kind, streaming, tooLarge]);
+  }, [value, kind, tooLarge]);
   if (tooLarge || preview === null) return <CodeBlock value={value} />;
   return (
     <div>
@@ -290,15 +276,8 @@ function Diagram({
   );
 }
 
-function diagram(kind: DiagramKind, value: string, ctx: Ctx) {
-  return (
-    <Diagram
-      key={kind + value}
-      kind={kind}
-      value={value}
-      streaming={ctx.streaming}
-    />
-  );
+function diagram(kind: DiagramKind, value: string) {
+  return <Diagram key={kind + value} kind={kind} value={value} />;
 }
 
 function SharedImage({
@@ -582,7 +561,7 @@ function Node({
         n.children.every((c) => c.type === 'html' || c.type === 'text')
       ) {
         const svg = plainText(n);
-        if (/<\/svg>\s*$/.test(svg)) return diagram('SVG', svg, ctx);
+        if (/<\/svg>\s*$/.test(svg)) return diagram('SVG', svg);
       }
       return <p>{kids(n, ctx)}</p>;
     }
@@ -634,17 +613,17 @@ function Node({
         lang === 'katex'
       )
         return <Formula key={n.value} value={n.value} display fenced />;
-      if (lang === 'svg') return diagram('SVG', n.value, ctx);
+      if (lang === 'svg') return diagram('SVG', n.value);
       if (lang === 'mermaid' || lang === 'mmd')
-        return diagram('Mermaid', n.value, ctx);
+        return diagram('Mermaid', n.value);
       if (lang === 'dot' || lang === 'graphviz')
-        return diagram('Graphviz', n.value, ctx);
+        return diagram('Graphviz', n.value);
       return (
         <CodeBlock value={n.value} {...(n.lang ? { lang: n.lang } : {})} />
       );
     }
     case 'mermaid':
-      return diagram('Mermaid', n.value, ctx);
+      return diagram('Mermaid', n.value);
     case 'latex':
       return (
         <Formula
@@ -799,7 +778,7 @@ function Node({
     }
     case 'html':
       if (/^<svg[\s>]/.test(n.value) && /<\/svg>\s*$/.test(n.value))
-        return diagram('SVG', n.value, ctx);
+        return diagram('SVG', n.value);
       return <>{n.value}</>;
     case 'tableRow':
     case 'tableCell':
@@ -835,9 +814,13 @@ export function Markdown({
 }): React.ReactElement {
   useMarkdownStyles();
   const mode = useHarnessMode();
-  const ast = React.useMemo(
-    () => parseMarkdown(text, { streaming }),
+  const visible = React.useMemo(
+    () => (streaming ? streamingMarkdown(text) : text),
     [text, streaming],
+  );
+  const ast = React.useMemo(
+    () => parseMarkdown(visible, { streaming }),
+    [visible, streaming],
   );
   const ctx = React.useMemo<Ctx>(
     () => ({
@@ -845,10 +828,13 @@ export function Markdown({
       epoch,
       linkify,
       base,
-      streaming,
       definitions: definitions(ast),
     }),
-    [cwd, epoch, linkify, base, streaming, ast],
+    [cwd, epoch, linkify, base, ast],
+  );
+  const content = React.useMemo(
+    () => <Node node={ast} ctx={ctx} />,
+    [ast, ctx],
   );
   return (
     <div
@@ -857,7 +843,7 @@ export function Markdown({
       {...(dataId !== undefined ? { 'data-id': dataId } : {})}
       style={{ color: v('text') }}
     >
-      <Node node={ast} ctx={ctx} />
+      {content}
     </div>
   );
 }

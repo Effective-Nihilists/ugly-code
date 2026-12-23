@@ -148,3 +148,66 @@ it('keeps oversized diagrams as readable code', () => {
   expect(out).toContain('md-code-block');
   expect(out).not.toContain('Rendering diagram');
 });
+
+describe('streaming Markdown', () => {
+  const render = (text: string) =>
+    renderToStaticMarkup(
+      <Markdown text={text} cwd="/repo" streaming linkify={false} />,
+    );
+  const intro = 'Results\n\n';
+  const head = '| Item | Count |\n| :--- | ---: |\n';
+  const row = '| Apples | 12 |';
+
+  it('keeps the header stable and never paints a partial row or synthesized separator', () => {
+    const before = render(intro);
+    for (let i = 1; i < head.indexOf('---:'); i++)
+      expect(render(intro + head.slice(0, i))).toBe(before);
+    const header = render(intro + head);
+    expect(header).toContain('<thead>');
+    expect(header).not.toContain('<td');
+    for (const earlier of ['', row + '\n', row + '\n' + row + '\n']) {
+      const prefix = intro + head + earlier;
+      const stable = render(prefix);
+      for (let i = 1; i < row.length; i++)
+        expect(render(prefix + row.slice(0, i))).toBe(stable);
+      expect(render(prefix + row)).toBe(html(prefix + row));
+      expect(render(prefix + row + '\n')).toBe(html(prefix + row));
+    }
+  });
+
+  it('waits for newlines on rows without an outer pipe, and flushes the final row', () => {
+    const prefix = 'Item | Count\n--- | ---\nA | 10\n';
+    expect(render(prefix + 'B | 1')).toBe(render(prefix));
+    expect(render(prefix + 'B | 12\n')).toBe(html(prefix + 'B | 12'));
+    expect(html(prefix + 'B | 1')).toContain('>B</td>');
+    expect(render(prefix + '\nNext paragraph')).toContain('Next paragraph');
+  });
+
+  it('respects escaped pipes, quoted tables and CRLF', () => {
+    expect(render(head + '| A \\| B |')).toBe(render(head));
+    expect(render(head + '| A | B \\|')).toBe(render(head));
+    const quote = '> | A | B |\r\n> | - | - |\r\n> | first | row |\r\n';
+    expect(render(quote + '> | next')).toBe(render(quote));
+    expect(render(quote)).toContain('first');
+  });
+
+  it('streams literal code and prose, including pipe characters', () => {
+    expect(render('Use a | b')).toContain('Use a | b');
+    expect(render('~~~~txt\n' + head + '| pre')).toContain('| pre');
+    expect(render('**Bold')).toContain('<strong>Bold</strong>');
+    expect(render(intro + '##')).toBe(render(intro));
+    expect(render(intro + '## Heading')).toContain('<h2>Heading</h2>');
+  });
+
+  it.each([
+    ['```mermaid\nflowchart LR\nA-->B', '\n```'],
+    ['~~~~dot\ndigraph { A -> B }\n~~~', '\n~~~~'],
+    ['~~~math\nx^2', '\n~~~'],
+    ['$$\nx^2', '\n$$'],
+    ['\\[\nx^2', '\n\\]'],
+    ['<svg width="10">\n<circle/>', '\n</svg>'],
+  ])('waits for the actual end of a rich block %s', (partial, close) => {
+    expect(render(intro + partial)).toBe(render(intro));
+    expect(render(intro + partial + close)).toBe(html(intro + partial + close));
+  });
+});

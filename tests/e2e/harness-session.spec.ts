@@ -2790,3 +2790,64 @@ test('long drafts keep the final line and send button visible in a short session
   await input.press('a');
   expect(await input.evaluate((el) => el.scrollTop)).toBe(0);
 });
+test('streaming chat commits whole table rows and flushes the final unterminated row', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await expect(page.locator('[data-id="assistant-a2"]')).toBeVisible();
+  const md = page.locator('[data-id="streaming-text"]');
+  const prefix = 'Results\n\n| Name | Count |\n| --- | ---: |\n| First | 1 |\n';
+  const send = async (tail: string) => {
+    await emitFromPage(page, [{ type: 'streaming', text: prefix + tail }]);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              resolve();
+            }),
+          );
+        }),
+    );
+  };
+  await send('');
+  const rows = md.locator('tbody tr');
+  await expect(rows).toHaveCount(1);
+  const bounds = () =>
+    md
+      .locator('table, th')
+      .evaluateAll((nodes) =>
+        nodes.map((n) => [n.clientWidth, n.clientHeight]),
+      );
+  const initial = await bounds();
+  const name = 'A much longer item name';
+  for (const tail of [
+    '|',
+    '| A much',
+    '| ' + name + ' |',
+    '| ' + name + ' | 10',
+  ]) {
+    await send(tail);
+    expect(await rows.count()).toBe(1);
+    expect(await bounds()).toEqual(initial);
+  }
+  const complete = '| ' + name + ' | 100 |';
+  await send(complete);
+  await expect(rows).toHaveCount(2);
+  const end = complete + '\n| Final | 3';
+  await send(end);
+  expect(await rows.count()).toBe(2);
+  await emitFromPage(page, [
+    { type: 'streaming', text: '' },
+    {
+      type: 'items',
+      items: [
+        { kind: 'assistant', id: 'table-answer', turn: 2, text: prefix + end },
+      ],
+    },
+  ]);
+  const final = page.locator('[data-id="assistant-table-answer"] tbody tr');
+  await expect(final).toHaveCount(3);
+  await expect(final.last().locator('td')).toHaveText(['Final', '3']);
+});
