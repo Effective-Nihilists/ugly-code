@@ -1589,13 +1589,14 @@ html {
 [data-id='git-code-pane'] {
   overflow: hidden;
 }
-[data-id='git-workspace']:has(> [data-id='git-code-pane'])
+[data-id='git-tab-content']:has(> [data-id='git-code-pane'])
   > :not([data-id='git-code-pane']) {
   flex-shrink: 0;
   padding-inline: 12px;
   box-sizing: border-box;
 }
 .git-header {
+  flex-shrink: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -1611,6 +1612,11 @@ html {
   align-items: center;
   gap: 10px;
   min-width: 0;
+}
+.git-heading h1 + div {
+  display: flex;
+  align-items: center;
+  height: 22px;
 }
 .git-heading h1,
 .git-heading div {

@@ -16,6 +16,7 @@ import type { HarnessKind } from '../../../shared/harness/types';
 import { Button } from 'ugly-app/client';
 import { z } from 'zod';
 import { useBarHeight } from './useBarHeight';
+import { RepositoryView } from './RepositoryView';
 import { LocalFilesContext } from './localFiles';
 import { Link, useRouter } from '../../router';
 import {
@@ -1352,7 +1353,32 @@ function Resolving({
 export default function SessionPage(
   props: Record<string, unknown>,
 ): React.ReactElement {
+  return <DesktopWorkspace initialSession={props} />;
+}
+interface RepoSelection {
+  path: string;
+  sha?: string;
+}
+export function DesktopWorkspace({
+  initialSession,
+  initialRepository,
+}: {
+  initialSession?: Record<string, unknown>;
+  initialRepository?: RepoSelection;
+}) {
   useMediaTools();
+  const props = initialSession;
+  const [repository, setRepository] = React.useState(initialRepository);
+  const [inspected, setInspected] = React.useState<string>();
+  const selectRepository = React.useCallback((path: string) => {
+    window.history.replaceState(
+      window.history.state,
+      '',
+      '/git?path=' + encodeURIComponent(path),
+    );
+    setRepository({ path });
+    setInspected(path);
+  }, []);
   // Sidebar selections replace the current history entry in place. Keep
   // the panel mounted while the keyed session releases its own listener.
   const [selection, setSelection] = React.useState<Selection | null>(null);
@@ -1367,6 +1393,7 @@ export default function SessionPage(
         (next.tab ?? 'chat') +
         (next.agent ? '&agent=' + encodeURIComponent(next.agent) : ''),
     );
+    setRepository(undefined);
     setSelection(next);
   }, []);
   const pendingRow = React.useMemo<SessionRow | undefined>(() => {
@@ -1392,6 +1419,21 @@ export default function SessionPage(
     };
   }, [selection, select]);
   const parsed = ParamsSchema.safeParse(selection ?? props);
+  if (repository)
+    return (
+      <LocalFilesContext.Provider value>
+        <Frame
+          select={select}
+          sessionId={null}
+          selectRepository={selectRepository}
+          {...(inspected === repository.path
+            ? { repository: repository.path }
+            : {})}
+        >
+          <RepositoryView {...repository} onInspected={setInspected} />
+        </Frame>
+      </LocalFilesContext.Provider>
+    );
   if (!parsed.success) {
     return (
       <Frame select={select} sessionId={null}>
@@ -1409,6 +1451,7 @@ export default function SessionPage(
     <LocalFilesContext.Provider value>
       <Frame
         select={select}
+        selectRepository={selectRepository}
         pendingRow={pendingRow}
         currentAgent={agent}
         returnToParent={returnToParent}

@@ -128,6 +128,7 @@ function FilePath({ path }: { path: string }): React.ReactElement {
 }
 
 export function CodeView({
+  repository = false,
   cwd,
   assets,
   work = null,
@@ -142,6 +143,7 @@ export function CodeView({
 }: {
   cwd: string;
   assets: Asset[];
+  repository?: boolean;
   /** Everything the session changed; undefined while it is looked up. */
   work?: WorkState;
   compact: boolean;
@@ -168,7 +170,9 @@ export function CodeView({
   const mode = useHarnessMode();
   const router = useRouter();
   const popupFor = useOpenFilePopup(cwd);
-  const [scope, setScope] = React.useState<'changed' | 'all'>('changed');
+  const [scope, setScope] = React.useState<'changed' | 'all'>(
+    repository ? 'all' : 'changed',
+  );
   const [selected, setSelected] = React.useState<string | null>(null);
   const selectedRef = React.useRef(selected);
   selectedRef.current = selected;
@@ -798,33 +802,35 @@ export function CodeView({
         background: v('surface'),
       }}
     >
-      <div
-        style={{
-          display: 'flex',
-          gap: 6,
-          padding: 10,
-          borderBottom: `1px solid ${v('line')}`,
-        }}
-      >
-        <Pressable
-          data-id="code-scope-changed"
-          onPress={() => {
-            setScope('changed');
+      {!repository && (
+        <div
+          style={{
+            display: 'flex',
+            gap: 6,
+            padding: 10,
+            borderBottom: `1px solid ${v('line')}`,
           }}
-          style={pill(scope === 'changed')}
         >
-          Changed in this session
-        </Pressable>
-        <Pressable
-          data-id="code-scope-all"
-          onPress={() => {
-            setScope('all');
-          }}
-          style={pill(scope === 'all')}
-        >
-          All files
-        </Pressable>
-      </div>
+          <Pressable
+            data-id="code-scope-changed"
+            onPress={() => {
+              setScope('changed');
+            }}
+            style={pill(scope === 'changed')}
+          >
+            Changed in this session
+          </Pressable>
+          <Pressable
+            data-id="code-scope-all"
+            onPress={() => {
+              setScope('all');
+            }}
+            style={pill(scope === 'all')}
+          >
+            All files
+          </Pressable>
+        </div>
+      )}
       <div
         data-id="code-files-scroll"
         style={{

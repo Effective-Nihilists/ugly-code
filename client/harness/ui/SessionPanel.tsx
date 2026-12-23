@@ -56,7 +56,7 @@ const PANEL_CSS = `
 @media (hover:none){.h-panel-star{margin-left:14px}.h-panel-mark{position:absolute;right:100%}}
 
 .h-panel-group{font-size:12px;font-weight:600;color:var(--h-muted);margin:10px 12px 4px}
-.h-panel-body{container-type:size;flex:1;min-height:0;display:flex;flex-direction:column}
+.h-panel-body{position:relative;overflow:hidden;container-type:size;flex:1;min-height:0;display:flex;flex-direction:column}
 .h-panel-content{display:flex;flex-direction:column;min-height:100cqh}
 .h-panel-body .h-prow :focus{scroll-margin-bottom:100px}
 .h-panel-controls{position:sticky;bottom:0;margin-top:auto;padding:8px 12px 12px;display:grid;gap:7px;pointer-events:none;background:linear-gradient(transparent,var(--h-bg) 95%)}
@@ -335,27 +335,75 @@ export function SessionPanel({
   );
   const listRef = React.useRef<HTMLDivElement>(null);
   const selection = React.useRef<HTMLDivElement>(null);
+  // Both lists scroll independently. Measure the selected row in the shared
+  // panel so the same highlight can travel between a chat and a repository.
   React.useLayoutEffect(() => {
     const marker = selection.current;
-    const list = listRef.current;
-    if (!list || !marker) return;
-    const row = list.querySelector<HTMLElement>(
-      '.h-prow:not([data-agent-parent]):has(>a[aria-current="page"])',
-    );
-    marker.hidden = !row;
-    if (!row) return;
-    const position = () => {
-      marker.style.height = String(row.offsetHeight) + 'px';
-      marker.style.transform = 'translateY(' + String(row.offsetTop) + 'px)';
+    const panel = marker?.parentElement;
+    if (!marker || !panel) return;
+    let observed: HTMLElement | null | undefined;
+    const resize = new ResizeObserver(() => {
+      position();
+    });
+    const position = (scroll = false) => {
+      const row = panel.querySelector<HTMLElement>(
+        '.h-prow:not([data-agent-parent]) > a[aria-current="page"], .git-library a[aria-current="page"]',
+      )?.parentElement;
+      if (observed !== row) {
+        if (observed) resize.unobserve(observed);
+        if (row) resize.observe(row);
+        observed = row;
+      }
+      if (!row) {
+        marker.hidden = true;
+        return;
+      }
+      const rect = row.getBoundingClientRect();
+      const bounds = panel.getBoundingClientRect();
+      const library = panel.querySelector('.git-library');
+      const split = library?.getBoundingClientRect().top ?? bounds.bottom;
+      const git = library?.contains(row);
+      marker.hidden =
+        !rect.height ||
+        rect.bottom <= (git ? split : bounds.top) ||
+        rect.top >= (git ? bounds.bottom : split);
+      if (marker.hidden) return;
+      if (scroll) marker.style.transition = 'none';
+      marker.style.left = String(rect.left - bounds.left) + 'px';
+      marker.style.width = String(rect.width) + 'px';
+      marker.style.height = String(rect.height) + 'px';
+      marker.style.transform =
+        'translateY(' + String(rect.top - bounds.top) + 'px)';
+      if (scroll) {
+        marker.getBoundingClientRect();
+        marker.style.transition = '';
+      }
     };
+    const scroll = () => {
+      position(true);
+    };
+    const changes = new MutationObserver(() => {
+      position();
+    });
+    changes.observe(panel, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['aria-current'],
+    });
+    resize.observe(panel);
+    for (const part of panel.querySelectorAll(
+      '.git-library,[data-id="panel-list"]',
+    ))
+      resize.observe(part);
+    panel.addEventListener('scroll', scroll, true);
     position();
-    const observer = new ResizeObserver(position);
-    observer.observe(list);
-    observer.observe(row);
     return () => {
-      observer.disconnect();
+      resize.disconnect();
+      changes.disconnect();
+      panel.removeEventListener('scroll', scroll, true);
     };
-  }, [currentId, currentAgent, rows, agentsBySession]);
+  }, []);
   React.useLayoutEffect(() => {
     if (!pendingRow) return;
     listRef.current
@@ -504,6 +552,7 @@ export function SessionPanel({
           </Pressable>
         </div>
         <div className="h-panel-body">
+          <div className="h-selection" ref={selection} aria-hidden="true" />
           <ScrollView data-id="panel-scroll" pageDataStore={scrollStore}>
             <div className="h-panel-content">
               {/* A list of buttons; the arrow keys move focus between them. */}
@@ -519,11 +568,6 @@ export function SessionPanel({
                   padding: '0 8px 4px',
                 }}
               >
-                <div
-                  className="h-selection"
-                  ref={selection}
-                  aria-hidden="true"
-                />
                 {error !== null && rawRows === null && (
                   <div style={{ padding: 12, color: v('del'), fontSize: 13 }}>
                     Could not load sessions.

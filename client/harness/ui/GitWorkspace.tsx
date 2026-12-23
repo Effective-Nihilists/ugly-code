@@ -357,18 +357,6 @@ export function RepositoryList({
     .sort(
       (a, b) => Number(favorites.has(b.path)) - Number(favorites.has(a.path)),
     );
-  const marker = React.useRef<HTMLDivElement>(null);
-  React.useLayoutEffect(() => {
-    const el = marker.current;
-    const selectedRow = el?.parentElement?.querySelector<HTMLElement>(
-      'a[aria-current="page"]',
-    )?.parentElement;
-    if (!el) return;
-    el.hidden = !selectedRow;
-    if (!selectedRow) return;
-    el.style.height = String(selectedRow.offsetHeight) + 'px';
-    el.style.transform = 'translateY(' + String(selectedRow.offsetTop) + 'px)';
-  }, [current, expanded, matched]);
   const limit = compact ? 4 : 8;
   const visible = more ? matched : matched.slice(0, limit);
   const selected = matched.find((r) => r.path === current);
@@ -423,13 +411,6 @@ export function RepositoryList({
             <div style={muted}>No matching repositories</div>
           )}
           <div style={{ position: 'relative' }}>
-            {compact && (
-              <div
-                className="h-selection"
-                ref={marker}
-                style={{ left: 0, right: 0 }}
-              />
-            )}
             {visible.map((r) => (
               <div
                 key={r.path}
@@ -1166,209 +1147,8 @@ export function Repository({
     [data.title, data.body, data.truncated ? 'Partial patch' : null, data.diff]
       .filter(Boolean)
       .join('\n');
-  return (
-    <div
-      data-id="git-workspace"
-      style={{
-        ...themeVars(mode),
-        ...stack,
-        ...(tab === 'Code' && !close
-          ? { display: 'flex', flexDirection: 'column', height: '100%', gap: 0 }
-          : { padding: '0 12px 12px' }),
-        color: v('text'),
-        fontFamily: SANS,
-        fontSize: 14,
-        overflowWrap: 'anywhere',
-      }}
-    >
-      <style>{gitInputs}</style>
-      <header className="git-header" data-id="git-header">
-        <div className="git-heading">
-          {!close && (
-            <>
-              {frame?.desktop && !frame.panelOpen && (
-                <Pressable
-                  data-id="panel-toggle"
-                  aria-label="Show session list"
-                  onPress={frame.togglePanel}
-                >
-                  <PanelLeft size={16} />
-                </Pressable>
-              )}
-              <Link
-                data-id="git-home"
-                aria-label="Home"
-                to={computerId ? 'remote' : ''}
-                params={{}}
-                className="git-icon"
-              >
-                <ChevronLeft size={16} />
-              </Link>
-            </>
-          )}
-          <div style={{ minWidth: 0 }} title={path}>
-            <h1
-              style={{
-                fontFamily: DISPLAY,
-                fontSize: 22,
-                fontWeight: 500,
-                letterSpacing: '-.03em',
-                margin: 0,
-              }}
-            >
-              {repoName(path)}
-            </h1>
-            {tab === 'Code' || tab === 'Changes' || pr ? (
-              <div ref={branchAnchor}>
-                <Pressable
-                  as="button"
-                  data-id="git-branches"
-                  aria-haspopup="menu"
-                  aria-label="Branches and worktrees"
-                  disabled={busy || !!pending}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    border: 'none',
-                    background: 'transparent',
-                    padding: '2px 0',
-                    cursor: 'pointer',
-                    fontFamily: SANS,
-                    fontSize: 13,
-                    color: v('text'),
-                    maxWidth: '100%',
-                  }}
-                  onPress={() =>
-                    openAnchoredMenu(
-                      router,
-                      branchAnchor.current,
-                      (dismiss) => (
-                        <div
-                          style={{
-                            ...stack,
-                            padding: 8,
-                            fontSize: 14,
-                            overflowWrap: 'anywhere',
-                          }}
-                        >
-                          <style>{gitInputs}</style>
-                          <strong>Branches</strong>
-                          {info.branch && info.head ? (
-                            operations('Branches', dismiss)
-                          ) : (
-                            <div style={{ whiteSpace: 'pre-wrap' }}>
-                              {info.branches}
-                            </div>
-                          )}
-                          <strong>Worktrees</strong>
-                          {info.worktrees?.map((tree) => (
-                            <Link
-                              key={tree.root}
-                              to="git"
-                              params={{
-                                path: tree.root,
-                                ...(computerId ? { computerId } : {}),
-                              }}
-                              data-id={'git-tree-' + tree.root}
-                              style={{
-                                textDecoration: 'none',
-                                color: v('text'),
-                              }}
-                              onClick={() => {
-                                dismiss();
-                                close?.();
-                                open({ path: tree.root, computerId });
-                              }}
-                            >
-                              {tree.label}
-                              {tree.root === path ? ' ✓' : ''}
-                              <div style={muted}>{tree.root}</div>
-                            </Link>
-                          )) ?? (
-                            <div style={{ whiteSpace: 'pre-wrap' }}>
-                              {info.trees ?? path}
-                            </div>
-                          )}
-                        </div>
-                      ),
-                      {
-                        'data-id': 'git-branch-menu',
-                        'align': 'start',
-                        'width': 380,
-                      },
-                    )
-                  }
-                >
-                  <GitBranch size={13} />
-                  <span
-                    style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}
-                  >
-                    {info.branch ?? 'Branches'}
-                  </span>
-                  <ChevronDown size={13} />
-                </Pressable>
-              </div>
-            ) : (
-              <div style={{ ...muted, fontSize: 12.5 }}>
-                {[info.host, info.branch].filter(Boolean).join(' · ') || path}
-              </div>
-            )}
-          </div>
-          {!close && (
-            <FavoriteStar
-              idPrefix="git-header-favorite"
-              sessionId={path}
-              on={favorites.has(path)}
-              onToggle={() => {
-                toggleFavorite(path);
-              }}
-            />
-          )}
-        </div>
-        <div className="git-view-tabs">
-          <div style={{ minWidth: info.github ? 450 : 260 }}>
-            <GlassTabs
-              tabs={tabs.map((k) => ({ key: k, label: k }))}
-              selected={tab}
-              onSelect={(k) => {
-                go(k);
-              }}
-              ariaLabel="Repository"
-              idPrefix="git-tab-"
-              showTrack
-              height={36}
-              disabled={busy || !!pending}
-            />
-          </div>
-        </div>
-        <div className="git-header-actions">
-          <Button
-            data-id="git-new-session"
-            style={{ padding: 0, width: 36, height: 36 }}
-            variant="ghost"
-            aria-label="New session"
-            disabled={busy}
-            onClick={() => {
-              start();
-            }}
-          >
-            <Plus size={18} aria-hidden="true" />
-          </Button>
-          <Button
-            data-id="git-refresh"
-            style={{ padding: 0, width: 36, height: 36 }}
-            variant="ghost"
-            aria-label="Refresh"
-            disabled={busy || comments.length > 0 || !!body}
-            onClick={() => {
-              reload();
-            }}
-          >
-            <RefreshCw size={16} aria-hidden="true" />
-          </Button>
-        </div>
-      </header>
+  const tabContent = (
+    <>
       {remotes.length > 1 && (
         <div style={{ width: '100%', ...stack }}>
           <span style={muted}>Repository remote</span>
@@ -1485,6 +1265,7 @@ export function Repository({
               <CodeView
                 cwd={path}
                 files={source}
+                repository
                 compact={window.innerWidth < 760}
                 assets={[]}
                 active
@@ -1900,6 +1681,243 @@ export function Repository({
           )}
         </>
       )}
+    </>
+  );
+  return (
+    <div
+      data-id="git-workspace"
+      style={{
+        ...themeVars(mode),
+        ...stack,
+        ...(!close
+          ? { display: 'flex', flexDirection: 'column', height: '100%', gap: 0 }
+          : { padding: '0 12px 12px' }),
+        color: v('text'),
+        fontFamily: SANS,
+        fontSize: 14,
+        overflowWrap: 'anywhere',
+      }}
+    >
+      <style>{gitInputs}</style>
+      <header
+        className="git-header"
+        data-id="git-header"
+        style={close ? undefined : { paddingInline: 12 }}
+      >
+        <div className="git-heading">
+          {!close && (
+            <>
+              {frame?.desktop && !frame.panelOpen && (
+                <Pressable
+                  data-id="panel-toggle"
+                  aria-label="Show session list"
+                  onPress={frame.togglePanel}
+                >
+                  <PanelLeft size={16} />
+                </Pressable>
+              )}
+              <Link
+                data-id="git-home"
+                aria-label="Home"
+                to={computerId ? 'remote' : ''}
+                params={{}}
+                className="git-icon"
+              >
+                <ChevronLeft size={16} />
+              </Link>
+            </>
+          )}
+          <div style={{ minWidth: 0 }} title={path}>
+            <h1
+              style={{
+                fontFamily: DISPLAY,
+                fontSize: 22,
+                fontWeight: 500,
+                letterSpacing: '-.03em',
+                margin: 0,
+              }}
+            >
+              {repoName(path)}
+            </h1>
+            {tab === 'Code' || tab === 'Changes' || pr ? (
+              <div ref={branchAnchor}>
+                <Pressable
+                  as="button"
+                  data-id="git-branches"
+                  aria-haspopup="menu"
+                  aria-label="Branches and worktrees"
+                  disabled={busy || !!pending}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    border: 'none',
+                    background: 'transparent',
+                    padding: '2px 0',
+                    cursor: 'pointer',
+                    fontFamily: SANS,
+                    fontSize: 13,
+                    color: v('text'),
+                    maxWidth: '100%',
+                  }}
+                  onPress={() =>
+                    openAnchoredMenu(
+                      router,
+                      branchAnchor.current,
+                      (dismiss) => (
+                        <div
+                          style={{
+                            ...stack,
+                            padding: 8,
+                            fontSize: 14,
+                            overflowWrap: 'anywhere',
+                          }}
+                        >
+                          <style>{gitInputs}</style>
+                          <strong>Branches</strong>
+                          {info.branch && info.head ? (
+                            operations('Branches', dismiss)
+                          ) : (
+                            <div style={{ whiteSpace: 'pre-wrap' }}>
+                              {info.branches}
+                            </div>
+                          )}
+                          <strong>Worktrees</strong>
+                          {info.worktrees?.map((tree) => (
+                            <Link
+                              key={tree.root}
+                              to="git"
+                              params={{
+                                path: tree.root,
+                                ...(computerId ? { computerId } : {}),
+                              }}
+                              data-id={'git-tree-' + tree.root}
+                              style={{
+                                textDecoration: 'none',
+                                color: v('text'),
+                              }}
+                              onClick={() => {
+                                dismiss();
+                                close?.();
+                                open({ path: tree.root, computerId });
+                              }}
+                            >
+                              {tree.label}
+                              {tree.root === path ? ' ✓' : ''}
+                              <div style={muted}>{tree.root}</div>
+                            </Link>
+                          )) ?? (
+                            <div style={{ whiteSpace: 'pre-wrap' }}>
+                              {info.trees ?? path}
+                            </div>
+                          )}
+                        </div>
+                      ),
+                      {
+                        'data-id': 'git-branch-menu',
+                        'align': 'start',
+                        'width': 380,
+                      },
+                    )
+                  }
+                >
+                  <GitBranch size={13} />
+                  <span
+                    style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}
+                  >
+                    {info.branch ?? 'Branches'}
+                  </span>
+                  <ChevronDown size={13} />
+                </Pressable>
+              </div>
+            ) : (
+              <div style={{ ...muted, fontSize: 12.5 }}>
+                {[info.host, info.branch].filter(Boolean).join(' · ') || path}
+              </div>
+            )}
+          </div>
+          {!close && (
+            <FavoriteStar
+              idPrefix="git-header-favorite"
+              sessionId={path}
+              on={favorites.has(path)}
+              onToggle={() => {
+                toggleFavorite(path);
+              }}
+            />
+          )}
+        </div>
+        <div
+          className="git-view-tabs"
+          style={{ visibility: info.path || error ? 'visible' : 'hidden' }}
+        >
+          <div style={{ minWidth: info.github ? 450 : 260 }}>
+            <GlassTabs
+              tabs={tabs.map((k) => ({ key: k, label: k }))}
+              selected={tab}
+              onSelect={(k) => {
+                go(k);
+              }}
+              ariaLabel="Repository"
+              idPrefix="git-tab-"
+              showTrack
+              height={36}
+              disabled={busy || !!pending}
+            />
+          </div>
+        </div>
+        <div className="git-header-actions">
+          <Button
+            data-id="git-new-session"
+            style={{ padding: 0, width: 36, height: 36 }}
+            variant="ghost"
+            aria-label="New session"
+            disabled={busy}
+            onClick={() => {
+              start();
+            }}
+          >
+            <Plus size={18} aria-hidden="true" />
+          </Button>
+          <Button
+            data-id="git-refresh"
+            style={{ padding: 0, width: 36, height: 36 }}
+            variant="ghost"
+            aria-label="Refresh"
+            disabled={busy || comments.length > 0 || !!body}
+            onClick={() => {
+              reload();
+            }}
+          >
+            <RefreshCw size={16} aria-hidden="true" />
+          </Button>
+        </div>
+      </header>
+      <div
+        data-id="git-tab-content"
+        style={
+          close
+            ? { ...stack }
+            : {
+                ...stack,
+                flex: 1,
+                minHeight: 0,
+                overflow: 'auto',
+                alignContent: 'start',
+                padding: '12px',
+                ...(tab === 'Code'
+                  ? {
+                      display: 'flex',
+                      flexDirection: 'column',
+                      padding: 0,
+                      gap: 0,
+                    }
+                  : {}),
+              }
+        }
+      >
+        {tabContent}
+      </div>
     </div>
   );
 }

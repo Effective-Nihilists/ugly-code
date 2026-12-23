@@ -1303,3 +1303,69 @@ test('Git fills the available code pane below the safe area', async ({
   expect(pane.width).toEqual(content.width);
   expect(pane.y + pane.height).toBeCloseTo(834, 0);
 });
+
+test('Git and session selections share a sidebar and highlight', async ({
+  page,
+}) => {
+  await installScriptedNative(page, true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/s/live-1?cwd=%2Fw%2Foverhaul');
+  const id = (key: string) => page.locator('[data-id="' + key + '"]');
+  const panel = id('session-panel');
+  const session = id('panel-row-live-1');
+  const repo = id('git-repo-/w/overhaul');
+  await expect(session).toHaveAttribute('aria-current', 'page');
+  const sidebar = await panel.elementHandle();
+  const historyLength = await page.evaluate(() => history.length);
+  const marker = panel.locator('.h-selection');
+  const rect = await marker.elementHandle();
+  await expect(repo).toHaveAttribute('href', '/git?path=%2Fw%2Foverhaul');
+  await repo.click();
+  await expect(id('git-page')).toBeVisible();
+  await expect(repo).toHaveAttribute('aria-current', 'page');
+  await expect
+    .poll(async () =>
+      Math.abs(
+        (await marker.boundingBox())!.y -
+          (await repo.locator('..').boundingBox())!.y,
+      ),
+    )
+    .toBeLessThan(1);
+  await session.click();
+  await expect(page).toHaveURL(/\/s\/live-1/);
+  await expect(session).toHaveAttribute('aria-current', 'page');
+  await expect
+    .poll(async () =>
+      Math.abs(
+        (await marker.boundingBox())!.y - (await session.boundingBox())!.y,
+      ),
+    )
+    .toBeLessThan(1);
+  expect(await sidebar?.evaluate((el) => el.isConnected)).toBe(true);
+  expect(await rect?.evaluate((el) => el.isConnected)).toBe(true);
+  expect(await page.evaluate(() => history.length)).toBe(historyLength);
+});
+test('Git header and tabs keep their bounds while switching views', async ({
+  page,
+}) => {
+  await installScriptedNative(page, true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/git?path=%2Fw%2Frelay');
+  const id = (key: string) => page.locator('[data-id="' + key + '"]');
+  await expect(id('git-tab-Issues')).toBeEnabled();
+  for (const width of [1440, 1230, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const header = await id('git-header').boundingBox();
+    const tabs = await page.locator('.git-view-tabs').boundingBox();
+    for (const tab of ['Code', 'Changes', 'Issues', 'Overview']) {
+      await id('git-tab-' + tab).click();
+      await expect(id('git-tab-' + tab)).toBeEnabled();
+      expect(await id('git-header').boundingBox()).toEqual(header);
+      expect(await page.locator('.git-view-tabs').boundingBox()).toEqual(tabs);
+      if (tab === 'Code') {
+        await expect(id('code-files-scroll')).toBeVisible();
+        await expect(id('code-scope-changed')).toHaveCount(0);
+      }
+    }
+  }
+});
