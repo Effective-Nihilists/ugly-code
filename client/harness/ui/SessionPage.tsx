@@ -1,3 +1,4 @@
+import { SessionLoading } from './SessionLoading';
 import { ActivitySpinner } from '../../ActivitySpinner';
 import type { UpgradeWait } from '../proxy/upgradeWait';
 import { ChatDock } from './ChatDock';
@@ -1085,20 +1086,30 @@ function Loaded({
             </Button>
           </div>
         )}
-        {snap === null && view.error === undefined && (
-          <div
-            data-id={
-              view.notice !== undefined ? 'session-notice' : 'session-loading'
-            }
-            style={{ padding: '16px 32px', color: v('muted') }}
-          >
-            {view.upgrade ? (
-              <UpgradeNotice state={view.upgrade} />
-            ) : (
-              (view.notice ?? 'Opening session...')
-            )}
-          </div>
-        )}
+        {snap === null &&
+          view.error === undefined &&
+          (view.upgrade || view.notice !== undefined ? (
+            <div
+              data-id="session-notice"
+              style={{
+                flex: 1,
+                minHeight: 0,
+                overflowY: 'auto',
+                display: 'flex',
+                padding: '16px 32px',
+                color: v('muted'),
+                textAlign: 'center',
+              }}
+            >
+              {view.upgrade ? (
+                <UpgradeNotice state={view.upgrade} />
+              ) : (
+                <div style={{ margin: 'auto' }}>{view.notice}</div>
+              )}
+            </div>
+          ) : (
+            <SessionLoading />
+          ))}
         {snap !== null && tab === 'chat' && agent !== undefined && (
           <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
             <div
@@ -1372,12 +1383,7 @@ function Resolving({
   if (resolved === null) {
     return (
       <Shell>
-        <div
-          data-id="session-loading"
-          style={{ padding: 32, color: v('muted') }}
-        >
-          Opening session...
-        </div>
+        <SessionLoading />
       </Shell>
     );
   }
@@ -1535,7 +1541,15 @@ function UpgradeNotice({ state }: { state: UpgradeWait }) {
   return (
     <div
       data-id="session-upgrade"
-      style={{ maxWidth: 480, margin: '24px auto', lineHeight: 1.5 }}
+      style={{
+        maxWidth: 480,
+        margin: 'auto',
+        lineHeight: 1.5,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        gap: 12,
+      }}
     >
       <div
         role="status"
@@ -1582,7 +1596,7 @@ function UpgradeNotice({ state }: { state: UpgradeWait }) {
         ) : (
           <Button
             data-id="upgrade-force"
-            variant="ghost"
+            variant="primary"
             onClick={() => {
               setConfirm(true);
             }}

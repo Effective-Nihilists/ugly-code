@@ -9,6 +9,7 @@ export const MESSAGE_INSET = 22;
  * as variable-height rows mount. The composer owns following the newest turn. */
 export function ChatWindow<T extends { id: string }>({
   data,
+  measuring,
   away,
   top,
   bottom,
@@ -19,6 +20,7 @@ export function ChatWindow<T extends { id: string }>({
 }: {
   previousMessage: React.Ref<() => void>;
   isMessage: (row: T) => boolean;
+  measuring: boolean;
   away: boolean;
   data: readonly T[];
   top: React.ReactNode;
@@ -181,6 +183,7 @@ export function ChatWindow<T extends { id: string }>({
       style={{
         height: '100%',
         width: '100%',
+        visibility: measuring ? 'hidden' : undefined,
         overflowX: 'hidden',
         overflowY: 'auto',
         scrollbarWidth: 'none',

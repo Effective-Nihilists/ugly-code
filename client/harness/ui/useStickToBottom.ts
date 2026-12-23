@@ -40,6 +40,7 @@ export function stuckAfterScroll(f: ScrollFacts): boolean {
 }
 
 export interface StickToBottom {
+  measuring: boolean;
   /** The reader scrolled up: show "Jump to latest". */
   away: boolean;
   /** Scroll to the bottom and follow again (send, jump). */
@@ -68,6 +69,7 @@ export function useStickToBottom(
   const [away, setAway] = React.useState(false);
   const pinRef = React.useRef<() => void>(() => undefined);
 
+  const [measured, setMeasured] = React.useState(false);
   const opening = React.useRef(true);
   // The first snapshot may arrive after mount. Keep the initial pin instant
   // while the virtual rows and composer replace their height estimates.
@@ -82,8 +84,10 @@ export function useStickToBottom(
       const next = el.scrollHeight - el.clientHeight;
       stable = next === height ? stable + 1 : 0;
       height = next;
-      if (stable >= 2 || --framesLeft === 0) opening.current = false;
-      else pending = requestAnimationFrame(measure);
+      if (stable >= 2 || --framesLeft === 0) {
+        opening.current = false;
+        setMeasured(true);
+      } else pending = requestAnimationFrame(measure);
     };
     let pending = requestAnimationFrame(measure);
     return () => {
@@ -205,5 +209,5 @@ export function useStickToBottom(
   const pin = React.useCallback(() => {
     pinRef.current();
   }, []);
-  return { away, pin };
+  return { away, pin, measuring: hasContent && !measured };
 }

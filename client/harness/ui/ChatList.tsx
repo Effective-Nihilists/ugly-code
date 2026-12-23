@@ -1,3 +1,4 @@
+import { SessionLoading } from './SessionLoading';
 import { CODEX_RETRY_PREFIX } from '../../../shared/harness/codexRetry';
 import { WorkingIndicator } from './ChatDock';
 import { UserMessage } from './ChatFiles';
@@ -555,7 +556,7 @@ export function ChatList({
   const codeSize = usePreference('code');
 
   const previousMessage = React.useRef<() => void>(null);
-  const { away, pin } = useStickToBottom(
+  const { away, pin, measuring } = useStickToBottom(
     boxRef,
     snap.items.length > 0 || !!snap.streamingText,
   );
@@ -758,7 +759,9 @@ export function ChatList({
           } as React.CSSProperties
         }
       >
+        {measuring && <SessionLoading overlay />}
         <ChatWindow
+          measuring={measuring}
           previousMessage={previousMessage}
           isMessage={(row) =>
             row.kind === 'item' &&

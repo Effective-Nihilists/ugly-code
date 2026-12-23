@@ -1792,6 +1792,21 @@ for (const mode of ['finish', 'force']) {
       await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
       const force = page.locator('[data-id="upgrade-force"]');
       await expect(force).toBeVisible();
+      const notice = await page
+        .locator('[data-id="session-notice"]')
+        .boundingBox();
+      const content = await page
+        .locator('[data-id="session-upgrade"]')
+        .boundingBox();
+      const button = await force.boundingBox();
+      if (!notice || !content || !button)
+        throw new Error('Missing upgrade controls');
+      expect(
+        Math.abs(content.y + content.height / 2 - notice.y - notice.height / 2),
+      ).toBeLessThan(2);
+      expect(
+        Math.abs(button.x + button.width / 2 - notice.x - notice.width / 2),
+      ).toBeLessThan(2);
       await expect(page.locator('[data-id="session-load-error"]')).toHaveCount(
         0,
       );
@@ -1834,6 +1849,12 @@ test('history opens at the bottom through initial row measurement', async ({
       const list = document.querySelector<HTMLElement>('[data-id="chat-list"]');
       if (!list?.querySelector('[role="listitem"]')) return;
       observer.disconnect();
+      const spinner = document.querySelector('[data-id="session-loading"] svg');
+      list.dataset.masked = String(
+        getComputedStyle(list).visibility === 'hidden' &&
+          spinner !== null &&
+          spinner.getBoundingClientRect().width > 0,
+      );
       // Reproduce a late change to the composer inset before the first paint.
       const tail = list.lastElementChild as HTMLElement;
       tail.style.paddingBottom = '440px';
@@ -1850,8 +1871,10 @@ test('history opens at the bottom through initial row measurement', async ({
   });
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   const list = page.locator('[data-id="chat-list"]');
+  await expect(list).toHaveAttribute('data-masked', 'true');
   await expect(list).toHaveAttribute('data-initial-gap', /^[012]$/);
   await expect(list.locator('[data-id="assistant-opening84"]')).toBeVisible();
+  await expect(page.locator('[data-id="session-loading"]')).toHaveCount(0);
 });
 
 for (const count of [8, 85]) {
