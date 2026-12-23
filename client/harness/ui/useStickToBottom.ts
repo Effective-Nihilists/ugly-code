@@ -82,12 +82,36 @@ export function useStickToBottom(
       pinnedTop = el.scrollTop;
       lastTop = pinnedTop;
     };
+    // Track a moving target instead of restarting a smooth scroll per token.
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let frame = 0;
+    let previous = 0;
+    const canFollow = () =>
+      stuck &&
+      !touching &&
+      !(el.scrollTop < pinnedTop - 1 && gapNow() > AT_BOTTOM_PX);
+    const step = (now: number): void => {
+      frame = 0;
+      if (!canFollow()) return;
+      const gap = gapNow();
+      if (gap <= AT_BOTTOM_PX || reduced.matches) {
+        toBottom();
+        return;
+      }
+      const elapsed = Math.max(1, now - previous);
+      previous = now;
+      el.scrollTop += Math.max(1, gap * (1 - Math.exp(-elapsed / 60)));
+      pinnedTop = lastTop = el.scrollTop;
+      if (gapNow() > 0) frame = requestAnimationFrame(step);
+    };
     const follow = (): void => {
-      if (!stuck || touching) return;
-      // WebKit can expose a wheel movement before it delivers the scroll
-      // event. Don't let a new message erase that movement in the meantime.
-      if (el.scrollTop < pinnedTop - 1 && gapNow() > AT_BOTTOM_PX) return;
-      toBottom();
+      if (!canFollow() || frame) return;
+      if (gapNow() <= AT_BOTTOM_PX || reduced.matches) {
+        toBottom();
+        return;
+      }
+      previous = performance.now();
+      frame = requestAnimationFrame(step);
     };
     const onScroll = (): void => {
       const top = el.scrollTop;
@@ -118,11 +142,12 @@ export function useStickToBottom(
 
     const ro = new ResizeObserver(follow);
     ro.observe(el);
-    for (const c of el.children) ro.observe(c);
+    for (const c of el.children) ro.observe(c, { box: 'border-box' });
     const mo = new MutationObserver((records) => {
       for (const r of records)
         for (const n of r.addedNodes)
-          if (n.parentNode === el && n instanceof Element) ro.observe(n);
+          if (n.parentNode === el && n instanceof Element)
+            ro.observe(n, { box: 'border-box' });
       follow();
     });
     mo.observe(el, { childList: true, subtree: true, characterData: true });
@@ -142,6 +167,7 @@ export function useStickToBottom(
       setAway(true);
     } else toBottom();
     return () => {
+      cancelAnimationFrame(frame);
       ro.disconnect();
       mo.disconnect();
       el.removeEventListener('scroll', onScroll);

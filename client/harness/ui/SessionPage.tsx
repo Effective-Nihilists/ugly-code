@@ -1,3 +1,5 @@
+import { ActivitySpinner } from '../../ActivitySpinner';
+import type { UpgradeWait } from '../proxy/upgradeWait';
 import { ChatDock } from './ChatDock';
 import type { SessionRow } from '../../../shared/harness/types';
 import { agentRow } from '../proxy/agentActivity';
@@ -1090,7 +1092,11 @@ function Loaded({
             }
             style={{ padding: '16px 32px', color: v('muted') }}
           >
-            {view.notice ?? 'Opening session...'}
+            {view.upgrade ? (
+              <UpgradeNotice state={view.upgrade} />
+            ) : (
+              (view.notice ?? 'Opening session...')
+            )}
           </div>
         )}
         {snap !== null && tab === 'chat' && agent !== undefined && (
@@ -1521,5 +1527,69 @@ export function DesktopWorkspace({
         />
       </Frame>
     </LocalFilesContext.Provider>
+  );
+}
+
+function UpgradeNotice({ state }: { state: UpgradeWait }) {
+  const [confirm, setConfirm] = React.useState(false);
+  return (
+    <div
+      data-id="session-upgrade"
+      style={{ maxWidth: 480, margin: '24px auto', lineHeight: 1.5 }}
+    >
+      <div
+        role="status"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          color: v('text'),
+        }}
+      >
+        <ActivitySpinner />
+        {state.stopping
+          ? 'Stopping the previous task…'
+          : 'Waiting for the previous task to finish…'}
+      </div>
+      <p>
+        This session will reopen automatically.
+        {state.unsupported ? ' Update Ugly Studio to enable force stop.' : ''}
+      </p>
+      {state.force &&
+        (confirm ? (
+          <>
+            <p role="alert">
+              Force stopping interrupts the current turn. Unsaved progress may
+              be lost.
+            </p>
+            <Button
+              data-id="upgrade-cancel"
+              variant="ghost"
+              onClick={() => {
+                setConfirm(false);
+              }}
+            >
+              Keep waiting
+            </Button>
+            <Button
+              data-id="upgrade-confirm"
+              variant="primary"
+              onClick={state.force}
+            >
+              Force stop and reopen
+            </Button>
+          </>
+        ) : (
+          <Button
+            data-id="upgrade-force"
+            variant="ghost"
+            onClick={() => {
+              setConfirm(true);
+            }}
+          >
+            Force stop…
+          </Button>
+        ))}
+    </div>
   );
 }

@@ -1,3 +1,4 @@
+import { ensureProxyTask } from './upgradeWait';
 // Page-side client for the harness-proxy task: ensures the per-session task,
 // waits until it is running, and exposes a ProxyHandle over task.call/listen.
 import { type QueueEdit } from '../../../shared/harness/queueEdit';
@@ -157,7 +158,7 @@ async function upgradeProxy(t: TaskInfo, origin: string): Promise<void> {
     t.id !== proxyTaskId(params.harness, params.sessionId)
   )
     throw new Error('Cannot verify the session to upgrade.');
-  await native.task.ensure({
+  await ensureProxyTask({
     id: t.id,
     kind: t.kind,
     entry: taskEntryUrl('harness-proxy', buildId, origin),
@@ -396,7 +397,7 @@ export async function openProxy(o: {
     typeof location === 'undefined' ? o.origin : undefined,
   );
   const ensure = async (): Promise<void> => {
-    await native.task.ensure({
+    await ensureProxyTask({
       id,
       entry,
       kind: 'harness-proxy',

@@ -213,7 +213,10 @@ async function installScriptedNative(page: Page): Promise<void> {
               mtimeMs: Number(sessionStorage.getItem('mtime') ?? '1'),
             });
           if (channel === 'task.enum')
-            return Promise.resolve({ tasks: started() });
+            return Promise.resolve({
+              tasks: started(),
+              lifecycle: sessionStorage.getItem('upgrade') !== null,
+            });
           if (channel === 'task.stop') {
             sessionStorage.setItem(
               'tasks',
@@ -229,6 +232,31 @@ async function installScriptedNative(page: Page): Promise<void> {
               entry: string;
               kind: string;
             };
+            if (
+              p.id === taskId &&
+              sessionStorage.getItem('upgrade') === 'wait' &&
+              (payload as { forceUpgradeInstanceId?: string })
+                .forceUpgradeInstanceId !== 'retiring'
+            ) {
+              sessionStorage.setItem(
+                'tasks',
+                JSON.stringify([
+                  ...started().filter((t) => t.id !== p.id),
+                  {
+                    ...p,
+                    status: 'running',
+                    instanceId: 'retiring',
+                    draining: true,
+                    canForceUpgrade: true,
+                  },
+                ]),
+              );
+              return Promise.reject(
+                new Error('Task upgrade deferred until shutdown completes'),
+              );
+            }
+            if (p.id === taskId && sessionStorage.getItem('upgrade') === 'wait')
+              sessionStorage.setItem('upgrade', 'done');
             const all = started().filter((t) => t.id !== p.id);
             all.push({
               id: p.id,
@@ -1755,6 +1783,35 @@ test('assistant text renders as markdown with file links, user text in a bubble,
   expect(errors).toEqual([]);
 });
 
+for (const mode of ['finish', 'force']) {
+  test(
+    'pending session upgrade can ' + mode + ' and reconnect',
+    async ({ page }) => {
+      await installScriptedNative(page);
+      await page.addInitScript(() => sessionStorage.setItem('upgrade', 'wait'));
+      await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+      const force = page.locator('[data-id="upgrade-force"]');
+      await expect(force).toBeVisible();
+      await expect(page.locator('[data-id="session-load-error"]')).toHaveCount(
+        0,
+      );
+      if (mode === 'force') {
+        await force.click();
+        await page.locator('[data-id="upgrade-cancel"]').click();
+        await force.click();
+        await page.locator('[data-id="upgrade-confirm"]').click();
+      } else {
+        await page.evaluate(() => {
+          sessionStorage.setItem('upgrade', 'done');
+          sessionStorage.setItem('tasks', '[]');
+        });
+      }
+      await expect(page.locator('[data-id="assistant-a3"]')).toBeVisible();
+      await expect(page.locator('[data-id="session-upgrade"]')).toHaveCount(0);
+    },
+  );
+}
+
 test('the chat follows new and streaming messages at the bottom, and offers a jump when scrolled up', async ({
   page,
 }) => {
@@ -1794,6 +1851,34 @@ test('the chat follows new and streaming messages at the bottom, and offers a ju
   await expect.poll(gap).toBeLessThan(4);
   await expect(page.locator('[data-id="chat-jump-latest"]')).toHaveCount(0);
   await input.fill('');
+
+  // Grow a row with the chat pinned. A frame should land partway through
+  // the change. Reduced motion instead settles on the first observer pass.
+  for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+    await page.emulateMedia({ reducedMotion });
+    await expect.poll(gap).toBeLessThan(4);
+    const intermediate = await list.evaluate(async (el) => {
+      const row = el.lastElementChild as HTMLElement;
+      const top = el.scrollTop;
+      row.style.paddingBottom = '320px';
+      let moved = false;
+      for (let i = 0; i < 5; i++) {
+        await new Promise(requestAnimationFrame);
+        if (
+          el.scrollTop > top &&
+          el.scrollTop + el.clientHeight < el.scrollHeight - 2
+        )
+          moved = true;
+      }
+      const remaining = el.scrollHeight - el.scrollTop - el.clientHeight;
+      row.style.paddingBottom = '';
+      return { moved, remaining };
+    });
+    expect(intermediate.moved).toBe(reducedMotion === 'no-preference');
+    if (reducedMotion === 'reduce')
+      expect(intermediate.remaining).toBeLessThan(4);
+  }
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
 
   // A reply streams in fast, many updates per frame: the view stays pinned.
   for (let i = 1; i <= 40; i++) {

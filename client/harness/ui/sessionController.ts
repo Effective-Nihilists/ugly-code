@@ -4,8 +4,13 @@
 // (sessionId, cwd, resume, harness) and disposed on unmount or when any of them changes,
 // unless it was handed to the page of the same session under its real id (a new Codex
 // session: see adopt()).
+import { PendingUpgrade, type UpgradeWait } from '../proxy/upgradeWait';
 import type { LiveStatus } from './homeModel';
-import { applyProxyEvent, type ProxyHandle } from '../proxy/proxyClient';
+import {
+  applyProxyEvent,
+  proxyTaskId,
+  type ProxyHandle,
+} from '../proxy/proxyClient';
 import type {
   ChatCursor,
   ChatItem,
@@ -28,6 +33,7 @@ export interface SessionView {
   error?: string;
   /** A neutral status line shown while the session cannot open yet (installing its CLI). */
   notice?: string;
+  upgrade?: UpgradeWait;
 }
 
 export interface SessionDeps {
@@ -167,13 +173,39 @@ export function createSessionController(
     // Found: the installing notice is over, back to "Opening session...".
     if (view.notice !== undefined)
       publish({ snap: view.snap, handle: view.handle });
-    const handle = await deps.openProxy({
-      sessionId: a.sessionId,
-      cwd: a.cwd,
-      resume: a.resume,
-      harness,
-      cliPath: cli,
-    });
+    let handle: ProxyHandle;
+    for (;;) {
+      try {
+        handle = await deps.openProxy({
+          sessionId: a.sessionId,
+          cwd: a.cwd,
+          resume: a.resume,
+          harness,
+          cliPath: cli,
+        });
+        break;
+      } catch (error) {
+        if (!(error instanceof PendingUpgrade)) throw error;
+        await error.wait(
+          (id, alias) =>
+            id === proxyTaskId(harness, a.sessionId) ||
+            (harness === 'codex' && alias === a.sessionId),
+          (upgrade) => {
+            publish({
+              snap: null,
+              handle: null,
+              upgrade,
+              notice: upgrade.stopping
+                ? 'Stopping the previous task…'
+                : 'Waiting for the previous task to finish…',
+            });
+          },
+          dead,
+        );
+        if (dead()) return;
+        publish({ snap: null, handle: null, notice: 'Reconnecting…' });
+      }
+    }
     if (dead()) return;
 
     // Legacy tasks can emit while attach() is in flight, and we cannot tell whether

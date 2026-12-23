@@ -228,3 +228,56 @@ it('protects incompatible writers against destructive changes without issuing RP
   expect(native.task.ensure).not.toHaveBeenCalled();
   expect(native.task.call).not.toHaveBeenCalled();
 });
+
+import { PendingUpgrade } from '../../../client/harness/proxy/upgradeWait';
+
+it.each(['old host', 'unknown owner', 'disposed', 'replacement', 'force'])(
+  'guards a pending upgrade with %s',
+  async (scenario) => {
+    vi.useFakeTimers();
+    try {
+      const task = {
+        ...row,
+        instanceId: 'first',
+        draining: true,
+        canForceUpgrade: scenario !== 'old host',
+      };
+      vi.mocked(native.task.enum)
+        .mockResolvedValueOnce([task])
+        .mockResolvedValueOnce([
+          {
+            ...task,
+            instanceId: scenario === 'replacement' ? 'second' : 'first',
+          },
+        ])
+        .mockResolvedValue([]);
+      let dead = false;
+      const force = vi.fn();
+      const pending = new PendingUpgrade({ id: row.id, entry: '/new.js' }).wait(
+        () => scenario !== 'unknown owner',
+        (state) => {
+          if (state.force) {
+            force();
+            state.force();
+            if (scenario === 'disposed') dead = true;
+          }
+        },
+        () => dead,
+      );
+      await vi.advanceTimersByTimeAsync(1500);
+      await pending;
+      expect(force).toHaveBeenCalledTimes(
+        ['old host', 'unknown owner'].includes(scenario) ? 0 : 1,
+      );
+      if (scenario === 'force')
+        expect(native.task.ensure).toHaveBeenCalledWith({
+          id: row.id,
+          entry: '/new.js',
+          forceUpgradeInstanceId: 'first',
+        });
+      else expect(native.task.ensure).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
