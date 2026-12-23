@@ -4,20 +4,16 @@ import { expectClean, inspectMark, inspectRead } from 'ugly-app/playwright';
 // The message list intentionally scrolls behind the header and composer.
 // Check both ends of each reported overlap so collisions within the controls,
 // the sidebar, or the chat itself still fail.
-export async function expectSessionLayout(page: Page): Promise<void> {
+export async function expectSessionLayout(
+  page: Page,
+  allowSafeAreaViolations = false,
+): Promise<void> {
   const layers = await page.evaluate(() => {
     const header = document.querySelector(
       '.session-top.overlay:has(+ .session-chat-body)',
     );
-    const chat = document.querySelector(
-      '.session-chat-body [data-id="chat-list"]',
-    );
-    if (
-      !header ||
-      !chat ||
-      chat.getBoundingClientRect().top >= header.getBoundingClientRect().bottom
-    )
-      return null;
+    const chat = document.querySelector('[data-id="chat-list"]');
+    if (!chat) return null;
     const selectors = (root: Element) =>
       [
         root,
@@ -32,14 +28,23 @@ export async function expectSessionLayout(page: Page): Promise<void> {
         if (el.id) return `${tag}#${el.id}`;
         return role ? `${tag}[role=${role}]` : tag;
       });
-    const dock = document.querySelector('.session-chat-body .chat-dock');
+    const dock = document.querySelector('.chat-dock');
+    const badge = dock?.querySelector(
+      '.turn-actions [data-id="working-indicator"]',
+    );
     return {
-      header: selectors(header),
+      header:
+        header &&
+        chat.getBoundingClientRect().top < header.getBoundingClientRect().bottom
+          ? selectors(header)
+          : [],
+      // The compact spinner is a non-interactive badge on Stop.
+      stopBadge: !!badge && getComputedStyle(badge).pointerEvents === 'none',
       chat: selectors(chat),
       dock: dock ? selectors(dock) : [],
     };
   });
-  if (!layers) return expectClean(page);
+  if (!layers) return expectClean(page, { allowSafeAreaViolations });
   const report = await inspectRead(page, await inspectMark(page));
   expect(
     report.overlaps.filter(
@@ -47,8 +52,13 @@ export async function expectSessionLayout(page: Page): Promise<void> {
         !(
           layers.header.includes(a.selector) && layers.chat.includes(b.selector)
         ) &&
+        !(
+          layers.stopBadge &&
+          [a.selector, b.selector].includes('[data-id=working-indicator]') &&
+          [a.selector, b.selector].includes('[data-id=composer-stop]')
+        ) &&
         !(layers.chat.includes(a.selector) && layers.dock.includes(b.selector)),
     ),
   ).toEqual([]);
-  await expectClean(page, { allowOverlaps: true });
+  await expectClean(page, { allowOverlaps: true, allowSafeAreaViolations });
 }

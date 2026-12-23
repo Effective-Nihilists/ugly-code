@@ -1,3 +1,4 @@
+import { expectSessionLayout } from './helpers/sessionLayout';
 import type {
   Options,
   PermissionResult,
@@ -1773,21 +1774,41 @@ test.describe('phone access', () => {
     }, 120);
     try {
       await dragDown(page, 400, 60);
-      expect(await gap()).toBeGreaterThan(30);
+      await expect.poll(gap).toBeGreaterThan(30);
       await dragDown(page, 300, 300);
       await expect(page.locator('[data-id="chat-jump-latest"]')).toBeVisible();
-      await page.waitForTimeout(400); // the drag's last momentum
+      // Momentum varies by machine. Start the stability check once the fling ends.
+      await expect
+        .poll(
+          async () => {
+            const top = await list.evaluate((el) => el.scrollTop);
+            await page.waitForTimeout(200);
+            return (await list.evaluate((el) => el.scrollTop)) === top;
+          },
+          { timeout: 5000 },
+        )
+        .toBe(true);
       const before = await list.evaluate((el) => el.scrollTop);
       await page.waitForTimeout(800);
       expect(await list.evaluate((el) => el.scrollTop)).toBe(before);
       await page.screenshot({ path: info.outputPath('phone-glass-mid.png') });
-      // Back at the latest message it follows again.
-      await page.locator('[data-id="chat-jump-latest"]').click();
-      await page.waitForTimeout(800);
-      expect(await gap()).toBeLessThan(3);
+      const previous = page.locator('[data-id="chat-jump-previous"]');
+      await previous.tap();
+      await expect
+        .poll(() => list.evaluate((el) => el.scrollTop))
+        .toBeLessThan(before);
+      await page.locator('[data-id="chat-jump-latest"]').tap();
+      await expect(previous).toHaveCount(0);
+      // A smooth follower can be between frames while lines arrive. Verify
+      // that it advances during streaming and settles once the stream ends.
+      const resumed = await list.evaluate((el) => el.scrollTop);
+      await expect
+        .poll(() => list.evaluate((el) => el.scrollTop))
+        .toBeGreaterThan(resumed + 60);
     } finally {
       clearInterval(growing);
     }
+    await expect.poll(gap).toBeLessThan(3);
 
     // The title sits below navigation and above the home indicator.
     await list.evaluate((el) => {
@@ -1813,7 +1834,7 @@ test.describe('phone access', () => {
     await page.screenshot({ path: info.outputPath('phone-glass-top.png') });
     await page.locator('[data-id="chat-jump-latest"]').click();
     await expect(page.locator('[data-id="chat-jump-latest"]')).toHaveCount(0);
-    await expectClean(page, true);
+    await expectSessionLayout(page, true);
 
     for (const t of ['code']) {
       await page.locator(`[data-id="phone-tab-${t}"]`).click();
