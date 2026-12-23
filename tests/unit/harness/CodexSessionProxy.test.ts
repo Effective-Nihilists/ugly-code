@@ -1618,3 +1618,53 @@ it('drains the active turn on upgrade without dispatching the next queued messag
   await finish;
   expect(h.proxy.attach().queued).toEqual(['queued']);
 });
+
+it('interrupts a compaction stopped before turn/started names the turn', async () => {
+  const h = harness();
+  await h.proxy.start();
+  await h.proxy.send('/compact');
+  await h.proxy.interrupt();
+  runTurn(h, 'compact-stop');
+  await flush();
+  expect(h.app.callsOf('turn/interrupt')).toEqual([
+    { threadId: THREAD, turnId: 'compact-stop' },
+  ]);
+  complete(h, 'compact-stop', 'interrupted');
+  await flush();
+  expect(h.proxy.status().state).toBe('idle');
+});
+it.each([
+  ['turn-1', 'interrupted', 'idle'],
+  ['turn-1', 'inProgress', 'running'],
+  ['different', 'interrupted', 'running'],
+])('checks interrupt history for %s %s', async (id, status, expected) => {
+  const h = harness();
+  await h.proxy.start();
+  await h.proxy.send('test');
+  runTurn(h, 'turn-1');
+  h.app.results.set('thread/turns/list', () => ({
+    data: [{ id, status, items: [] }],
+  }));
+  vi.useFakeTimers();
+  try {
+    await h.proxy.interrupt();
+    await vi.advanceTimersByTimeAsync(1600);
+    expect(h.proxy.status().state).toBe(expected);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('returns queued drafts even if Codex rejects the interrupt', async () => {
+  const h = harness();
+  await h.proxy.start();
+  await h.proxy.send('one');
+  await h.proxy.send('unsent');
+  runTurn(h, 'turn-1');
+  h.app.results.set('turn/interrupt', () => {
+    throw new Error('timeout');
+  });
+  expect(await h.proxy.interrupt()).toEqual(['unsent']);
+  expect(h.proxy.status().state).toBe('running');
+  await expect(h.proxy.interrupt()).rejects.toThrow('timeout');
+});

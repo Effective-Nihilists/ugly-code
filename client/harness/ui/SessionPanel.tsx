@@ -249,20 +249,21 @@ export function SessionPanel({
   const previousFavorites = React.useRef(favorites);
   const [dragging, setDragging] = React.useState<string | null>(null);
   const [target, setTarget] = React.useState<string | null>(null);
-  const all = React.useMemo(
-    () => panelOrder(model.rows, favorites, '', layout),
-    [model.rows, favorites, layout],
+  const candidates = React.useMemo(
+    () =>
+      pendingRow &&
+      !model.rows.some((r) => r.sessionId === pendingRow.sessionId)
+        ? [pendingRow, ...model.rows]
+        : model.rows,
+    [pendingRow, model.rows],
   );
-  const filtered = React.useMemo(
-    () => (query ? panelOrder(model.rows, favorites, query, layout) : all),
-    [model.rows, favorites, query, layout, all],
+  const all = React.useMemo(
+    () => panelOrder(candidates, favorites, '', layout),
+    [candidates, favorites, layout],
   );
   const rows = React.useMemo(
-    () =>
-      pendingRow && !filtered.some((r) => r.sessionId === pendingRow.sessionId)
-        ? [pendingRow, ...filtered]
-        : filtered,
-    [pendingRow, filtered],
+    () => (query ? panelOrder(candidates, favorites, query, layout) : all),
+    [query, candidates, favorites, layout, all],
   );
   React.useLayoutEffect(() => {
     const before = previousFavorites.current;

@@ -14,6 +14,7 @@ import type { UsageLimits } from '../../../shared/harness/usageLimits';
 import { isNew, lastFinishedAt, type SeenState } from './sessionMarks';
 
 export interface LiveStatus {
+  draft?: { cwd: string; createdAt: number };
   updatePreview?: string;
   cursor?: ChatCursor;
   sessionId: string;
@@ -74,7 +75,23 @@ export function buildHomeModel(
   live: LiveStatus[],
 ): HomeModel {
   const byId = new Map(live.map((l) => [l.sessionId, l]));
-  const merged = rows
+  // New threads have a live proxy before their first saved message.
+  const indexed = new Set(rows.map((row) => row.sessionId));
+  const drafts: SessionRow[] = [];
+  for (const [sessionId, s] of byId) {
+    if (!s.draft || indexed.has(sessionId)) continue;
+    drafts.push({
+      sessionId,
+      harness: s.harness ?? 'claude',
+      title: 'New session',
+      cwd: s.draft.cwd,
+      createdAt: s.draft.createdAt,
+      lastActive: s.draft.createdAt,
+      status: 'idle',
+      diskBytes: 0,
+    });
+  }
+  const merged = [...rows, ...drafts]
     .map((r) => applyLive(r, byId.get(r.sessionId)))
     .sort((a, b) => b.lastActive - a.lastActive);
   return {

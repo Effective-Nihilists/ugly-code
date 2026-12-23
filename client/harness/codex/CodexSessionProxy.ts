@@ -412,6 +412,8 @@ export class CodexSessionProxy implements HarnessProxy {
   private dispatching = false;
   private dispatchingText: string | null = null;
   private stopAfterDispatch = false;
+  private stopOnStart: number | undefined;
+  private recoveredInterrupt: string | undefined;
   private queued = new PendingQueue();
   private queueRevision = 0;
   private steering: Promise<void> | undefined;
@@ -878,19 +880,80 @@ export class CodexSessionProxy implements HarnessProxy {
       this.stopAfterDispatch = true;
       return back;
     }
-    await this.interruptRunning();
+    try {
+      await this.interruptRunning();
+    } catch (error) {
+      console.warn('[codex] interrupt failed', { turn: this.turn });
+      if (!back.length) throw error;
+      // Return the unsent drafts even if the agent fails to acknowledge Stop.
+      this.setWarning(
+        'Codex did not confirm the stop request. Try Stop again.',
+      );
+    }
     return back;
   }
 
   private async interruptRunning(): Promise<void> {
     const turnId = this.runningTurnId;
-    if (!this.app || this.threadId === undefined || turnId === undefined)
+    const app = this.app;
+    const threadId = this.threadId;
+    if (!app || !threadId) return;
+    if (!turnId) {
+      // Compact returns before the server assigns an id. Remember only this turn.
+      if (this.turnActive) this.stopOnStart = this.awaitingStart;
       return;
-    await this.app.call(
-      'turn/interrupt',
-      { threadId: this.threadId, turnId },
-      EmptyResultSchema,
-    );
+    }
+    await app.call('turn/interrupt', { threadId, turnId }, EmptyResultSchema, {
+      timeoutMs: 5000,
+    });
+    // An acknowledgement is not a completed turn. Repair a lost completion
+    // only when the server confirms the same turn reached a terminal state.
+    setTimeout(() => {
+      if (this.app !== app || this.runningTurnId !== turnId) return;
+      void app
+        .call(
+          'thread/turns/list',
+          {
+            threadId,
+            cursor: null,
+            limit: 1,
+            sortDirection: 'desc',
+            itemsView: 'full',
+          },
+          ThreadTurnsListResultSchema,
+          { timeoutMs: 3000 },
+        )
+        .then((page) => {
+          const saved = page.data.at(0);
+          if (
+            this.app !== app ||
+            this.runningTurnId !== turnId ||
+            saved?.id !== turnId ||
+            !['interrupted', 'failed', 'completed'].includes(saved.status)
+          )
+            return;
+          console.warn('[codex] recovered missing completion after interrupt', {
+            turnId,
+          });
+          this.onNotification('turn/completed', {
+            threadId,
+            turn: { id: turnId, status: saved.status, error: saved.error },
+          });
+          this.recoveredInterrupt = turnId;
+        })
+        .catch(() => {
+          console.warn('[codex] could not verify interrupted turn', { turnId });
+        });
+    }, 1500);
+  }
+
+  private stopDispatchedTurn(): void {
+    void this.interruptRunning().catch(() => {
+      console.warn('[codex] deferred interrupt failed', { turn: this.turn });
+      this.setWarning(
+        'Codex did not confirm the stop request. Try Stop again.',
+      );
+    });
   }
 
   subagent(toolUseId: string): { items: ChatItem[] } {
@@ -1257,8 +1320,7 @@ export class CodexSessionProxy implements HarnessProxy {
         }
         throw e;
       }
-      if (this.stopAfterDispatch)
-        void this.interruptRunning().catch(() => undefined);
+      if (this.stopAfterDispatch) this.stopDispatchedTurn();
     } finally {
       this.dispatching = false;
       if (this.queued.length) this.publishQueued();
@@ -1345,6 +1407,10 @@ export class CodexSessionProxy implements HarnessProxy {
     }
     if (this.awaitingStart !== undefined) {
       this.recordTurn(this.awaitingStart, turnId);
+      if (this.stopOnStart === this.awaitingStart) {
+        this.stopOnStart = undefined;
+        this.stopDispatchedTurn();
+      }
       this.awaitingStart = undefined;
       return;
     }
@@ -1516,6 +1582,12 @@ export class CodexSessionProxy implements HarnessProxy {
         if (this.queued.length) this.publishQueued();
       } else this.subTurns.set(note.params.threadId, note.params.turn.id);
     }
+    if (
+      main &&
+      note.method === 'turn/completed' &&
+      this.recoveredInterrupt === note.params.turn.id
+    )
+      return;
     if (note.method === 'turn/completed' && !main) {
       if (this.subTurns.get(note.params.threadId) === note.params.turn.id)
         this.subTurns.delete(note.params.threadId);

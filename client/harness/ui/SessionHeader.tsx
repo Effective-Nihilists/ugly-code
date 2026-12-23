@@ -61,6 +61,7 @@ export function SessionHeader({
   onStopped,
   onRestored,
   onRename,
+  onDelete,
   runningAgents = [],
   onOpenAgent,
   forks,
@@ -83,6 +84,7 @@ export function SessionHeader({
   onStopped: () => void;
   onRestored: (r: Restored) => void;
   onRename: () => void;
+  onDelete: () => Promise<void>;
   /** Sub-agents of this session that are running now. */
   runningAgents?: SubagentItem[];
   onOpenAgent?: (toolUseId: string) => void;
@@ -225,6 +227,7 @@ export function SessionHeader({
             onStopped={onStopped}
             onRestored={onRestored}
             onRename={onRename}
+            onDelete={onDelete}
             turnActions={
               <SessionTurnActions
                 snap={snap}

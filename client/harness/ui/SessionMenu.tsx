@@ -23,6 +23,7 @@ export function SessionMenu({
   onStopped,
   onRestored,
   onRename,
+  onDelete,
   turnActions,
 }: {
   handle: ProxyHandle;
@@ -37,6 +38,7 @@ export function SessionMenu({
   onRestored: (r: Restored) => void;
   /** Open the rename popup. */
   onRename: () => void;
+  onDelete: () => Promise<void>;
   turnActions: React.ReactNode;
 }): React.ReactElement {
   const router = useRouter();
@@ -46,6 +48,7 @@ export function SessionMenu({
   const [confirming, setConfirming] = React.useState(false);
   const [confirmStop, setConfirmStop] = React.useState(false);
 
+  const [deleting, setDeleting] = React.useState<'confirm' | 'busy'>();
   const stop = (): void => {
     handle
       .stop()
@@ -141,6 +144,41 @@ export function SessionMenu({
           onPress={() => {
             if (running) setConfirmStop(true);
             else stop();
+          }}
+        />
+      )}
+      {deleting === 'confirm' ? (
+        <InlineConfirm
+          id="delete-confirm"
+          text="Stop this session and permanently delete its history from this computer? This cannot be undone."
+          yesId="delete-confirm-yes"
+          yesLabel="Delete session"
+          yesVariant="error"
+          noId="delete-confirm-cancel"
+          onNo={() => {
+            setDeleting(undefined);
+          }}
+          onYes={() => {
+            setDeleting('busy');
+            setNote(null);
+            void onDelete()
+              .then(onClose)
+              .catch((e: unknown) => {
+                setDeleting(undefined);
+                setNote(e instanceof Error ? e.message : String(e));
+              });
+          }}
+        />
+      ) : (
+        <MenuItem
+          data-id="menu-delete-session"
+          label={deleting ? 'Deleting…' : 'Delete session'}
+          disabled={!!deleting}
+          tone="danger"
+          onPress={() => {
+            setConfirmStop(false);
+            setConfirming(false);
+            setDeleting('confirm');
           }}
         />
       )}

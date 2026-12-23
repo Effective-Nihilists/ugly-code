@@ -22,6 +22,7 @@ import {
   createFork,
   listSessionRowsFromTask,
   renameSessionViaTask,
+  deleteSessionViaTask,
 } from '../index/indexClient';
 import { forkableHarness } from '../forks/forkers';
 import { liveProxyStatuses } from '../proxy/proxyClient';
@@ -87,7 +88,6 @@ import {
 import { AiTray } from './AiTray';
 import { AiSendSheet, type AiTarget } from './AiSendSheet';
 import { NewSessionPopup } from './NewSessionPopup';
-import { useRouterRef } from './useRouterRef';
 import { sessionIdFromNew } from '../proxy/proxyClient';
 import {
   sessionWrittenPaths,
@@ -189,6 +189,7 @@ type Selection = z.infer<typeof ParamsSchema>;
  * search and scroll) in place.
  */
 export function Frame({
+  pendingRow,
   currentAgent,
   returnToParent,
   repository,
@@ -202,6 +203,7 @@ export function Frame({
   returnToParent?: (() => void) | undefined;
   selectRepository?: ((path: string) => void) | undefined;
   repository?: string;
+  pendingRow?: SessionRow | undefined;
   select: (next: Selection) => void;
   sessionId: string | null;
   /** The open session's folder and agent: where New session starts. */
@@ -240,15 +242,6 @@ export function Frame({
         onStart={(cwd, harness = 'claude') => {
           popup.hide();
           const id = sessionIdFromNew();
-          setPendingRow({
-            sessionId: id,
-            cwd,
-            harness,
-            title: 'New session',
-            status: 'idle',
-            lastActive: Date.now(),
-            diskBytes: 0,
-          });
           select({
             sessionId: id,
             cwd,
@@ -263,7 +256,7 @@ export function Frame({
   // Keep the last badge mounted during route lookup. Details belong to the live session only.
   const [badge, setUsage] =
     React.useState<Parameters<SessionFrame['setUsage']>[0]>(null);
-  const [pendingRow, setPendingRow] = React.useState<SessionRow>();
+
   const [snapshotAgents, setPanelAgents] =
     React.useState<Parameters<SessionFrame['setPanelAgents']>[0]>();
   const frame = React.useMemo<SessionFrame>(
@@ -275,9 +268,10 @@ export function Frame({
       tabRef,
       setUsage,
       setPanelAgents,
+      selectSession: select,
       returnToParent,
     }),
-    [desktop, panelOpen, togglePanel, favorites, returnToParent],
+    [desktop, panelOpen, togglePanel, favorites, returnToParent, select],
   );
   return (
     <SessionFrameContext.Provider value={frame}>
@@ -296,9 +290,7 @@ export function Frame({
       >
         {panelOpen && (
           <SessionPanel
-            pendingRow={
-              pendingRow?.sessionId === sessionId ? pendingRow : undefined
-            }
+            pendingRow={pendingRow}
             usageBadge={badge && <UsageBadge {...badge} desktop />}
             repository={repository}
             selectRepository={selectRepository}
@@ -418,10 +410,11 @@ function Loaded({
   onReopen: () => void;
 }): React.ReactElement {
   const router = useRouter();
-  const routerRef = useRouterRef();
+
   const view = useProxySession(sessionId, cwd, resume, harness);
   const h = harnessQuery(harness);
-  const { favorites, tabRef, setPanelAgents, returnToParent } = useFrame();
+  const { favorites, tabRef, setPanelAgents, returnToParent, selectSession } =
+    useFrame();
   const [tab, setTab] = React.useState<SessionTab>(
     initialTab === 'changes' ? 'code' : initialTab,
   );
@@ -585,6 +578,9 @@ function Loaded({
   // proxy reports it as the snapshot's sessionId. Move the URL to the real id (the one the
   // index, resume and reopen use) and hand this live view to that page: no second open.
   const realId = snap?.sessionId;
+  React.useEffect(() => {
+    if (isNew && realId && realId === sessionId) void refreshSessionList();
+  }, [isNew, realId, sessionId]);
   const { handOff } = view;
   React.useEffect(() => {
     if (harness !== 'codex' || realId === undefined || realId === sessionId)
@@ -594,7 +590,7 @@ function Loaded({
       return;
     }
     handOff(realId);
-    routerRef.current.replace('s/:sessionId', {
+    selectSession({
       sessionId: realId,
       cwd,
       tab: tabRef.current,
@@ -611,7 +607,7 @@ function Loaded({
     isNew,
     agent,
     handOff,
-    routerRef,
+    selectSession,
     tabRef,
   ]);
 
@@ -930,6 +926,24 @@ function Loaded({
           onRestored={(r) => {
             prefillRestored(sessionId, r);
           }}
+          onDelete={async () => {
+            if (!handle) throw new Error('Session unavailable.');
+            const id = snap?.sessionId ?? sessionId;
+            await handle.stop();
+            setStopped(true);
+            const live = (await liveProxyStatuses()).map((s) => s.sessionId);
+            if (live.includes(id))
+              throw new Error(
+                'This session is still running. Stop it before deleting it.',
+              );
+            const result = await deleteSessionViaTask(id, cwd, live, harness);
+            if (!result.ok)
+              throw new Error(
+                'Could not delete the session. Its history was kept.',
+              );
+            await refreshSessionList();
+            router.replace('', {});
+          }}
           onRename={() => {
             openRename(router, title, async (name) => {
               await renameSessionViaTask(sessionId, name);
@@ -1112,6 +1126,9 @@ function Loaded({
             <RunningAgentsStrip agents={agents} onOpen={openAgent} />
             {handle !== null && (
               <Composer
+                onStopped={() => {
+                  setStopped(true);
+                }}
                 listedAgents={listedAgents}
                 onOpenAgent={openAgent}
                 key={snap.sessionId || sessionId}
@@ -1352,6 +1369,22 @@ export default function SessionPage(
     );
     setSelection(next);
   }, []);
+  const pendingRow = React.useMemo<SessionRow | undefined>(() => {
+    const parsed = ParamsSchema.safeParse(selection ?? props);
+    if (!parsed.success || parsed.data.new !== '1') return;
+    const { sessionId, cwd, h } = parsed.data;
+    const createdAt = Date.now();
+    return {
+      sessionId,
+      cwd,
+      harness: harnessFromQuery(h),
+      title: 'New session',
+      status: 'idle',
+      lastActive: createdAt,
+      createdAt,
+      diskBytes: 0,
+    };
+  }, [props, selection]);
   const returnToParent = React.useMemo(() => {
     if (!selection?.agent) return undefined;
     return () => {
@@ -1376,6 +1409,7 @@ export default function SessionPage(
     <LocalFilesContext.Provider value>
       <Frame
         select={select}
+        pendingRow={pendingRow}
         currentAgent={agent}
         returnToParent={returnToParent}
         sessionId={sessionId}

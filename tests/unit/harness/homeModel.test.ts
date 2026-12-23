@@ -205,3 +205,30 @@ describe('row subtitle', () => {
     );
   });
 });
+
+it('lists an empty live Codex thread once before its first message and hands the row to the index', () => {
+  const live = [
+    {
+      sessionId: 'thread',
+      harness: 'codex',
+      state: 'idle',
+      pending: 0,
+      draft: { cwd: '/work', createdAt: 23 },
+    },
+  ] as const;
+  expect(buildHomeModel([], [...live]).rows).toMatchObject([
+    {
+      title: 'New session',
+      sessionId: 'thread',
+      cwd: '/work',
+      harness: 'codex',
+    },
+  ]);
+  expect(
+    buildHomeModel(
+      [row('thread', { title: 'Saved title', harness: 'codex' })],
+      [...live],
+    ).rows.map((r) => r.title),
+  ).toEqual(['Saved title']);
+  expect(buildHomeModel([], []).rows).toEqual([]);
+});

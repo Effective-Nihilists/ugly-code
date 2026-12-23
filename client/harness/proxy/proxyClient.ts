@@ -605,6 +605,7 @@ export async function openProxy(o: {
 }
 
 export interface LiveProxyStatus {
+  draft?: { cwd: string; createdAt: number };
   updatePreview?: string;
   cursor?: ChatCursor;
   /** The session the task runs: for Codex the thread id it reports, else the id in the task id. */
@@ -647,9 +648,16 @@ export async function liveProxyStatuses(): Promise<LiveProxyStatus[]> {
           ? 'codex'
           : 'claude';
         const fromId = t.id.split(':').slice(2).join(':');
+        const launch = ProxyParamsSchema.safeParse(t.params);
         return {
           ...s,
           harness,
+          ...(launch.success &&
+          !launch.data.resume &&
+          launch.data.harness === harness &&
+          (harness !== 'codex' || reported)
+            ? { draft: { cwd: launch.data.cwd, createdAt: t.startedAt } }
+            : {}),
           // A new Codex session's task keeps the page's id; its status names the thread.
           sessionId: harness === 'codex' ? (reported ?? fromId) : fromId,
         };

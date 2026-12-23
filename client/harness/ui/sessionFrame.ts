@@ -3,10 +3,12 @@ import type { AgentRow } from '../../../shared/harness/types';
 // state (shown on desktop widths, open unless collapsed), the favorites, and the
 // tab in view (kept when switching sessions from the panel).
 import React from 'react';
+import type { Frame } from './SessionPage';
 import type { SessionTab } from './SessionHeader';
 import type { Favorites } from './useFavorites';
 
 export interface SessionFrame {
+  selectSession: React.ComponentProps<typeof Frame>['select'];
   setPanelAgents: (value: { sessionId: string; rows: AgentRow[] }) => void;
   returnToParent?: (() => void) | undefined;
   /** Wide enough for the side panel. */

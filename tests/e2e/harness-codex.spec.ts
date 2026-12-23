@@ -114,7 +114,11 @@ const MODELS = [
   { value: 'gpt-mini', displayName: 'Mini', effortLevels: ['low'] },
 ];
 
-async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
+async function installScriptedNative(
+  page: Page,
+  taskId = TASK,
+  empty = false,
+): Promise<void> {
   await scriptedSocket(page);
   await page.addInitScript(
     ([snapshot, taskId, rows, models, cwd]) => {
@@ -136,6 +140,7 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
       const started = (): {
         id: string;
         status: string;
+        startedAt: number;
         entry: string;
         kind: string;
         params?: unknown;
@@ -236,6 +241,13 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
           if (channel === 'fs.readdir') return Promise.resolve({ entries: [] });
           if (channel === 'task.enum')
             return Promise.resolve({ tasks: started() });
+          if (channel === 'task.stop') {
+            sessionStorage.setItem(
+              'tasks',
+              JSON.stringify(started().filter((t) => t.id !== payload.id)),
+            );
+            return Promise.resolve({ stopped: true });
+          }
           if (channel === 'task.start') {
             const p = payload as unknown as {
               id: string;
@@ -247,6 +259,7 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
             all.push({
               id: p.id,
               status: 'running',
+              startedAt: Date.now(),
               entry: p.entry,
               kind: p.kind,
               params: p.params,
@@ -265,6 +278,8 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
                 sessionId: (snapshot as { sessionId: string }).sessionId,
               });
             }
+            if (m === 'interrupt')
+              return Promise.resolve({ ok: true, queued: [] });
             if (m === 'attach') return Promise.resolve(snap());
             if (m === 'send' && payload.payload?.['text'] === '/compact')
               return Promise.resolve({
@@ -422,6 +437,7 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
                   path: '/home/.codex/config.toml',
                 },
               ]);
+            if (m === 'deleteSession') return Promise.resolve({ ok: true });
             if (m === 'list') return Promise.resolve(rows);
             if (m === 'listFavorites') return Promise.resolve({ ids: [] });
             if (m === 'listSeen' || m === 'markSeen')
@@ -487,7 +503,13 @@ async function installScriptedNative(page: Page, taskId = TASK): Promise<void> {
         },
       };
     },
-    [SNAPSHOT, taskId, [CODEX_ROW, CLAUDE_ROW], MODELS, CWD] as const,
+    [
+      empty ? { ...SNAPSHOT, items: [], pending: [], turn: 0 } : SNAPSHOT,
+      taskId,
+      empty ? [] : [CODEX_ROW, CLAUDE_ROW],
+      MODELS,
+      CWD,
+    ] as const,
   );
 }
 
@@ -1925,4 +1947,75 @@ test('push to talk appends only on release and Escape discards without sending',
   expect(
     (await callsOf(page)).filter((c) => c.payload?.method === 'send'),
   ).toHaveLength(0);
+});
+
+test('empty Codex thread stays selected before the first message', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installScriptedNative(page, 'harness:codex:page-1', true);
+  await page.goto(`/s/page-1?cwd=${encodeURIComponent(CWD)}&h=codex&new=1`);
+  await expect(page).toHaveURL(new RegExp('/s/' + SID + '.*new=1'));
+  const row = page.locator(`[data-id="panel-row-${SID}"][aria-current="page"]`);
+  await expect(row).toContainText('New session');
+  await page.reload();
+  await expect(row).toContainText('New session');
+});
+test('Stop offers recovery when a turn stays active', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  await page.locator('[data-id="composer-stop"]').click();
+  await expect(page.locator('[data-id="composer-stopping"]')).toContainText(
+    'Stopping',
+  );
+  await expect(page.locator('[data-id="composer-stop-session"]')).toBeVisible({
+    timeout: 8500,
+  });
+  expect(
+    (await callsOf(page)).filter((c) => c.payload?.method === 'interrupt'),
+  ).toHaveLength(1);
+  expect((await callsOf(page)).some((c) => c.channel === 'task.stop')).toBe(
+    false,
+  );
+  await page.locator('[data-id="composer-stop-session"]').click();
+  await page.locator('[data-id="stop-unresponsive-yes"]').click();
+  await expect
+    .poll(
+      async () =>
+        (await callsOf(page)).filter(
+          (c) => c.channel === 'task.stop' && c.payload.id === TASK,
+        ).length,
+    )
+    .toBe(1);
+});
+test('Delete Session requires confirmation and stops the task first', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  await page.locator('[data-id="session-menu-open"]').click();
+  const del = page.locator('[data-id="menu-delete-session"]');
+  await del.click();
+  await page.locator('[data-id="delete-confirm-cancel"]').click();
+  expect(
+    (await callsOf(page)).some(
+      (c) => c.channel === 'task.stop' || c.payload?.method === 'deleteSession',
+    ),
+  ).toBe(false);
+  await del.click();
+  await page.locator('[data-id="delete-confirm-yes"]').click();
+  await expect(page).toHaveURL(/\/$/);
+  const calls = await callsOf(page);
+  const stop = calls.findIndex(
+    (c) => c.channel === 'task.stop' && c.payload.id === TASK,
+  );
+  expect(stop).toBeGreaterThanOrEqual(0);
+  const deletion = calls.findIndex(
+    (c) => c.payload?.method === 'deleteSession',
+  );
+  expect(deletion).toBeGreaterThan(stop);
+  expect(calls[deletion]?.payload.payload).toMatchObject({
+    sessionId: SID,
+    harness: 'codex',
+  });
 });

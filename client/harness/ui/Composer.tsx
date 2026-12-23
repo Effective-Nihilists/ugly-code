@@ -459,6 +459,7 @@ function VoiceCountdown({
 }
 
 export function Composer({
+  onStopped,
   onPauseLink,
   listedAgents,
   onOpenAgent,
@@ -472,6 +473,7 @@ export function Composer({
   canPickModel = false,
   inset = 32,
 }: {
+  onStopped?: () => void;
   onPauseLink?: () => void;
   onOpenAgent?: (id: string) => void;
   listedAgents?: import('../../../shared/harness/types').AgentRow[] | undefined;
@@ -786,7 +788,63 @@ export function Composer({
   };
 
   // Stopping hands any queued messages back to the box instead of sending them.
+  const [stopping, setStopping] = React.useState<'waiting' | 'delayed'>();
+  const stopGeneration = React.useRef(0);
+  React.useLayoutEffect(() => {
+    setStopping(undefined);
+    return () => {
+      stopGeneration.current += 1;
+    };
+  }, [running, snap.turn, handle]);
+  React.useEffect(() => {
+    if (stopping !== 'waiting') return;
+    const timer = window.setTimeout(() => {
+      console.warn('[chat] interrupt still waiting for turn completion', {
+        sessionId,
+        turn: snap.turn,
+      });
+      setStopping('delayed');
+    }, 5000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [stopping, sessionId, snap.turn]);
+  const stopSession = () => {
+    if (!handle || !onStopped) return;
+    const generation = stopGeneration.current;
+    const popup = router.openPopup(
+      <ConfirmPopup
+        idPrefix="stop-unresponsive"
+        title="Stop session?"
+        body="End the agent process for this session. You can reopen the saved conversation. Unsaved work may be lost."
+        confirmLabel="Stop session"
+        confirmVariant="error"
+        onCancel={() => {
+          popup.hide();
+        }}
+        onConfirm={() => {
+          popup.hide();
+          if (generation !== stopGeneration.current) return;
+          setStopping('waiting');
+          void handle
+            .stop()
+            .then(onStopped)
+            .catch((err: unknown) => {
+              setStopping('delayed');
+              setError(err instanceof Error ? err.message : String(err));
+            });
+        }}
+      />,
+      { mode: 'transient' },
+    );
+  };
   const stop = (): void => {
+    if (stopping === 'waiting') return;
+    if (running && handle) {
+      setStopping('waiting');
+      setError(null);
+    }
+    const generation = stopGeneration.current;
     cancelVoice();
     handle
       ?.interrupt(snap.state === 'idle' ? snap.cursor : undefined)
@@ -794,6 +852,9 @@ export function Composer({
         if (back.length > 0) draft.restore(back);
       })
       .catch((err: unknown) => {
+        if (generation !== stopGeneration.current) return;
+        if (running) setStopping('delayed');
+        console.warn('[chat] interrupt failed', { sessionId, turn: snap.turn });
         setError(err instanceof Error ? err.message : String(err));
       });
   };
@@ -1284,6 +1345,26 @@ export function Composer({
             </Pressable>
           )}
         </div>
+        {running && stopping && (
+          <div
+            role="status"
+            data-id="composer-stopping"
+            style={{ fontSize: 13, color: v('muted') }}
+          >
+            {stopping === 'waiting'
+              ? 'Stopping turn…'
+              : 'Still waiting for the agent to stop.'}
+            {stopping === 'delayed' && onStopped && (
+              <Button
+                variant="ghost"
+                data-id="composer-stop-session"
+                onClick={stopSession}
+              >
+                Stop session…
+              </Button>
+            )}
+          </div>
+        )}
         {error !== null && (
           <div
             data-id="composer-error"
@@ -1448,7 +1529,8 @@ export function Composer({
           {running && (
             <Button
               data-id="composer-stop"
-              aria-label="Stop"
+              aria-label={stopping === 'waiting' ? 'Stopping turn' : 'Stop'}
+              disabled={stopping === 'waiting'}
               variant="ghost"
               style={{
                 flexShrink: 0,
