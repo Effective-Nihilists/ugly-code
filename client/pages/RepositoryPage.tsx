@@ -25,7 +25,14 @@ function DesktopRepository(
   );
 }
 
-export default function RepositoryPage({ path, computerId, sha }: Props) {
+export default function RepositoryPage({
+  path: initialPath,
+  computerId,
+  sha: initialSha,
+}: Props) {
+  const [selected, select] = React.useState<string>();
+  const path = selected ?? initialPath;
+  const sha = selected ? undefined : initialSha;
   const mode = useHarnessMode();
   const router = useRouter();
   const [inspected, setInspected] = React.useState<string>();
@@ -75,6 +82,15 @@ export default function RepositoryPage({ path, computerId, sha }: Props) {
   return (
     <Frame
       sessionId={null}
+      selectRepository={(next) => {
+        window.history.replaceState(
+          window.history.state,
+          '',
+          '/git?path=' + encodeURIComponent(next),
+        );
+        select(next);
+        setInspected(next);
+      }}
       {...(inspected === path ? { repository: path } : {})}
       select={(next) => {
         router.push('s/:sessionId', next);

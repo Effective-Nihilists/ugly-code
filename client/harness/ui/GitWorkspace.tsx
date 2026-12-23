@@ -277,11 +277,13 @@ export function RepositoryList({
   computerId,
   query = '',
   compact = false,
+  selectRepository,
   current,
 }: Computer & {
   current?: string | undefined;
   query?: string;
   compact?: boolean;
+  selectRepository?: ((path: string) => void) | undefined;
 }) {
   const router = useRouter();
   const { favorites, toggleFavorite } = useRepoFavorites(computerId);
@@ -355,6 +357,18 @@ export function RepositoryList({
     .sort(
       (a, b) => Number(favorites.has(b.path)) - Number(favorites.has(a.path)),
     );
+  const marker = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    const el = marker.current;
+    const selectedRow = el?.parentElement?.querySelector<HTMLElement>(
+      'a[aria-current="page"]',
+    )?.parentElement;
+    if (!el) return;
+    el.hidden = !selectedRow;
+    if (!selectedRow) return;
+    el.style.height = String(selectedRow.offsetHeight) + 'px';
+    el.style.transform = 'translateY(' + String(selectedRow.offsetTop) + 'px)';
+  }, [current, expanded, matched]);
   const limit = compact ? 4 : 8;
   const visible = more ? matched : matched.slice(0, limit);
   const selected = matched.find((r) => r.path === current);
@@ -408,74 +422,94 @@ export function RepositoryList({
           {repos.length > 0 && !matched.length && (
             <div style={muted}>No matching repositories</div>
           )}
-          {visible.map((r) => (
-            <div
-              key={r.path}
-              style={{
-                ...entry,
-                flexWrap: 'nowrap',
-                boxSizing: 'border-box',
-                ...(current === r.path
-                  ? { background: v('accentSoft'), borderRadius: 10 }
-                  : {}),
-              }}
-            >
-              <Link
-                data-id={'git-repo-' + r.path}
-                aria-current={current === r.path ? 'page' : undefined}
-                aria-label={'Open ' + r.path}
-                to="git"
-                params={{ path: r.path, ...(computerId ? { computerId } : {}) }}
+          <div style={{ position: 'relative' }}>
+            {compact && (
+              <div
+                className="h-selection"
+                ref={marker}
+                style={{ left: 0, right: 0 }}
+              />
+            )}
+            {visible.map((r) => (
+              <div
+                key={r.path}
                 style={{
-                  ...row,
-                  flex: 1,
-                  minWidth: 0,
-                  color: 'inherit',
-                  textDecoration: 'none',
+                  ...entry,
                   flexWrap: 'nowrap',
+                  boxSizing: 'border-box',
+                  position: 'relative',
+                  ...(!compact && current === r.path
+                    ? { background: v('accentSoft'), borderRadius: 10 }
+                    : {}),
                 }}
               >
-                <FolderGit2
-                  size={16}
-                  color={r.saved ? v('accent') : v('muted')}
+                <Link
+                  data-id={'git-repo-' + r.path}
+                  {...(selectRepository
+                    ? {
+                        onClick: () => {
+                          selectRepository(r.path);
+                        },
+                      }
+                    : {})}
+                  aria-current={current === r.path ? 'page' : undefined}
+                  aria-label={'Open ' + r.path}
+                  to="git"
+                  params={{
+                    path: r.path,
+                    ...(computerId ? { computerId } : {}),
+                  }}
+                  style={{
+                    ...row,
+                    flex: 1,
+                    minWidth: 0,
+                    color: 'inherit',
+                    textDecoration: 'none',
+                    flexWrap: 'nowrap',
+                  }}
+                >
+                  <FolderGit2
+                    size={16}
+                    color={r.saved ? v('accent') : v('muted')}
+                  />
+                  <span style={{ minWidth: 0, flex: 1, display: 'grid' }}>
+                    <strong>{repoName(r.path)}</strong>
+                    <span
+                      style={{
+                        ...muted,
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {r.path}
+                    </span>
+                  </span>
+                  {!compact && r.branch && (
+                    <span
+                      style={{
+                        ...muted,
+                        maxWidth: '32%',
+                        overflow: 'hidden',
+                        whiteSpace: 'nowrap',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      <GitBranch size={11} /> {r.branch}
+                    </span>
+                  )}
+                </Link>
+                <FavoriteStar
+                  idPrefix="git-favorite"
+                  sessionId={r.path}
+                  on={favorites.has(r.path)}
+                  onToggle={() => {
+                    toggleFavorite(r.path);
+                  }}
                 />
-                <span style={{ minWidth: 0, flex: 1, display: 'grid' }}>
-                  <strong>{repoName(r.path)}</strong>
-                  <span
-                    style={{
-                      ...muted,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                  >
-                    {r.path}
-                  </span>
-                </span>
-                {!compact && r.branch && (
-                  <span
-                    style={{
-                      ...muted,
-                      maxWidth: '32%',
-                      overflow: 'hidden',
-                      whiteSpace: 'nowrap',
-                      textOverflow: 'ellipsis',
-                    }}
-                  >
-                    <GitBranch size={11} /> {r.branch}
-                  </span>
-                )}
-              </Link>
-              <FavoriteStar
-                idPrefix="git-favorite"
-                sessionId={r.path}
-                on={favorites.has(r.path)}
-                onToggle={() => {
-                  toggleFavorite(r.path);
-                }}
-              />
-            </div>
-          ))}
+              </div>
+            ))}
+          </div>
           {matched.length > limit && (
             <Button
               data-id="git-more"

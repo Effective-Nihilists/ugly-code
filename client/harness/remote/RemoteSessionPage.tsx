@@ -1,3 +1,4 @@
+import { RECONNECT_MS } from './linkRecovery';
 import { budgetLines, usageDetailRows } from '../ui/usageModel';
 // A session on one of the user's computers, from the phone: chat, approvals,
 // questions, composer, undo and status over the relay, plus Changes (diffs and
@@ -581,6 +582,7 @@ function SessionPicker({
 
 /** Shared by saved and live sessions so starting the agent preserves the composer. */
 function LiveTabs({
+  onPauseLink,
   updates,
   details,
   previousTitle,
@@ -598,6 +600,7 @@ function LiveTabs({
   error,
   onRename,
 }: {
+  onPauseLink: () => void;
   computerId: string;
   sessionId: string;
   snap: ProxySnapshot;
@@ -1010,6 +1013,14 @@ function LiveTabs({
 
             {(handle !== null || startAndSend) && (
               <Composer
+                onPauseLink={onPauseLink}
+                onOpenAgent={(id) => {
+                  const card = [
+                    ...snap.items,
+                    ...(snap.nestedAgents ?? []),
+                  ].find((a) => a.id === id && a.kind === 'subagent');
+                  if (card?.kind === 'subagent') openAgent(card);
+                }}
                 updates={updates}
                 computerId={computerId}
                 {...(startAndSend ? { startAndSend } : {})}
@@ -1151,10 +1162,12 @@ function LiveTabs({
 }
 
 function Session({
+  onPauseLink,
   computerId,
   sessionId,
   fromUpdate,
 }: {
+  onPauseLink: () => void;
   fromUpdate: string | undefined;
   computerId: string;
   sessionId: string;
@@ -1665,6 +1678,7 @@ function Session({
   return (
     <>
       <LiveTabs
+        onPauseLink={onPauseLink}
         details={details}
         previousTitle={
           fromUpdate
@@ -1736,10 +1750,37 @@ export default function RemoteSessionPage(
   props: Record<string, unknown>,
 ): React.ReactElement {
   const parsed = ParamsSchema.safeParse(props);
+  const [paused, pause] = React.useState(false);
+  React.useEffect(() => {
+    if (!paused) return;
+    const timer = window.setTimeout(() => {
+      pause(false);
+    }, RECONNECT_MS);
+    return () => window.clearTimeout(timer);
+  }, [paused]);
   return (
     <PhoneShell id="remote-session">
-      {parsed.success ? (
+      {paused ? (
+        <div style={{ padding: 16 }}>
+          <Note id="link-paused">
+            This phone session is paused. Leave other phone sessions on this
+            computer closed. We’ll reconnect in 6½ minutes. Your message will
+            not be sent automatically.
+          </Note>
+          <Button
+            data-id="resume-desktop-link"
+            onClick={() => {
+              pause(false);
+            }}
+          >
+            Reconnect now
+          </Button>
+        </div>
+      ) : parsed.success ? (
         <Session
+          onPauseLink={() => {
+            pause(true);
+          }}
           fromUpdate={parsed.data.fromUpdate}
           key={`${parsed.data.computerId}/${parsed.data.sessionId}`}
           computerId={parsed.data.computerId}

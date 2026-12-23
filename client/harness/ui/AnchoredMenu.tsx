@@ -89,7 +89,7 @@ function MenuLayer({
     const left = Math.max(EDGE, Math.min(left0, vw - EDGE - w));
     setPos({ top, left });
     // Focus the first live row, so the keyboard can go on from there.
-    el.querySelector<HTMLElement>('button:not(:disabled)')?.focus();
+    el.querySelector<HTMLElement>('button:not(:disabled),a[href]')?.focus();
   }, [rect, align, w]);
 
   React.useEffect(() => {
@@ -102,7 +102,7 @@ function MenuLayer({
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
       const rows = [
         ...(ref.current?.querySelectorAll<HTMLElement>(
-          'button:not(:disabled)',
+          'button:not(:disabled),a[href]',
         ) ?? []),
       ];
       if (rows.length === 0) return;

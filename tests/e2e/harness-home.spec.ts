@@ -1134,6 +1134,15 @@ test('Git local overview resumes the linked session without GitHub tabs', async 
   await expect(
     panel.locator('[data-id="git-repo-/w/overhaul"]'),
   ).toHaveAttribute('aria-current', 'page');
+  const sidebar = await panel.elementHandle();
+  const entries = await page.evaluate(() => history.length);
+  const other = panel.locator('[data-id="git-repo-/w/relay"]');
+  await other.click();
+  await expect(other).toHaveAttribute('aria-current', 'page');
+  await expect(page).toHaveURL(/path=%2Fw%2Frelay/);
+  await panel.locator('[data-id="git-repo-/w/overhaul"]').click();
+  expect(await sidebar?.evaluate((el) => el.isConnected)).toBe(true);
+  expect(await page.evaluate(() => history.length)).toBe(entries);
   const star = page.locator('[data-id="git-header-favorite-/w/overhaul"]');
   await expect(star).toHaveAttribute('aria-pressed', 'true');
   await star.click();

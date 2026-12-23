@@ -37,6 +37,10 @@ export function ChatWindow<T extends { id: string }>({
     };
   }, []);
   const key = React.useCallback((i: number) => data[i].id, [data]);
+  // ResizeObserver can correct a row before React paints its new offset.
+  // Commit both in the same frame and preserve wheel movement in between.
+  const adjustment = React.useRef<{ delta: number } | null>(null);
+  const short = data.length <= 60;
   const virtual = useVirtualizer<HTMLDivElement, HTMLDivElement>({
     getScrollElement: () => list.current,
     count: data.length,
@@ -47,11 +51,23 @@ export function ChatWindow<T extends { id: string }>({
     anchorTo: 'end',
     // Do not fight the list's bottom follower when an estimate shrinks.
     scrollToFn: (position, options, instance) => {
-      if (away) elementScroll(position, options, instance);
+      if (!away) return;
+      if (options.adjustments && !short) {
+        adjustment.current = { delta: options.adjustments };
+        return;
+      }
+      elementScroll(position, options, instance);
     },
   });
   const rows = virtual.getVirtualItems();
-  const short = data.length <= 60;
+  const correction = adjustment.current;
+  React.useLayoutEffect(() => {
+    if (!correction) return;
+    if (away && !short && list.current)
+      list.current.scrollTop += correction.delta;
+    if (adjustment.current === correction) adjustment.current = null;
+    else if (adjustment.current) adjustment.current.delta -= correction.delta;
+  });
   const previous = React.useRef(0);
   return (
     <div

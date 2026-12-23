@@ -1125,19 +1125,19 @@ test('sidebar gives Studio a trusted split link and Auto follows system appearan
   await expect(page).toHaveURL(/work-3/);
 });
 
-test('sidebar agents expand inline and switch transcripts without navigating away', async ({
+test('sidebar agents open in a menu and switch transcripts without navigating away', async ({
   page,
 }) => {
   await installScriptedNative(page);
   await open(page, 'cur-1', '/w/overhaul');
   const id = (key: string) => page.locator('[data-id="' + key + '"]');
-  const toggle = id('panel-expand-bg-6');
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await expect(id('panel-expand-ask-2')).toHaveCount(0);
+  const toggle = id('panel-agent-bg-6-menu');
+  await expect(toggle).toHaveAttribute('aria-haspopup', 'menu');
+  await expect(id('panel-agent-ask-2-menu')).toHaveCount(0);
   const panel = await id('session-panel').elementHandle();
   const length = await page.evaluate(() => history.length);
   await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(id('panel-agent-bg-6-list')).toBeVisible();
   const audit = id('panel-agent-bg-6-audit');
   const review = id('panel-agent-bg-6-review:child');
   await expect(audit).toContainText('Running');
@@ -1145,26 +1145,30 @@ test('sidebar agents expand inline and switch transcripts without navigating awa
   await expect(review).toHaveAttribute('href', /agent=review%3Achild/i);
   await audit.click();
   await expect(id('subagent-view')).toContainText('Transcript for audit');
-  await expect(audit).toHaveAttribute('aria-current', 'page');
+  await expect(audit).toHaveCount(0);
   await id('tab-code').click();
   await expect(id('subagent-view')).toHaveCount(0);
+  await toggle.click();
   await audit.click();
   await expect(id('subagent-view')).toContainText('Transcript for audit');
+  await toggle.click();
   await review.click();
   await expect(id('subagent-view')).toContainText(
     'Transcript for review:child',
   );
   await expect(page).toHaveURL(/agent=review%3Achild/i);
-  await expect(review).toHaveAttribute('aria-current', 'page');
+  await expect(review).toHaveCount(0);
   await id('subagent-back').click();
   await switchedTo(page, 'bg-6');
   await expect(id('subagent-view')).toHaveCount(0);
+  await toggle.click();
   await audit.click();
   await id('panel-row-bg-6').click();
   await expect(id('subagent-view')).toHaveCount(0);
   await expect(page).not.toHaveURL(/agent=/);
-  await toggle.click();
   await expect(audit).toHaveCount(0);
+  await id('composer-agent-menu').click();
+  await expect(id('composer-agent-audit')).toBeVisible();
   expect(await panel?.evaluate((el) => el.isConnected)).toBe(true);
   expect(await page.evaluate(() => history.length)).toBe(length);
 });

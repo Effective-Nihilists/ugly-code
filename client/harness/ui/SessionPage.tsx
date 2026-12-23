@@ -26,7 +26,11 @@ import { forkableHarness } from '../forks/forkers';
 import { liveProxyStatuses } from '../proxy/proxyClient';
 import { useOpenSessionFiles } from './AssetsRail';
 import { openRename } from './RenamePopup';
-import { refreshSessionList, useListedTitle } from './useSessionList';
+import {
+  refreshSessionList,
+  useListedTitle,
+  useListedStatus,
+} from './useSessionList';
 import { PagedChat } from './PagedChat';
 import { ChangesView } from './ChangesView';
 import { SessionCode } from './SessionCode';
@@ -187,6 +191,7 @@ export function Frame({
   currentAgent,
   returnToParent,
   repository,
+  selectRepository,
   select,
   sessionId,
   at,
@@ -194,6 +199,7 @@ export function Frame({
 }: {
   currentAgent?: string | undefined;
   returnToParent?: (() => void) | undefined;
+  selectRepository?: ((path: string) => void) | undefined;
   repository?: string;
   select: (next: Selection) => void;
   sessionId: string | null;
@@ -280,6 +286,7 @@ export function Frame({
           <SessionPanel
             usageBadge={badge && <UsageBadge {...badge} desktop />}
             repository={repository}
+            selectRepository={selectRepository}
             currentId={sessionId ?? ''}
             currentAgent={currentAgent}
             snapshotAgents={
@@ -705,6 +712,7 @@ function Loaded({
 
   // The name every list shows; the first message stands in until the session is listed.
   const listed = useListedTitle(sessionId);
+  const listedAgents = useListedStatus(sessionId, harness)?.agentRows;
   const previousTitle = useListedTitle(fromUpdate ?? '');
   const firstWords = React.useMemo(
     () =>
@@ -1089,6 +1097,8 @@ function Loaded({
             <RunningAgentsStrip agents={agents} onOpen={openAgent} />
             {handle !== null && (
               <Composer
+                listedAgents={listedAgents}
+                onOpenAgent={openAgent}
                 key={snap.sessionId || sessionId}
                 sessionId={sessionId}
                 snap={snap}

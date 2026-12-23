@@ -1,5 +1,4 @@
-import { ChevronDown, ChevronRight } from 'lucide-react';
-import { statusLabel } from './subagentModel';
+import { AgentMenu } from './AgentMenu';
 import { Link } from '../../router';
 import { RepositoryList } from './GitWorkspace';
 // The session page's left panel (desktop widths only): every session, favorites
@@ -55,11 +54,7 @@ const PANEL_CSS = `
   .h-prow:hover .h-panel-star svg:not(.activity-spinner),.h-panel-star:focus-within svg{opacity:1}
 }
 @media (hover:none){.h-panel-star{margin-left:14px}.h-panel-mark{position:absolute;right:100%}}
-.h-agent-rows{margin:0 4px 4px 18px;padding-left:6px;border-left:1px solid var(--h-line);display:grid;gap:2px;min-width:0}
-.h-agent-rows a{display:flex;align-items:center;gap:6px;padding:7px 8px;border-radius:8px;color:var(--h-text);text-decoration:none;font-size:12.5px;min-width:0}
-.h-agent-rows a:hover{background:var(--h-raised)}
-.h-agent-rows a[aria-current=page]{background:var(--h-accentSoft);font-weight:600}
-.h-agent-rows a:focus-visible{outline:2px solid var(--h-accent)}
+
 .h-panel-group{font-size:12px;font-weight:600;color:var(--h-muted);margin:10px 12px 4px}
 .h-panel-body{container-type:size;flex:1;min-height:0;display:flex;flex-direction:column}
 .h-panel-content{display:flex;flex-direction:column;min-height:100cqh}
@@ -115,12 +110,6 @@ function PanelRow({
   onOpen: (agent?: string) => void;
 }): React.ReactElement {
   const mark = rowMark(row.status, unseen);
-  const [expanded, toggle] = React.useState(!!currentAgent);
-  React.useEffect(() => {
-    if (currentAgent) toggle(true);
-  }, [currentAgent]);
-  const show = expanded && agents.length > 0;
-  const selected = show && agents.some((a) => a.id === currentAgent);
   const params = {
     sessionId: row.sessionId,
     cwd: row.cwd,
@@ -142,7 +131,7 @@ function PanelRow({
           aria-label={
             mark === null ? row.title : `${row.title}, ${MARK_LABEL[mark]}`
           }
-          aria-current={current && !selected ? 'page' : undefined}
+          aria-current={current ? 'page' : undefined}
           onClick={() => {
             onOpen();
           }}
@@ -193,72 +182,13 @@ function PanelRow({
             }
           />
         </div>
-        {agents.length > 0 && (
-          <Pressable
-            as="button"
-            data-id={'panel-expand-' + row.sessionId}
-            aria-label={(show ? 'Hide' : 'Show') + ' agents for ' + row.title}
-            aria-expanded={show}
-            onPress={() => {
-              toggle(!expanded);
-            }}
-            style={{
-              display: 'grid',
-              placeItems: 'center',
-              width: 28,
-              height: 32,
-              flexShrink: 0,
-              color: v('muted'),
-              padding: 0,
-              border: 0,
-              background: 'transparent',
-              cursor: 'pointer',
-            }}
-          >
-            {show ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-          </Pressable>
-        )}
+        <AgentMenu
+          agents={agents}
+          session={row}
+          currentAgent={currentAgent}
+          onOpen={onOpen}
+        />
       </div>
-      {show && (
-        <div
-          className="h-agent-rows"
-          role="group"
-          aria-label={'Agents for ' + row.title}
-        >
-          {agents.map((a) => (
-            <Link
-              key={a.id}
-              to="s/:sessionId"
-              params={{ ...params, agent: a.id }}
-              data-id={'panel-agent-' + row.sessionId + '-' + a.id}
-              aria-current={currentAgent === a.id ? 'page' : undefined}
-              onClick={() => {
-                onOpen(a.id);
-              }}
-            >
-              <span
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {a.description}
-              </span>
-              <span
-                style={{
-                  fontSize: 11,
-                  color: a.status === 'running' ? v('accent') : v('muted'),
-                }}
-              >
-                {statusLabel(a.status)}
-              </span>
-            </Link>
-          ))}
-        </div>
-      )}
     </>
   );
 }
@@ -267,6 +197,7 @@ export function SessionPanel({
   currentAgent,
   snapshotAgents,
   repository,
+  selectRepository,
   currentId,
   favorites,
   onToggleFavorite,
@@ -275,6 +206,7 @@ export function SessionPanel({
   usageBadge,
   onCollapse,
 }: {
+  selectRepository?: ((path: string) => void) | undefined;
   repository?: string | undefined;
   currentId: string;
   currentAgent?: string | undefined;
@@ -421,7 +353,7 @@ export function SessionPanel({
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
     const buttons = [
       ...(listRef.current?.querySelectorAll<HTMLElement>(
-        '[data-id^="panel-row-"], .h-agent-rows a',
+        '[data-id^="panel-row-"]',
       ) ?? []),
     ];
     if (buttons.length === 0) return;
@@ -635,7 +567,12 @@ export function SessionPanel({
               </div>
             </div>
           </ScrollView>
-          <RepositoryList query={query} compact current={repository} />
+          <RepositoryList
+            query={query}
+            compact
+            current={repository}
+            selectRepository={selectRepository}
+          />
         </div>
       </nav>
     </div>

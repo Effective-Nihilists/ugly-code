@@ -1,3 +1,7 @@
+import { LEGACY_LINK } from '../remote/linkRecovery';
+import { AgentMenu } from './AgentMenu';
+import { agentRow } from '../proxy/agentActivity';
+import { shownSubagent } from './subagentModel';
 import { ReviewLink } from './GitWorkspace';
 import {
   AttachButton,
@@ -455,6 +459,9 @@ function VoiceCountdown({
 }
 
 export function Composer({
+  onPauseLink,
+  listedAgents,
+  onOpenAgent,
   updates,
   computerId,
   startAndSend,
@@ -465,6 +472,9 @@ export function Composer({
   canPickModel = false,
   inset = 32,
 }: {
+  onPauseLink?: () => void;
+  onOpenAgent?: (id: string) => void;
+  listedAgents?: import('../../../shared/harness/types').AgentRow[] | undefined;
   updates?: React.ReactNode;
   computerId?: string;
   sessionId: string;
@@ -478,6 +488,13 @@ export function Composer({
   /** Side padding: matches the message list's, so both share one column. */
   inset?: number;
 }): React.ReactElement {
+  const menuAgents = React.useMemo(() => {
+    const rows = new Map(listedAgents?.map((a) => [a.id, a]));
+    for (const item of [...snap.items, ...(snap.nestedAgents ?? [])])
+      if (item.kind === 'subagent')
+        rows.set(item.id, agentRow(shownSubagent(item, snap.state)));
+    return [...rows.values()];
+  }, [listedAgents, snap.items, snap.nestedAgents, snap.state]);
   const router = useRouter();
 
   const [active, setActive] = React.useState(0);
@@ -1235,6 +1252,9 @@ export function Composer({
               }}
             />
           </div>
+          {onOpenAgent && (
+            <AgentMenu agents={menuAgents} onOpen={onOpenAgent} />
+          )}
           {handle &&
             (snap.harness === 'codex' ||
               snap.slashCommands.includes('compact')) &&
@@ -1270,6 +1290,23 @@ export function Composer({
             style={{ color: v('del'), fontSize: 13, overflowWrap: 'anywhere' }}
           >
             {error}
+            {onPauseLink && error === LEGACY_LINK && (
+              <Pressable
+                as="button"
+                data-id="pause-desktop-link"
+                onPress={onPauseLink}
+                style={{
+                  display: 'block',
+                  padding: 8,
+                  color: v('accent'),
+                  background: 'transparent',
+                  border: 0,
+                  cursor: 'pointer',
+                }}
+              >
+                Pause this phone session for 6½ minutes
+              </Pressable>
+            )}
           </div>
         )}
         {voiceReady && !dictating && (

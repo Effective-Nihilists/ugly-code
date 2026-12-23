@@ -1,6 +1,7 @@
 // A ProxyHandle for a session on another computer, over the relay. The phone's
 // session page uses the same controller and chat as the desktop through it. Chat,
 // answers and undo go over the relay; model switch and stop stay on the desktop.
+import { LEGACY_LINK } from './linkRecovery';
 import { HistoryChunk, readChunks } from '../../../shared/harness/historyPage';
 import { z } from 'zod';
 import {
@@ -55,10 +56,7 @@ export async function sendRemoteMessage(
           );
         throw error;
       });
-    if (!link.direct)
-      throw new Error(
-        'Refresh Ugly Code in Ugly Studio on your computer to enable safe sending. Your message was not sent.',
-      );
+    if (!link.direct) throw new Error(LEGACY_LINK);
     targetRun = link.run;
   }
   const r = await relay
