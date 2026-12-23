@@ -124,6 +124,9 @@ export const GitReply = z.object({
   status: z.string().optional(),
   branches: z.string().optional(),
   trees: z.string().optional(),
+  worktrees: z
+    .array(z.object({ root: z.string(), label: z.string() }))
+    .optional(),
   items: z
     .array(
       z.object({

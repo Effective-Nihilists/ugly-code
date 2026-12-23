@@ -2,7 +2,7 @@ import { FavoriteStar } from './FavoriteStar';
 import { GitSearch } from './GitSearch';
 import React from 'react';
 import { SessionFrameContext } from './sessionFrame';
-import { ThemeToggle } from './Proof';
+import { openAnchoredMenu } from './AnchoredMenu';
 import {
   ChevronLeft,
   PanelLeft,
@@ -65,12 +65,12 @@ type Target = Computer & {
 const gitInputs = `
 [data-id="git-target"]{flex:1 1 100%;display:grid;gap:6px}
 [data-id="git-target"] label{font-size:13px;font-weight:600;color:var(--h-muted)}
-:is([data-id="git-workspace"],[data-id="clone-popup"]) input:not([type=checkbox]){
+:is([data-id="git-branch-menu"],[data-id="git-workspace"],[data-id="clone-popup"]) input:not([type=checkbox]){
   width:100%;min-width:0;box-sizing:border-box;min-height:42px;padding:10px 12px;
   border-radius:10px;background:var(--h-surface);color:var(--h-text);border:1px solid var(--h-line);
   font:inherit;font-size:16px;
 }
-:is([data-id="git-workspace"],[data-id="clone-popup"]) input:focus-visible{outline:2px solid var(--h-accent);outline-offset:1px}
+:is([data-id="git-branch-menu"],[data-id="git-workspace"],[data-id="clone-popup"]) input:focus-visible{outline:2px solid var(--h-accent);outline-offset:1px}
 `;
 const row: React.CSSProperties = {
   display: 'flex',
@@ -675,14 +675,7 @@ function AddRepository({
 }
 
 type Review = Extract<GitAction, { op: 'review' }>;
-type Tab =
-  | 'Overview'
-  | 'Code'
-  | 'Changes'
-  | 'History'
-  | 'Branches'
-  | 'Pull requests'
-  | 'Issues';
+type Tab = 'Overview' | 'Code' | 'Changes' | 'Pull requests' | 'Issues';
 export function Repository({
   computerId,
   path,
@@ -708,7 +701,7 @@ export function Repository({
   const [info, setInfo] = React.useState<GitResult>({});
   const [saved, mark] = React.useState(false);
   const [tab, select] = React.useState<Tab>(
-    sha ? 'History' : number || creation ? 'Pull requests' : 'Overview',
+    sha ? 'Changes' : number || creation ? 'Pull requests' : 'Overview',
   );
   const [detail, choose] = React.useState<number | string | undefined>(
     creation ? 'new' : (sha ?? number),
@@ -729,6 +722,7 @@ export function Repository({
   );
   const [pending, confirm] = React.useState<GitAction>();
   const [file, pick] = React.useState(0);
+  const branchAnchor = React.useRef<HTMLDivElement>(null);
   const pr = tab === 'Pull requests';
   const form = detail === 'new';
   const files = React.useMemo(
@@ -767,7 +761,7 @@ export function Repository({
   );
   const fork =
     sourceRepo?.github !== undefined && sourceRepo.github !== info.github;
-  const tabs: Tab[] = ['Overview', 'Code', 'Changes', 'History', 'Branches'];
+  const tabs: Tab[] = ['Overview', 'Code', 'Changes'];
   if (info.github) tabs.push('Pull requests', 'Issues');
   React.useEffect(() => {
     let live = true;
@@ -800,12 +794,27 @@ export function Repository({
           branch: repo.branch,
           base: compareBase,
         };
-      if (tab === 'Changes') q = { op: 'changes', path };
-      if (tab === 'History')
-        q =
-          typeof detail === 'string'
-            ? { op: 'commit', sha: detail, path }
-            : { op: 'history', path };
+      if (tab === 'Changes') {
+        if (typeof detail === 'string') q = { op: 'commit', sha: detail, path };
+        else {
+          const [changes, history] = await Promise.allSettled([
+            request(computerId, { op: 'changes', path }),
+            request(computerId, { op: 'history', path }),
+          ]);
+          if (!isLive()) return;
+          setData({
+            ...(changes.status === 'fulfilled' ? changes.value : {}),
+            ...(history.status === 'fulfilled'
+              ? { items: history.value.items }
+              : {}),
+          });
+          const errors = [changes, history].flatMap((r) =>
+            r.status === 'rejected' ? [errorText(r.reason)] : [],
+          );
+          if (errors.length) fail(errors.join(' · '));
+          return;
+        }
+      }
       if ((pr || tab === 'Issues') && !form)
         q =
           typeof detail === 'number'
@@ -1063,6 +1072,31 @@ export function Repository({
       {label}
     </Button>
   );
+  const operations = (which: string, dismiss?: () => void) => (
+    <GitOperations
+      key={which + (info.selectedRemote ?? '')}
+      tab={which}
+      info={info}
+      path={path}
+      busy={busy}
+      run={async (q) => {
+        dismiss?.();
+        wait(true);
+        fail('');
+        try {
+          await request(computerId, q);
+          notify('Repository updated.');
+          reload();
+          return undefined;
+        } catch (e) {
+          const msg = errorText(e);
+          fail(msg);
+          wait(false);
+          return msg;
+        }
+      }}
+    />
+  );
   const review =
     data.head &&
     data.base &&
@@ -1104,6 +1138,9 @@ export function Repository({
       style={{
         ...themeVars(mode),
         ...stack,
+        ...(tab === 'Code' && !close
+          ? { display: 'flex', flexDirection: 'column', height: '100%', gap: 0 }
+          : { padding: '0 12px 12px' }),
         color: v('text'),
         fontFamily: SANS,
         fontSize: 14,
@@ -1147,9 +1184,102 @@ export function Repository({
             >
               {repoName(path)}
             </h1>
-            <div style={{ ...muted, fontSize: 12.5 }}>
-              {[info.host, info.branch].filter(Boolean).join(' · ') || path}
-            </div>
+            {tab === 'Code' || tab === 'Changes' || pr ? (
+              <div ref={branchAnchor}>
+                <Pressable
+                  as="button"
+                  data-id="git-branches"
+                  aria-haspopup="menu"
+                  aria-label="Branches and worktrees"
+                  disabled={busy || !!pending}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    border: 'none',
+                    background: 'transparent',
+                    padding: '2px 0',
+                    cursor: 'pointer',
+                    fontFamily: SANS,
+                    fontSize: 13,
+                    color: v('text'),
+                    maxWidth: '100%',
+                  }}
+                  onPress={() =>
+                    openAnchoredMenu(
+                      router,
+                      branchAnchor.current,
+                      (dismiss) => (
+                        <div
+                          style={{
+                            ...stack,
+                            padding: 8,
+                            fontSize: 14,
+                            overflowWrap: 'anywhere',
+                          }}
+                        >
+                          <style>{gitInputs}</style>
+                          <strong>Branches</strong>
+                          {info.branch && info.head ? (
+                            operations('Branches', dismiss)
+                          ) : (
+                            <div style={{ whiteSpace: 'pre-wrap' }}>
+                              {info.branches}
+                            </div>
+                          )}
+                          <strong>Worktrees</strong>
+                          {info.worktrees?.map((tree) => (
+                            <Link
+                              key={tree.root}
+                              to="git"
+                              params={{
+                                path: tree.root,
+                                ...(computerId ? { computerId } : {}),
+                              }}
+                              data-id={'git-tree-' + tree.root}
+                              style={{
+                                textDecoration: 'none',
+                                color: v('text'),
+                              }}
+                              onClick={() => {
+                                dismiss();
+                                close?.();
+                                open({ path: tree.root, computerId });
+                              }}
+                            >
+                              {tree.label}
+                              {tree.root === path ? ' ✓' : ''}
+                              <div style={muted}>{tree.root}</div>
+                            </Link>
+                          )) ?? (
+                            <div style={{ whiteSpace: 'pre-wrap' }}>
+                              {info.trees ?? path}
+                            </div>
+                          )}
+                        </div>
+                      ),
+                      {
+                        'data-id': 'git-branch-menu',
+                        'align': 'start',
+                        'width': 380,
+                      },
+                    )
+                  }
+                >
+                  <GitBranch size={13} />
+                  <span
+                    style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}
+                  >
+                    {info.branch ?? 'Branches'}
+                  </span>
+                  <ChevronDown size={13} />
+                </Pressable>
+              </div>
+            ) : (
+              <div style={{ ...muted, fontSize: 12.5 }}>
+                {[info.host, info.branch].filter(Boolean).join(' · ') || path}
+              </div>
+            )}
           </div>
           {!close && (
             <FavoriteStar
@@ -1163,7 +1293,7 @@ export function Repository({
           )}
         </div>
         <div className="git-view-tabs">
-          <div style={{ minWidth: info.github ? 700 : 460 }}>
+          <div style={{ minWidth: info.github ? 450 : 260 }}>
             <GlassTabs
               tabs={tabs.map((k) => ({ key: k, label: k }))}
               selected={tab}
@@ -1203,7 +1333,6 @@ export function Repository({
           >
             <RefreshCw size={16} aria-hidden="true" />
           </Button>
-          {!close && <ThemeToggle />}
         </div>
       </header>
       {remotes.length > 1 && (
@@ -1310,9 +1439,11 @@ export function Repository({
         <>
           {tab === 'Code' && (
             <div
+              data-id="git-code-pane"
               style={{
-                height: '58vh',
-                minHeight: 260,
+                flex: close ? undefined : '1 1 auto',
+                height: close ? '65vh' : undefined,
+                minHeight: 0,
                 display: 'flex',
                 flexDirection: 'column',
               }}
@@ -1330,30 +1461,10 @@ export function Repository({
               />
             </div>
           )}
-          {info.path && (
-            <GitOperations
-              key={tab + (info.selectedRemote ?? '')}
-              tab={tab}
-              info={info}
-              path={path}
-              busy={busy}
-              run={async (q) => {
-                wait(true);
-                fail('');
-                try {
-                  await request(computerId, q);
-                  notify('Repository updated.');
-                  reload();
-                  return undefined;
-                } catch (e) {
-                  const msg = errorText(e);
-                  fail(msg);
-                  wait(false);
-                  return msg;
-                }
-              }}
-            />
-          )}
+          {info.path &&
+            detail === undefined &&
+            (tab === 'Overview' || tab === 'Changes') &&
+            operations(tab)}
           {tab === 'Overview' && info.path && (
             <>
               <div style={row}>
@@ -1404,12 +1515,7 @@ export function Repository({
               <div style={{ whiteSpace: 'pre-wrap' }}>
                 {info.status?.length ? info.status : 'Clean'}
               </div>
-              <strong>Worktrees</strong>
-              <div style={{ whiteSpace: 'pre-wrap' }}>{info.trees}</div>
             </>
-          )}
-          {tab === 'Branches' && (
-            <div style={{ whiteSpace: 'pre-wrap' }}>{info.branches}</div>
           )}
           {pr &&
             detail === undefined &&
@@ -1529,30 +1635,6 @@ export function Repository({
               </div>
             </>
           )}
-          {data.items?.length === 0 && (
-            <span>No open {tab.toLowerCase()}.</span>
-          )}
-          {data.items?.map((r) => (
-            <Pressable
-              key={r.number}
-              data-id={'git-item-' + String(r.number)}
-              style={{ ...entry, flexWrap: 'nowrap', alignItems: 'baseline' }}
-              onPress={() => {
-                go(tab, r.sha ?? r.number);
-              }}
-            >
-              <span
-                style={{
-                  ...muted,
-                  fontFamily: 'ui-monospace, monospace',
-                  flex: '0 0 9ch',
-                }}
-              >
-                {r.sha?.slice(0, 8) ?? '#' + String(r.number)}
-              </span>
-              <span style={{ flex: 1, minWidth: 0 }}>{r.title}</span>
-            </Pressable>
-          ))}
           {data.title && (
             <>
               <a
@@ -1644,6 +1726,35 @@ export function Repository({
                 </div>
               </>
             ))}
+          {tab === 'Changes' && !detail && <strong>History</strong>}
+          {data.items?.length === 0 && (
+            <span>
+              {tab === 'Changes'
+                ? 'No commits.'
+                : 'No open ' + tab.toLowerCase() + '.'}
+            </span>
+          )}
+          {data.items?.map((r) => (
+            <Pressable
+              key={r.number}
+              data-id={'git-item-' + String(r.number)}
+              style={{ ...entry, flexWrap: 'nowrap', alignItems: 'baseline' }}
+              onPress={() => {
+                go(tab, r.sha ?? r.number);
+              }}
+            >
+              <span
+                style={{
+                  ...muted,
+                  fontFamily: 'ui-monospace, monospace',
+                  flex: '0 0 9ch',
+                }}
+              >
+                {r.sha?.slice(0, 8) ?? '#' + String(r.number)}
+              </span>
+              <span style={{ flex: 1, minWidth: 0 }}>{r.title}</span>
+            </Pressable>
+          ))}
           {typeof detail === 'number' && data.title && (
             <>
               {comments.map((c, i) => (

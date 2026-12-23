@@ -44,12 +44,13 @@ export default function RepositoryPage({ path, computerId, sha }: Props) {
         background: v('bg'),
         color: v('text'),
         fontFamily: SANS,
-        height: '100%',
+        height: 'calc(100% - var(--safe-area-inset-top, 0px))',
+        marginTop: 'var(--safe-area-inset-top, 0px)',
         flex: 1,
         minWidth: 0,
         overflow: 'auto',
         padding:
-          'var(--safe-area-inset-top,0px) clamp(10px,2vw,24px) max(24px, var(--safe-area-inset-bottom,0px))',
+          '0 var(--safe-area-inset-right,0px) var(--safe-area-inset-bottom,0px) var(--safe-area-inset-left,0px)',
         boxSizing: 'border-box',
       }}
     >

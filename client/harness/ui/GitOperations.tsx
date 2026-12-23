@@ -5,6 +5,7 @@ import type { GitOperation } from '../../../shared/harness/gitOperations';
 import type { GitResult } from '../../../shared/harness/gitWorkspace';
 import { useRouter } from '../../router';
 import { CommitModal } from './ChangesView';
+import { MenuItem } from './AnchoredMenu';
 import { v } from './theme';
 
 const row: React.CSSProperties = {
@@ -137,6 +138,28 @@ export function GitOperations({
   if (tab === 'Branches')
     return (
       <div style={row}>
+        <div style={{ width: '100%', maxHeight: 160, overflowY: 'auto' }}>
+          {info.branches
+            ?.split('\n')
+            .filter(Boolean)
+            .map((line) => {
+              const name = line.replace(/^[+* ]? /, '').trim();
+              const local =
+                !name.startsWith('remotes/') && !line.startsWith('+');
+              return (
+                <MenuItem
+                  key={line}
+                  data-id={'git-local-' + name}
+                  label={name}
+                  trailing={name === branch ? '✓' : null}
+                  disabled={!local || !!info.status || name === branch}
+                  onPress={() => {
+                    setTarget(name);
+                  }}
+                />
+              );
+            })}
+        </div>
         {info.status ? (
           <span>Commit changes before switching branches.</span>
         ) : (

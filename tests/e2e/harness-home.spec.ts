@@ -139,6 +139,7 @@ async function installScriptedNative(
                   payload: { op: string; remote?: string };
                 }
               ).payload;
+              if (op === 'changes') return Promise.resolve({ diff: '' });
               if (op === 'history')
                 return Promise.resolve({
                   items: [
@@ -158,6 +159,11 @@ async function installScriptedNative(
                 return Promise.resolve({
                   path: '/w/overhaul',
                   host: 'Local only',
+                  branches: '* main\n  next',
+                  worktrees: [
+                    { root: '/w/overhaul', label: 'main' },
+                    { root: '/w/second checkout', label: 'other' },
+                  ],
                   head: '1'.repeat(40),
                   branch: 'main',
                 });
@@ -1238,17 +1244,26 @@ test('Git aligns commit subjects and gives the branch field a full row on phones
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/git?path=%2Fw%2Foverhaul');
   const id = (key: string) => page.locator('[data-id="' + key + '"]');
-  await id('git-tab-History').click();
+  await expect(id('git-tab-History')).toHaveCount(0);
+  await id('git-tab-Changes').click();
   const first = page.getByText('First commit', { exact: true });
   const second = page.getByText('Second commit', { exact: true });
   await expect(first).toBeVisible();
   expect((await first.boundingBox())?.x).toEqual(
     (await second.boundingBox())?.x,
   );
-  await id('git-tab-Branches').click();
+  await expect(id('git-tab-Branches')).toHaveCount(0);
+  await id('git-branches').click();
+  await expect(id('git-branch-menu')).toContainText('Worktrees');
   const input = page.getByLabel('Local branch', { exact: true });
   await expect(input).toBeVisible();
   expect((await input.boundingBox())!.width).toBeGreaterThan(300);
+  await id('git-local-next').click();
+  await expect(input).toHaveValue('next');
+  await expect(id('git-tree-/w/second checkout')).toHaveAttribute(
+    'href',
+    /git\?path=/,
+  );
   await input.fill('feature/test');
   await expect(id('git-operation-create')).toBeEnabled();
   await expect(id('git-home')).toHaveAttribute('href', '/');
@@ -1256,4 +1271,26 @@ test('Git aligns commit subjects and gives the branch field a full row on phones
     path: test.info().outputPath('git-mobile.png'),
     animations: 'disabled',
   });
+});
+
+test('Git fills the available code pane below the safe area', async ({
+  page,
+}) => {
+  await installScriptedNative(page, true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/git?path=%2Fw%2Foverhaul');
+  await page.addStyleTag({
+    content:
+      ':root{--safe-area-inset-top:24px!important;--safe-area-inset-bottom:10px!important}',
+  });
+  const id = (key: string) => page.locator('[data-id="' + key + '"]');
+  await expect(id('proof-theme')).toHaveCount(0);
+  await id('git-tab-Code').click();
+  await expect(id('git-branches')).toBeVisible();
+  await expect(id('git-code-pane')).toBeVisible();
+  const pane = (await id('git-code-pane').boundingBox())!;
+  const content = (await id('git-page').boundingBox())!;
+  expect(content.y).toBeGreaterThanOrEqual(24);
+  expect(pane.width).toEqual(content.width);
+  expect(pane.y + pane.height).toBeCloseTo(834, 0);
 });

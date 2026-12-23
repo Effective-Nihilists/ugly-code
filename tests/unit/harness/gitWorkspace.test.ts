@@ -93,6 +93,9 @@ describe('repository workspace', () => {
     await mkdir(nested);
     const second = join(root, 'second');
     git('worktree', 'add', '--detach', second, 'HEAD');
+    expect(
+      (await request({ op: 'inspect' })).worktrees?.map((t) => t.root),
+    ).toEqual([path, second]);
     await Promise.all([
       request({ op: 'save', path: nested }),
       request({ op: 'save' }),

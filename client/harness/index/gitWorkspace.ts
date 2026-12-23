@@ -1,3 +1,4 @@
+import { worktrees } from '../git/codeReview';
 import { run, GitError } from './gitRun';
 import { gitOperation, operationInfo } from './gitOperations';
 import {
@@ -248,7 +249,7 @@ export async function gitWorkspace(
         git('branch', '--show-current'),
         git('status', '--short'),
         git('branch', '-a'),
-        git('worktree', 'list'),
+        git('worktree', 'list', '--porcelain', '-z'),
       ]);
       return {
         path,
@@ -259,7 +260,7 @@ export async function gitWorkspace(
         branch: branch || (await git('rev-parse', '--short', 'HEAD')),
         status: status.slice(0, 6000),
         branches: branches.slice(0, 4000),
-        trees: trees.slice(0, 4000),
+        worktrees: worktrees(trees).slice(0, 100),
       };
     }
     if (!selectedRemote || !info.github)
