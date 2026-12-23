@@ -199,7 +199,11 @@ export interface CodexProxyDeps {
   listRecoveries(sessionId: string): Promise<RecoveryPoint[]>;
   restoreRecovery(sessionId: string, ref: string): Promise<UndoResult>;
   emit(e: ProxyEvent): void;
-  setTaskSnapshot(s: { state: ProxyState; pending: number }): void;
+  setTaskSnapshot(s: {
+    state: ProxyState;
+    pending: number;
+    taskAlias?: string;
+  }): void;
   now(): number;
   /** The stored pick of this session (read once the thread id is known). */
   loadChoice?(sessionId: string): Promise<SessionChoice>;
@@ -2070,7 +2074,11 @@ export class CodexSessionProxy implements HarnessProxy {
         : {}),
       ...(this.errorText !== undefined ? { error: this.errorText } : {}),
     });
-    this.d.setTaskSnapshot({ state: this.state, pending: this.pending.size });
+    this.d.setTaskSnapshot({
+      state: this.state,
+      pending: this.pending.size,
+      ...(this.threadId ? { taskAlias: this.threadId } : {}),
+    });
   }
 
   // ---------- internals: the app-server died ----------

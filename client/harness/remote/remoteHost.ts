@@ -347,6 +347,7 @@ function clampComment(c: AiComment): AiComment & { clipped?: boolean } {
 }
 
 export function createRemoteHost(o: {
+  onNewClient?: (requested: string) => Promise<boolean>;
   link: LinkTransport;
   computer: () => Computer;
   tasks: HostTasks;
@@ -1269,8 +1270,22 @@ export function createRemoteHost(o: {
     f: Extract<RelayFrame, { kind: 'call' }>,
   ): Promise<void> => {
     try {
-      if (f.uiBuildId && f.uiBuildId !== buildId)
-        throw new Error('The desktop link is updating. Reconnect in a moment.');
+      if (f.uiBuildId && f.uiBuildId !== buildId) {
+        if (
+          !/^\d{10,}$/.test(f.uiBuildId) ||
+          !/^\d{10,}$/.test(buildId) ||
+          BigInt(f.uiBuildId) < BigInt(buildId)
+        )
+          throw new Error(
+            'CLIENT_UPGRADE_REQUIRED: Reload to reconnect to this desktop.',
+          );
+        const updating = await o.onNewClient?.(f.uiBuildId);
+        throw new Error(
+          updating
+            ? 'The desktop link is updating. Reconnect in a moment.'
+            : 'Open the latest Ugly Code on your desktop to reconnect.',
+        );
+      }
       let result: unknown;
       if (f.method === 'list') {
         const c = o.computer();

@@ -32,6 +32,17 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let started = 0;
 let applied = 0;
 let inFlight = 0;
+let reloadRequired = false;
+function stopPolling() {
+  if (timer !== null) clearInterval(timer);
+  timer = null;
+  document.removeEventListener('visibilitychange', pollVisibleList);
+  window.removeEventListener('task-upgrade-required', onReloadRequired);
+}
+function onReloadRequired() {
+  reloadRequired = true;
+  stopPolling();
+}
 
 function apply(seq: number, next: State): void {
   if (seq < applied) return; // a newer list already arrived
@@ -47,7 +58,7 @@ async function refresh(): Promise<void> {
     // The model overlays live state itself. Start the disk scan immediately
     // and show saved sessions even if a proxy hasn't responded yet.
     const scan = listSessionRowsFromTask([]);
-    const statuses = liveProxyStatuses('display');
+    const statuses = liveProxyStatuses();
     if (state.rows === null)
       void scan.then(
         (rows) => {
@@ -79,7 +90,8 @@ function subscribe(cb: () => void): () => void {
   listeners.add(cb);
   // All subscribers share the snapshot. Mounting another title or panel
   // should not rescan every session on the host.
-  if (timer === null) {
+  if (!reloadRequired && timer === null) {
+    window.addEventListener('task-upgrade-required', onReloadRequired);
     if (!inFlight) void refresh();
     timer = setInterval(pollVisibleList, POLL_MS);
     document.addEventListener('visibilitychange', pollVisibleList);
@@ -87,9 +99,7 @@ function subscribe(cb: () => void): () => void {
   return () => {
     listeners.delete(cb);
     if (listeners.size > 0 || timer === null) return;
-    document.removeEventListener('visibilitychange', pollVisibleList);
-    clearInterval(timer);
-    timer = null;
+    stopPolling();
   };
 }
 

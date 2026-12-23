@@ -56,7 +56,7 @@ const CALL = {
 
 describe('remote relay', () => {
   it.each([undefined, 'old'])(
-    'refuses stale UI build %s before dispatch',
+    'refuses a missing or malformed UI build %s before dispatch',
     async (uiBuildId) => {
       const { h, delivered } = setup();
       await h.remoteRegisterComputer('alice', {
@@ -600,4 +600,15 @@ describe('remote notice (push, else email)', () => {
       { userId: 'alice', subject: T.title, text: T.body },
     ]);
   });
+});
+
+it('relays a valid older UI build unchanged to its matching desktop', async () => {
+  const { h, delivered } = setup();
+  await h.remoteRegisterComputer('alice', {
+    computerId: CALL.computerId,
+    name: 'MacBook',
+  });
+  const uiBuildId = '1700000000000';
+  await h.remoteCall('alice', { ...CALL, uiBuildId, method: 'list' });
+  expect(JSON.stringify(delivered)).toContain(uiBuildId);
 });

@@ -207,7 +207,9 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
     ): Promise<{ delivered: number | null }> {
       sizeCheck(input, MAX_CALL_BYTES, 'request');
       await owned(userId, input.computerId);
-      if (input.uiBuildId !== buildId)
+      // The relay may have deployed after both peers connected. Their
+      // protocol is checked by the desktop, not selected by this server.
+      if (!input.uiBuildId || !/^\d{10,}$/.test(input.uiBuildId))
         throw new Error(
           'CLIENT_UPGRADE_REQUIRED: Reload this page to reconnect.',
         );

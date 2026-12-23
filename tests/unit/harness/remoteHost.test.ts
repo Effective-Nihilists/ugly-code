@@ -66,6 +66,7 @@ function snap(over: Partial<ProxySnapshot> = {}): ProxySnapshot {
 
 function setup(
   opts: {
+    onNewClient?: (requested: string) => Promise<boolean>;
     live?: string[];
     status?: unknown;
     rows?: (include?: string) => Promise<unknown[]>;
@@ -177,6 +178,7 @@ function setup(
   };
   const links = opts.links ?? {};
   const host = createRemoteHost({
+    ...(opts.onNewClient ? { onNewClient: opts.onNewClient } : {}),
     link,
     computer: () => ({ id: ME, name: 'Work Mac' }),
     tasks,
@@ -3156,4 +3158,26 @@ describe('remote host: heartbeat and going away', () => {
     vi.mocked(h.link.post).mockRejectedValueOnce(new Error('offline'));
     await expect(h.host.goingAway('quit')).resolves.toBeUndefined();
   });
+});
+
+it('requests a link upgrade only on a newer client call and rejects stale callers', async () => {
+  vi.useFakeTimers();
+  try {
+    const onNewClient = vi.fn(async () => true);
+    const h = setup({ onNewClient });
+    await h.call({ uiBuildId: '1000000000000' });
+    expect(h.replies().at(-1)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('CLIENT_UPGRADE_REQUIRED'),
+    });
+    expect(onNewClient).not.toHaveBeenCalled();
+    await h.call({ uiBuildId: '9999999999999' });
+    expect(onNewClient).toHaveBeenCalledWith('9999999999999');
+    expect(h.replies().at(-1)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('updating'),
+    });
+  } finally {
+    vi.useRealTimers();
+  }
 });

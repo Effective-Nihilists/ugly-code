@@ -159,7 +159,14 @@ export function createPageRelay(io: RelayIo): PageRelay {
           ?.reject(e instanceof Error ? e : new Error(String(e)));
         pending.delete(callId);
       });
-      const raw = await answer;
+      const raw = await answer.catch((error: unknown) => {
+        if (
+          error instanceof Error &&
+          error.message.includes('CLIENT_UPGRADE_REQUIRED')
+        )
+          throw requireTaskReload();
+        throw error;
+      });
       const r = schema.safeParse(raw);
       if (!r.success) {
         console.error(`remote: malformed ${method} reply`, r.error.message);

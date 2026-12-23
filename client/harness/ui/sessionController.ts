@@ -543,6 +543,21 @@ export function createSessionController(
     if (initialGap) refreshLive('event-gap', initialGap);
   }
 
+  // A real protocol mismatch is terminal for this page. Keep the transcript
+  // visible behind the platform reload notice and stop retrying the dead link.
+  function dispose() {
+    if (typeof window !== 'undefined')
+      window.removeEventListener('task-upgrade-required', dispose);
+
+    disposed = true;
+    if (timer !== null) clearInterval(timer);
+    timer = null;
+    stopLooking?.();
+    stopLooking = null;
+    unsubscribe?.();
+    unsubscribe = null;
+  }
+
   return {
     check(status) {
       if (dead()) return;
@@ -569,6 +584,10 @@ export function createSessionController(
       return view;
     },
     start() {
+      if (typeof window !== 'undefined')
+        window.addEventListener('task-upgrade-required', dispose, {
+          once: true,
+        });
       // A native bridge can hang without rejecting. Keep the original
       // in-flight open eligible to succeed until the user explicitly retries.
       const watchdog = setTimeout(() => {
@@ -591,15 +610,7 @@ export function createSessionController(
           clearTimeout(watchdog);
         });
     },
-    dispose() {
-      disposed = true;
-      if (timer !== null) clearInterval(timer);
-      timer = null;
-      stopLooking?.();
-      stopLooking = null;
-      unsubscribe?.();
-      unsubscribe = null;
-    },
+    dispose,
   };
 }
 

@@ -239,6 +239,35 @@ describe('createSessionController', () => {
     c.dispose();
   });
 
+  it('keeps the chat running on deployment and stops retries on a real task mismatch', async () => {
+    const target = new EventTarget();
+    vi.stubGlobal('window', target);
+    try {
+      const h = fakeHandle(async () => snap());
+      const s = setup(h, {
+        looking: { now: () => true, subscribe: () => () => undefined },
+      });
+      const c = createSessionController(
+        { sessionId: 's1', cwd: '/r', resume: true },
+        s.deps,
+        (v) => s.views.push(v),
+      );
+      c.start();
+      await flush();
+      target.dispatchEvent(new Event('version-mismatch'));
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(h.handle.ping).toHaveBeenCalledTimes(2);
+      target.dispatchEvent(new Event('task-upgrade-required'));
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(h.handle.ping).toHaveBeenCalledTimes(2);
+      expect(h.handle.attach).toHaveBeenCalledTimes(1);
+      expect(s.views.at(-1)?.snap?.sessionId).toBe('s1');
+      expect(s.views.at(-1)?.error).toBeUndefined();
+      c.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('a live viewer pings the proxy at once and every 15 s until disposed, saying whether it is looking', async () => {
     const h = fakeHandle(async () => snap());
     let looking = true;

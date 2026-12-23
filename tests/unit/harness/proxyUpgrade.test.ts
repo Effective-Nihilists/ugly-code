@@ -1,8 +1,12 @@
 import { it, expect, vi, beforeEach } from 'vitest';
 import { native } from 'ugly-app/native';
-import { versionedProxyTasks } from '../../../client/harness/proxy/proxyClient';
+import {
+  liveProxyStatuses,
+  reservedProxySessions,
+  versionedProxyTasks,
+} from '../../../client/harness/proxy/proxyClient';
 vi.mock('ugly-app/native', () => ({
-  native: { task: { enum: vi.fn(), ensure: vi.fn() } },
+  native: { task: { enum: vi.fn(), ensure: vi.fn(), call: vi.fn() } },
   taskEntryUrl: (name: string, id: string, origin: string) =>
     origin + '/' + id + '/tasks/' + name + '.js',
 }));
@@ -32,7 +36,9 @@ it('hands over a new Codex thread using its original checkpoint key', async () =
   vi.mocked(native.task.enum)
     .mockResolvedValueOnce([row])
     .mockResolvedValue([current]);
-  expect(await versionedProxyTasks(origin)).toEqual([current]);
+  expect(await versionedProxyTasks(origin, { threadId: 'thread' })).toEqual([
+    current,
+  ]);
   expect(native.task.ensure).toHaveBeenCalledWith({
     id: row.id,
     kind: row.kind,
@@ -52,7 +58,9 @@ it('skips foreign, legacy, newer and current proxies', async () => {
 });
 it('rejects mismatched session keys before replacing a running proxy', async () => {
   vi.mocked(native.task.enum).mockResolvedValue([{ ...row, id: row.id + '2' }]);
-  await expect(versionedProxyTasks(origin)).rejects.toThrow(/verify/);
+  await expect(
+    versionedProxyTasks(origin, { threadId: 'thread' }),
+  ).rejects.toThrow(/verify/);
   expect(native.task.ensure).not.toHaveBeenCalled();
 });
 
@@ -91,7 +99,9 @@ it('waits for an in-progress replacement before probing the thread', async () =>
   vi.mocked(native.task.enum)
     .mockResolvedValueOnce([{ ...current, status: 'starting' }])
     .mockResolvedValue([current]);
-  expect(await versionedProxyTasks(origin)).toEqual([current]);
+  expect(await versionedProxyTasks(origin, { threadId: 'thread' })).toEqual([
+    current,
+  ]);
   expect(native.task.ensure).not.toHaveBeenCalled();
 });
 
@@ -108,9 +118,9 @@ it('opens a direct writer without waiting for unrelated starting or older tasks'
     { ...row, id: 'harness:codex:other', status: 'starting' as const },
   ];
   vi.mocked(native.task.enum).mockResolvedValue(tasks);
-  expect(await versionedProxyTasks(origin, { threadId: 'thread' })).toEqual(
-    tasks,
-  );
+  expect(await versionedProxyTasks(origin, { threadId: 'thread' })).toEqual([
+    direct,
+  ]);
   expect(native.task.ensure).not.toHaveBeenCalled();
   expect(native.task.enum).toHaveBeenCalledTimes(1);
 });
@@ -126,7 +136,7 @@ it('does not wait for an unrelated resumed task when looking for a page writer',
 });
 it('lists healthy sessions during a slow upgrade and shares that upgrade with a possible owner', async () => {
   const current = { ...row, buildId: '1797980099639' };
-  const healthy = { ...current, id: 'harness:codex:ready' };
+  const healthy = { ...current, id: 'harness:codex:ready', taskAlias: 'other' };
   const tasks = [row, healthy];
   vi.mocked(native.task.enum).mockResolvedValue(tasks);
   let release!: () => void;
@@ -137,8 +147,9 @@ it('lists healthy sessions during a slow upgrade and shares that upgrade with a 
     await gate;
     return { id: row.id };
   });
-  expect(await versionedProxyTasks(origin, 'display')).toEqual([healthy]);
-  expect(await versionedProxyTasks(origin, 'display')).toEqual([healthy]);
+  expect(await versionedProxyTasks(origin)).toEqual([healthy]);
+  expect(await versionedProxyTasks(origin)).toEqual([healthy]);
+  expect(native.task.ensure).not.toHaveBeenCalled();
   let finished = false;
   const opening = versionedProxyTasks(origin, { threadId: 'thread' }).then(
     (list) => {
@@ -151,7 +162,7 @@ it('lists healthy sessions during a slow upgrade and shares that upgrade with a 
   expect(native.task.ensure).toHaveBeenCalledTimes(1);
   vi.mocked(native.task.enum).mockResolvedValue([current, healthy]);
   release();
-  expect(await opening).toEqual([current, healthy]);
+  expect(await opening).toEqual([current]);
 });
 it('propagates a failed possible writer upgrade instead of starting a second writer', async () => {
   vi.mocked(native.task.enum).mockResolvedValue([row]);
@@ -159,4 +170,61 @@ it('propagates a failed possible writer upgrade instead of starting a second wri
   await expect(
     versionedProxyTasks(origin, { threadId: 'thread' }),
   ).rejects.toThrow('drain deferred');
+});
+
+it('keeps old and new writers untouched across repeated sidebar and phone polls', async () => {
+  const newer = {
+    ...row,
+    id: 'harness:codex:new',
+    taskAlias: 'new-thread',
+    buildId: '1797980099640',
+  };
+  vi.mocked(native.task.enum).mockResolvedValue([
+    { ...row, taskAlias: 'old-thread' },
+    newer,
+  ]);
+  for (let i = 0; i < 3; i++) {
+    expect(await versionedProxyTasks(origin)).toEqual([]);
+    expect((await liveProxyStatuses()).map((t) => t.sessionId)).toEqual([
+      'old-thread',
+      'new-thread',
+    ]);
+  }
+  expect(native.task.ensure).not.toHaveBeenCalled();
+  expect(native.task.call).not.toHaveBeenCalled();
+});
+it('uses the published alias to upgrade just the selected page writer', async () => {
+  const selected = { ...row, taskAlias: 'thread' };
+  const other = {
+    ...row,
+    id: 'harness:codex:other',
+    taskAlias: 'different',
+    params: { ...row.params, sessionId: 'other' },
+  };
+  const ready = { ...selected, buildId: '1797980099639' };
+  vi.mocked(native.task.enum)
+    .mockResolvedValueOnce([selected, other])
+    .mockResolvedValue([ready, other]);
+  expect(await versionedProxyTasks(origin, { threadId: 'thread' })).toEqual([
+    ready,
+  ]);
+  expect(native.task.ensure).toHaveBeenCalledTimes(1);
+  expect(native.task.ensure).toHaveBeenCalledWith(
+    expect.objectContaining({ id: row.id }),
+  );
+  expect(
+    await versionedProxyTasks(origin, { threadId: 'not-running' }),
+  ).toEqual([]);
+  expect(native.task.ensure).toHaveBeenCalledTimes(1);
+});
+
+it('protects incompatible writers against destructive changes without issuing RPCs', async () => {
+  vi.mocked(native.task.enum).mockResolvedValue([
+    { ...row, taskAlias: 'thread' },
+  ]);
+  expect(await reservedProxySessions()).toEqual(new Set(['thread']));
+  vi.mocked(native.task.enum).mockResolvedValue([row]);
+  await expect(reservedProxySessions()).rejects.toThrow('no thread ID');
+  expect(native.task.ensure).not.toHaveBeenCalled();
+  expect(native.task.call).not.toHaveBeenCalled();
 });

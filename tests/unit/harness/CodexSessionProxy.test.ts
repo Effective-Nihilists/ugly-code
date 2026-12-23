@@ -360,7 +360,11 @@ describe('CodexSessionProxy start', () => {
     });
     // The pick is the thread's, not the placeholder's.
     expect(h.loaded).toEqual([THREAD]);
-    expect(h.taskSnaps.at(-1)).toEqual({ state: 'idle', pending: 0 });
+    expect(h.taskSnaps.at(-1)).toEqual({
+      state: 'idle',
+      pending: 0,
+      taskAlias: THREAD,
+    });
   });
 
   it('refuses a bare codex name', async () => {

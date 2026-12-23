@@ -26,8 +26,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir, hostname, platform } from 'node:os';
 import { getSessionMessages } from '@anthropic-ai/claude-agent-sdk';
-import { native } from 'ugly-app/native';
-import { buildId as bundleBuildId } from '../../../shared/Build';
+import { native, taskEntryUrl } from 'ugly-app/native';
 import type { ForkRecord } from '../../../shared/harness/forks';
 import { resolveInCwd } from '../../../shared/harness/paths';
 import { turnWritePaths } from '../../../shared/harness/turnWrites';
@@ -91,6 +90,7 @@ import {
 import {
   findLiveCodexTaskIn,
   versionedProxyTasks,
+  reservedProxySessions,
   openProxy,
   proxyTaskId,
   sessionIdFromNew,
@@ -108,7 +108,6 @@ import { createRelayLink, nodeWsFactory, type RelayLink } from './relayLink';
 import {
   BOOT_TASK_ID,
   OLD_STUDIO,
-  createSelfUpdater,
   nativeBoot,
   syncBoot,
   type BootNative,
@@ -479,6 +478,7 @@ export function createHostTasks(o: {
    * the snapshot names the thread).
    */
   startNewCodex(cwd: string): Promise<{ sessionId: string }>;
+  reservedSessions(): Promise<Set<string>>;
   liveStatuses(): Promise<LiveStatus[]>;
   harnessOf(sessionId: string): HarnessKind | undefined;
   /** The index rows; reading them also teaches the routing each session's harness. */
@@ -593,6 +593,7 @@ export function createHostTasks(o: {
       : {};
 
   return {
+    reservedSessions: reservedProxySessions,
     liveSessions: async () => [...(await scan()).keys()],
     call: (sessionId, method, payload) =>
       task.call(taskIdOf(sessionId), method, payload),
@@ -613,7 +614,14 @@ export function createHostTasks(o: {
         if (cliPath === null) throw new Error(CODEX_NOT_FOUND_PHONE);
         // The thread may run under a new session's page-id task (open reuses it): one
         // that cannot say which thread it runs fails this start, never a second app-server.
-        const live = await findLiveCodexTaskIn(task, sessionId, sleep);
+        const live = await findLiveCodexTaskIn(
+          o.task ?? {
+            ...task,
+            enum: () => versionedProxyTasks(o.origin, { threadId: sessionId }),
+          },
+          sessionId,
+          sleep,
+        );
         if (live !== null)
           taskOf.set(sessionId, { id: live, harness: 'codex', cwd: row.cwd });
         await open({
@@ -749,6 +757,7 @@ export function createHostWorkspace(o: {
   origin: string | undefined;
   listSessionRows(live: string[]): Promise<SessionRow[]>;
   tasks: Pick<HostTasks, 'liveSessions' | 'call'> & {
+    reservedSessions?: () => Promise<Set<string>>;
     /** A new Codex session (createHostTasks's); absent: a phone can start Claude only. */
     startNewCodex?: (cwd: string) => Promise<{ sessionId: string }>;
   };
@@ -853,6 +862,7 @@ export function createHostWorkspace(o: {
       return snap !== null && snap.cwd !== '' ? snap.cwd : null;
     },
     async sessionRunning(sessionId) {
+      if ((await o.tasks.reservedSessions?.())?.has(sessionId)) return true;
       if (!(await o.tasks.liveSessions()).includes(sessionId)) return false;
       // A proxy that does not answer cleanly might be mid-turn: refuse, never race it.
       return snapshotRunning(o.tasks, sessionId);
@@ -992,9 +1002,8 @@ export interface ComputerLinkHandle {
 }
 
 const WhoAmISchema = z.object({
-  userId: z.string().min(1),
-  /** The server's build; older servers do not send it. */
   buildId: z.string().optional(),
+  userId: z.string().min(1),
 });
 
 /** One last away heartbeat, given at most `budgetMs`. Never throws. */
@@ -1025,8 +1034,6 @@ export function startComputerLink(o: {
   codexPaths?: (sessionId: string) => Promise<string[]>;
   /** Studio's boot-task calls (tests pass a fake). */
   boot?: BootNative;
-  /** The build this task bundle came from. */
-  bundleBuildId?: string;
   /** Ids of the active forks, for "A fork finished" pushes. */
   forkIds?: () => Promise<Set<string>>;
   /** When each session was last marked seen. */
@@ -1038,7 +1045,6 @@ export function startComputerLink(o: {
 }): ComputerLinkHandle {
   const home = homedir();
   const boot = o.boot ?? nativeBoot();
-  const currentBuild = o.bundleBuildId ?? bundleBuildId;
   let current: Computer | null = null;
   const computerP = loadOrCreateComputer(fs, home, hostname(), random8).then(
     (c) => {
@@ -1066,12 +1072,6 @@ export function startComputerLink(o: {
   let alwaysOnError: string | undefined;
   /** Loaded settings, for the synchronous status. */
   let settingsNow: RemoteSettings | null = null;
-  /** Moves the boot task to a newer deploy, at most once per server build. */
-  const updater =
-    o.origin !== undefined
-      ? createSelfUpdater({ n: boot, origin: o.origin, current: currentBuild })
-      : null;
-
   /** Register or forget the boot task; remember why it failed for the status. */
   const applyBoot = async (want: boolean): Promise<void> => {
     const r = await syncBoot(boot, want);
@@ -1123,12 +1123,10 @@ export function startComputerLink(o: {
     verifying = true;
     try {
       const settings = await settingsP;
-      let serverBuild: string | undefined;
       const r = await checkAccount({
         async whoami() {
           const w = WhoAmISchema.safeParse(await l.post('remoteWhoAmI', {}));
           if (!w.success) throw new Error('malformed whoami reply');
-          serverBuild = w.data.buildId;
           return w.data.userId;
         },
         settings,
@@ -1148,7 +1146,37 @@ export function startComputerLink(o: {
       claim = false;
       if (host === null) {
         const c = current ?? (await computerP);
+        // Only a request from a newer phone may move the boot link. Confirm
+        // its build against the authenticated server before choosing an entry.
+        let requestedUpdate: Promise<boolean> | undefined;
         host = createRemoteHost({
+          async onNewClient(requested) {
+            if (!bootOn || !o.origin || !relayOriginAllowed(o.origin))
+              return false;
+            const origin = o.origin;
+            requestedUpdate ??= (async () => {
+              const account = WhoAmISchema.parse(
+                await l.post('remoteWhoAmI', {}),
+              );
+              if (
+                link !== l ||
+                account.buildId !== requested ||
+                !(await boot.isBoot(BOOT_TASK_ID))
+              )
+                return false;
+              const update = await native.task.updateBoot(
+                BOOT_TASK_ID,
+                taskEntryUrl(BOOT_TASK_ID, requested, origin),
+              );
+              return update.ok;
+            })().catch((error: unknown) => {
+              console.warn('remote: requested link upgrade failed', error);
+              return false;
+            });
+            const updated = await requestedUpdate;
+            if (!updated) requestedUpdate = undefined;
+            return updated;
+          },
           link: l,
           computer: () => current ?? c,
           tasks,
@@ -1183,12 +1211,6 @@ export function startComputerLink(o: {
         });
       }
       await host.register();
-      // A lifecycle-aware host drains watchers before switching the link.
-      const managed =
-        (globalThis as { uglyTask?: { lifecycle?: boolean } }).uglyTask
-          ?.lifecycle === true;
-      if (bootOn)
-        await updater?.check(serverBuild, managed ? 0 : host.status().watching);
     } finally {
       verifying = false;
     }
@@ -1286,7 +1308,6 @@ export function startComputerLink(o: {
       const s = await settingsP;
       settingsNow = s;
       const next = await s.update((x) => phoneAccessSettings(x, on, alwaysOn));
-      updater?.reset();
       if (on) {
         claim = true;
         start();

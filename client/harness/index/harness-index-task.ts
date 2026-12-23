@@ -121,7 +121,7 @@ import {
 } from '../forks/forkService';
 import { readForks } from '../forks/forkStore';
 import { busySessions } from '../forks/sessionBusy';
-import { proxyTaskId } from '../proxy/proxyClient';
+import { proxyTaskId, reservedProxySessions } from '../proxy/proxyClient';
 import {
   codexHomeDir,
   codexSessionRows,
@@ -294,7 +294,11 @@ const forkDeps: ForkServiceDeps = {
     else await deleteCodexSession(codexDeps, sessionId, []);
     queueStore(deps.home, harness).write(sessionId, []);
   },
-  busy: (ids) => busySessions(proxyTasks, ids),
+  busy: async (ids) => {
+    const reserved = await reservedProxySessions();
+    const busy = await busySessions(proxyTasks, ids);
+    return ids.filter((id) => reserved.has(id) || busy.includes(id));
+  },
   sessionExists: async (harness, sessionId) => {
     const found =
       harness === 'claude'
@@ -468,6 +472,7 @@ defineTask({
         return { ok: false };
       }
       const { sessionId, cwd, live, harness } = r.data;
+      if ((await reservedProxySessions()).has(sessionId)) return { ok: false };
       let res: { ok: boolean };
       if (harness === 'codex') {
         res = await deleteCodexThread(codexDeps, forkDeps, {
@@ -674,6 +679,7 @@ defineTask({
           ),
         );
         for (const id of await proxyTasks.liveSessions()) blocked.add(id);
+        for (const id of await reservedProxySessions()) blocked.add(id);
         return blocked;
       });
     },

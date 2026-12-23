@@ -2053,3 +2053,57 @@ test('reload restores chat and sidebar while an unrelated Codex task is stuck st
     ),
   ).toBe(false);
 });
+
+test('background session polls never call or replace a different build', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex&tab=chat`);
+  const card = page.locator('[data-id="approval-card-ap1"]');
+  await expect(card).toBeVisible();
+  const count = (await callsOf(page)).length;
+  await page.evaluate(() => {
+    const tasks = JSON.parse(
+      sessionStorage.getItem('tasks') ?? '[]',
+    ) as unknown[];
+    for (const buildId of ['1700000000000', '9999999999999']) {
+      const sessionId = 'other-' + buildId;
+      tasks.push({
+        id: 'harness:codex:' + sessionId,
+        kind: 'harness-proxy',
+        origin: location.origin,
+        buildId,
+        upgrade: 'graceful',
+        status: 'running',
+        startedAt: Date.now(),
+        params: {
+          origin: location.origin,
+          harness: 'codex',
+          sessionId,
+          resume: true,
+          cwd: '/repo',
+          cliPath: '/bin/codex',
+        },
+      });
+    }
+    sessionStorage.setItem('tasks', JSON.stringify(tasks));
+    window.dispatchEvent(new Event('version-mismatch'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await expect
+    .poll(
+      async () =>
+        (await callsOf(page))
+          .slice(count)
+          .some((c) => c.payload?.method === 'list'),
+      { timeout: 8000 },
+    )
+    .toBe(true);
+  const observed = (await callsOf(page)).slice(count);
+  expect(
+    observed.filter((c) => c.payload?.id?.startsWith('harness:codex:other-')),
+  ).toEqual([]);
+  await expect(card).toBeVisible();
+  await expect(page.locator('[data-id="new-version-banner"]')).toHaveCount(0);
+});
