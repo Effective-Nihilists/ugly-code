@@ -526,6 +526,7 @@ export function Composer({
     };
   }, [receipt]);
   const ref = React.useRef<HTMLTextAreaElement>(null);
+  const composerRef = React.useRef<HTMLDivElement>(null);
   const running = snap.state === 'running' || snap.state === 'needs_you';
   const sendOnEnter = usePreference('enter') === 'Send';
   const showSuggestions = usePreference('suggestions') === 'On';
@@ -580,18 +581,39 @@ export function Composer({
       pointerEvents: 'none',
     });
     el.after(mirror);
-    const resize = () => {
+    // The session pane already excludes Studio's title bar and safe areas.
+    // Its height also changes when the phone keyboard opens.
+    const pane = composerRef.current?.parentElement;
+    const resize = (editing = false) => {
       if (!el.clientWidth) return;
+      // Chromium scrolls just enough for the caret and clips the bottom of
+      // the last line. Keep that line visible through a resize too, unless
+      // the user moved the caret or scrolled back to read earlier text.
+      const follow =
+        el.selectionStart === el.value.length &&
+        (editing || el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
       mirror.style.width = String(el.clientWidth) + 'px';
       mirror.value = el.value;
       const height = mirror.scrollHeight;
-      el.style.height = String(Math.min(height, MAX_INPUT_PX)) + 'px';
-      el.style.overflowY = height > MAX_INPUT_PX ? 'auto' : 'hidden';
+      const cap = pane
+        ? Math.min(
+            MAX_INPUT_PX,
+            Math.max(45, Math.floor(pane.clientHeight * 0.4)),
+          )
+        : MAX_INPUT_PX;
+      el.style.height = String(Math.min(height, cap)) + 'px';
+      el.style.overflowY = height > cap ? 'auto' : 'hidden';
+      if (follow && height > cap) el.scrollTop = el.scrollHeight;
     };
     resize();
-    const observer = new ResizeObserver(resize);
+    const observer = new ResizeObserver(() => {
+      resize();
+    });
     observer.observe(el);
-    measure.current = resize;
+    if (pane) observer.observe(pane);
+    measure.current = () => {
+      resize(true);
+    };
     firstLine.current = (prefix) => {
       if (prefix.includes('\n')) return false;
       // Respect soft wraps as well as explicit newlines.
@@ -961,6 +983,7 @@ export function Composer({
 
   return (
     <div
+      ref={composerRef}
       data-id="composer"
       style={{
         padding: `var(--h-composer-top, 16px) ${inset}px var(--h-composer-gap, 28px)`,

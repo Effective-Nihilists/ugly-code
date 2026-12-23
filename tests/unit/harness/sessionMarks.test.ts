@@ -4,6 +4,7 @@ import {
   isNew,
   lastFinishedAt,
   newSessionIds,
+  nextSessionAfterDelete,
   panelOrder,
   rowMark,
 } from '../../../client/harness/ui/sessionMarks';
@@ -141,5 +142,32 @@ describe('panelOrder', () => {
     expect(
       panelOrder(rows, new Set(), 'ugly-code').map((r) => r.sessionId),
     ).toEqual(['recent']);
+  });
+});
+
+describe('nextSessionAfterDelete', () => {
+  const before = [row('z'), row('b'), row('a'), row('c')];
+  it('follows the displayed order and uses the current session metadata', () => {
+    const moved = row('a', { harness: 'codex', cwd: '/new' });
+    expect(
+      nextSessionAfterDelete('b', before, [row('c'), row('z'), moved]),
+    ).toBe(moved);
+  });
+  it('skips removed neighbors and falls back to the previous visible row at the end', () => {
+    expect(nextSessionAfterDelete('b', before, [row('z'), row('c')])).toEqual(
+      row('c'),
+    );
+    expect(nextSessionAfterDelete('c', before, [row('z'), row('b')])).toEqual(
+      row('b'),
+    );
+  });
+  it('picks a newly arrived session if no displayed neighbor remains', () => {
+    expect(nextSessionAfterDelete('b', before, [row('b'), row('new')])).toEqual(
+      row('new'),
+    );
+  });
+  it('returns home only if nothing else remains, even on a stale index', () => {
+    expect(nextSessionAfterDelete('b', before, [row('b')])).toBeUndefined();
+    expect(nextSessionAfterDelete('b', before, [])).toBeUndefined();
   });
 });

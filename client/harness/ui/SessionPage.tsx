@@ -31,6 +31,7 @@ import { useOpenSessionFiles } from './AssetsRail';
 import { openRename } from './RenamePopup';
 import {
   refreshSessionList,
+  sessionRowsSnapshot,
   useListedTitle,
   useListedStatus,
 } from './useSessionList';
@@ -56,6 +57,8 @@ import { MONO, SANS, themeVars, useHarnessMode, v } from './theme';
 import { openUndoConfirm, prefillRestored } from './undoFlow';
 import { useFavorites } from './useFavorites';
 import { useMediaTools } from './useMediaTools';
+import { nextSessionAfterDelete, panelOrder } from './sessionMarks';
+import { readPanelLayout } from './panelLayout';
 import { SessionPanel } from './SessionPanel';
 import { sessionUrl, openNewSessionInNewTab } from './sessionUrl';
 import { withSessionWork } from './sessionWorkModel';
@@ -216,6 +219,7 @@ export function Frame({
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const [open, setOpen] = React.useState(readPanelOpen);
   const favorites = useFavorites();
+  const panelRows = React.useRef<readonly SessionRow[] | null>(null);
   const tabRef = React.useRef<SessionTab>('chat');
   const togglePanel = React.useCallback(() => {
     setOpen((o) => {
@@ -267,6 +271,7 @@ export function Frame({
       togglePanel,
       favorites,
       tabRef,
+      panelRows,
       setUsage,
       setPanelAgents,
       selectSession: select,
@@ -291,6 +296,7 @@ export function Frame({
       >
         {panelOpen && (
           <SessionPanel
+            panelRows={panelRows}
             pendingRow={pendingRow}
             usageBadge={badge && <UsageBadge {...badge} desktop />}
             repository={repository}
@@ -413,9 +419,22 @@ function Loaded({
   const router = useRouter();
 
   const view = useProxySession(sessionId, cwd, resume, harness);
+  const mounted = React.useRef(false);
+  React.useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const h = harnessQuery(harness);
-  const { favorites, tabRef, setPanelAgents, returnToParent, selectSession } =
-    useFrame();
+  const {
+    favorites,
+    tabRef,
+    panelRows,
+    setPanelAgents,
+    returnToParent,
+    selectSession,
+  } = useFrame();
   const [tab, setTab] = React.useState<SessionTab>(
     initialTab === 'changes' ? 'code' : initialTab,
   );
@@ -930,6 +949,18 @@ function Loaded({
           onDelete={async () => {
             if (!handle) throw new Error('Session unavailable.');
             const id = snap?.sessionId ?? sessionId;
+            const visible = panelRows.current;
+            const before =
+              visible &&
+              visible.length > 1 &&
+              visible.some((row) => row.sessionId === id)
+                ? visible
+                : panelOrder(
+                    sessionRowsSnapshot(),
+                    favorites.ids,
+                    '',
+                    readPanelLayout(),
+                  );
             await handle.stop();
             setStopped(true);
             const live = (await liveProxyStatuses()).map((s) => s.sessionId);
@@ -943,7 +974,23 @@ function Loaded({
                 'Could not delete the session. Its history was kept.',
               );
             await refreshSessionList();
-            router.replace('', {});
+            // A slow stop must not pull the user back from a different session.
+            if (!mounted.current) return;
+            const next = nextSessionAfterDelete(
+              id,
+              before,
+              sessionRowsSnapshot(),
+            );
+            if (!next) {
+              router.replace('', {});
+              return;
+            }
+            selectSession({
+              sessionId: next.sessionId,
+              cwd: next.cwd,
+              tab: tabRef.current,
+              ...harnessQuery(next.harness),
+            });
           }}
           onRename={() => {
             openRename(router, title, async (name) => {

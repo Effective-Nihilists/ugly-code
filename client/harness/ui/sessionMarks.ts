@@ -85,3 +85,25 @@ export function panelOrder(
     ...hit.filter((r) => !favorites.has(r.sessionId)),
   ];
 }
+
+/** Keep the user's place even if stopping the task changes the list before deletion.
+ * Skip sessions that also disappeared and use the new row's up-to-date folder. */
+export function nextSessionAfterDelete(
+  deleted: string,
+  before: readonly SessionRow[],
+  remaining: readonly SessionRow[],
+): SessionRow | undefined {
+  const available = new Map(remaining.map((row) => [row.sessionId, row]));
+  // The index may still include a deleted transcript for one poll.
+  available.delete(deleted);
+  const at = before.findIndex((row) => row.sessionId === deleted);
+  for (let i = at + 1; i < before.length; i++) {
+    const next = available.get(before[i].sessionId);
+    if (next) return next;
+  }
+  for (let i = at - 1; i >= 0; i--) {
+    const previous = available.get(before[i].sessionId);
+    if (previous) return previous;
+  }
+  return remaining.find((row) => row.sessionId !== deleted);
+}

@@ -1988,7 +1988,7 @@ test('Stop offers recovery when a turn stays active', async ({ page }) => {
     )
     .toBe(1);
 });
-test('Delete Session requires confirmation and stops the task first', async ({
+test('Delete Session confirms, stops the task and opens the next sidebar row in place', async ({
   page,
 }) => {
   await installScriptedNative(page);
@@ -2004,7 +2004,11 @@ test('Delete Session requires confirmation and stops the task first', async ({
   ).toBe(false);
   await del.click();
   await page.locator('[data-id="delete-confirm-yes"]').click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/s\/claude-2\?cwd=%2Fw%2Foverhaul&tab=chat$/);
+  await expect(page.locator('[data-id="panel-row-claude-2"]')).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   const calls = await callsOf(page);
   const stop = calls.findIndex(
     (c) => c.channel === 'task.stop' && c.payload.id === TASK,
@@ -2018,6 +2022,17 @@ test('Delete Session requires confirmation and stops the task first', async ({
     sessionId: SID,
     harness: 'codex',
   });
+});
+
+test('Delete Session returns home when no other session remains', async ({
+  page,
+}) => {
+  await installScriptedNative(page, TASK, true);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex&new=1`);
+  await page.locator('[data-id="session-menu-open"]').click();
+  await page.locator('[data-id="menu-delete-session"]').click();
+  await page.locator('[data-id="delete-confirm-yes"]').click();
+  await expect(page).toHaveURL(/\/$/);
 });
 
 test('reload restores chat and sidebar while an unrelated Codex task is stuck starting', async ({

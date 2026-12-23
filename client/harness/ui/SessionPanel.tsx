@@ -194,6 +194,7 @@ function PanelRow({
 }
 
 export function SessionPanel({
+  panelRows,
   pendingRow,
   currentAgent,
   snapshotAgents,
@@ -207,6 +208,7 @@ export function SessionPanel({
   usageBadge,
   onCollapse,
 }: {
+  panelRows: React.RefObject<readonly SessionRow[] | null>;
   pendingRow?: SessionRow | undefined;
   selectRepository?: ((path: string) => void) | undefined;
   repository?: string | undefined;
@@ -265,6 +267,12 @@ export function SessionPanel({
     () => (query ? panelOrder(candidates, favorites, query, layout) : all),
     [query, candidates, favorites, layout, all],
   );
+  React.useLayoutEffect(() => {
+    panelRows.current = rows;
+    return () => {
+      panelRows.current = null;
+    };
+  }, [panelRows, rows]);
   React.useLayoutEffect(() => {
     const before = previousFavorites.current;
     previousFavorites.current = favorites;

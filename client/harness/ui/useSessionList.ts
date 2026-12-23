@@ -132,3 +132,8 @@ export function useListedTitle(sessionId: string): string | undefined {
 export function refreshSessionList(): Promise<void> {
   return refresh();
 }
+
+/** Capture the current list on either side of an asynchronous deletion. */
+export function sessionRowsSnapshot(): SessionRow[] {
+  return buildHomeModel(state.rows ?? [], state.live).rows;
+}

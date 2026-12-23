@@ -1,4 +1,4 @@
-import type { AgentRow } from '../../../shared/harness/types';
+import type { AgentRow, SessionRow } from '../../../shared/harness/types';
 // What the session page's frame shares with the page inside it: the side panel's
 // state (shown on desktop widths, open unless collapsed), the favorites, and the
 // tab in view (kept when switching sessions from the panel).
@@ -8,6 +8,8 @@ import type { SessionTab } from './SessionHeader';
 import type { Favorites } from './useFavorites';
 
 export interface SessionFrame {
+  /** The sidebar's actual order, including search and session drafts. */
+  panelRows: React.RefObject<readonly SessionRow[] | null>;
   selectSession: React.ComponentProps<typeof Frame>['select'];
   setPanelAgents: (value: { sessionId: string; rows: AgentRow[] }) => void;
   returnToParent?: (() => void) | undefined;

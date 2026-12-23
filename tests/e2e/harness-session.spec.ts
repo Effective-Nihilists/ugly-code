@@ -2430,3 +2430,40 @@ test('brief idle gaps do not remove the working row', async ({ page }) => {
   await state('idle');
   await expect(indicator).toHaveCount(0);
 });
+
+test('long drafts keep the final line and send button visible in a short session pane', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1342, height: 1084 });
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  const input = page.locator('[data-id="composer-input"]');
+  await expect(input).toBeVisible();
+  // Studio reserves space for its own title bar.
+  await page.evaluate(() =>
+    document.documentElement.style.setProperty('--safe-area-inset-top', '68px'),
+  );
+  const gap = () =>
+    input.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
+  await input.fill('draft line\n'.repeat(29) + 'last line');
+  await input.press('Enter');
+  await expect.poll(gap).toBeLessThanOrEqual(1);
+  const send = page.locator('[data-id="composer-send"]');
+  for (const size of [
+    { width: 800, height: 450 },
+    { width: 440, height: 360 },
+  ]) {
+    await page.setViewportSize(size);
+    await expect(send).toBeInViewport({ ratio: 1 });
+    await expect.poll(gap).toBeLessThanOrEqual(1);
+    await input.press('z');
+    await expect.poll(gap).toBeLessThanOrEqual(1);
+  }
+  // Typing near the top of a long draft must not jump to the last line.
+  await input.evaluate((el: HTMLTextAreaElement) => {
+    el.setSelectionRange(0, 0);
+    el.scrollTop = 0;
+  });
+  await input.press('a');
+  expect(await input.evaluate((el) => el.scrollTop)).toBe(0);
+});
