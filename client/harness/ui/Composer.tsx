@@ -560,7 +560,6 @@ export function Composer({
       recall.current = null;
     }
   }, [session, text, files]);
-  const firstLine = React.useRef<((prefix: string) => boolean) | null>(null);
   const measure = React.useRef<(() => void) | null>(null);
   // Measuring the live textarea at auto height briefly expands the chat,
   // clamping its scrollTop and making it look like the reader scrolled up.
@@ -617,20 +616,8 @@ export function Composer({
     measure.current = () => {
       resize(true);
     };
-    firstLine.current = (prefix) => {
-      if (prefix.includes('\n')) return false;
-      // Respect soft wraps as well as explicit newlines.
-      mirror.rows = 1;
-      mirror.value = '';
-      const line = mirror.scrollHeight;
-      mirror.value = prefix;
-      const fits = mirror.scrollHeight <= line;
-      mirror.rows = el.rows;
-      return fits;
-    };
     return () => {
       observer.disconnect();
-      firstLine.current = null;
       measure.current = null;
       mirror.remove();
     };
@@ -946,12 +933,7 @@ export function Composer({
       const { selectionStart, selectionEnd } = e.currentTarget;
       if (selectionStart !== selectionEnd) return;
       const older = e.key === 'ArrowUp';
-      if (
-        older
-          ? !firstLine.current?.(text.slice(0, selectionStart))
-          : selectionEnd !== text.length
-      )
-        return;
+      if (older ? selectionStart !== 0 : selectionEnd !== text.length) return;
       if (!older && !recall.current) return;
       const original = { text, files };
       const cursor = recall.current ?? {

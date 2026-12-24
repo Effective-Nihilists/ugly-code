@@ -11,6 +11,7 @@ const CWD = '/w';
 const TASK = `harness:claude:${SID}`;
 const SHOTS = process.env['HARNESS_SHOTS'] ?? '';
 
+const COMMAND = CWD + '/app/Fold 1080p.command';
 const LONG = `${CWD}/lib/src/a-very-long-file-name-that-would-wrap-across-lines-in-the-rail.ts`;
 const OUTSIDE = '/private/tmp/scratch/canvas/project/AiMoments.dc.html';
 const SPEC = `${CWD}/app/docs/spec.md`;
@@ -52,7 +53,7 @@ const SNAPSHOT = {
       kind: 'assistant',
       id: 'a1',
       turn: 1,
-      text: `Done.\n\n\uE200visualize\uE202{"path":"${CWD}/app/page.html","mode":"wide"}\uE201`,
+      text: `Done. [Launch benchmark](<${COMMAND}>)\n\n\uE200visualize\uE202{"path":"${CWD}/app/page.html","mode":"wide"}\uE201`,
     },
     {
       kind: 'turnEnd',
@@ -72,6 +73,7 @@ const SNAPSHOT = {
 };
 
 const FILES: Record<string, string> = {
+  [COMMAND]: '#!/bin/zsh\necho test\n',
   [`${CWD}/app/server/a.ts`]: 'export const a = 1;\n',
   [`${CWD}/app/page.html`]:
     '<!doctype html><html><head><script src="./support.js"></script></head><body><h1 id="t">Static title</h1><script>document.getElementById("t").textContent = window.fromSupport;</script></body></html>\n',
@@ -353,6 +355,21 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await expect(page.locator('[data-id="session-menu-open"]')).toBeVisible();
+});
+
+test('local command links preview first and reveal the file only on request', async ({
+  page,
+}) => {
+  await page
+    .locator(`[data-id="assistant-a1"] [data-id="file-link-open-${COMMAND}"]`)
+    .click();
+  const reveal = page.locator('[data-id="command-reveal"]');
+  await expect(reveal).toBeVisible();
+  const reveals = async () =>
+    (await callsOf(page)).filter((c) => c.channel === 'system.revealPath');
+  expect(await reveals()).toHaveLength(0);
+  await reveal.click();
+  expect((await reveals()).map((c) => c.payload.path)).toEqual([COMMAND]);
 });
 
 test('the files popup keeps each file on one line, tags outside files once', async ({

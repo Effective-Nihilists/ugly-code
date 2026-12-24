@@ -889,8 +889,22 @@ test('arrow history browses complete user messages and restores drafts at the te
     });
   });
   await expect(page.locator('[data-id="user-u2"]')).toBeVisible();
+  const caret = async (start: number, end = start) => {
+    await input.evaluate(
+      (el: HTMLTextAreaElement, [a, b]) => el.setSelectionRange(a, b),
+      [start, end] as const,
+    );
+  };
+  await caret(4);
+  await input.press('ArrowUp');
+  await expect(input).toHaveValue('Current draft');
+  await caret(0, 4);
+  await input.press('ArrowUp');
+  await expect(input).toHaveValue('Current draft');
+  await caret(0);
   await input.press('ArrowUp');
   await expect(input).toHaveValue('Second message');
+  await caret(0);
   await input.press('ArrowUp');
   await expect(input).toHaveValue('Wire the payments API and run its tests.');
   await input.press('ArrowDown');
@@ -908,6 +922,10 @@ test('arrow history browses complete user messages and restores drafts at the te
   await input.fill('first line\nsecond line');
   await input.press('ArrowUp');
   await expect(input).toHaveValue('first line\nsecond line');
+  await caret(3);
+  await input.press('ArrowUp');
+  await expect(input).toHaveValue('first line\nsecond line');
+  await caret(0);
   await input.press('ArrowUp');
   await expect(input).toHaveValue('Second message');
   await input.press('ArrowDown');

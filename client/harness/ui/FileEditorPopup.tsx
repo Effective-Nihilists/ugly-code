@@ -33,6 +33,7 @@ import {
 import { HtmlPreview } from './HtmlPreview';
 import { JsonTree, jsonTreeVars } from './JsonTree';
 import { LazyFileEditor } from './LazyFileEditor';
+import { revealInFinder } from '../../studio/native/fsActions';
 import { LocalFilesContext } from './localFiles';
 import { LspStatusChip } from './LspStatusChip';
 import { Markdown } from './Markdown';
@@ -257,6 +258,44 @@ function Note({
   );
 }
 
+function CommandFileNotice({ path }: { path: string }) {
+  const [failed, setFailed] = React.useState(false);
+  return (
+    <Note id="command-file" tone="notice">
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 10,
+          flexWrap: 'wrap',
+        }}
+      >
+        <span style={{ flex: '1 1 220px' }}>
+          Review the saved script before running it. Double-click the file in
+          Finder to run it in Terminal.
+        </span>
+        <Button
+          data-id="command-reveal"
+          variant="secondary"
+          onClick={() => {
+            setFailed(false);
+            void revealInFinder(path).catch(() => {
+              setFailed(true);
+            });
+          }}
+        >
+          Show in Finder
+        </Button>
+      </div>
+      {failed && (
+        <div role="alert" style={{ overflowWrap: 'anywhere' }}>
+          Could not show the file. In Finder, press ⇧⌘G and enter {path}
+        </div>
+      )}
+    </Note>
+  );
+}
+
 function TextFile({
   abs,
   cwd,
@@ -432,6 +471,7 @@ function TextFile({
           </Button>
         )}
       </div>
+      {local && /\.command$/i.test(abs) && <CommandFileNotice path={abs} />}
       {f.loaded.lockNote !== null && (
         <Note id="file-editor-locked">{f.loaded.lockNote}</Note>
       )}
