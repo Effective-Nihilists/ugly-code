@@ -1,3 +1,4 @@
+import { InlineImage } from './MediaPreview';
 import React from 'react';
 import { Button } from 'ugly-app/client';
 import { native } from 'ugly-app/native';
@@ -162,7 +163,7 @@ function Block({ block: b, cwd }: { block: OutputBlock; cwd: string }) {
       {!prose && value && (
         <div>
           {b.kind === 'image' && (
-            <img
+            <InlineImage
               src={value}
               alt={b.text}
               style={{ maxHeight: '52vh', maxWidth: '100%' }}

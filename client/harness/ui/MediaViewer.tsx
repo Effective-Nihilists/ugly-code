@@ -1,3 +1,4 @@
+import { InlineVideo } from './MediaPreview';
 // An image, video or audio file in the Code tab. Bytes come through the native fs into an
 // object URL (revoked when the file changes or the view goes away). An image follows the
 // file while it shows. Over the cap, or on the phone, it says so and offers the nearest
@@ -182,11 +183,10 @@ export function MediaViewer({
         />
       )}
       {kind === 'video' && (
-        <video
-          data-id="code-media-video"
-          controls
+        <InlineVideo
+          id="code-media-video"
           src={state.url}
-          style={{ maxWidth: '100%', maxHeight: '100%' }}
+          alt={path.split('/').pop() ?? 'Video'}
         />
       )}
       {kind === 'audio' && (

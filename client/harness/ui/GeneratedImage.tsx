@@ -1,3 +1,4 @@
+import { InlineImage } from './MediaPreview';
 import React from 'react';
 import { Button } from 'ugly-app/client';
 import { z } from 'zod';
@@ -114,25 +115,20 @@ export function GeneratedImage({
       </div>
     );
   return (
-    <a
-      data-id="generated-image"
-      href={url}
+    <InlineImage
+      id="generated-image"
       download={path.split(/[/\\]/).pop()}
-      title="Download generated image"
-    >
-      <img
-        src={url}
-        alt="Generated image"
-        onError={() => {
-          fail(true);
-        }}
-        style={{
-          display: 'block',
-          maxWidth: '100%',
-          maxHeight: '60vh',
-          borderRadius: 10,
-        }}
-      />
-    </a>
+      src={url}
+      alt="Generated image"
+      onError={() => {
+        fail(true);
+      }}
+      style={{
+        display: 'block',
+        maxWidth: '100%',
+        maxHeight: '60vh',
+        borderRadius: 10,
+      }}
+    />
   );
 }

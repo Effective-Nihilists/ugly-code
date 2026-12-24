@@ -137,7 +137,20 @@ describe('loadPreview', () => {
     });
   });
 
-  it('has no inline preview for pdf and video', async () => {
+  it('bounds video reads and supplies a playable object URL', async () => {
+    fsMock.stat.mockResolvedValue(stat(101 * 1024 * 1024));
+    expect(await loadPreview('/r/a.mp4', 'video')).toEqual({
+      type: 'none',
+      reason: 'too large',
+    });
+    expect(fsMock.readFileBytes).not.toHaveBeenCalled();
+    fsMock.stat.mockResolvedValue(stat(10));
+    fsMock.readFileBytes.mockResolvedValue(bytes('video'));
+    const preview = await loadPreview('/r/a.mp4', 'video');
+    expect(preview.type).toBe('video');
+    if (preview.type === 'video') URL.revokeObjectURL(preview.url);
+  });
+  it('has no inline preview for pdf', async () => {
     fsMock.stat.mockResolvedValue(stat(10));
     expect(await loadPreview('/r/a.pdf', 'pdf')).toEqual({
       type: 'none',

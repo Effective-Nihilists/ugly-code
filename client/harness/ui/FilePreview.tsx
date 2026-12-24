@@ -1,3 +1,4 @@
+import { InlineVideo } from './MediaPreview';
 // Preview body shared by the hover card, the popup and the rail thumbnails:
 // text (first lines or whole capped text) or an image from an object URL that is
 // revoked when the preview unmounts.
@@ -17,14 +18,20 @@ export function usePreview(
   path: string,
   kind: AssetKind,
   maxBytes: number,
+  thumbnail = false,
 ): Preview | null {
   const [pv, setPv] = React.useState<Preview | null>(null);
   React.useEffect(() => {
     let alive = true;
     let url: string | null = null;
     setPv(null);
+    if (kind === 'video' && thumbnail) {
+      setPv({ type: 'none', reason: 'Open to preview video' });
+      return;
+    }
     void loadPreview(path, kind, maxBytes).then((r) => {
-      if (r.type === 'image' || r.type === 'audio') url = r.url;
+      if (r.type === 'image' || r.type === 'audio' || r.type === 'video')
+        url = r.url;
       if (alive) setPv(r);
       else if (url !== null) URL.revokeObjectURL(url);
     });
@@ -32,7 +39,7 @@ export function usePreview(
       alive = false;
       if (url !== null) URL.revokeObjectURL(url);
     };
-  }, [path, kind, maxBytes]);
+  }, [path, kind, maxBytes, thumbnail]);
   return pv;
 }
 
@@ -56,7 +63,12 @@ export function FilePreview({
   maxBytes?: number;
   maxImageHeight?: number;
 }): React.ReactElement {
-  const pv = usePreview(path, kind, lines !== undefined ? 4096 : maxBytes);
+  const pv = usePreview(
+    path,
+    kind,
+    lines !== undefined ? 4096 : maxBytes,
+    lines !== undefined,
+  );
   return (
     <PreviewBody
       path={path}
@@ -120,6 +132,8 @@ export function PreviewBody({
       </div>
     );
   }
+  if (pv.type === 'video')
+    return <InlineVideo src={pv.url} alt={path.split('/').pop() ?? 'Video'} />;
   if (pv.type === 'audio') {
     return (
       <audio

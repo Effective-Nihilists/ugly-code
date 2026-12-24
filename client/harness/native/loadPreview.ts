@@ -1,3 +1,4 @@
+import { MEDIA_CAP_BYTES, mediaKindForPath } from './mediaKind';
 // Read a bounded preview of a file through the native fs facade. The facade has no
 // range read, so we stat first and refuse anything over the size caps rather than
 // pulling a large file into memory.
@@ -7,6 +8,7 @@ import type { AssetKind } from '../assets/sessionAssets';
 export type Preview =
   | { type: 'text'; text: string; truncated: boolean }
   | { type: 'image'; url: string }
+  | { type: 'video'; url: string }
   | { type: 'audio'; url: string }
   | { type: 'model3d'; size: number }
   | { type: 'none'; reason: string };
@@ -49,8 +51,21 @@ export async function loadPreview(
   try {
     const st = await native.fs.stat(path);
     if (!st.isFile) return { type: 'none', reason: 'not a file' };
-    if (kind === 'pdf' || kind === 'video')
-      return { type: 'none', reason: 'no preview' };
+    if (kind === 'video') {
+      const media = mediaKindForPath(path);
+      if (media?.kind !== 'video')
+        return { type: 'none', reason: 'no preview' };
+      if (st.size > MEDIA_CAP_BYTES.video)
+        return { type: 'none', reason: 'too large' };
+      const data = await native.fs.readFileBytes(path);
+      return {
+        type: 'video',
+        url: URL.createObjectURL(
+          new Blob([data.slice().buffer], { type: media.mime }),
+        ),
+      };
+    }
+    if (kind === 'pdf') return { type: 'none', reason: 'no preview' };
     // No viewer (three.js rendering is banned): a size line and Open in Studio.
     if (kind === 'model3d') return { type: 'model3d', size: st.size };
     if (kind === 'audio') {

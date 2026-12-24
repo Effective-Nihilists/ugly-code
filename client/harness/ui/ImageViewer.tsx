@@ -25,13 +25,40 @@ export function ImageViewer({
   src,
   alt,
   id,
+  video,
+  diagram,
+  naturalWidth,
 }: {
   src: string;
   alt: string;
   id: string;
+  video?: HTMLVideoElement;
+  diagram?: boolean;
+  naturalWidth?: number;
 }) {
   const viewport = React.useRef<HTMLDivElement>(null);
   const image = React.useRef<HTMLImageElement>(null);
+  const player = React.useRef<HTMLVideoElement>(null);
+  React.useLayoutEffect(() => {
+    const large = player.current;
+    if (!large || !video) return;
+    const transfer = (from: HTMLVideoElement, to: HTMLVideoElement) => {
+      const playing = !from.paused;
+      from.pause();
+      if (from.currentTime !== to.currentTime)
+        to.currentTime = from.currentTime;
+      to.muted = from.muted;
+      to.playbackRate = from.playbackRate;
+      if (playing)
+        void to.play().catch(() => {
+          /* User can resume manually. */
+        });
+    };
+    transfer(video, large);
+    return () => {
+      transfer(large, video);
+    };
+  }, [video]);
   const pointers = React.useRef(new Map<number, Point>());
   const [view, setView] = React.useState(fit);
   const point = (event: MouseEvent | React.PointerEvent) => {
@@ -43,7 +70,7 @@ export function ImageViewer({
   };
   const move = React.useCallback((factor: number, from = origin, to = from) => {
     const area = viewport.current;
-    const img = image.current;
+    const img = image.current ?? player.current;
     if (!area || !img) return;
     const w = area.clientWidth,
       h = area.clientHeight;
@@ -119,6 +146,11 @@ export function ImageViewer({
         }}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
+          if (
+            e.target === player.current &&
+            e.clientY > player.current.getBoundingClientRect().bottom - 48
+          )
+            return;
           e.currentTarget.setPointerCapture(e.pointerId);
           pointers.current.set(e.pointerId, point(e));
         }}
@@ -134,21 +166,39 @@ export function ImageViewer({
         onPointerCancel={release}
         onLostPointerCapture={release}
       >
-        <img
-          ref={image}
-          src={src}
-          alt={alt}
-          data-id={id}
-          draggable={false}
-          style={{
-            maxWidth: '100%',
-            maxHeight: '100%',
-            pointerEvents: 'none',
-            background:
-              'repeating-conic-gradient(#8884 0% 25%, transparent 0% 50%) 50% / 16px 16px',
-            transform: `translate(${view.x}px,${view.y}px) scale(${view.scale})`,
-          }}
-        />
+        {video ? (
+          <video
+            ref={player}
+            src={src}
+            data-id={id}
+            aria-label={alt}
+            playsInline
+            controls
+            style={{
+              maxWidth: '100%',
+              maxHeight: '100%',
+              transform: `translate(${view.x}px,${view.y}px) scale(${view.scale})`,
+            }}
+          />
+        ) : (
+          <img
+            ref={image}
+            src={src}
+            alt={alt}
+            data-id={id}
+            referrerPolicy="no-referrer"
+            draggable={false}
+            style={{
+              maxWidth: '100%',
+              maxHeight: '100%',
+              pointerEvents: 'none',
+              background: diagram
+                ? 'transparent'
+                : 'repeating-conic-gradient(#8884 0% 25%, transparent 0% 50%) 50% / 16px 16px',
+              transform: `translate(${view.x}px,${view.y}px) scale(${view.scale})`,
+            }}
+          />
+        )}
       </div>
       <div
         style={{
@@ -187,6 +237,7 @@ export function ImageViewer({
             accentColor: v('accent'),
             minWidth: 0,
             width: 'min(25vw, 160px)',
+            flexShrink: 1,
           }}
         />
         <Button
@@ -211,6 +262,20 @@ export function ImageViewer({
         >
           {percent}%
         </span>
+        {naturalWidth && (
+          <Button
+            data-id="image-natural"
+            aria-label="Natural size"
+            variant="ghost"
+            style={{ height: 40, padding: 4 }}
+            onClick={() => {
+              const width = image.current?.offsetWidth;
+              if (width) move(naturalWidth / width / view.scale);
+            }}
+          >
+            1:1
+          </Button>
+        )}
         <Button
           data-id="image-fit"
           aria-label="Fit image"

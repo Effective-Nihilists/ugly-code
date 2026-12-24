@@ -479,6 +479,11 @@ for (const target of ['popup', 'code']) {
       await expect(
         view.getByRole('img', { name: 'SVG diagram' }),
       ).toBeVisible();
+      await view.getByRole('img', { name: 'SVG diagram' }).click();
+      await expect(page.locator('[data-id="media-popup"]')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.locator('[data-id="media-popup"]')).toHaveCount(0);
+      await expect(view).toBeVisible();
       await expect(
         page.locator('[data-id="file-editor-dirty"],[data-id="code-dirty"]'),
       ).toHaveCount(0);

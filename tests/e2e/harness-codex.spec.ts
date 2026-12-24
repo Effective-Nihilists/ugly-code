@@ -1739,6 +1739,13 @@ test('generated images display inline as separate downloadable files', async ({
   const images = page.locator('[data-id=generated-image]');
   await expect(images).toHaveCount(2);
   await expect(images.first()).toHaveAttribute('download', 'a.png');
+  await images.first().click();
+  await expect(page.locator('[data-id="media-download"]')).toHaveAttribute(
+    'download',
+    'a.png',
+  );
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-id="media-popup"]')).toHaveCount(0);
   await expect
     .poll(() =>
       images

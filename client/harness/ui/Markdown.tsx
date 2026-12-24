@@ -3,7 +3,12 @@
 // as React, so path-looking spans in prose and inline code still become FileLinks
 // (through LinkedText) once the turn has ended.
 import { streamingMarkdown } from './streamingMarkdown';
-import { diagramImage, type DiagramKind } from './markdownDiagram';
+import { InlineImage, InlineVideo } from './MediaPreview';
+import {
+  diagramImage,
+  type DiagramKind,
+  type Drawings,
+} from './markdownDiagram';
 import hljs from 'highlight.js/lib/common';
 import React from 'react';
 import {
@@ -223,13 +228,14 @@ function Formula({
 
 function Diagram({ value, kind }: { value: string; kind: DiagramKind }) {
   const [source, toggle] = React.useState(false);
-  const [preview, setPreview] = React.useState<string | null>();
+  const mode = useHarnessMode();
+  const [preview, setPreview] = React.useState<Drawings | null>();
   const tooLarge = value.length > (kind === 'SVG' ? 250000 : 30000);
   React.useEffect(() => {
     if (tooLarge) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void diagramImage(kind, value, signal)
+    void diagramImage(kind, value, signal, mode)
       .then((url) => {
         if (!signal.aborted) setPreview(url);
       })
@@ -239,23 +245,18 @@ function Diagram({ value, kind }: { value: string; kind: DiagramKind }) {
     return () => {
       controller.abort();
     };
-  }, [value, kind, tooLarge]);
+  }, [value, kind, tooLarge, mode]);
   if (tooLarge || preview === null) return <CodeBlock value={value} />;
   return (
     <div>
       {source ? (
         <CodeBlock value={value} />
       ) : preview ? (
-        <img
-          src={preview}
+        <InlineImage
+          drawings={preview}
           alt={kind + ' diagram'}
-          style={{
-            display: 'block',
-            maxWidth: '100%',
-            height: 'auto',
-            margin: '0 auto',
-            background: 'white',
-          }}
+          download={kind.toLowerCase() + '.svg'}
+          style={{ background: kind === 'Mermaid' ? 'transparent' : 'white' }}
           onError={() => {
             setPreview(null);
           }}
@@ -291,6 +292,7 @@ function SharedImage({
   cwd: string;
   local: boolean;
 }) {
+  const video = assetKind(href.split(/[?#]/)[0]) === 'video';
   const [open, setOpen] = React.useState(false);
   const [error, fail] = React.useState(false);
   const remote = React.useContext(ImageHost);
@@ -317,16 +319,24 @@ function SharedImage({
             setOpen(!open);
           }}
         >
-          {open ? 'Hide image' : 'Preview image'}
+          {video
+            ? open
+              ? 'Hide video'
+              : 'Preview video'
+            : open
+              ? 'Hide image'
+              : 'Preview image'}
         </Button>
       )}
       {open &&
         (local ? (
           <MdImage abs={href} alt={label} />
+        ) : video ? (
+          <InlineVideo src={href} alt={label} />
         ) : error ? (
           'Preview unavailable'
         ) : (
-          <img
+          <InlineImage
             className="h-md-img"
             alt={label}
             src={href}
@@ -344,17 +354,20 @@ function SharedImage({
 function MdImage({
   abs,
   alt,
+  linked,
 }: {
   abs: string;
+  linked?: boolean;
   alt: string;
 }): React.ReactElement {
+  const video = assetKind(abs) === 'video';
   const [url, setUrl] = React.useState<string | null>(null);
   React.useEffect(() => {
     let alive = true;
     let made: string | null = null;
     setUrl(null);
-    void loadPreview(abs, 'image').then((r) => {
-      if (r.type !== 'image') return;
+    void loadPreview(abs, video ? 'video' : 'image').then((r) => {
+      if (r.type !== 'image' && r.type !== 'video') return;
       made = r.url;
       if (alive) setUrl(r.url);
       else URL.revokeObjectURL(r.url);
@@ -363,10 +376,24 @@ function MdImage({
       alive = false;
       if (made !== null) URL.revokeObjectURL(made);
     };
-  }, [abs]);
+  }, [abs, video]);
   return (
     <span data-id={`md-image-${abs}`}>
-      {url !== null ? <img className="h-md-img" src={url} alt={alt} /> : alt}
+      {url !== null ? (
+        linked ? (
+          video ? (
+            alt
+          ) : (
+            <img className="h-md-img" src={url} alt={alt} />
+          )
+        ) : video ? (
+          <InlineVideo src={url} alt={alt} />
+        ) : (
+          <InlineImage className="h-md-img" src={url} alt={alt} />
+        )
+      ) : (
+        alt
+      )}
     </span>
   );
 }
@@ -704,8 +731,11 @@ function Node({
       const label = plainText(n).trim() || url || 'Empty link';
       if (image && ctx.base !== undefined) {
         const abs = resolveMdRef(url, ctx.base);
-        if (abs !== null && assetKind(abs) === 'image')
-          return <MdImage abs={abs} alt={label} />;
+        if (
+          abs !== null &&
+          (assetKind(abs) === 'image' || assetKind(abs) === 'video')
+        )
+          return <MdImage abs={abs} alt={label} linked={ctx.inLink} />;
       }
       if (ctx.inLink) return <>{label}</>;
       const href = url.startsWith('//') ? 'https:' + url : url;
@@ -724,7 +754,7 @@ function Node({
           url.replace(/^file:\/\/(?:localhost)?(?=\/)/i, ''),
           ctx.cwd,
         );
-        if (abs && assetKind(abs) === 'image')
+        if (abs && (assetKind(abs) === 'image' || assetKind(abs) === 'video'))
           return (
             <SharedImage
               key={abs}

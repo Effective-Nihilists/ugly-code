@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { triangle } from '../fixtures/ugm';
 import { expect, test, type Page } from '@playwright/test';
 import { expectClean } from 'ugly-app/playwright';
@@ -24,19 +25,16 @@ wav.writeUInt16LE(2, 32);
 wav.writeUInt16LE(16, 34);
 wav.write('data', 36);
 wav.writeUInt32LE(800, 40);
-const mp4 = Buffer.concat([
-  Buffer.from([0, 0, 0, 24]),
-  Buffer.from('ftypisom'),
-  Buffer.alloc(12),
-]);
+// Four seconds of silent, solid blue VP8 for testing position handoff.
+const clip = readFileSync('tests/fixtures/preview.webm');
 
 const PNG = `${CWD}/app/pic.png`;
-const MP4 = `${CWD}/app/clip.mp4`;
+const VIDEO = `${CWD}/app/clip.webm`;
 const WAV = `${CWD}/app/tone.wav`;
 const SVG = `${CWD}/app/icon.svg`;
 const BIG = `${CWD}/app/huge.png`;
 const UGM = CWD + '/app/model.ugm';
-const PATHS = [PNG, MP4, WAV, SVG, BIG, UGM];
+const PATHS = [PNG, VIDEO, WAV, SVG, BIG, UGM];
 
 const SNAPSHOT = {
   sessionId: SID,
@@ -68,7 +66,7 @@ const SNAPSHOT = {
 
 const FILES: Record<string, string> = {
   [PNG]: bin(Buffer.from(PNG_B64, 'base64')),
-  [MP4]: bin(mp4),
+  [VIDEO]: bin(clip),
   [WAV]: bin(wav),
   [SVG]:
     '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#c33"/></svg>',
@@ -240,8 +238,39 @@ for (const vp of VIEWPORTS) {
       await expect
         .poll(() => img.evaluate((e: HTMLImageElement) => e.naturalWidth))
         .toBe(1);
-      await open(page, MP4);
+      await open(page, VIDEO);
       await expect(page.locator('[data-id="code-media-video"]')).toBeVisible();
+      const inline = page.locator('[data-id="code-media-video"]');
+      const canPlay = await inline.evaluate(
+        (el: HTMLVideoElement) => !!el.canPlayType('video/webm; codecs="vp8"'),
+      );
+      if (canPlay) {
+        await expect
+          .poll(() => inline.evaluate((el: HTMLVideoElement) => el.readyState))
+          .toBeGreaterThan(0);
+        await inline.evaluate((el: HTMLVideoElement) => {
+          el.currentTime = 1.5;
+        });
+      }
+      await page.locator('[data-id="video-expand"]').click();
+      await expect(page.locator('[data-id="media-popup"] video')).toBeVisible();
+      const large = page.locator('[data-id="media-popup"] video');
+      if (canPlay) {
+        await expect
+          .poll(() => large.evaluate((el: HTMLVideoElement) => el.readyState))
+          .toBeGreaterThan(0);
+        await expect
+          .poll(() => large.evaluate((el: HTMLVideoElement) => el.currentTime))
+          .toBeCloseTo(1.5, 1);
+        await large.evaluate((el: HTMLVideoElement) => {
+          el.currentTime = 0;
+        });
+      }
+      await page.locator('[data-id="media-close"]').click();
+      if (canPlay)
+        await expect
+          .poll(() => inline.evaluate((el: HTMLVideoElement) => el.currentTime))
+          .toBeCloseTo(0, 1);
       await open(page, WAV);
       await expect(page.locator('[data-id="code-media-audio"]')).toBeVisible();
       await expectClean(page);

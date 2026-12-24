@@ -2851,3 +2851,103 @@ test('streaming chat commits whole table rows and flushes the final unterminated
   await expect(final).toHaveCount(3);
   await expect(final.last().locator('td')).toHaveText(['Final', '3']);
 });
+
+test('adaptive Mermaid respects natural size, theme, layout controls and zoom', async ({
+  page,
+  browserName,
+}) => {
+  await installScriptedNative(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  await expect(page.locator('[data-id="assistant-a2"]')).toBeVisible();
+  const source =
+    'flowchart LR\nA[Model]-->B[Rigging]-->C[Geometry]-->D[Materials]-->E[Textures]-->F[Export]';
+  await emitFromPage(page, [
+    {
+      type: 'items',
+      items: [
+        {
+          kind: 'assistant',
+          turn: 2,
+          id: 'adaptive',
+          text: '~~~mermaid\n' + source + '\n~~~',
+        },
+      ],
+    },
+  ]);
+  const md = page.locator('[data-id="assistant-adaptive"]');
+  const image = md.locator('img');
+  await expect(image).toBeVisible();
+  const size = () =>
+    image.evaluate((img: HTMLImageElement) => [
+      img.width,
+      img.height,
+      img.naturalWidth,
+      img.naturalHeight,
+    ]);
+  await expect
+    .poll(async () => {
+      const [w, h] = await size();
+      return w < h;
+    })
+    .toBe(true);
+  const [w, h, nw, nh] = await size();
+  expect(w).toBeLessThanOrEqual(nw);
+  expect(h).toBeLessThanOrEqual(nh);
+  expect(h).toBeLessThanOrEqual(507);
+  await expect(image).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await page.evaluate(() => {
+    localStorage.setItem('ugly-code:preference:theme', 'Dark');
+    window.dispatchEvent(new StorageEvent('storage'));
+  });
+  await expect
+    .poll(async () =>
+      decodeURIComponent((await image.getAttribute('src')) ?? ''),
+    )
+    .toContain('#462c32');
+  await image.click();
+  const dialog = page.locator('[data-id="media-popup"]');
+  await expect(dialog).toBeVisible();
+  const large = dialog.locator('[data-id="media-zoom"]');
+  await dialog.getByText('Original', { exact: true }).click();
+  const horizontal = () =>
+    large.evaluate(
+      (el: HTMLImageElement) => el.naturalWidth > el.naturalHeight,
+    );
+  await expect.poll(horizontal).toBe(true);
+  await dialog.getByText('Vertical', { exact: true }).click();
+  await expect.poll(horizontal).toBe(false);
+  if (browserName === 'chromium') {
+    const area = dialog.locator('[data-id="image-viewport"]');
+    const box = (await area.boundingBox())!;
+    const touch = await page.context().newCDPSession(page);
+    const points = (span: number) =>
+      [-1, 1].map((sign, id) => ({
+        id,
+        x: box.x + box.width / 2 + sign * span,
+        y: box.y + box.height / 2,
+      }));
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: points(30),
+    });
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: points(60),
+    });
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    });
+    await expect(dialog.getByRole('slider')).toHaveValue('200');
+    await dialog.getByRole('button', { name: 'Fit image' }).click();
+  }
+  await dialog.getByRole('button', { name: 'Zoom in' }).click();
+  await expect(dialog.getByRole('slider')).toHaveValue('125');
+  await dialog.getByRole('button', { name: 'Fit image' }).click();
+  await expect(dialog.getByRole('slider')).toHaveValue('100');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await md.locator('[data-id="diagram-preview"]').click();
+  await expect(md.locator('pre')).toHaveText(source);
+});
