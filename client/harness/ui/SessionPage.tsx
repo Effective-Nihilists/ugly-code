@@ -17,7 +17,7 @@ import {
   harnessQuery,
 } from '../../../shared/harness/harnessRoute';
 import type { HarnessKind } from '../../../shared/harness/types';
-import { Button } from 'ugly-app/client';
+import { Button, Overlay } from 'ugly-app/client';
 import { z } from 'zod';
 import { useBarHeight } from './useBarHeight';
 import { RepositoryView } from './RepositoryView';
@@ -222,15 +222,23 @@ export function Frame({
   const router = useRouter();
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const [open, setOpen] = React.useState(readPanelOpen);
+  const [drawerOpen, setDrawerOpen] = React.useState(false);
+  React.useEffect(() => {
+    if (desktop) setDrawerOpen(false);
+  }, [desktop]);
   const favorites = useFavorites();
   const panelRows = React.useRef<readonly SessionRow[] | null>(null);
   const tabRef = React.useRef<SessionTab>('chat');
   const togglePanel = React.useCallback(() => {
+    if (!desktop) {
+      setDrawerOpen((visible) => !visible);
+      return;
+    }
     setOpen((o) => {
       writePanelOpen(!o);
       return !o;
     });
-  }, []);
+  }, [desktop]);
   const panelOpen = desktop && open;
   const startNew = (newTab: boolean): void => {
     if (newTab && at !== undefined) {
@@ -271,6 +279,7 @@ export function Frame({
   const frame = React.useMemo<SessionFrame>(
     () => ({
       desktop,
+      drawerOpen,
       panelOpen,
       togglePanel,
       favorites,
@@ -281,7 +290,60 @@ export function Frame({
       selectSession: select,
       returnToParent,
     }),
-    [desktop, panelOpen, togglePanel, favorites, returnToParent, select],
+    [
+      desktop,
+      drawerOpen,
+      panelOpen,
+      togglePanel,
+      favorites,
+      returnToParent,
+      select,
+    ],
+  );
+  const panel = (
+    <SessionPanel
+      panelRows={panelRows}
+      pendingRow={pendingRow}
+      usageBadge={badge && <UsageBadge {...badge} desktop />}
+      repository={repository}
+      selectRepository={
+        selectRepository &&
+        ((path) => {
+          setDrawerOpen(false);
+          selectRepository(path);
+        })
+      }
+      currentId={sessionId ?? ''}
+      currentAgent={currentAgent}
+      snapshotAgents={
+        snapshotAgents?.sessionId === sessionId
+          ? snapshotAgents.rows
+          : undefined
+      }
+      favorites={favorites.ids}
+      onToggleFavorite={favorites.toggle}
+      onCollapse={togglePanel}
+      onNew={(newTab) => {
+        setDrawerOpen(false);
+        startNew(newTab);
+      }}
+      onOpen={(r, agent) => {
+        setDrawerOpen(false);
+        if (
+          r.sessionId === sessionId &&
+          currentAgent === agent &&
+          (!agent || tabRef.current === 'chat')
+        )
+          return;
+        select({
+          sessionId: r.sessionId,
+          cwd: r.cwd,
+          tab: agent ? 'chat' : tabRef.current,
+          ...(agent ? { agent } : {}),
+          ...harnessQuery(r.harness),
+        });
+      }}
+    />
   );
   return (
     <SessionFrameContext.Provider value={frame}>
@@ -298,40 +360,38 @@ export function Frame({
           display: 'flex',
         }}
       >
-        {panelOpen && (
-          <SessionPanel
-            panelRows={panelRows}
-            pendingRow={pendingRow}
-            usageBadge={badge && <UsageBadge {...badge} desktop />}
-            repository={repository}
-            selectRepository={selectRepository}
-            currentId={sessionId ?? ''}
-            currentAgent={currentAgent}
-            snapshotAgents={
-              snapshotAgents?.sessionId === sessionId
-                ? snapshotAgents.rows
-                : undefined
-            }
-            favorites={favorites.ids}
-            onToggleFavorite={favorites.toggle}
-            onCollapse={togglePanel}
-            onNew={startNew}
-            onOpen={(r, agent) => {
-              if (
-                r.sessionId === sessionId &&
-                currentAgent === agent &&
-                (!agent || tabRef.current === 'chat')
-              )
-                return;
-              select({
-                sessionId: r.sessionId,
-                cwd: r.cwd,
-                tab: agent ? 'chat' : tabRef.current,
-                ...(agent ? { agent } : {}),
-                ...harnessQuery(r.harness),
-              });
+        {panelOpen && panel}
+        {!desktop && drawerOpen && (
+          <Overlay
+            open
+            anchor={{ kind: 'rect', rect: { x: 0, y: 0, width: 0, height: 0 } }}
+            side="bottom"
+            align="start"
+            offset={0}
+            padding={0}
+            layer="modal"
+            modal
+            role="dialog"
+            aria-label="Sessions and Git"
+            data-id="navigation-drawer"
+            dismissOn={{ outside: true, escape: true }}
+            onDismiss={() => {
+              setDrawerOpen(false);
             }}
-          />
+          >
+            <div
+              data-harness-root=""
+              style={{
+                ...themeVars(mode),
+                display: 'flex',
+                height: '100dvh',
+                color: v('text'),
+                fontFamily: SANS,
+              }}
+            >
+              {panel}
+            </div>
+          </Overlay>
         )}
         {children}
       </div>

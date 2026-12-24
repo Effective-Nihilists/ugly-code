@@ -1,3 +1,4 @@
+import { NavigationMenuButton } from './NavigationMenuButton';
 // Header: back, title, Chat / Code, usage badge and the "..." menu.
 import { ActivitySpinner } from '../../ActivitySpinner';
 import { openAppSettings } from './AppSettings';
@@ -304,24 +305,28 @@ export function SessionHeader({
             <PanelToggleIcon />
           </Pressable>
         )}
-        <Pressable
-          data-id="session-back"
-          aria-label="All sessions"
-          onPress={onBack}
-          style={round}
-        >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden="true"
+        {frame && !frame.desktop ? (
+          <NavigationMenuButton />
+        ) : (
+          <Pressable
+            data-id="session-back"
+            aria-label="All sessions"
+            onPress={onBack}
+            style={round}
           >
-            <path d="M15 6l-6 6 6 6" />
-          </svg>
-        </Pressable>
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <path d="M15 6l-6 6 6 6" />
+            </svg>
+          </Pressable>
+        )}
         <div style={{ minWidth: 0 }}>
           <div
             data-id="session-title"

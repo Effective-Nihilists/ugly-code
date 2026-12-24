@@ -505,6 +505,7 @@ export function SessionPanelView({
       style={{
         flex: computerId ? '1 1 auto' : undefined,
         width: computerId ? '100%' : PANEL_WIDTH,
+        maxWidth: '100vw',
         flexShrink: computerId ? 1 : 0,
         display: 'flex',
         flexDirection: 'column',

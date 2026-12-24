@@ -472,6 +472,10 @@ test('the panel lists sessions with one mark each on desktop, and hides on a pho
   page,
 }) => {
   const errors: string[] = [];
+  // WebKit requests the production manifest even on the Vite test server.
+  await page.route('**/manifest.webmanifest', (route) =>
+    route.fulfill({ json: {} }),
+  );
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (
@@ -601,11 +605,27 @@ test('the panel lists sessions with one mark each on desktop, and hides on a pho
   await expect(panel).toBeVisible();
 
   await expect(page.locator('[data-id="panel-toggle"]')).toHaveCount(0);
-  // A phone has no room for it: no panel and no toggle.
+  // Narrow panes use an overlay without changing the desktop preference.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(panel).toHaveCount(0);
   await expect(page.locator('[data-id="panel-toggle"]')).toHaveCount(0);
   await expect(page.locator('[data-id="assistant-a-cur-1"]')).toBeVisible();
+  const menu = page.locator('[data-id="navigation-menu"]');
+  await menu.click();
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('[data-id="git-library"]')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await menu.click();
+  await page.locator('[data-id="panel-row-work-3"]').click();
+  await expect(page).toHaveURL(/\/s\/work-3\?/);
+  await expect(panel).toHaveCount(0);
+  await menu.click();
+  await switchedTo(page, 'work-3');
+  await page.mouse.click(370, 400);
+  await expect(panel).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(panel).toBeVisible();
   expect(errors).toEqual([]);
 });
 

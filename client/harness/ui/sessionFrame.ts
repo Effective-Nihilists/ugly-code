@@ -15,6 +15,7 @@ export interface SessionFrame {
   returnToParent?: (() => void) | undefined;
   /** Wide enough for the side panel. */
   desktop: boolean;
+  drawerOpen: boolean;
   /** The panel is shown (desktop and not collapsed). */
   panelOpen: boolean;
   setUsage: (

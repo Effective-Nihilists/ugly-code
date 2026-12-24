@@ -1311,7 +1311,12 @@ test('Git aligns commit subjects and gives the branch field a full row on phones
   );
   await input.fill('feature/test');
   await expect(id('git-operation-create')).toBeEnabled();
-  await expect(id('git-home')).toHaveAttribute('href', '/');
+  await page.keyboard.press('Escape');
+  await id('navigation-menu').click();
+  await expect(id('panel-manage')).toHaveAttribute('href', '/');
+  await id('git-repo-/w/relay').click();
+  await expect(page).toHaveURL(/path=%2Fw%2Frelay/);
+  await expect(id('session-panel')).toHaveCount(0);
   await page.screenshot({
     path: test.info().outputPath('git-mobile.png'),
     animations: 'disabled',

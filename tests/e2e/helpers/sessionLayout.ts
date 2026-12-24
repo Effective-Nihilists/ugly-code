@@ -40,6 +40,24 @@ export async function expectSessionLayout(
           : [],
       // The compact spinner is a non-interactive badge on Stop.
       stopBadge: !!badge && getComputedStyle(badge).pointerEvents === 'none',
+      // Agent buttons sit over the reserved indent of their own session link.
+      // Only allow that pair when the button actually receives pointer input.
+      agentButtons: Array.from(
+        document.querySelectorAll(
+          '.h-prow [data-id^="panel-agent-"][data-id$="-menu"]',
+        ),
+      ).flatMap((button) => {
+        const link = button
+          .closest('.h-prow')
+          ?.querySelector('a[data-id^="panel-row-"]');
+        const r = button.getBoundingClientRect();
+        return link &&
+          button.contains(
+            document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2),
+          )
+          ? [[selectors(link)[0], selectors(button)[0]]]
+          : [];
+      }),
       chat: selectors(chat),
       dock: dock ? selectors(dock) : [],
     };
@@ -56,6 +74,9 @@ export async function expectSessionLayout(
           layers.stopBadge &&
           [a.selector, b.selector].includes('[data-id=working-indicator]') &&
           [a.selector, b.selector].includes('[data-id=composer-stop]')
+        ) &&
+        !layers.agentButtons.some(
+          ([link, button]) => link === a.selector && button === b.selector,
         ) &&
         !(layers.chat.includes(a.selector) && layers.dock.includes(b.selector)),
     ),

@@ -1,3 +1,4 @@
+import { NavigationMenuButton } from './NavigationMenuButton';
 import { FavoriteStar } from './FavoriteStar';
 import { GitSearch } from './GitSearch';
 import React from 'react';
@@ -1785,15 +1786,19 @@ export function Repository({
                   <PanelLeft size={16} />
                 </Pressable>
               )}
-              <Link
-                data-id="git-home"
-                aria-label="Home"
-                to={computerId ? 'remote' : ''}
-                params={{}}
-                className="git-icon"
-              >
-                <ChevronLeft size={16} />
-              </Link>
+              {frame && !frame.desktop ? (
+                <NavigationMenuButton />
+              ) : (
+                <Link
+                  data-id="git-home"
+                  aria-label="Home"
+                  to={computerId ? 'remote' : ''}
+                  params={{}}
+                  className="git-icon"
+                >
+                  <ChevronLeft size={16} />
+                </Link>
+              )}
             </>
           )}
           <div style={{ minWidth: 0 }} title={path}>
