@@ -166,6 +166,8 @@ function PanelRow({
                 fontSize: 12,
                 color: v('muted'),
                 marginTop: 2,
+                lineHeight: '16px',
+                paddingLeft: agents.length ? 21 : 0,
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',

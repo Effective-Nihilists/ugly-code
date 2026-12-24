@@ -29,7 +29,16 @@ export function AgentMenu({
     : 'composer-agent';
   const active = agents.filter((a) => a.status === 'running').length;
   return (
-    <span ref={anchor} style={{ display: 'inline-flex', flexShrink: 0 }}>
+    <span
+      ref={anchor}
+      style={{
+        display: 'inline-flex',
+        flexShrink: 0,
+        ...(session
+          ? ({ position: 'absolute', left: 8, bottom: 4 } as const)
+          : {}),
+      }}
+    >
       <Pressable
         as="button"
         data-id={prefix + '-menu'}
@@ -46,8 +55,8 @@ export function AgentMenu({
         style={{
           display: 'grid',
           placeItems: 'center',
-          width: 30,
-          height: 32,
+          width: session ? 24 : 30,
+          height: session ? 24 : 32,
           color: active || currentAgent ? v('accent') : v('muted'),
           padding: 0,
           border: 0,
@@ -149,7 +158,7 @@ export function AgentMenu({
           );
         }}
       >
-        <Bot size={17} aria-hidden="true" />
+        <Bot size={session ? 15 : 17} aria-hidden="true" />
       </Pressable>
     </span>
   );

@@ -273,6 +273,64 @@ function useRepoFavorites(computerId?: string) {
   };
 }
 
+// Keep both the root and the checkout name visible, even with proportional
+// fonts. The full path remains available on hover and on the parent link.
+function RepositoryPath({ path, compact }: { path: string; compact: boolean }) {
+  const ref = React.useRef<HTMLSpanElement>(null);
+  const [label, setLabel] = React.useState(path);
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const context = document.createElement('canvas').getContext('2d');
+    if (!context) return;
+    const chars = Array.from(path);
+    const measure = () => {
+      const style = getComputedStyle(el);
+      context.font =
+        style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
+      const width = el.clientWidth;
+      if (!width || context.measureText(path).width <= width) {
+        setLabel(path);
+        return;
+      }
+      const shorten = (n: number) =>
+        chars.slice(0, Math.ceil(n / 2)).join('') +
+        '…' +
+        chars.slice(chars.length - Math.floor(n / 2)).join('');
+      let lo = 0,
+        hi = chars.length;
+      while (hi - lo > 1) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (context.measureText(shorten(mid)).width <= width - 1) lo = mid;
+        else hi = mid;
+      }
+      setLabel(shorten(lo));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+    };
+  }, [path]);
+  return (
+    <span
+      ref={ref}
+      title={path}
+      style={{
+        ...muted,
+        minWidth: 0,
+        whiteSpace: 'nowrap',
+        overflow: 'hidden',
+        marginTop: compact ? 2 : 0,
+        lineHeight: '16px',
+      }}
+    >
+      {label}
+    </span>
+  );
+}
+
 export function RepositoryList({
   computerId,
   query = '',
@@ -366,11 +424,11 @@ export function RepositoryList({
       className="git-library"
       data-id="git-library"
       style={{
-        padding: compact ? '8px 12px' : '16px 18px',
+        padding: compact ? '8px' : '16px 18px',
         flexShrink: 0,
         maxHeight: compact ? '35vh' : undefined,
         overflowY: compact ? 'auto' : undefined,
-        borderTop: '1px solid ' + v('line'),
+        borderTop: compact ? undefined : '1px solid ' + v('line'),
         minWidth: 0,
       }}
     >
@@ -414,8 +472,9 @@ export function RepositoryList({
             {visible.map((r) => (
               <div
                 key={r.path}
+                className={compact ? 'h-prow h-row' : undefined}
                 style={{
-                  ...entry,
+                  ...(compact ? { marginBottom: 2 } : entry),
                   flexWrap: 'nowrap',
                   boxSizing: 'border-box',
                   position: 'relative',
@@ -449,22 +508,29 @@ export function RepositoryList({
                     flexWrap: 'nowrap',
                   }}
                 >
-                  <FolderGit2
-                    size={16}
-                    color={r.saved ? v('accent') : v('muted')}
-                  />
+                  {!compact && (
+                    <FolderGit2
+                      size={16}
+                      color={r.saved ? v('accent') : v('muted')}
+                    />
+                  )}
                   <span style={{ minWidth: 0, flex: 1, display: 'grid' }}>
-                    <strong>{repoName(r.path)}</strong>
-                    <span
+                    <strong
                       style={{
-                        ...muted,
+                        fontSize: compact ? 13.5 : undefined,
+                        fontWeight: compact
+                          ? current === r.path
+                            ? 600
+                            : 500
+                          : undefined,
                         whiteSpace: 'nowrap',
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
                       }}
                     >
-                      {r.path}
-                    </span>
+                      {repoName(r.path)}
+                    </strong>
+                    <RepositoryPath path={r.path} compact={compact} />
                   </span>
                   {!compact && r.branch && (
                     <span
@@ -480,14 +546,17 @@ export function RepositoryList({
                     </span>
                   )}
                 </Link>
-                <FavoriteStar
-                  idPrefix="git-favorite"
-                  sessionId={r.path}
-                  on={favorites.has(r.path)}
-                  onToggle={() => {
-                    toggleFavorite(r.path);
-                  }}
-                />
+                <div className={compact ? 'h-panel-star' : undefined}>
+                  <FavoriteStar
+                    size={compact ? 30 : 32}
+                    idPrefix="git-favorite"
+                    sessionId={r.path}
+                    on={favorites.has(r.path)}
+                    onToggle={() => {
+                      toggleFavorite(r.path);
+                    }}
+                  />
+                </div>
               </div>
             ))}
           </div>

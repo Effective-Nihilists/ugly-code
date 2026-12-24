@@ -1142,6 +1142,15 @@ test('sidebar agents open in a menu and switch transcripts without navigating aw
   const id = (key: string) => page.locator('[data-id="' + key + '"]');
   const toggle = id('panel-agent-bg-6-menu');
   await expect(toggle).toHaveAttribute('aria-haspopup', 'menu');
+  const meta = await id('panel-row-bg-6')
+    .locator('span > span')
+    .last()
+    .boundingBox();
+  const icon = await toggle.boundingBox();
+  if (!meta || !icon) throw new Error('Agent menu or session details missing');
+  expect(
+    Math.abs(meta.y + meta.height / 2 - icon.y - icon.height / 2),
+  ).toBeLessThan(3);
   await expect(id('panel-agent-ask-2-menu')).toHaveCount(0);
   const panel = await id('session-panel').elementHandle();
   const length = await page.evaluate(() => history.length);

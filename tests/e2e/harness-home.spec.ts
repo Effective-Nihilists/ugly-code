@@ -180,7 +180,12 @@ async function installScriptedNative(
                 });
               if (op === 'list')
                 return Promise.resolve({
-                  paths: ['/w/relay', '/w/scratchpad', '/w/overhaul'],
+                  paths: [
+                    '/w/relay',
+                    '/w/scratchpad',
+                    '/w/overhaul',
+                    '/w/very-long-parent-folder/and-another-long-folder/nested/final-repo',
+                  ],
                 });
               if (
                 op === 'inspect' &&
@@ -1351,6 +1356,15 @@ test('Git and session selections share a sidebar and highlight', async ({
   const marker = panel.locator('.h-selection');
   const rect = await marker.elementHandle();
   await expect(repo).toHaveAttribute('href', '/git?path=%2Fw%2Foverhaul');
+  const path = panel.locator('span[title$="/final-repo"]');
+  await expect(path).toHaveText(/^\/w\/.+….*final-repo$/);
+  const star = id('git-favorite-/w/overhaul').locator('svg');
+  await expect(star).toHaveCSS('opacity', '0');
+  await repo.hover();
+  await expect(star).toHaveCSS('opacity', '1');
+  await expect(repo.locator('..')).toHaveCSS('border-bottom-width', '0px');
+  const padding = await session.evaluate((el) => getComputedStyle(el).padding);
+  await expect(repo).toHaveCSS('padding', padding);
   await repo.click();
   await expect(id('git-page')).toBeVisible();
   await expect(repo).toHaveAttribute('aria-current', 'page');
