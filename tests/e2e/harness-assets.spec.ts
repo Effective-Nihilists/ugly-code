@@ -374,6 +374,10 @@ test('reload keeps the card', async ({ page }) => {
 test('usage badge shows Assets $0.40 of $5 and the popover lists the file', async ({
   page,
 }) => {
+  // WebKit requests the production manifest on the Vite test server.
+  await page.route('**/manifest.webmanifest', (route) =>
+    route.fulfill({ json: {} }),
+  );
   const errors = errorsOf(page);
   await install(page, SPENT_SNAPSHOT);
   await page.goto(url);
@@ -385,6 +389,14 @@ test('usage badge shows Assets $0.40 of $5 and the popover lists the file', asyn
   await expect(badge).toContainText('Assets $0.40 of $5');
   await badge.click();
   const pop = page.locator('[data-id="usage-details"]');
+  const account = pop.getByRole('link', {
+    name: 'Manage Anthropic credits and plan',
+  });
+  await expect(account).toHaveAttribute(
+    'href',
+    'https://claude.ai/settings/usage',
+  );
+  await expect(account).toHaveAttribute('target', '_blank');
   await expect(pop.locator('[data-id="usage-assets-limit"]')).toHaveText('$5');
   await expect(pop.locator('[data-id="usage-assets-spent"]')).toHaveText(
     '$0.40',

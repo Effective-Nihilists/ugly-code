@@ -872,6 +872,27 @@ test('attachments survive reload and send without text or reuploading', async ({
   });
 });
 
+test('Codex usage links to OpenAI credit settings', async ({ page }) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  await expect(page.locator('[data-id="composer-input"]')).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as { __emit: (event: unknown) => void }).__emit({
+      type: 'usage',
+      usage: { weekPct: 80 },
+    });
+  });
+  await page.locator('[data-id="usage-badge"]').click();
+  const link = page
+    .locator('[data-id="usage-details"]')
+    .getByRole('link', { name: 'Manage OpenAI credits and plan' });
+  await expect(link).toHaveAttribute(
+    'href',
+    'https://chatgpt.com/codex/settings/usage',
+  );
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+});
+
 test('arrow history browses complete user messages and restores drafts at the text boundaries', async ({
   page,
 }) => {
@@ -1622,6 +1643,9 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
   });
   await usage.click();
   await expect(picker).toContainText('12%');
+  await expect(
+    picker.getByRole('link', { name: 'Manage OpenAI credits and plan' }),
+  ).toHaveAttribute('href', 'https://chatgpt.com/codex/settings/usage');
   await usage.click();
   await expect(picker).not.toContainText('12%');
   const last = picker.locator('[data-id="phone-switch-extra-29"]');

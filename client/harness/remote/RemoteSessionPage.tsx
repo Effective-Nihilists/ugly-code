@@ -1,5 +1,6 @@
 import { ChatDock } from '../ui/ChatDock';
 import { RECONNECT_MS } from './linkRecovery';
+import { UsageAccountLink } from '../ui/UsageAccountLink';
 import { budgetLines, usageDetailRows } from '../ui/usageModel';
 // A session on one of the user's computers, from the phone: chat, approvals,
 // questions, composer, undo and status over the relay, plus Changes (diffs and
@@ -650,9 +651,13 @@ function SessionPicker({
                     title={b.title}
                     style={{ fontSize: 13, paddingBottom: 6 }}
                   >
-                    {b.text}
+                    <div>{b.text}</div>
+                    <UsageAccountLink harness={b.harness} />
                   </div>
                 ))}
+              {expanded && activeHarness && !current && (
+                <UsageAccountLink harness={activeHarness} />
+              )}
               {expanded && extra.length > 0 && (
                 <div style={{ fontSize: 13, paddingBottom: 10 }}>
                   {extra.map(({ label, value }) => (

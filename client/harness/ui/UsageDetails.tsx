@@ -2,7 +2,7 @@
 import React from 'react';
 import { Modal, Pressable } from 'ugly-app/client';
 import { resolveInCwd } from '../../../shared/harness/paths';
-import type { UsageInfo } from '../../../shared/harness/types';
+import type { HarnessKind, UsageInfo } from '../../../shared/harness/types';
 import {
   assetDetailRows,
   assetSummaryRows,
@@ -11,6 +11,7 @@ import {
 import { useOpenFile } from './FileLink';
 import type { ValueStore } from './RunningAgents';
 import { SANS, themeVars, useHarnessMode, v } from './theme';
+import { UsageAccountLink } from './UsageAccountLink';
 import { usageDetailRows } from './usageModel';
 
 const ROW: React.CSSProperties = {
@@ -28,11 +29,13 @@ export interface UsageView {
 
 export function UsageDetails({
   source,
+  harness,
   cwd,
   onClose,
 }: {
   /** Read live, so a job that ends while the popover is open shows its spend. */
   source: ValueStore<UsageView>;
+  harness: HarnessKind;
   cwd: string;
   onClose: () => void;
 }): React.ReactElement {
@@ -69,6 +72,7 @@ export function UsageDetails({
             </span>
           </div>
         ))}
+        <UsageAccountLink harness={harness} />
         {assets !== undefined && (
           <div
             data-id="usage-assets"

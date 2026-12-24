@@ -126,6 +126,7 @@ export function SessionHeader({
       <LocalFilesContext.Provider value={local}>
         <UsageDetails
           source={usageStore}
+          harness={snap.harness}
           cwd={snap.cwd}
           onClose={() => {
             pop.hide();
