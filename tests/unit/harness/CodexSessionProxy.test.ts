@@ -182,7 +182,6 @@ function harness(
     snapshot?: (t: number) => Promise<boolean>;
     snapshotTurns?: number[];
     ends?: { turn: number; paths: string[] }[];
-    contentInstructions?: string;
     developerInstructions?: () => Promise<string | undefined>;
   } = {},
 ) {
@@ -196,9 +195,6 @@ function harness(
   const deps: CodexProxyDeps = {
     appServer: () => app,
     ...(o.dynamicTools ? { dynamicTools: o.dynamicTools } : {}),
-    ...(o.contentInstructions
-      ? { contentInstructions: o.contentInstructions }
-      : {}),
     ...(o.developerInstructions
       ? { developerInstructions: o.developerInstructions }
       : {}),
@@ -517,25 +513,6 @@ describe('CodexSessionProxy start', () => {
     expect(snap.warning).toMatch(/rollout unreadable/);
     await h.proxy.send('hi');
     expect(h.app.callsOf('turn/start')).toHaveLength(1);
-  });
-
-  it('sends viewer guidance on start and combines it with fork instructions on resume', async () => {
-    const contentInstructions = 'Ask before opening generated files.';
-    const fresh = harness({ resume: false, contentInstructions });
-    await fresh.proxy.start();
-    expect(fresh.app.callsOf('thread/start')[0]).toMatchObject({
-      developerInstructions: contentInstructions,
-    });
-    const fork = harness({
-      resume: true,
-      turns: [],
-      contentInstructions,
-      developerInstructions: async () => 'Stay in the fork.',
-    });
-    await fork.proxy.start();
-    expect(fork.app.callsOf('thread/resume')[0]).toMatchObject({
-      developerInstructions: 'Stay in the fork.\n\n' + contentInstructions,
-    });
   });
 
   it('resumes an active fork with its "stay in your folder" note as developer instructions', async () => {
@@ -1005,16 +982,19 @@ describe('CodexSessionProxy approvals and questions', () => {
     reason: 'clean up',
   };
 
-  it('declines opening a desktop viewer from an agent command', async () => {
+  it('routes desktop viewer requests through normal command approval', async () => {
     const h = await running();
-    expect(
-      await h.app.ask(
-        'item/commandExecution/requestApproval',
-        { ...cmd, command: "/bin/zsh -lc 'open demo.html'" },
-        7,
-      ),
-    ).toEqual({ decision: 'decline' });
-    expect(h.proxy.attach().pending).toHaveLength(0);
+    const answer = h.app.ask(
+      'item/commandExecution/requestApproval',
+      { ...cmd, command: "/bin/zsh -lc 'open demo.html'" },
+      7,
+    );
+    await flush();
+    expect(h.proxy.attach().pending).toMatchObject([
+      { id: 'codex-7', toolName: 'Bash', input: { command: 'open demo.html' } },
+    ]);
+    h.proxy.answer('codex-7', { behavior: 'allow' });
+    expect(await answer).toEqual({ decision: 'accept' });
   });
 
   it.each([

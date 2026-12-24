@@ -1,4 +1,3 @@
-import { launchesViewer } from '../proxy/viewerGuard';
 import { CODEX_RETRY_PREFIX } from '../../../shared/harness/codexRetry';
 import { updatePreview } from '../proxy/updatePreview';
 import { cleanInput } from '../../../shared/harness/richOutput';
@@ -177,7 +176,6 @@ export interface CodexProxyParams {
 }
 
 export interface CodexProxyDeps {
-  contentInstructions?: string;
   queueStore?: QueueStore;
   /** Spawn `codex app-server` (not yet initialized). */
   dynamicTools?(): Promise<DynamicTool[]>;
@@ -498,13 +496,9 @@ export class CodexSessionProxy implements HarnessProxy {
     }
     this.registerServerRequests(app);
     await app.initialize();
-    const forkInstructions = this.p.resume
+    const developerInstructions = this.p.resume
       ? await this.d.developerInstructions?.()
       : undefined;
-    const developerInstructions =
-      [forkInstructions, this.d.contentInstructions]
-        .filter(Boolean)
-        .join('\n\n') || undefined;
     const resume = () =>
       app.call(
         'thread/resume',
@@ -542,7 +536,6 @@ export class CodexSessionProxy implements HarnessProxy {
       : await app.call(
           'thread/start',
           {
-            ...(developerInstructions ? { developerInstructions } : {}),
             cwd: this.p.cwd,
             ...(this.tools.length
               ? {
@@ -1726,8 +1719,6 @@ export class CodexSessionProxy implements HarnessProxy {
     switch (req.method) {
       case 'item/commandExecution/requestApproval': {
         const p = req.params;
-        if (launchesViewer(unwrapShell(p.command ?? '')))
-          return Promise.resolve({ decision: 'decline' });
         return this.ask<ApprovalResponse>(id, {
           toolName: 'Bash',
           input: {

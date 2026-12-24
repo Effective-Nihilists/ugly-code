@@ -59,7 +59,6 @@ import {
   takeTurnSnapshot,
   undoPreview,
 } from '../git/turnSnapshots';
-import { viewerEnvironment, withViewerGuard } from './viewerGuard';
 import { takeEnvSecret } from './envSecret';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -91,9 +90,6 @@ import {
 import type { ForkRecord } from '../../../shared/harness/forks';
 import { existsSync } from 'node:fs';
 
-const CONTENT_POLICY =
-  'Do not automatically open webpages, files, or generated content on the user’s desktop, including via shell commands such as open, start, or xdg-open. Provide a clickable link in chat. Leave opening the link to the user. Use headless tools for verification.';
-
 const g = globalThis as typeof globalThis & { UglyNative?: unknown };
 g.UglyNative = createNodeUglyNative();
 
@@ -111,9 +107,6 @@ const params = parsed.data;
 // allowed origin). Taken out of process.env before Claude starts, so no process the
 // session runs inherits it; reference uploads keep it in memory only.
 const appToken = takeEnvSecret(process.env, 'UGLY_AUTH_TOKEN');
-
-const viewerGuard = viewerEnvironment(process.env);
-process.once('exit', viewerGuard.dispose);
 
 const choiceFs: ChoiceFs = {
   readFile: (p) => readFile(p, 'utf8'),
@@ -169,7 +162,7 @@ function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
   const deps: ProxyDeps = {
     queueStore: queueStore(homedir(), 'claude'),
     startQuery: (prompt, options) =>
-      query({ prompt, options: { ...options, env: viewerGuard.env } }),
+      query({ prompt, options: { ...options, env: process.env } }),
     loadHistory: (sessionId, cwd) => sessionHistory(sessionId, cwd),
     maxSnapshotTurn: async () =>
       Math.max(0, ...(await listTurnSnapshots(params.cwd, params.sessionId))),
@@ -278,17 +271,13 @@ function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
 
   /** An active fork is kept in its own folder; a settled one is told it moved (ruling 18). */
   async function wireForkGuard(): Promise<void> {
-    const configured = deps.queryOptions?.bind(deps);
-    deps.queryOptions = () =>
-      withViewerGuard(withPromptNote(configured?.() ?? {}, CONTENT_POLICY));
-
     const own = await ownFork();
     if (own === undefined) return;
-    const prior = deps.queryOptions.bind(deps);
+    const prior = deps.queryOptions?.bind(deps);
     deps.queryOptions = () =>
       own.inWorktree
-        ? withForkGuard(prior(), own.rec)
-        : withPromptNote(prior(), forkMovedNote(own.rec));
+        ? withForkGuard(prior?.() ?? {}, own.rec)
+        : withPromptNote(prior?.() ?? {}, forkMovedNote(own.rec));
   }
 
   // Calls made before start finishes wait for it; a failed start rejects every call.
@@ -316,11 +305,10 @@ function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
 function startCodex(): { proxy: CodexSessionProxy; started: Promise<void> } {
   const { cwd } = params;
   const codexDeps: CodexProxyDeps = {
-    contentInstructions: CONTENT_POLICY,
     dynamicTools: () => readDynamicTools(homedir()),
     queueStore: queueStore(homedir(), 'codex'),
     appServer: () =>
-      startAppServer({ bin: paramsCliPath(params), cwd, env: viewerGuard.env }),
+      startAppServer({ bin: paramsCliPath(params), cwd, env: process.env }),
     // A fork is told where it lives through the thread's developer instructions
     // (ruling 18's note), and once settled, that it moved: the old note stays in its
     // rollout. A fork always opens by resuming the thread thread/fork made.
