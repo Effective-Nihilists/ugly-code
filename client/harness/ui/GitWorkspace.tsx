@@ -1,3 +1,4 @@
+import { SidebarAddButton } from './SidebarAddButton';
 import { NavigationMenuButton } from './NavigationMenuButton';
 import { FavoriteStar } from './FavoriteStar';
 import { GitSearch } from './GitSearch';
@@ -451,17 +452,22 @@ export function RepositoryList({
           {expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}Git
           repositories
         </Pressable>
-        <Button
-          data-id="git-add"
-          aria-label="Add repository"
-          variant={compact ? 'ghost' : 'secondary'}
-          onClick={pick}
-          style={
-            compact ? { width: 34, height: 34, padding: 0, fontSize: 22 } : {}
-          }
-        >
-          {compact ? '＋' : '＋ Add repository'}
-        </Button>
+        {compact ? (
+          <SidebarAddButton
+            data-id="git-add"
+            label="Add repository"
+            onPress={pick}
+          />
+        ) : (
+          <Button
+            data-id="git-add"
+            aria-label="Add repository"
+            variant="secondary"
+            onClick={pick}
+          >
+            ＋ Add repository
+          </Button>
+        )}
       </div>
       {expanded && (
         <>

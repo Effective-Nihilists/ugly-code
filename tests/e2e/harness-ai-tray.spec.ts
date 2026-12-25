@@ -146,7 +146,7 @@ for (const [name, size] of [
   ['phone', { width: 390, height: 800 }],
   ['narrow desktop', { width: 800, height: 700 }],
 ] as const) {
-  test(`the @ai pill and panel stay clear of the composer (${name})`, async ({
+  test(`@ai comments open from the menu without a persistent pill (${name})`, async ({
     page,
   }) => {
     await page.setViewportSize(size);
@@ -154,24 +154,18 @@ for (const [name, size] of [
     await install(page);
     await page.goto(`/s/s1?cwd=${encodeURIComponent('/w/app')}`);
     const pill = page.locator('[data-id="ai-tray-pill"]');
-    await expect(pill).toHaveText('1 @ai');
-    const composer = page.locator('[data-id="composer"], textarea').last();
+    await expect(pill).toHaveCount(0);
+    const composer = page.locator('[data-id="composer-input"]').last();
     await expect(composer).toBeVisible();
     const header = page.locator('[data-id="session-header"]');
     const list = page.locator('[data-id="chat-list"]');
     await expect(header).toHaveCSS('border-bottom-width', '0px');
     const top = async () => (await list.boundingBox())!.y;
     await expect.poll(top).toBeLessThanOrEqual((await header.boundingBox())!.y);
-    const first = page.locator('[data-id="user-u"]');
-    const pillBox = (await pill.boundingBox())!;
-    await expect
-      .poll(async () => (await first.boundingBox())!.y)
-      .toBeGreaterThanOrEqual(pillBox.y + pillBox.height);
     const cb = (await composer.boundingBox())!;
-    expect(overlap((await pill.boundingBox())!, cb)).toBe(false);
-    // Closed, then open: the panel is in the page flow and pushes the chat down.
     await expectSessionLayout(page);
-    await pill.click();
+    await page.locator('[data-id="session-menu-open"]').click();
+    await page.locator('[data-id="menu-ai-comments"]').click();
     const panel = page.locator('[data-id="ai-tray"]');
     await expect(panel).toBeVisible();
     await expect(
@@ -180,7 +174,8 @@ for (const [name, size] of [
     expect(overlap((await panel.boundingBox())!, cb)).toBe(false);
     const tray = (await panel.boundingBox())!;
     expect(await top()).toBeGreaterThanOrEqual(tray.y + tray.height);
-    await pill.click();
+    await page.locator('[data-id="ai-tray-close"]').click();
+    await expect(page.locator('[data-id="ai-tray-bar"]')).toHaveCount(0);
     await expect.poll(top).toBeLessThanOrEqual((await header.boundingBox())!.y);
     await expectSessionLayout(page);
   });

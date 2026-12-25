@@ -983,6 +983,9 @@ function Loaded({
           <ReturnToSession title={previousTitle ?? 'previous session'} />
         )}
         <SessionHeader
+          onComments={() => {
+            setTrayOpen(true);
+          }}
           {...(!compact && hasFiles ? { onFiles: openFiles } : {})}
           onUndo={askUndo}
           sessionId={sessionId}

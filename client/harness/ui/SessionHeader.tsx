@@ -68,6 +68,7 @@ export function SessionHeader({
   forks,
   onFork,
   onUndo,
+  onComments,
   onFiles,
 }: {
   sessionId: string;
@@ -91,6 +92,7 @@ export function SessionHeader({
   onOpenAgent?: (toolUseId: string) => void;
   /** The session family's forks for the pill; absent when this harness cannot fork. */
   forks?: React.ComponentProps<typeof ForksPill>;
+  onComments: () => void;
   onFiles?: () => void;
   onUndo: (turn: number) => void;
   onFork?: (turn: number) => void;
@@ -167,6 +169,14 @@ export function SessionHeader({
       menuAnchor.current,
       (close) => (
         <>
+          <MenuItem
+            data-id="menu-ai-comments"
+            label="@ai comments"
+            onPress={() => {
+              close();
+              onComments();
+            }}
+          />
           {onFiles && (
             <MenuItem
               data-id="assets-button"

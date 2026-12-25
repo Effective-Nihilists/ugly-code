@@ -266,6 +266,7 @@ function usePhoneRepos(
 
 /** The phone shares turn actions and undo recovery with the desktop. */
 function PhoneSessionMenu({
+  onComments,
   target,
   turnActions,
   handle,
@@ -275,6 +276,7 @@ function PhoneSessionMenu({
   onRestored,
 }: {
   target: import('../ui/AgentSettings').AgentTarget;
+  onComments: () => void;
   turnActions: React.ReactNode;
   handle: ProxyHandle | null;
   running: boolean;
@@ -317,6 +319,14 @@ function PhoneSessionMenu({
             Rename session
           </Button>
         )}
+        <Button
+          data-id="menu-ai-comments"
+          variant="secondary"
+          style={{ minHeight: 44, borderRadius: 22 }}
+          onClick={onComments}
+        >
+          @ai comments
+        </Button>
         {turnActions}
         {handle && (
           <RecoveryList
@@ -972,6 +982,11 @@ function LiveTabs({
   const openMenu = (): void => {
     const popup = router.openPopup(
       <PhoneSessionMenu
+        onComments={() => {
+          popup.hide();
+          select('chat');
+          setTrayOpen(true);
+        }}
         target={{ computerId, sessionId, harness: snap.harness }}
         turnActions={
           handle && (
@@ -1025,6 +1040,25 @@ function LiveTabs({
         {error}
         {tab === 'chat' && (
           <>
+            <AiTray
+              scan={aiComments.scan}
+              scanError={aiComments.error}
+              api={aiApi}
+              items={snap.items}
+              cwd={snap.cwd}
+              open={trayOpen}
+              onToggle={() => {
+                setTrayOpen((o) => !o);
+              }}
+              onOpenFile={(path, line) => {
+                setTrayOpen(false);
+                setFile({ path, line });
+              }}
+              onSend={openSendSheet}
+              onChanged={() => {
+                aiComments.refresh();
+              }}
+            />
             <div
               style={{
                 flex: 1,
@@ -1103,25 +1137,6 @@ function LiveTabs({
                 />
               )}
               {fileNote && <Note id="phone-file-note">{fileNote}</Note>}
-              <AiTray
-                scan={aiComments.scan}
-                scanError={aiComments.error}
-                api={aiApi}
-                items={snap.items}
-                cwd={snap.cwd}
-                open={trayOpen}
-                onToggle={() => {
-                  setTrayOpen((o) => !o);
-                }}
-                onOpenFile={(path, line) => {
-                  setTrayOpen(false);
-                  setFile({ path, line });
-                }}
-                onSend={openSendSheet}
-                onChanged={() => {
-                  aiComments.refresh();
-                }}
-              />
               {sendNote !== null && (
                 <div style={{ padding: '0 14px 8px' }}>
                   <Note id="phone-send-note" tone="del">

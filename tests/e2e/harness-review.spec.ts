@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectClean, setDevice } from 'ugly-app/playwright';
+import { expectSessionLayout } from './helpers/sessionLayout';
+import { setDevice } from 'ugly-app/playwright';
 
 // The desktop @ai flow end to end against a scripted UglyNative: insert from a turn diff,
 // the tray and send sheet filling the composer, and the outcome cards. The plan revision
@@ -345,15 +346,21 @@ test('insert from a turn diff', async ({ page }) => {
     rangeLines: 2,
     text: 'make this a hook',
   });
-  await expectClean(page);
+  await expectSessionLayout(page);
 });
 
 async function trayAndSheet(page: Page, phone: boolean): Promise<void> {
   await install(page, [C1, C2, C3]);
   await open(page);
-  if (phone) await setDevice(page, 'ios');
-  await expect(page.locator('[data-id="ai-tray-pill"]')).toHaveText('3 @ai');
-  await page.locator('[data-id="ai-tray-pill"]').click();
+  if (phone) {
+    await expect(page.locator('[data-id="session-menu-open"]')).toBeVisible();
+    await setDevice(page, 'ios');
+  }
+  await page.locator('[data-id="session-menu-open"]').click();
+  await page.locator('[data-id="menu-ai-comments"]').click();
+  await expect(page.locator('[data-id="ai-tray"]')).toContainText(
+    '@ai comments (3)',
+  );
   await page.locator('[data-id="ai-send"]').click();
   const tick = (id: string) => page.locator(`[data-id="ai-tick-${id}"]`);
   await expect(tick('server/rooms.ts:44')).toHaveAttribute(
@@ -387,7 +394,7 @@ test('tray and send sheet fill the composer byte for byte', async ({
   await expect(page.locator('[data-id="composer-input"]')).toHaveValue(
     message([REF1, REF2]),
   );
-  await expectClean(page);
+  await expectSessionLayout(page);
 });
 
 test('tray and send sheet fill the composer on a phone', async ({ page }) => {
@@ -397,7 +404,7 @@ test('tray and send sheet fill the composer on a phone', async ({ page }) => {
   await expect(page.locator('[data-id="composer-input"]')).toHaveValue(
     message([REF1, REF2]),
   );
-  await expectClean(page);
+  await expectSessionLayout(page);
 });
 
 test('a Codex session in the repo is a target and gets the message in its composer', async ({
@@ -421,14 +428,18 @@ test('append keeps a half-written message', async ({ page }) => {
   await install(page, [C1, C2, C3]);
   await open(page);
   await page.locator('[data-id="composer-input"]').fill('hello');
-  await page.locator('[data-id="ai-tray-pill"]').click();
+  await page.locator('[data-id="session-menu-open"]').click();
+  await page.locator('[data-id="menu-ai-comments"]').click();
+  await expect(page.locator('[data-id="ai-tray"]')).toContainText(
+    '@ai comments (3)',
+  );
   await page.locator('[data-id="ai-send"]').click();
   await page.locator('[data-id="ai-put"]').click();
   await expect(page.locator('[data-id="ai-send-sheet"]')).toHaveCount(0);
   await expect(page.locator('[data-id="composer-input"]')).toHaveValue(
     `hello\n\n${message([REF1])}`,
   );
-  await expectClean(page);
+  await expectSessionLayout(page);
 });
 
 function emit(page: Page, events: unknown[]): Promise<void> {
@@ -494,7 +505,7 @@ test('outcomes with a block', async ({ page }) => {
   expect(await page.locator('body').innerText()).not.toContain(
     `${FENCE}ai-comments`,
   );
-  await expectClean(page);
+  await expectSessionLayout(page);
 });
 
 test('outcomes without a block', async ({ page }) => {
@@ -509,5 +520,5 @@ test('outcomes without a block', async ({ page }) => {
     'Removed',
   );
   await expect(page.locator('[data-id^="ai-outcome-pill-"]')).toHaveCount(0);
-  await expectClean(page);
+  await expectSessionLayout(page);
 });

@@ -1597,15 +1597,16 @@ test.describe('phone access', () => {
     const file = join(aiRepo, 'src', 'app.ts');
     const { ctx, page } = await phonePage(browser, owner);
     await page.goto(`/${COMPUTER.id}/${SID}`);
-    const pill = page.locator('[data-id="ai-tray-pill"]');
-    await expect(pill).toHaveText('1 @ai', { timeout: 30_000 });
-    await expectClean(page);
+    await expect(page.locator('[data-id="phone-session-menu"]')).toBeVisible();
+    await expect(page.locator('[data-id="ai-tray-pill"]')).toHaveCount(0);
+    await expectSessionLayout(page);
 
-    // The tray is a sheet above the composer; open the existing comment's file.
-    await pill.click();
+    // Open the existing comment's file from the session menu.
+    await page.locator('[data-id="phone-session-menu"]').click();
+    await page.locator('[data-id="menu-ai-comments"]').click();
     await expect(page.locator('[data-id="ai-tray"]')).toBeVisible();
     await page.screenshot({ path: info.outputPath('phone-ai-tray.png') });
-    await expectClean(page);
+    await expectSessionLayout(page);
     await page.locator('[data-id="ai-row-open-src/app.ts:6"]').click();
     const view = page.locator('[data-id="phone-file-view"]');
     await expect(view).toBeVisible();
@@ -1639,10 +1640,14 @@ test.describe('phone access', () => {
     );
     await page.locator('[data-id="phone-file-close"]').click();
     await expect(view).toHaveCount(0);
-    await expect(pill).toHaveText('2 @ai', { timeout: 30_000 });
 
     // Send sheet in phone mode: this session only, then the composer.
-    await pill.click();
+    await page.locator('[data-id="phone-session-menu"]').click();
+    await page.locator('[data-id="menu-ai-comments"]').click();
+    await expect(page.locator('[data-id="ai-tray"]')).toContainText(
+      '@ai comments (2)',
+      { timeout: 30_000 },
+    );
     await page.locator('[data-id="ai-send"]').click();
     await expect(page.locator('[data-id="ai-send-sheet"]')).toBeVisible();
     await expect(page.locator('[data-id="ai-target-new"]')).toHaveCount(0);
@@ -1659,7 +1664,7 @@ test.describe('phone access', () => {
       expected,
     );
     await expect(page.locator('[data-id="ai-send-sheet"]')).toHaveCount(0);
-    await expectClean(page);
+    await expectSessionLayout(page);
     await ctx.close();
   });
 
@@ -1668,9 +1673,10 @@ test.describe('phone access', () => {
   }) => {
     const { ctx, page } = await phonePage(browser, owner);
     await page.goto(`/${COMPUTER.id}/${SID}`);
-    const pill = page.locator('[data-id="ai-tray-pill"]');
-    await expect(pill).not.toHaveText('', { timeout: 30_000 });
-    await pill.click();
+    await expect(page.locator('[data-id="phone-session-menu"]')).toBeVisible();
+    await expect(page.locator('[data-id="ai-tray-pill"]')).toHaveCount(0);
+    await page.locator('[data-id="phone-session-menu"]').click();
+    await page.locator('[data-id="menu-ai-comments"]').click();
     await page.locator('[data-id="ai-row-open-src/app.ts:7"]').click();
     const target = page.locator('[data-id="phone-file-line-2"]');
     await expect(target).toBeVisible();
@@ -1687,7 +1693,7 @@ test.describe('phone access', () => {
     const composer = page.locator('[data-id="composer-input"]');
     await expect(composer).toHaveValue(/About src\/app\.ts line 2:/);
     await expect(composer).toHaveValue(new RegExp(`${ASK_TEXT}$`));
-    await expectClean(page);
+    await expectSessionLayout(page);
     await ctx.close();
   });
 

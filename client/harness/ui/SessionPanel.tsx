@@ -1,3 +1,4 @@
+import { SidebarAddButton } from './SidebarAddButton';
 import { AgentMenu } from './AgentMenu';
 import { Link } from '../../router';
 import { RepositoryList } from './GitWorkspace';
@@ -38,6 +39,7 @@ const scrollStore = {
 const PANEL_CSS = `
 [data-id="panel-manage"]{text-decoration:none}
 [data-id="panel-manage"]:hover{color:var(--h-accent)!important;text-decoration:underline}
+[data-id="session-panel"] [data-id="panel-settings"]{width:32px;height:32px}
 .h-pnew>button{all:unset;box-sizing:border-box;width:32px;height:32px;display:grid;place-items:center;border-radius:8px;cursor:pointer;color:var(--h-accent)}
 .h-pnew>button:hover{background:var(--h-raised)}
 .h-pnew>button:focus-visible{outline:2px solid var(--h-accent);outline-offset:-2px}
@@ -574,56 +576,42 @@ export function SessionPanelView({
               Sessions
             </Link>
           )}
-          <div
-            className="h-pnew"
-            onClickCapture={(e) => {
-              newMod.current = e.metaKey || e.ctrlKey;
-            }}
-          >
-            <Pressable
-              as="button"
-              data-id="panel-new"
-              aria-label="New session"
-              onPress={() => {
-                const newTab = newMod.current;
-                newMod.current = false;
-                onNew(newTab);
+          <div style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}>
+            <div
+              onClickCapture={(e) => {
+                newMod.current = e.metaKey || e.ctrlKey;
               }}
-              activeOpacity={0.7}
             >
-              <svg
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                aria-hidden="true"
+              <SidebarAddButton
+                data-id="panel-new"
+                label="New session"
+                onPress={() => {
+                  const newTab = newMod.current;
+                  newMod.current = false;
+                  onNew(newTab);
+                }}
+              />
+            </div>
+            {settings}
+            {!computerId && (
+              <Pressable
+                data-id="panel-collapse"
+                aria-label="Hide session list"
+                onPress={onCollapse}
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 15,
+                  color: v('muted'),
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
               >
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-            </Pressable>
+                <PanelToggleIcon />
+              </Pressable>
+            )}
           </div>
-          {settings}
-          {!computerId && (
-            <Pressable
-              data-id="panel-collapse"
-              aria-label="Hide session list"
-              onPress={onCollapse}
-              style={{
-                width: 30,
-                height: 30,
-                borderRadius: 15,
-                color: v('muted'),
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <PanelToggleIcon />
-            </Pressable>
-          )}
         </div>
         <div className="h-panel-body">
           <div className="h-selection" ref={selection} aria-hidden="true" />

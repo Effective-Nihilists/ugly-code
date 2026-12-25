@@ -96,16 +96,22 @@ describe('AiTray', () => {
     expect(plain).not.toContain('data-id="ai-tray-note"');
   });
 
-  it('a scan that failed with no comments shows a muted "@ai ?" with the error', () => {
+  it('reports scan errors inside the panel', () => {
     const html = render(scan({ errors: ['/r: fatal: bad object HEAD'] }));
-    expect(html).toContain('@ai ?');
+    expect(html).toContain('ai-tray-error');
     expect(html).toContain('fatal: bad object HEAD');
     expect(html).not.toContain('data-id="ai-send"');
     const thrown = render(null, 'The index task is not running');
-    expect(thrown).toContain('@ai ?');
+    expect(thrown).toContain('ai-tray-error');
     expect(thrown).toContain('The index task is not running');
-    // Nothing to show and nothing failed: no pill at all.
-    expect(render(scan({}))).toBe('');
-    expect(render(null)).toBe('');
+  });
+
+  it('distinguishes a pending scan from an empty result and allows closing both', () => {
+    expect(render(scan({}))).toContain('No @ai comments found.');
+    expect(render(null)).toContain('Looking for @ai comments');
+    for (const html of [render(null), render(scan({}))]) {
+      expect(html).toContain('ai-tray-close');
+      expect(html).not.toContain('ai-send');
+    }
   });
 });

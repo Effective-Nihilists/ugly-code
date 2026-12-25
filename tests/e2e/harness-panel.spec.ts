@@ -916,6 +916,23 @@ test("New session opens the picker on this session's folder and agent; Cmd or Ct
   await expect(btn).toHaveAccessibleName('New session');
   await expect(btn.locator('svg')).toBeVisible();
   const settings = page.locator('[data-id="panel-settings"]');
+  const gitAdd = page.locator('[data-id="session-panel"] [data-id="git-add"]');
+  await expect(gitAdd.locator('svg')).toBeVisible();
+  const box = (await btn.boundingBox())!;
+  const gear = (await settings.boundingBox())!;
+  const collapse = (await page
+    .locator('[data-id="panel-collapse"]')
+    .boundingBox())!;
+  expect(gear.x - box.x - box.width).toBeLessThanOrEqual(2);
+  expect(collapse.x - gear.x - gear.width).toBeLessThanOrEqual(2);
+  expect(await gitAdd.boundingBox()).toMatchObject({
+    width: box.width,
+    height: box.height,
+  });
+  await expect(gitAdd).toHaveCSS(
+    'color',
+    await btn.evaluate((el) => getComputedStyle(el).color),
+  );
   const search = page.locator('[data-id="panel-search"] input');
   expect(
     Math.abs((await btn.boundingBox())!.y - (await settings.boundingBox())!.y),
