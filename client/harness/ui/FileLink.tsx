@@ -4,7 +4,8 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Pressable } from 'ugly-app/client';
-import { resolveInCwd } from '../../../shared/harness/paths';
+import { fileUri } from '../lsp/catalog';
+import { isAbsolutePath, resolveInCwd } from '../../../shared/harness/paths';
 import { assetKind, isInside } from '../assets/sessionAssets';
 import { openInStudioTab } from '../native/openInStudio';
 import { useRouter } from '../../router';
@@ -135,6 +136,9 @@ export function FileLink({
   const localOpen = useOpenFile(cwd);
   const remoteOpen = React.useContext(RemoteFileContext);
   const open = remoteOpen ?? localOpen;
+  // Native menus use the anchor destination for Copy Link Address. A path
+  // on a paired computer must never become a file URL on this device.
+  const href = !remoteOpen && isAbsolutePath(abs) ? fileUri(abs) : null;
   const [hover, setHover] = React.useState<DOMRect | null>(null);
   const anchorRef = React.useRef<HTMLSpanElement>(null);
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -156,7 +160,7 @@ export function FileLink({
     <span
       data-id={`file-link-${abs}`}
       ref={anchorRef}
-      tabIndex={0}
+      tabIndex={href ? undefined : 0}
       title={`Open file in Ugly Code — ${abs}`}
       style={
         row
@@ -183,10 +187,11 @@ export function FileLink({
         if (closeActive === close) closeActive = null;
       }}
       onClickCapture={(e) => {
+        if (href) e.preventDefault();
         modifier.current = e.metaKey || e.ctrlKey;
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') {
+        if (!href && e.key === 'Enter') {
           e.preventDefault();
           close();
           open(abs, false);
@@ -194,7 +199,7 @@ export function FileLink({
       }}
     >
       <Pressable
-        as="span"
+        {...(href ? { as: 'a', href } : { as: 'span' })}
         data-id={`file-link-open-${abs}`}
         aria-label={`Open ${abs}`}
         onPress={() => {

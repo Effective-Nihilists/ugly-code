@@ -93,12 +93,14 @@ const FILES: Record<string, string> = {
   [`${CWD}/app/bad.json`]: '{ "a": 1,',
   [LONG]: 'export {};\n',
   [SPEC]:
-    '# Spec title\n\nSome **bold** words and a [guide](./guide.md#start).\n\n![Logo](img/logo.svg)\n\n- one\n- two\n',
+    '# Spec title\n\nSome **bold** words and a [guide](./guide.md#start).\n\n![Logo](img/logo.svg)\n\n![Parent](../img/logo.svg#icon)\n\n- one\n- two\n',
   [DIAGRAMS]:
     'Inline $x^2$\n\n```math\nx+y\n```\n\n```mermaid\nflowchart LR\nA-->B\n```\n\n<svg width="40" height="40"><circle r="10"/></svg>\n',
   [`${CWD}/app/docs/guide.md`]: '# Guide\n',
   [`${CWD}/app/docs/img/logo.svg`]:
     '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#c33"/></svg>',
+  [`${CWD}/app/img/logo.svg`]:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="25" height="25"><rect id="icon" width="25" height="25"/></svg>',
   [OUTSIDE]: '<!doctype html><p>outside</p>\n',
 };
 
@@ -357,6 +359,49 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator('[data-id="session-menu-open"]')).toBeVisible();
 });
 
+test('chat file links expose a copyable URI', async ({ page }) => {
+  const link = page
+    .locator('[data-id="assistant-a1"]')
+    .getByRole('link', { name: 'Open ' + COMMAND });
+  await expect(link).toHaveAttribute(
+    'href',
+    'file:///w/app/Fold%201080p.command',
+  );
+  await link.click({ button: 'right' });
+  const popup = page.locator('[data-id="file-preview-popup"]');
+  await expect(popup).toHaveCount(0);
+  await link.press('Enter');
+  await expect(popup).toBeVisible();
+});
+
+test('file name and path can be selected separately', async ({ page }) => {
+  await openFromFiles(page, SPEC);
+  const popup = page.locator('[data-id="file-preview-popup"]');
+  await expect(popup.locator('.ProseMirror')).toBeVisible();
+  for (const element of [
+    popup.locator('h2'),
+    popup.locator('[data-id="file-editor-path"] > span').first(),
+  ]) {
+    await page.evaluate(() => {
+      window.getSelection()?.removeAllRanges();
+    });
+    await element.hover();
+    const box = (await element.boundingBox())!;
+    await page.mouse.move(box.x + 3, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 70, box.y + box.height / 2, { steps: 10 });
+    await page.mouse.up();
+    expect(
+      await element.evaluate((el) => {
+        const selection = window.getSelection();
+        return selection && el.contains(selection.anchorNode)
+          ? selection.toString().trim().length
+          : 0;
+      }),
+    ).toBeGreaterThan(0);
+  }
+});
+
 test('local command links preview first and reveal the file only on request', async ({
   page,
 }) => {
@@ -518,6 +563,37 @@ for (const target of ['popup', 'code']) {
   );
 }
 
+test('visual Markdown loads sibling and parent images without edits and closes cleanly after undo', async ({
+  page,
+}) => {
+  await openFromFiles(page, SPEC);
+  const popup = page.locator('[data-id="file-preview-popup"]');
+  const rich = popup.locator('.ProseMirror');
+  for (const [alt, width] of [
+    ['Logo', 40],
+    ['Parent', 25],
+  ] as const) {
+    const image = rich.locator(`img[alt="${alt}"]`);
+    await expect
+      .poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth))
+      .toBe(width);
+  }
+  await rich.locator('h1').dblclick();
+  await page.keyboard.press('ArrowRight');
+  const save = popup.locator('[data-id="file-editor-save"]');
+  await expect(save).toBeDisabled();
+  await page.keyboard.type('!');
+  await expect(save).toBeEnabled();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(save).toBeDisabled();
+  await popup.locator('[data-id="modal-close"]').click();
+  await expect(popup).toHaveCount(0);
+  await expect(page.locator('[data-id="code-confirm-modal"]')).toHaveCount(0);
+  expect(
+    (await callsOf(page)).filter((c) => c.channel === 'fs.writeFile'),
+  ).toHaveLength(0);
+});
+
 test('Markdown opens in the editor, supports relative links and images on Preview and saves Raw edits', async ({
   page,
 }) => {
@@ -608,6 +684,12 @@ test('the Code tab shares Markdown edits between visual, raw and preview modes',
   await expect(
     page.locator('[data-id="code-editor-host"] [data-id="code-editor"]'),
   ).toContainText('# Spec title');
+  const raw = page.locator(
+    '[data-id="code-editor-host"] [data-id="code-editor"]',
+  );
+  await expect(raw).toContainText('![Logo](img/logo.svg)');
+  await expect(raw).toContainText('![Parent](../img/logo.svg#icon)');
+  await expect(raw).not.toContainText('blob:');
   await page.locator('[data-id="code-mode-preview"]').click();
   const view = page.locator('[data-id="code-markdown-preview"]');
   await expect(view.locator('h1')).toHaveText('Spec title');

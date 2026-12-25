@@ -1381,6 +1381,8 @@ body {
   -webkit-user-select: none;
 }
 
+[data-id='file-preview-popup'] h2,
+[data-id='file-editor-path'] > span,
 input,
 textarea,
 [contenteditable='true'],
