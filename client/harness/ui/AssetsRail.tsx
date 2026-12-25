@@ -3,7 +3,7 @@ import React from 'react';
 import { Button, Modal, Pressable } from 'ugly-app/client';
 import type { Asset } from '../assets/sessionAssets';
 import { isGeneratedPath } from './assetSpendModel';
-import { FileLink, useOpenFile } from './FileLink';
+import { FileLink, fileTarget, useOpenFile } from './FileLink';
 import { LocalFilesContext } from './localFiles';
 import { loadPreview } from '../native/loadPreview';
 import { createLimiter } from '../native/limiter';
@@ -76,13 +76,13 @@ function Thumb({
 }): React.ReactElement {
   const open = useOpenFile(cwd);
   const { url, ready, ref: tileRef } = useThumb(asset.path);
-  const ref = React.useRef(false);
+  const ref = React.useRef<ReturnType<typeof fileTarget>>('popup');
   return (
     <span
       ref={tileRef}
       style={{ display: 'block' }}
       onClickCapture={(e) => {
-        ref.current = e.metaKey || e.ctrlKey;
+        ref.current = fileTarget(e);
       }}
     >
       <Pressable
@@ -90,7 +90,7 @@ function Thumb({
         aria-label={`Preview ${asset.path}`}
         onPress={() => {
           const mod = ref.current;
-          ref.current = false;
+          ref.current = 'popup';
           open(asset.path, mod);
         }}
         style={{

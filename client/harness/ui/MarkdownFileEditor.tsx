@@ -93,7 +93,7 @@ export function MarkdownFileEditor({
         }}
         onLinkOpen={(href) => {
           const target = resolveMdRef(href, base);
-          if (target) openFile(target, false);
+          if (target) openFile(target);
           else if (/^(?:https?:\/\/|mailto:)/i.test(href))
             window.open(href, '_blank', 'noopener,noreferrer');
         }}

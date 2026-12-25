@@ -47,7 +47,7 @@ import {
   type SideMark,
 } from './compareModel';
 import { parseUnifiedDiff, type DiffFile } from './diffModel';
-import { FileLink, useOpenFile } from './FileLink';
+import { FileLink, fileTarget, useOpenFile } from './FileLink';
 import { PreviewBody, usePreview } from './FilePreview';
 import type { ForksApi, SideRef } from './forksApi';
 import type { LiveStatus } from './homeModel';
@@ -313,12 +313,12 @@ function PreviewTile({
   label: SideLabel;
 }): React.ReactElement {
   const open = useOpenFile(cwd);
-  const mod = React.useRef(false);
+  const mod = React.useRef<ReturnType<typeof fileTarget>>('popup');
   return (
     <div
       style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}
       onClickCapture={(e) => {
-        mod.current = e.metaKey || e.ctrlKey;
+        mod.current = fileTarget(e);
       }}
     >
       <Pressable
@@ -326,7 +326,7 @@ function PreviewTile({
         aria-label={`Preview ${f.path} in ${label}`}
         onPress={() => {
           const m = mod.current;
-          mod.current = false;
+          mod.current = 'popup';
           open(f.abs, m);
         }}
         style={{

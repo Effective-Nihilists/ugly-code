@@ -86,7 +86,7 @@ function GitHubDocument({
   }, [computerId, cwd, href]);
   const open = (path: string) => {
     if (remoteOpen) remoteOpen(path);
-    else localOpen(path, false);
+    else localOpen(path);
   };
   // A plain click can arrive before the task finishes checking the checkout.
   // Preserve explicit URLs and modifier clicks throughout the lookup.

@@ -1,6 +1,6 @@
 // A path rendered as a link. Hover (400 ms) shows a small preview, click opens the
 // file in the editor popup, Cmd/Ctrl-click opens a Studio tab (popup when Studio
-// cannot), Enter on the focused link opens the popup.
+// cannot), and adding Shift requests a new pane. Enter opens the popup.
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Pressable } from 'ugly-app/client';
@@ -42,17 +42,26 @@ export function useOpenFilePopup(cwd: string): (abs: string) => void {
   );
 }
 
+type FileTarget = 'popup' | 'tab' | 'split';
+
+export function fileTarget(event: React.MouseEvent): FileTarget {
+  if (!event.metaKey && !event.ctrlKey) return 'popup';
+  return event.button === 0 && event.shiftKey && !event.altKey
+    ? 'split'
+    : 'tab';
+}
+
 export function useOpenFile(
   cwd: string,
-): (abs: string, modified: boolean) => void {
+): (abs: string, target?: FileTarget) => void {
   const popup = useOpenFilePopup(cwd);
   return React.useCallback(
-    (abs: string, modified: boolean) => {
-      if (!modified) {
+    (abs: string, target: FileTarget = 'popup') => {
+      if (target === 'popup') {
         popup(abs);
         return;
       }
-      void openInStudioTab(abs).then((r) => {
+      void openInStudioTab(abs, target === 'split').then((r) => {
         if (r === 'unsupported') popup(abs);
       });
     },
@@ -142,7 +151,7 @@ export function FileLink({
   const [hover, setHover] = React.useState<DOMRect | null>(null);
   const anchorRef = React.useRef<HTMLSpanElement>(null);
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const modifier = React.useRef(false);
+  const target = React.useRef<FileTarget>('popup');
   const close = React.useCallback(() => {
     if (timer.current !== null) clearTimeout(timer.current);
     timer.current = null;
@@ -188,13 +197,13 @@ export function FileLink({
       }}
       onClickCapture={(e) => {
         if (href) e.preventDefault();
-        modifier.current = e.metaKey || e.ctrlKey;
+        target.current = fileTarget(e);
       }}
       onKeyDown={(e) => {
         if (!href && e.key === 'Enter') {
           e.preventDefault();
           close();
-          open(abs, false);
+          open(abs);
         }
       }}
     >
@@ -203,10 +212,10 @@ export function FileLink({
         data-id={`file-link-open-${abs}`}
         aria-label={`Open ${abs}`}
         onPress={() => {
-          const mod = modifier.current;
-          modifier.current = false;
+          const destination = target.current;
+          target.current = 'popup';
           close();
-          open(abs, mod);
+          open(abs, destination);
         }}
         style={{
           fontFamily: MONO,

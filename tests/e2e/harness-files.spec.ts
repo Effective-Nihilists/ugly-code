@@ -324,6 +324,7 @@ function callsOf(page: Page): Promise<
     channel: string;
     payload: {
       path?: string;
+      split?: boolean;
       method?: string;
       payload?: {
         cwd?: string;
@@ -357,6 +358,36 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
   await expect(page.locator('[data-id="session-menu-open"]')).toBeVisible();
+});
+
+test('modified Markdown links distinguish Studio tabs and split panes', async ({
+  page,
+}) => {
+  await page.locator('[data-id="session-menu-open"]').click();
+  await page.locator('[data-id="assets-button"]').click();
+  const link = page.locator(
+    `[data-id="assets-popup"] [data-id="file-link-open-${SPEC}"]`,
+  );
+  const opens = async () =>
+    (await callsOf(page))
+      .filter((c) => c.channel === 'studio.openPath')
+      .map((c) => c.payload);
+  await link.click({ modifiers: ['Meta', 'Shift'] });
+  await expect.poll(opens).toEqual([{ path: SPEC, split: true }]);
+  // macOS turns physical Control-click into a context menu. Simulate Windows/Linux.
+  await link.dispatchEvent('click', { button: 0, ctrlKey: true, shiftKey: true });
+  await link.click({ modifiers: ['Meta'] });
+  await expect
+    .poll(opens)
+    .toEqual([
+      { path: SPEC, split: true },
+      { path: SPEC, split: true },
+      { path: SPEC },
+    ]);
+  const popup = page.locator('[data-id="file-preview-popup"]');
+  await expect(popup).toHaveCount(0);
+  await link.click();
+  await expect(popup).toBeVisible();
 });
 
 test('chat file links expose a copyable URI', async ({ page }) => {

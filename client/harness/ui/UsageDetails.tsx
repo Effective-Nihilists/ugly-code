@@ -133,7 +133,7 @@ export function UsageDetails({
                   data-id={`usage-asset-${path}`}
                   aria-label={`Open ${path}`}
                   onPress={() => {
-                    open(resolveInCwd(path, cwd), false);
+                    open(resolveInCwd(path, cwd));
                   }}
                   style={{ ...ROW, textAlign: 'left', minWidth: 0 }}
                 >
