@@ -375,7 +375,11 @@ test('modified Markdown links distinguish Studio tabs and split panes', async ({
   await link.click({ modifiers: ['Meta', 'Shift'] });
   await expect.poll(opens).toEqual([{ path: SPEC, split: true }]);
   // macOS turns physical Control-click into a context menu. Simulate Windows/Linux.
-  await link.dispatchEvent('click', { button: 0, ctrlKey: true, shiftKey: true });
+  await link.dispatchEvent('click', {
+    button: 0,
+    ctrlKey: true,
+    shiftKey: true,
+  });
   await link.click({ modifiers: ['Meta'] });
   await expect
     .poll(opens)
