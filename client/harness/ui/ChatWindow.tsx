@@ -68,6 +68,24 @@ export function ChatWindow<T extends { id: string }>({
     },
   });
   const rows = virtual.getVirtualItems();
+  // The bottom follower animates new text. A remeasurement above the viewport
+  // isn't new text: offset the first visible row's displacement before paint,
+  // or the entire conversation jumps down and then animates back into place.
+  const previousRows = React.useRef<typeof rows>([]);
+  React.useLayoutEffect(() => {
+    const before = previousRows.current;
+    previousRows.current = away || short ? [] : rows;
+    const el = list.current;
+    if (!el || away || short || before === rows || !before.length) return;
+    const top = el.scrollTop;
+    const anchor = before.find((row) => row.end > top);
+    if (!anchor) return;
+    const current = rows.find((row) => row.key === anchor.key);
+    // The browser already clamps scrollTop when a pinned list shrinks.
+    if (current && current.start > anchor.start) {
+      el.scrollTop = top + current.start - anchor.start;
+    }
+  }, [rows, away, short]);
   const animation = React.useRef<{
     frame: number;
     from: number;

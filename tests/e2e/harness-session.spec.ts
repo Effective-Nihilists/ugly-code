@@ -2608,6 +2608,66 @@ test('chat search reads clipped messages and older pages and navigates matches',
   await expect(page.getByText('Other conversation')).toBeVisible();
 });
 
+test('a pinned reply stays still when an older virtual row changes height', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.addInitScript(() => {
+    sessionStorage.setItem(
+      'choice',
+      JSON.stringify({
+        pending: [],
+        state: 'idle',
+        items: Array.from({ length: 180 }, (_, i) => ({
+          id: 'history-' + i,
+          kind: 'assistant',
+          turn: 2,
+          text: 'Message ' + i,
+        })),
+      }),
+    );
+  });
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  // Wait for the fixture's late delivery and its smooth follow to finish.
+  const latest = page.locator('[data-id="assistant-a2"]');
+  await expect(latest).toBeInViewport();
+  const list = page.locator('[data-id="chat-list"]');
+  await expect
+    .poll(() =>
+      list.evaluate((el) =>
+        Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop),
+      ),
+    )
+    .toBeLessThan(1);
+  const movement = await latest.evaluate(async (reply) => {
+    const list = reply.closest<HTMLElement>('[data-id="chat-list"]')!;
+    const frame = () => new Promise(requestAnimationFrame);
+    await frame();
+    const top = list.getBoundingClientRect().top;
+    const row = [...list.querySelectorAll<HTMLElement>('[data-index]')]
+      .reverse()
+      .find((el) => el.getBoundingClientRect().bottom < top - 100);
+    if (!row) throw new Error('Expected an overscan row above the viewport');
+    const y = reply.getBoundingClientRect().top;
+    const start = row.offsetHeight;
+    let peak = 0;
+    let growth = 0;
+    // Model delayed layout of offscreen activity, including a transient resize.
+    for (const padding of ['80px', '']) {
+      row.style.paddingBottom = padding;
+      for (let i = 0; i < 12; i++) {
+        await frame();
+        peak = Math.max(peak, Math.abs(reply.getBoundingClientRect().top - y));
+        growth = Math.max(growth, row.offsetHeight - start);
+      }
+    }
+    return { peak, growth, restored: row.offsetHeight - start };
+  });
+  expect(movement.growth).toBeGreaterThanOrEqual(79);
+  expect(Math.abs(movement.restored)).toBeLessThanOrEqual(1);
+  expect(movement.peak).toBeLessThanOrEqual(1);
+});
+
 test('virtual chat loads another page on upward scroll and keeps the reading position', async ({
   page,
 }) => {
