@@ -27,14 +27,20 @@
       "push": "",
       "search": ""
     },
-    "lastDeployedAt": "2026-12-26T02:45:14.438Z"
+    "lastDeployedAt": "2026-12-26T05:33:16.520Z"
   },
   "domain": "code.ugly.bot",
   "taskVersioning": {
     "coding": {},
     "tool-smoke": {},
-    "harness-proxy": { "idPrefix": "harness" },
-    "harness-index": { "dependsOn": ["harness-proxy"] },
+    "harness-proxy": {
+      "idPrefix": "harness"
+    },
+    "harness-index": {
+      "dependsOn": [
+        "harness-proxy"
+      ]
+    },
     "harness-lsp": {}
   },
   "tasks": {

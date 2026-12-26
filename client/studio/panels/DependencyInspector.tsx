@@ -55,7 +55,9 @@ export function DependencyInspector({ dir }: { dir: string }) {
         <Modal
           open
           size={660}
-          onClose={() => { setOpen(false); }}
+          onClose={() => {
+            setOpen(false);
+          }}
           ariaLabel="Project dependencies"
         >
           <strong>Project dependencies</strong>
@@ -106,7 +108,9 @@ export function DependencyInspector({ dir }: { dir: string }) {
           <Button
             data-id="close-dependencies"
             aria-label="Close dependencies"
-            onClick={() => { setOpen(false); }}
+            onClick={() => {
+              setOpen(false);
+            }}
           >
             Close
           </Button>

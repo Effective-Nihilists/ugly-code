@@ -124,7 +124,9 @@ export async function inspectSdkProject(
     child.onStdout((chunk) => {
       output += chunk;
     });
-    child.onError((e) => { reject(Error(e)); });
+    child.onError((e) => {
+      reject(Error(e));
+    });
     child.onExit((code) => {
       try {
         const events = output
