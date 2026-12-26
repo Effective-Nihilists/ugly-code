@@ -491,7 +491,7 @@ export function Composer({
   /** The model chip opens the picker (the computer); off, it only shows the model (the phone). */
   canPickModel?: boolean;
   /** Side padding: matches the message list's, so both share one column. */
-  inset?: number;
+  inset?: number | string;
 }): React.ReactElement {
   const menuAgents = React.useMemo(() => {
     const rows = new Map(listedAgents?.map((a) => [a.id, a]));
@@ -534,6 +534,7 @@ export function Composer({
   const running = snap.state === 'running' || snap.state === 'needs_you';
   const sendOnEnter = usePreference('enter') === 'Send';
   const showSuggestions = usePreference('suggestions') === 'On';
+  const [shortHint, setShortHint] = React.useState(false);
   const placeholder = React.useMemo(
     () => placeholderHere(snap.harness, sendOnEnter),
     [snap.harness, sendOnEnter],
@@ -597,6 +598,10 @@ export function Composer({
       const follow =
         el.selectionStart === el.value.length &&
         (editing || el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
+      // Don't let the shortcut guide consume five lines of a narrow split.
+      const narrow = el.clientWidth < 220;
+      setShortHint(narrow);
+      mirror.placeholder = narrow ? '' : el.placeholder;
       mirror.style.width = String(el.clientWidth) + 'px';
       mirror.value = el.value;
       const height = mirror.scrollHeight;
@@ -974,7 +979,8 @@ export function Composer({
       ref={composerRef}
       data-id="composer"
       style={{
-        padding: `0px ${inset}px var(--h-composer-gap, 28px)`,
+        paddingInline: inset,
+        paddingBlock: '0 var(--h-composer-gap, 28px)',
         maxWidth: 760,
         width: '100%',
         margin: '0 auto var(--h-pad-bottom, 0px)',
@@ -1299,7 +1305,12 @@ export function Composer({
               aria-label={`Message ${harnessLabel(snap.harness)}`}
               rows={2}
               value={text}
-              placeholder={suggestion || placeholder}
+              placeholder={
+                suggestion ||
+                (shortHint
+                  ? `Message ${harnessLabel(snap.harness)}`
+                  : placeholder)
+              }
               onChange={(e) => {
                 setText(e.target.value);
                 setActive(0);

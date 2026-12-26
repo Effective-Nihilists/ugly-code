@@ -283,11 +283,9 @@ export function SessionHeader({
       data-id="session-header"
       style={{
         display: 'flex',
-        // Desktop never wraps: the title truncates first, then the usage label
-        // collapses to its ring. Narrow (phone) widths still wrap.
-        flexWrap: frame?.desktop === true ? 'nowrap' : 'wrap',
+        flexWrap: 'wrap',
         alignItems: 'center',
-        gap: frame?.desktop ? 12 : 6,
+        gap: '6px 12px',
         padding: '10px clamp(10px,2vw,24px)',
         borderBottom: tab === 'chat' ? undefined : '1px solid ' + v('line'),
         containerType: 'inline-size',
@@ -295,10 +293,20 @@ export function SessionHeader({
     >
       {/* A narrow header keeps the counts and drops the words (usage keeps its ring),
           so the title, tabs and pills all fit beside the session list. */}
-      <style>{`.h-narrow { display: none; } @container (max-width: 860px) { .h-usage-text, .h-wide { display: none; } .h-narrow { display: inline-flex; } }`}</style>
+      <style>{`
+        .h-session-summary {flex: 1 1 0}
+        .h-session-picker {flex: 0 0 min(320px, 40%); display:flex; justify-content:center}
+        .h-session-buttons {flex: 1 0 0}
+        @container (max-width: 620px) {
+          .h-session-summary {flex: 1 1 112px}
+          .h-session-picker {order: 1; flex-basis: 100%}
+          .h-session-picker > div {max-width:240px}
+          .h-session-buttons {flex: 0 1 auto; flex-wrap:wrap}
+        }
+        .h-narrow { display: none; } @container (max-width: 860px) { .h-usage-text, .h-wide { display: none; } .h-narrow { display: inline-flex; } }`}</style>
       <div
+        className="h-session-summary"
         style={{
-          flex: frame?.desktop === true ? '1 1 0' : '1 1 132px',
           display: 'flex',
           alignItems: 'center',
           gap: 12,
@@ -371,30 +379,25 @@ export function SessionHeader({
           onToggle={onToggleFavorite}
         />
       </div>
-      <div
-        style={{
-          flex: frame?.desktop === true ? '0 1 320px' : '1 0 100%',
-          order: frame?.desktop ? undefined : 1,
-          minWidth: frame?.desktop === true ? 220 : undefined,
-          maxWidth: frame?.desktop ? 360 : undefined,
-        }}
-      >
-        <GlassTabs
-          showTrack
-          data-id="session-tabs"
-          ariaLabel="Session view"
-          idPrefix="tab-"
-          tabs={[
-            { key: 'chat', label: 'Chat' },
-            { key: 'code', label: 'Code' },
-          ]}
-          selected={tab === 'changes' ? 'code' : tab}
-          onSelect={onTab}
-        />
+      <div className="h-session-picker">
+        <div style={{ width: '100%' }}>
+          <GlassTabs
+            showTrack
+            data-id="session-tabs"
+            ariaLabel="Session view"
+            idPrefix="tab-"
+            tabs={[
+              { key: 'chat', label: 'Chat' },
+              { key: 'code', label: 'Code' },
+            ]}
+            selected={tab === 'changes' ? 'code' : tab}
+            onSelect={onTab}
+          />
+        </div>
       </div>
       <div
+        className="h-session-buttons"
         style={{
-          flex: frame?.desktop === true ? '1 0 0' : '0 1 auto',
           marginLeft: 'auto',
           display: 'flex',
           justifyContent: 'flex-end',

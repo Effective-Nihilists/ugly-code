@@ -1744,3 +1744,10 @@ html {
     overflow: hidden;
   }
 }
+
+/* A narrow desktop split still needs room for every composer control. */
+@container (max-width: 320px) {
+  [data-id='session-page'] .h-composer-actions {
+    flex-wrap: wrap;
+  }
+}

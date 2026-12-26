@@ -3011,3 +3011,57 @@ test('adaptive Mermaid respects natural size, theme, layout controls and zoom', 
   await md.locator('[data-id="diagram-preview"]').click();
   await expect(md.locator('pre')).toHaveText(source);
 });
+
+test('desktop keeps the sidebar until chat has less than 200px', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.setViewportSize({ width: 800, height: 860 });
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  const id = (key: string) => page.locator(`[data-id="${key}"]`).first();
+  await expect(id('composer-input')).toBeVisible();
+  for (const width of [800, 640, 520, 460, 459, 800]) {
+    await page.setViewportSize({ width, height: 860 });
+    await expect(id('session-panel')).toBeVisible({ visible: width >= 460 });
+    await expect(id('session-page')).toHaveCSS(
+      'width',
+      String(width >= 460 ? width - 260 : width) + 'px',
+    );
+    if (width === 460)
+      await expect(id('composer-input')).toHaveAttribute(
+        'placeholder',
+        'Message Claude',
+      );
+    if (width === 460 || width === 800)
+      await page.screenshot({
+        path: test.info().outputPath('split-' + String(width) + '.png'),
+        animations: 'disabled',
+      });
+    const pane = (await id('session-page').boundingBox())!;
+    const tabs = (await id('session-tabs').boundingBox())!;
+    expect(tabs.width).toBeLessThanOrEqual(240);
+    expect(
+      Math.abs(tabs.x + tabs.width / 2 - pane.x - pane.width / 2),
+    ).toBeLessThan(2);
+    for (const key of [
+      'tab-chat',
+      'tab-code',
+      'session-menu-open',
+      'composer-input',
+      'composer-send',
+      'composer-attach',
+    ]) {
+      const box = (await id(key).boundingBox())!;
+      expect(box.x, key).toBeGreaterThanOrEqual(pane.x);
+      expect(box.x + box.width, key).toBeLessThanOrEqual(width + 1);
+    }
+  }
+  await id('panel-collapse').click();
+  await expect(id('session-panel')).toHaveCount(0);
+  await page.setViewportSize({ width: 459, height: 860 });
+  await expect(id('navigation-menu')).toBeVisible();
+  await page.setViewportSize({ width: 800, height: 860 });
+  await expect(id('panel-toggle')).toBeVisible();
+  await id('panel-toggle').click();
+  await expect(id('session-panel')).toBeVisible();
+});

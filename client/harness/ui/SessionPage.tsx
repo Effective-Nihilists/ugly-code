@@ -63,7 +63,7 @@ import { useFavorites } from './useFavorites';
 import { useMediaTools } from './useMediaTools';
 import { nextSessionAfterDelete, panelOrder } from './sessionMarks';
 import { readPanelLayout } from './panelLayout';
-import { SessionPanel } from './SessionPanel';
+import { PANEL_WIDTH, SessionPanel } from './SessionPanel';
 import { sessionUrl, openNewSessionInNewTab } from './sessionUrl';
 import { withSessionWork } from './sessionWorkModel';
 import { useSessionWork } from './useSessionWork';
@@ -123,8 +123,10 @@ const ParamsSchema = z.object({
   h: z.string().optional(),
 });
 
-/** Wide enough for the session list beside the page. */
-const DESKTOP_QUERY = '(min-width: 1000px)';
+/** Match the composer and transcript gutters, down to 8px in a 200px pane. */
+const CHAT_INSET = 'clamp(8px, 10% - 12px, 32px)';
+const MIN_CHAT_WIDTH = 200;
+const DESKTOP_QUERY = `(min-width: ${PANEL_WIDTH + MIN_CHAT_WIDTH}px)`;
 
 // Which sub-agent view this tab pushed onto history, so its Back can pop it (a view
 // opened from a link or a reload has nothing to pop and replaces instead).
@@ -1216,7 +1218,7 @@ function Loaded({
                   minWidth: 0,
                   maxWidth: compact ? undefined : 760,
                   margin: '0 auto',
-                  padding: '0 32px',
+                  padding: '0 ' + CHAT_INSET,
                   boxSizing: 'border-box',
                 }}
               >
@@ -1257,6 +1259,7 @@ function Loaded({
               <RunningAgentsStrip agents={agents} onOpen={openAgent} />
               {handle !== null && (
                 <Composer
+                  inset={CHAT_INSET}
                   onStopped={() => {
                     setStopped(true);
                   }}
