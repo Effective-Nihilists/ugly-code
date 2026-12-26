@@ -149,7 +149,9 @@
     main {
       height: calc(100dvh - 112px);
       display: grid;
-      grid-template-columns: minmax(355px, 42%) 1fr;
+      grid-template-columns:
+        clamp(330px, var(--chat-width, 42%), calc(100% - 450px))
+        1fr;
     }
     section {
       min-width: 0;
@@ -326,20 +328,6 @@
       font-size: 14px;
       font-weight: 600;
     }
-    #progress {
-      display: flex;
-      gap: 4px;
-      align-items: center;
-    }
-    #progress i {
-      width: 21px;
-      height: 3px;
-      border-radius: 3px;
-      background: var(--rule);
-    }
-    #progress i.past {
-      background: var(--accent);
-    }
     #follow {
       font-weight: 600;
       color: var(--accent);
@@ -458,7 +446,7 @@
       color: var(--accent);
       margin: 0 auto 8px;
     }
-    @container (max-width: 820px) {
+    @container app (max-width: 820px) {
       header {
         padding: 0 10px;
         height: 53px;
@@ -477,7 +465,9 @@
       main {
         height: calc(100dvh - 101px);
         grid-template-columns: 1fr;
-        grid-template-rows: 44% 56%;
+        grid-template-rows:
+          clamp(290px, var(--viewer-height, 54%), max(290px, 100% - 205px))
+          minmax(0, 1fr);
       }
       #source {
         grid-row: 1;
@@ -517,9 +507,6 @@
       }
       #stepName {
         font-size: 13px;
-      }
-      #progress {
-        display: none;
       }
       button {
         padding: 0 7px;
@@ -596,6 +583,7 @@
       margin-right: 10px;
     }
     #app {
+      container-name: app;
       container-type: inline-size;
       background: var(--bg);
       width: 100%;
@@ -674,16 +662,6 @@
       background: var(--accent);
       color: var(--accentInk);
     }
-    .stop:not(.current) .detail,
-    .current .summary {
-      display: none;
-    }
-    .detail {
-      padding: 0 2px 12px 38px;
-    }
-    .detail p {
-      margin: 0 0 9px;
-    }
     .refs {
       display: flex;
       gap: 5px;
@@ -722,15 +700,12 @@
       min-height: 38px;
       margin: 4px 0 12px;
     }
-    @container (max-width:820px) {
+    @container app (max-width:820px) {
       #messages h2 {
         font-size: 18px;
       }
       .step .summary {
         font-size: 10px;
-      }
-      .detail {
-        padding-left: 6px;
       }
       #messages .stop .step {
         min-height: 42px;
@@ -777,6 +752,181 @@
       }
       main {
         height: calc(100dvh - 64px);
+      }
+    }
+    #source {
+      position: relative;
+      container-name: viewer;
+      container-type: inline-size;
+    }
+    #divider {
+      position: absolute;
+      left: -8px;
+      top: 0;
+      height: 100%;
+      width: 16px;
+      touch-action: none;
+      cursor: col-resize;
+      z-index: 2;
+      display: grid;
+      place-items: center;
+      user-select: none;
+    }
+    #divider::after {
+      content: '';
+      width: 4px;
+      height: 48px;
+      border-radius: 4px;
+      background: var(--muted);
+      box-shadow: 0 0 0 3px var(--paper);
+    }
+    #divider:hover::after,
+    #divider:focus-visible::after,
+    .resizing #divider::after {
+      background: var(--accent);
+    }
+    .only #divider {
+      left: 0;
+      cursor: pointer;
+    }
+    .only #source {
+      padding-left: 9px;
+    }
+    .resizing {
+      user-select: none;
+      cursor: col-resize;
+    }
+    #wizard {
+      background: var(--bg);
+      border-bottom: 1px solid var(--rule);
+      padding: 10px 20px 14px;
+      flex: none;
+    }
+    #wizard .controls {
+      border: none;
+      min-height: 40px;
+      padding: 0;
+    }
+    #stepName {
+      font:
+        600 19px Georgia,
+        serif;
+      letter-spacing: -0.35px;
+    }
+    #stepCount {
+      font: 12px var(--mono);
+      color: var(--accent);
+    }
+    #explanation {
+      max-height: 17dvh;
+      overflow: auto;
+      margin: 6px 0 0;
+      line-height: 1.5;
+      max-width: 78ch;
+      text-wrap: pretty;
+    }
+    #references:not(:empty) {
+      margin-top: 9px;
+    }
+    #references .jump[aria-pressed='true'] {
+      color: var(--accent);
+    }
+    #source > .bar {
+      min-height: 45px;
+      user-select: none;
+    }
+    #expand {
+      min-width: 38px;
+    }
+    #prev {
+      border: 1px solid var(--rule);
+    }
+    #prev,
+    #next {
+      min-height: 36px;
+    }
+    #next:disabled {
+      opacity: 0.5;
+      background: var(--raised);
+      color: var(--muted);
+    }
+    #source .file {
+      flex: 1;
+    }
+    @container viewer (max-width:565px) {
+      #wizard {
+        padding: 6px 11px 9px;
+      }
+      #stepName {
+        font:
+          600 15px 'Helvetica Neue',
+          Arial,
+          sans-serif;
+      }
+      #explanation {
+        font-size: 13px;
+        line-height: 1.4;
+        margin: 3px 0 0;
+        max-height: 13dvh;
+      }
+      #references:not(:empty) {
+        margin-top: 5px;
+      }
+      #references .jump {
+        font-size: 10px;
+        min-height: 30px;
+        padding: 0 6px;
+      }
+      #references {
+        gap: 4px;
+      }
+      #prev,
+      #next {
+        font-size: 12px;
+        padding: 0 8px;
+        min-height: 34px;
+      }
+      #stepCount {
+        font-size: 10px;
+      }
+      #source > .bar {
+        min-height: 39px;
+      }
+      .foot .wide {
+        display: none;
+      }
+    }
+    @container app (max-width:820px) {
+      #divider {
+        inset: auto 0 -7px 0;
+        width: 100%;
+        height: 16px;
+        cursor: row-resize;
+      }
+      #divider::after {
+        width: 46px;
+        height: 4px;
+      }
+      .only #divider {
+        bottom: 0;
+        cursor: pointer;
+      }
+      .only #source {
+        padding: 0 0 8px;
+      }
+      #source {
+        padding-bottom: 5px;
+      }
+      #source .bar {
+        padding: 0 7px;
+      }
+    }
+    @media (max-height: 500px) and (max-width: 820px) {
+      main.only {
+        height: calc(100dvh - 53px);
+      }
+      main:not(.only) {
+        height: calc(100dvh - 53px);
       }
     }
   </style>
@@ -865,6 +1015,28 @@
         </div>
       </section>
       <section id="source" aria-label="Walkthrough source">
+        <div
+          id="divider"
+          role="separator"
+          aria-label="Resize viewer"
+          aria-controls="source"
+          tabindex="0"
+          title="Drag to resize · Double-click to expand or restore"
+        ></div>
+        <div id="wizard">
+          <div class="controls">
+            <div>
+              <div id="stepCount"></div>
+              <div id="stepName"></div>
+            </div>
+            <div class="meta">
+              <button id="prev">Previous</button
+              ><button class="primary" id="next">Next</button>
+            </div>
+          </div>
+          <p id="explanation" aria-live="polite"></p>
+          <div id="references" class="refs"></div>
+        </div>
         <div class="bar">
           <div class="file" data-icon="file">
             <span class="wide muted">src / </span><b id="filename"></b>
@@ -872,31 +1044,12 @@
           <div class="meta">
             <button id="follow" data-icon="target" aria-pressed="true">
               Following</button
+            ><button id="expand" aria-label="Expand viewer"></button
             ><button
               id="close"
               data-icon="close"
               aria-label="Close source"
             ></button>
-          </div>
-        </div>
-        <div class="controls">
-          <div>
-            <div id="stepName"></div>
-            <div id="progress"></div>
-          </div>
-          <div class="meta">
-            <button
-              id="prev"
-              data-icon="left"
-              aria-label="Previous stop"
-            ></button
-            ><button
-              id="play"
-              data-icon="play"
-              title="Play walkthrough"
-              aria-label="Play walkthrough"
-            ></button
-            ><button class="primary" id="next">Next</button>
           </div>
         </div>
         <div
@@ -923,9 +1076,8 @@
         'M12 2v4 M12 18v4 M2 12h4 M18 12h4 M12 4a8 8 0 1 0 .01 0 M12 10a2 2 0 1 0 .01 0',
       close: 'M6 6l12 12M18 6L6 18',
       up: 'M12 19V5M5 12l7-7 7 7',
-      left: 'M15 5l-7 7 7 7',
-      play: 'M7 4v16l12-8z',
-      pause: 'M8 5v14M16 5v14',
+      expand: 'M9 4H4v5 M15 4h5v5 M4 15v5h5 M20 15v5h-5',
+      restore: 'M4 9h5V4 M20 9h-5V4 M4 15h5v5 M20 15h-5v5',
       reset: 'M3 11a9 9 0 1 1 2 7 M3 4v7h7',
       agent: 'M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z',
     };
@@ -1084,7 +1236,6 @@ export function useBooks(search: string) {
       selection,
       anchor,
       pausedShare,
-      timer,
       programmatic = false,
       animation;
     const isTour = () => call === walkthrough;
@@ -1197,23 +1348,52 @@ export function useBooks(search: string) {
       $('follow').title = following
         ? 'Inspect independently'
         : 'Return to the highlighted source';
-      document.querySelector('.controls').hidden = !isTour();
       $('send').disabled = !input.value.trim();
-      $('prev').disabled = !step;
-      $('next').textContent = step === steps().length - 1 ? 'Replay' : 'Next';
-      $('stepName').textContent =
-        step + 1 + ' / ' + steps().length + '  ·  ' + steps()[step].title;
-      $('progress').innerHTML = steps()
-        .map((_, i) => '<i class="' + (i <= step ? 'past' : '') + '"></i>')
-        .join('');
       $('filename').textContent = r.file;
-      $('play').innerHTML = icon(timer ? 'pause' : 'play');
-      $('play').setAttribute(
-        'aria-label',
-        timer ? 'Pause walkthrough' : 'Play walkthrough',
-      );
-      $('play').title = $('play').getAttribute('aria-label');
+      updateDivider();
     }
+    function renderWizard() {
+      $('wizard').hidden = !isTour();
+      if (!isTour()) return;
+      const item = steps()[step];
+      $('prev').disabled = step === 0;
+      $('next').disabled = step === steps().length - 1;
+      $('stepCount').textContent =
+        'Step ' + (step + 1) + ' of ' + steps().length;
+      $('stepName').textContent = item.title;
+      $('explanation').innerHTML = text(item.explanation).replace(
+        /`([^`]+)`/g,
+        '<code>$1</code>',
+      );
+      $('explanation').scrollTop = 0;
+      const refs = $('references');
+      if (refs.dataset.step !== String(step)) {
+        refs.dataset.step = step;
+        refs.innerHTML =
+          item.locations.length < 2
+            ? ''
+            : item.locations
+                .map(
+                  (loc, j) =>
+                    '<button class="jump" data-loc="' +
+                    j +
+                    '">' +
+                    icon('file') +
+                    text(fileName(loc)) +
+                    ' · ' +
+                    range(loc.startLine, loc.endLine) +
+                    '</button>',
+                )
+                .join('');
+      }
+      [...refs.children].forEach((b, j) =>
+        b.setAttribute('aria-pressed', j === locationIndex),
+      );
+    }
+    $('references').onclick = (e) => {
+      const b = e.target.closest('[data-loc]');
+      if (b) go(step, Number(b.dataset.loc));
+    };
     function mark() {
       const [a, b] = selection || focusRange();
       [...list.children].forEach(
@@ -1225,27 +1405,115 @@ export function useBooks(search: string) {
       log.querySelectorAll('.stop').forEach((node, i) => {
         const active = i === step;
         node.classList.toggle('current', active);
-        node.querySelector('.step').setAttribute('aria-expanded', active);
         node
-          .querySelectorAll('.jump')
-          .forEach((b, j) =>
-            b.setAttribute('aria-pressed', active && j === locationIndex),
-          );
+          .querySelector('.step')
+          .setAttribute('aria-current', active ? 'step' : 'false');
       });
     }
-    function stop() {
-      clearInterval(timer);
-      timer = null;
-    }
     function pause() {
-      stop();
       following = false;
       programmatic = false;
       cancelAnimationFrame(animation);
       sync();
     }
+    const layout = $('layout'),
+      divider = $('divider');
+    let drag = null;
+    const stacked = () => $('app').clientWidth <= 820;
+    function updateDivider() {
+      const vertical = !stacked();
+      const full = layout.classList.contains('only');
+      const size = vertical
+        ? $('source').offsetWidth / layout.clientWidth
+        : $('source').offsetHeight / layout.clientHeight;
+      divider.setAttribute(
+        'aria-orientation',
+        vertical ? 'vertical' : 'horizontal',
+      );
+      divider.setAttribute('aria-valuenow', Math.round(size * 100));
+      divider.setAttribute(
+        'aria-valuetext',
+        Math.round(size * 100) + '% of ' + (vertical ? 'width' : 'height'),
+      );
+      const title = full ? 'Restore split' : 'Expand viewer';
+      if ($('expand').title !== title) {
+        $('expand').title = title;
+        $('expand').setAttribute('aria-label', title);
+        $('expand').innerHTML = icon(full ? 'restore' : 'expand');
+      }
+    }
+    function toggleSize() {
+      const full = layout.classList.contains('only');
+      mode(full ? '' : 'only');
+      if (following) show(step, locationIndex);
+      else if (selection)
+        list.children[selection[0] - 1].scrollIntoView({ block: 'nearest' });
+    }
+    $('expand').onclick = toggleSize;
+    divider.ondblclick = toggleSize;
+    document.querySelector('#source>.bar').ondblclick = (e) => {
+      if (!e.target.closest('button')) toggleSize();
+    };
+    function resizeSplit(value) {
+      const vertical = !stacked(),
+        total = vertical ? layout.clientWidth : layout.clientHeight;
+      const px = vertical
+        ? Math.max(330, Math.min(total - 450, value))
+        : Math.max(290, Math.min(total - 205, value));
+      layout.style.setProperty(
+        vertical ? '--chat-width' : '--viewer-height',
+        px + 'px',
+      );
+      updateDivider();
+    }
+    divider.onpointerdown = (e) => {
+      if (e.button !== 0 || layout.classList.contains('only')) return;
+      drag = {
+        x: e.clientX,
+        y: e.clientY,
+        size: stacked()
+          ? $('source').offsetHeight
+          : $('source').offsetLeft - layout.offsetLeft,
+      };
+      divider.setPointerCapture(e.pointerId);
+      layout.classList.add('resizing');
+    };
+    divider.onpointermove = (e) => {
+      if (!drag) return;
+      const delta = stacked() ? e.clientY - drag.y : e.clientX - drag.x;
+      if (Math.abs(delta) > 2 || drag.moved) {
+        drag.moved = true;
+        resizeSplit(drag.size + delta);
+      }
+    };
+    divider.onlostpointercapture = () => {
+      layout.classList.remove('resizing');
+      drag = null;
+    };
+    divider.onkeydown = (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        toggleSize();
+        return;
+      }
+      const axis = stacked()
+        ? ['ArrowUp', 'ArrowDown']
+        : ['ArrowLeft', 'ArrowRight'];
+      if (!axis.includes(e.key) || layout.classList.contains('only')) return;
+      e.preventDefault();
+      resizeSplit(
+        (stacked()
+          ? $('source').offsetHeight
+          : $('source').offsetLeft - layout.offsetLeft) +
+          (e.key === axis[0] ? -24 : 24),
+      );
+    };
+    let chatScroll = 0;
     function mode(value) {
-      $('layout').className = value;
+      const wasFull = layout.classList.contains('only');
+      if (!wasFull && value === 'only') chatScroll = log.scrollTop;
+      layout.className = value;
+      if (wasFull && value !== 'only') log.scrollTop = chatScroll;
       $('chatTab').setAttribute('aria-pressed', value !== 'only');
       $('codeTab').setAttribute('aria-pressed', value === 'only');
       $('reopen').hidden = value !== 'closed';
@@ -1260,6 +1528,7 @@ export function useBooks(search: string) {
       selection = null;
       following = true;
       anchor = a;
+      renderWizard();
       if (old !== file || !list.children.length) {
         list.innerHTML = lines()
           .map(
@@ -1311,9 +1580,9 @@ export function useBooks(search: string) {
       log.scrollTop = log.scrollHeight;
     }
     function go(i, loc = 0, scroll = true) {
-      if ($('layout').className === 'closed') mode('');
+      if ($('layout').classList.contains('closed')) mode('');
       show(i, loc);
-      if (i === steps().length - 1) stop();
+
       const row = log.querySelector('.current');
       if (scroll && row) {
         const y =
@@ -1332,27 +1601,10 @@ export function useBooks(search: string) {
         ' steps · 2 files</small><div id="tour">' +
         steps()
           .map((s, i) => {
-            const refs = s.locations
-              .map(
-                (loc, j) =>
-                  '<button class="jump" data-jump="' +
-                  i +
-                  '" data-loc="' +
-                  j +
-                  '">' +
-                  icon('file') +
-                  text(fileName(loc)) +
-                  ' · ' +
-                  range(loc.startLine, loc.endLine) +
-                  '</button>',
-              )
-              .join('');
             return (
               '<div class="stop" data-step="' +
               i +
               '"><button class="step" data-jump="' +
-              i +
-              '" aria-controls="detail' +
               i +
               '"><span class="count">' +
               (i + 1) +
@@ -1362,13 +1614,7 @@ export function useBooks(search: string) {
               (s.locations.length > 1
                 ? s.locations.length + ' references'
                 : text(fileName(s.locations[0]))) +
-              '</span></button><div class="detail" id="detail' +
-              i +
-              '"><p>' +
-              text(s.explanation).replace(/`([^`]+)`/g, '<code>$1</code>') +
-              '</p><div class="refs">' +
-              refs +
-              '</div></div></div>'
+              '</span></button></div>'
             );
           })
           .join('') +
@@ -1376,7 +1622,6 @@ export function useBooks(search: string) {
       );
     }
     function reset() {
-      stop();
       step = locationIndex = 0;
       pausedShare = false;
       input.value = '';
@@ -1426,30 +1671,16 @@ export function useBooks(search: string) {
       else sync();
     };
     $('payloadBtn').onclick = () => {
-      stop();
       sync();
       $('json').textContent = JSON.stringify(call, null, 2);
       $('payload').showModal();
     };
     $('dismiss').onclick = () => $('payload').close();
     $('next').onclick = () => {
-      stop();
-      go((step + 1) % steps().length);
+      if (step + 1 < steps().length) go(step + 1);
     };
     $('prev').onclick = () => {
-      stop();
       go(step - 1);
-    };
-    $('play').onclick = () => {
-      if (timer) {
-        stop();
-        sync();
-        return;
-      }
-      go((step + 1) % steps().length);
-      if (step < steps().length - 1)
-        timer = setInterval(() => go(step + 1), 6500);
-      sync();
     };
     $('follow').onclick = () => (following ? pause() : go(step, locationIndex));
     $('restart').onclick = reset;
@@ -1466,12 +1697,10 @@ export function useBooks(search: string) {
       log.scrollTop = log.scrollHeight;
     };
     $('codeTab').onclick = () => {
-      stop();
       mode('only');
       show(step, locationIndex);
     };
     $('ask').onclick = () => {
-      stop();
       mode('');
       pausedShare = false;
       sync();
@@ -1534,7 +1763,6 @@ export function useBooks(search: string) {
     log.onclick = (e) => {
       const b = e.target.closest('[data-jump]');
       if (!b) return;
-      stop();
       go(Number(b.dataset.jump), Number(b.dataset.loc || 0), !b.dataset.at);
       if (b.dataset.at) {
         pause();
@@ -1546,11 +1774,9 @@ export function useBooks(search: string) {
       }
     };
     input.onfocus = () => {
-      stop();
       sync();
     };
     input.oninput = () => {
-      if (input.value) stop();
       sync();
     };
     input.onkeydown = (e) => {
@@ -1591,7 +1817,6 @@ export function useBooks(search: string) {
       if (!q) return;
       const r =
         pausedShare || $('layout').className === 'closed' ? null : ref();
-      stop();
       input.value = '';
       pausedShare = false;
       $('shared').hidden = true;

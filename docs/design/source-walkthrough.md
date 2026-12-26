@@ -4,7 +4,7 @@
 
 ## Two ways to show source
 
-- **Walkthrough.** “Walk me through your page.” One `explain_code` call creates one message with a complete numbered list. Select any section in any order. Try Search input and switch between the two file references. Play, Previous, Next and Replay all run locally. The agent can finish the turn immediately.
+- **Walkthrough.** “Walk me through your page.” One `explain_code` call creates one message with a complete numbered list. Select any section in any order. Try Search input and switch between the two file references. The wizard shows the explanation directly above the file. Previous and Next move one step at a time. The first and last steps disable the corresponding button. The numbered outline in chat supports direct jumps. The agent can finish the turn immediately.
 - **Single file.** “Where do you cancel the previous search?” One `show_source` call opens useBooks.ts at line 36. The regular chat response explains the code beside a clickable reference. Clicking the citation reopens the location. There is no step list or playback.
 - **Follow-up.** Click line 36, open the context chip to inspect the attachment and ask “Why this line?” The reader can keep inspecting code while the conversation continues.
 
@@ -17,14 +17,14 @@
 | Open useBooks.ts at 32–38 | A timer delays the request. Cleanup cancels obsolete work. |
 | Return to LibraryPage.tsx at 23–31 | The list, error, loading and empty states are mutually exclusive. |
 
-Keep the existing Chat / Code picker, session header, sidebar preference, composer, and message list. The source pane belongs to Chat. Offer a draggable divider and start with about 42% chat. When both columns cannot fit, stack source above chat. Reduce it to a file and line button when the phone keyboard opens. Preserve the draft, selection and both scroll positions. Code opens the full editor at the same location. Returning restores the split. A walkthrough never replaces an unsaved editor or steals keyboard focus.
+Keep the existing Chat / Code picker, session header, sidebar preference, composer, and message list. The source pane belongs to Chat. Start with about 42% chat. Drag the divider to adjust the width. Double-click the divider or file header to expand the viewer across the workspace. Double-click again to restore the exact previous split. The expand button and Enter on the focused divider perform the same action. Arrow keys adjust the split in 24 px increments. When both columns cannot fit, stack source above chat and drag the horizontal divider to adjust height. The expand button gives the wizard and file the full workspace. Reduce it to a file and line button when the phone keyboard opens. Preserve the draft, selection and both scroll positions. Code opens the full editor at the same location. Returning restores the split. A walkthrough never replaces an unsaved editor or steals keyboard focus.
 
 ## Who controls the viewport?
 
 - **Following.** After validation, open the first location of the requested explanation and highlight its lines. An unsolicited reference offers Show source. Ordinary file links keep their existing behavior. Animate short moves within a file, jump across files and honor reduced motion.
-- **Reading independently.** Scrolling, selecting a line, or starting a question pauses playback. Refocus returns to the current reference. Closing the pane stops sharing and prevents a later action in that turn from reopening it.
-- **Pacing.** The reader controls playback. A step can contain several locations. The first is the default and the others are selectable in place. Switching reference keeps the same explanation and updates the composer. No decoding of partial JSON, artificial delays between model actions or model calls for navigation.
-- **Replay.** Keep file and line links in message history. Reload, reconnect, background updates and opening the same session on another device must never animate through old actions. Following is per viewer. Show a quiet new-stop marker when the viewer is reading earlier chat.
+- **Reading independently.** Scrolling and selecting a line keep the wizard on its current step. Refocus returns to the current reference. Closing the pane stops sharing and prevents a later action in that turn from reopening it.
+- **Pacing.** Navigation is manual. There is no timer or Play button. A step can contain several locations. The first is the default and the others are selectable in place. Switching reference keeps the same explanation and updates the composer. No decoding of partial JSON, artificial delays between model actions or model calls for navigation.
+- **History.** Keep file and line links in message history. Reload, reconnect, background updates and opening the same session on another device must never animate through old actions. Following is per viewer. Show a quiet new-stop marker when the viewer is reading earlier chat.
 
 ## What the agent knows
 
@@ -87,4 +87,4 @@ Include the walkthrough ID, step title, step and active reference index when app
 
 ## Acceptance checks
 
-Exercise the four stops on desktop and phone, direct jumps, range selection, keyboard navigation, manual interruption, out-of-order file reads, a queued question followed by scrolling, detached context, a changed file, reconnect and two independent viewers. Verify that closing never reopens the pane on replay, and that existing drafts, edits, approvals and Stop remain usable during a tour.
+Exercise the four stops on desktop and phone, direct jumps, range selection, keyboard navigation, divider dragging and double-click restoration, out-of-order file reads, a queued question followed by scrolling, detached context, a changed file, reconnect and two independent viewers. Verify that closing never reopens the pane on replay, and that existing drafts, edits, approvals and Stop remain usable during a tour.
