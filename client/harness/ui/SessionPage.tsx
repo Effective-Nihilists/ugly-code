@@ -1,3 +1,4 @@
+import { PresentationHost } from './PresentationHost';
 import { SessionLoading } from './SessionLoading';
 import { ActivitySpinner } from '../../ActivitySpinner';
 import type { UpgradeWait } from '../proxy/upgradeWait';
@@ -1210,7 +1211,7 @@ function Loaded({
           </div>
         )}
         {snap !== null && tab === 'chat' && agent === undefined && (
-          <>
+          <PresentationHost snap={snap} key={snap.sessionId}>
             <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
               <div
                 style={{
@@ -1278,7 +1279,7 @@ function Loaded({
                 />
               )}
             </ChatDock>
-          </>
+          </PresentationHost>
         )}
         {/* Mounted from the first visit and hidden after, so a file, an unsaved buffer and the
             scroll survive switching tabs (Explain and Ask switch to Chat). */}

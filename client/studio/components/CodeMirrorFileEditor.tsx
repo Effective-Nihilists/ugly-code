@@ -46,7 +46,7 @@ import { grammarFor } from './editorLanguage';
 import { languageForPath, type CmLanguage, type EditorPos } from './editorLsp';
 
 export interface CmEditorHandle {
-  revealLine(line1: number): void;
+  revealLine(line1: number, focus?: boolean): void;
   /** Select whole lines (1-indexed, inclusive) and scroll them into view. */
   selectLines(startLine1: number, endLine1: number): void;
   /** Insert `text` (may hold several lines) as whole lines above `line1`, as one undoable
@@ -236,7 +236,7 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, CmEditorProps>(
     useImperativeHandle(
       ref,
       () => ({
-        revealLine(line1: number) {
+        revealLine(line1: number, focus = true) {
           const v = viewRef.current;
           if (!v) return;
           const line = v.state.doc.line(
@@ -244,9 +244,12 @@ export const CodeMirrorFileEditor = forwardRef<CmEditorHandle, CmEditorProps>(
           );
           v.dispatch({
             selection: { anchor: line.from },
-            effects: EditorView.scrollIntoView(line.from, { y: 'center' }),
+            effects: EditorView.scrollIntoView(
+              line.from,
+              focus ? { y: 'center' } : { y: 'start', yMargin: 48 },
+            ),
           });
-          v.focus();
+          if (focus) v.focus();
         },
         selectLines(startLine1: number, endLine1: number) {
           const v = viewRef.current;

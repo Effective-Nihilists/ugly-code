@@ -1,3 +1,5 @@
+import { presentationOf } from '../../../shared/harness/presentation';
+import { PresentationCard } from './presentationContext';
 import { SessionLoading } from './SessionLoading';
 import { CODEX_RETRY_PREFIX } from '../../../shared/harness/codexRetry';
 import { WorkingIndicator } from './ChatDock';
@@ -491,8 +493,15 @@ function ItemRow({
         </>
       );
     }
-    case 'tool':
-      return <ToolRow item={item} cwd={cwd} />;
+    case 'tool': {
+      const data = presentationOf(item);
+      const fallback = <ToolRow item={item} cwd={cwd} />;
+      return data ? (
+        <PresentationCard id={item.id} data={data} fallback={fallback} />
+      ) : (
+        fallback
+      );
+    }
     case 'turnEnd':
       return (
         <TurnEndRow

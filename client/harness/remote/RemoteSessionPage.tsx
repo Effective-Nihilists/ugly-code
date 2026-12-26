@@ -1,3 +1,4 @@
+import { PresentationHost } from '../ui/PresentationHost';
 import { PhoneBinary, PhoneWebsite } from './PhonePreview';
 import { loopbackUrl, sourceLocation } from '../../../shared/harness/preview';
 import { isInside } from '../../../shared/harness/paths';
@@ -1116,7 +1117,16 @@ function LiveTabs({
         {previousTitle && <ReturnToSession title={previousTitle} />}
         {error}
         {tab === 'chat' && (
-          <>
+          <PresentationHost
+            snap={snap}
+            key={snap.sessionId}
+            remote={{
+              computerId,
+              sessionId,
+              open: openChatFile,
+              resolve: resolveFiles,
+            }}
+          >
             <AiTray
               scan={aiComments.scan}
               scanError={aiComments.error}
@@ -1146,49 +1156,45 @@ function LiveTabs({
             >
               <div style={{ flex: 1, minWidth: 0 }}>
                 <ImageHost.Provider value={{ computerId, sessionId }}>
-                  <RemoteFileContext.Provider value={openChatFile}>
-                    <PagedChat
-                      hasComposer={
-                        handle !== null || startAndSend !== undefined
-                      }
-                      handle={handle}
-                      savedReader={(id) =>
-                        readChunks(
-                          (chunk) =>
-                            pageRelay().call(
-                              computerId,
-                              'sessionHistory',
-                              { sessionId, payload: { chunk } },
-                              HistoryChunk,
-                            ),
-                          id,
-                          true,
-                        )
-                      }
-                      onOpenAgentItem={openAgent}
-                      earlier={earlier}
-                      savedPages={savedPages}
-                      outgoing={outgoing}
-                      snap={snap}
-                      ai={{
-                        scan: aiComments.scan,
-                        onOpenFile: (path, line) => {
-                          setTrayOpen(false);
-                          setFile({ path, line });
-                        },
-                      }}
-                      onAnswer={async (id, d) => {
-                        if (handle === null) return { ok: false };
-                        return handle.answer(id, d);
-                      }}
-                      onReview={(turn) => {
-                        setScopeTurn(turn);
-                        setChangesTick((n) => n + 1);
-                        setTab('changes');
-                      }}
-                      {...(onFork !== undefined ? { onFork } : {})}
-                    />
-                  </RemoteFileContext.Provider>
+                  <PagedChat
+                    hasComposer={handle !== null || startAndSend !== undefined}
+                    handle={handle}
+                    savedReader={(id) =>
+                      readChunks(
+                        (chunk) =>
+                          pageRelay().call(
+                            computerId,
+                            'sessionHistory',
+                            { sessionId, payload: { chunk } },
+                            HistoryChunk,
+                          ),
+                        id,
+                        true,
+                      )
+                    }
+                    onOpenAgentItem={openAgent}
+                    earlier={earlier}
+                    savedPages={savedPages}
+                    outgoing={outgoing}
+                    snap={snap}
+                    ai={{
+                      scan: aiComments.scan,
+                      onOpenFile: (path, line) => {
+                        setTrayOpen(false);
+                        setFile({ path, line });
+                      },
+                    }}
+                    onAnswer={async (id, d) => {
+                      if (handle === null) return { ok: false };
+                      return handle.answer(id, d);
+                    }}
+                    onReview={(turn) => {
+                      setScopeTurn(turn);
+                      setChangesTick((n) => n + 1);
+                      setTab('changes');
+                    }}
+                    {...(onFork !== undefined ? { onFork } : {})}
+                  />
                 </ImageHost.Provider>
               </div>
             </div>
@@ -1246,7 +1252,7 @@ function LiveTabs({
                 />
               )}
             </ChatDock>
-          </>
+          </PresentationHost>
         )}
         {preview && (
           <Modal

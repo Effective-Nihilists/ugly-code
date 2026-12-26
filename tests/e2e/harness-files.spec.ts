@@ -50,6 +50,34 @@ const SNAPSHOT = {
       paths: [p],
     })),
     {
+      kind: 'tool',
+      id: 'walk',
+      turn: 1,
+      status: 'done',
+      paths: [],
+      name: 'mcp__ugly_files__file_explain',
+      input: {
+        title: 'Review the page',
+        steps: [
+          {
+            title: 'Source',
+            explanation: 'The **second** line.',
+            locations: [{ file: 'app/long.ts', startLine: 60, endLine: 62 }],
+          },
+          {
+            title: 'Illustration',
+            explanation: 'A circle.',
+            locations: [{ file: 'app/circle.svg', type: 'image' }],
+          },
+          {
+            title: 'Interactive page',
+            explanation: 'The rendered heading.',
+            locations: [{ file: 'app/page.html', type: 'html' }],
+          },
+        ],
+      },
+    },
+    {
       kind: 'assistant',
       id: 'a1',
       turn: 1,
@@ -73,6 +101,12 @@ const SNAPSHOT = {
 };
 
 const FILES: Record<string, string> = {
+  [`${CWD}/app/circle.svg`]:
+    '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><circle cx="50" cy="50" r="30"/></svg>',
+  [`${CWD}/app/long.ts`]: Array.from(
+    { length: 200 },
+    (_, i) => '// line ' + String(i + 1),
+  ).join('\n'),
   [`${CWD}/app/shortcut.html`]: `<!doctype html><script>location.replace('demo.html#settings')</script>`,
   [`${CWD}/app/demo.html`]: `<!doctype html><h1></h1><script>
   localStorage.setItem('example','ready');
@@ -163,9 +197,16 @@ async function install(page: Page): Promise<void> {
         return raw === null ? [] : JSON.parse(raw);
       };
       const fileMap = files as Record<string, string>;
+      const listeners = new Set<(d: unknown) => void>();
+      w['__emit'] = (e: unknown) => {
+        for (const listener of listeners) listener({ event: 'proxy', data: e });
+      };
       w['UglyNative'] = {
         platform: 'desktop',
-        subscribe: () => () => undefined,
+        subscribe: (channel: string, cb: (d: unknown) => void) => {
+          if (channel === 'task.event:' + taskId) listeners.add(cb);
+          return () => listeners.delete(cb);
+        },
         invoke: (
           channel: string,
           payload: {
@@ -237,6 +278,8 @@ async function install(page: Page): Promise<void> {
             if (payload.method === 'status')
               return Promise.resolve({ state: 'idle', pending: 0 });
             if (payload.method === 'attach') return Promise.resolve(snapshot);
+            if (payload.method === 'send')
+              return Promise.resolve({ ok: true, queued: false });
             if (payload.method === 'recoveries') return Promise.resolve([]);
           }
           if (channel === 'task.call' && payload.id === 'harness-index') {
@@ -411,7 +454,7 @@ test('chat file links expose a copyable URI', async ({ page }) => {
   const popup = page.locator('[data-id="file-preview-popup"]');
   await expect(popup).toHaveCount(0);
   await link.press('Enter');
-  await expect(popup).toBeVisible();
+  await expect(page.locator('[data-id="file-viewer"]')).toBeVisible();
 });
 
 test('file name and path can be selected separately', async ({ page }) => {
@@ -932,8 +975,112 @@ test('local HTML links preserve fragments, isolated storage and sibling navigati
     ).toBeNull();
     await frame.getByText('Next page').click();
     await expect(frame.locator('#t')).toHaveText('Rendered with support.js');
-    await page
-      .locator('[data-id="file-preview-popup"] [data-id="modal-close"]')
-      .click();
+    await page.locator('[data-id="view-close"]').click();
   }
+});
+
+test('a walkthrough keeps code, images and HTML beside chat', async ({
+  page,
+}) => {
+  const at = (id: string) => page.locator('[data-id="' + id + '"]');
+  await expect(at('file-viewer')).toHaveCount(0);
+  await at('show-step-0').click();
+  await expect(at('viewing-file')).toContainText('60–62');
+  await expect(at('file-viewer').locator('.cm-content')).toContainText(
+    'line 60',
+  );
+  await at('file-viewer')
+    .locator('.cm-line')
+    .filter({ hasText: /line 60$/ })
+    .click();
+  await expect(at('viewing-file')).toContainText('Cursor');
+  await at('view-context').click();
+  await expect(at('viewing-file')).toContainText('// line 60');
+  await at('view-context').click();
+  const y = (await at('explanation').boundingBox())!.y;
+  await at('bubble-handle').press('ArrowUp');
+  await expect
+    .poll(async () => (await at('explanation').boundingBox())!.y)
+    .toBeLessThan(y);
+  const width = (await at('file-viewer').boundingBox())!.width;
+  await at('file-divider').dblclick();
+  await expect(at('presentation-host')).toHaveClass(/full/);
+  await at('file-divider').dblclick();
+  await expect(at('presentation-host')).not.toHaveClass(/full/);
+  expect((await at('file-viewer').boundingBox())!.width).toBeCloseTo(width, 0);
+  await at('bubble-dismiss').click();
+  await expect(at('explanation')).toHaveCount(0);
+  await at('view-restore').click();
+  await expect(at('explanation')).toContainText('second');
+  await at('view-next').click();
+  await expect
+    .poll(() =>
+      at('file-viewer')
+        .locator('img')
+        .evaluate((e: HTMLImageElement) => e.naturalWidth),
+    )
+    .toBe(100);
+  await at('view-next').click();
+  await expect(
+    page.frameLocator('[data-id="html-preview"]').locator('#t'),
+  ).toHaveText('Rendered with support.js');
+  await at('view-prev').click();
+  await expect(at('viewing-file')).toContainText('circle.svg');
+  await at('view-detach').click();
+  await expect(at('viewing-file')).toHaveCount(0);
+  await at('view-close').click();
+  await expect(at('file-viewer')).toHaveCount(0);
+});
+
+test('live file_show follows completion, shares the displayed line and respects manual navigation', async ({
+  page,
+}) => {
+  const at = (id: string) => page.locator('[data-id="' + id + '"]');
+  await expect(at('composer-input')).toBeVisible();
+  const emit = async (id: string, status: string) =>
+    page.evaluate(
+      ({ id, status }) => {
+        (window as unknown as { __emit: (e: unknown) => void }).__emit({
+          type: 'items',
+          items: [
+            {
+              id,
+              kind: 'tool',
+              turn: 1,
+              name: 'mcp__ugly_files__file_show',
+              input: { file: 'app/long.ts', startLine: 89 },
+              status,
+              paths: [],
+            },
+          ],
+        });
+      },
+      { id, status },
+    );
+  await emit('new', 'running');
+  await expect(at('file-viewer')).toHaveCount(0);
+  await emit('new', 'done');
+  await expect(at('viewing-file')).toContainText('89');
+  await expect(
+    at('file-viewer')
+      .locator('.cm-line')
+      .filter({ hasText: /line 89$/ }),
+  ).toBeInViewport({ timeout: 5000 });
+  await at('composer-input').fill('Why here?');
+  await at('composer-send').click();
+  await expect
+    .poll(async () =>
+      JSON.stringify(
+        (await callsOf(page)).filter((c) => c.payload?.method === 'send'),
+      ),
+    )
+    .toContain('// line 89');
+  await at('assistant-a1').getByText('Direct settings').click();
+  await expect(at('viewing-file')).toContainText('demo.html');
+  await emit('more', 'done');
+  await expect(at('file-presentation')).toHaveCount(3);
+  await expect(at('viewing-file')).toContainText('demo.html');
+  await at('view-close').click();
+  await emit('more', 'done');
+  await expect(at('file-viewer')).toHaveCount(0);
 });

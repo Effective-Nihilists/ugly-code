@@ -258,7 +258,7 @@ function Note({
   );
 }
 
-function CommandFileNotice({ path }: { path: string }) {
+export function CommandFileNotice({ path }: { path: string }) {
   const [failed, setFailed] = React.useState(false);
   return (
     <Note id="command-file" tone="notice">

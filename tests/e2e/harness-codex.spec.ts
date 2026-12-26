@@ -1097,22 +1097,27 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
       sends++;
       await sendGate;
     }
+    const previewText = input.payload?.path?.endsWith('notes.md')
+      ? '# Project notes\n\n[Code](src/index.ts#L2)'
+      : input.payload?.path?.endsWith('index.ts')
+        ? 'line one\nline two'
+        : '<h1>Rendered on phone</h1><script>document.querySelector("h1").textContent+=location.hash</script>';
     const result =
       input.method === 'previewSite'
         ? { id: grantId, ticket: 'e97c4d16-3a66-4718-8923-3ea59fb29a97' }
         : input.method === 'readFile'
           ? {
               kind: 'text',
-              text: input.payload?.path?.endsWith('notes.md')
-                ? '# Project notes\n\n[Code](src/index.ts#L2)'
-                : input.payload?.path?.endsWith('index.ts')
-                  ? 'line one\nline two'
-                  : '<h1>Rendered on phone</h1><script>document.querySelector("h1").textContent+=location.hash</script>',
+              text: previewText,
               mtime: 1,
               editable: false,
             }
           : input.method === 'resolveChatFile'
-            ? { path: CWD + '/demo.html' }
+            ? {
+                path: input.payload?.path?.endsWith('.html')
+                  ? CWD + '/demo.html'
+                  : input.payload?.path,
+              }
             : input.method === 'tree'
               ? [
                   {
@@ -1298,6 +1303,12 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
                                     timedOut: false,
                                   }
                                 : { ok: true };
+    const bytes = input.payload?.path?.endsWith('.png')
+      ? Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          'base64',
+        )
+      : Buffer.from(previewText);
     await page.evaluate(
       (frame) => {
         window.dispatchEvent(
@@ -1311,7 +1322,10 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
         viewerId: input.viewerId,
         callId: input.callId,
         ok: true,
-        result,
+        result:
+          input.method === 'previewFile'
+            ? { size: bytes.length, data: bytes.toString('base64'), mtime: 1 }
+            : result,
       },
     );
     await route.fulfill({ json: { result: { delivered: 1 } } });
@@ -1363,24 +1377,19 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
   await expect(
     page.frameLocator('[data-id="html-preview"]').getByRole('heading'),
   ).toHaveText('Rendered on phone#settings');
-  await page.locator('[data-id="phone-file-close"]').click();
+  await page.locator('[data-id="view-close"]').click();
   await page.getByText('Notes', { exact: true }).click();
-  await expect(page.locator('[data-id="phone-markdown"]')).toContainText(
-    'Project notes',
-  );
-  await page
-    .locator('[data-id="phone-markdown"]')
-    .getByText('Code', { exact: true })
-    .click();
-  await expect(page.locator('[data-id="phone-file-line-2"]')).toContainText(
-    'line two',
-  );
-  await page.locator('[data-id="phone-file-close"]').click();
+  await expect(page.locator('.uc-markdown')).toContainText('Project notes');
+  await page.locator('.uc-markdown').getByText('Code', { exact: true }).click();
+  await expect(
+    page.locator('[data-id="file-viewer"] .cm-content'),
+  ).toContainText('line two');
+  await page.locator('[data-id="view-close"]').click();
   await page.getByText('src/index.ts:2', { exact: true }).click();
-  await expect(page.locator('[data-id="phone-file-line-2"]')).toContainText(
-    'line two',
-  );
-  await page.locator('[data-id="phone-file-close"]').click();
+  await expect(
+    page.locator('[data-id="file-viewer"] .cm-content'),
+  ).toContainText('line two');
+  await page.locator('[data-id="view-close"]').click();
   await page.getByText('http://127.0.0.1:4321', { exact: true }).click();
   await expect(page.locator('[data-id="phone-website"]')).toContainText(
     '127.0.0.1:4321',
@@ -1403,8 +1412,8 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
   await input.fill('');
   await input.blur();
   await page.getByText('Mobile preview', { exact: true }).click();
-  await expect(page.locator('[data-id="chat-preview-image"]')).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-id="file-viewer"] img')).toBeVisible();
+  await page.locator('[data-id="view-close"]').click();
   await transcript.evaluate((el) => {
     el.scrollTop -= 140;
   });

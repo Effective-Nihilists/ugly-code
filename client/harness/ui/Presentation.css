@@ -1,0 +1,206 @@
+.uc-presentation,
+.uc-conversation,
+.uc-viewer,
+.uc-content,
+.uc-reader,
+.uc-tour,
+.uc-bubble {
+  display: flex;
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+  flex-direction: column;
+}
+.uc-presentation,
+.uc-conversation,
+.uc-content,
+.uc-reader,
+.uc-grow {
+  flex: 1;
+  min-width: 0;
+}
+.uc-presentation {
+  flex-direction: row;
+  width: 100%;
+  overflow: hidden;
+}
+.uc-conversation[hidden] {
+  display: none;
+}
+.uc-viewer {
+  width: clamp(320px, var(--view-w, 55%), calc(100% - 290px));
+  box-sizing: border-box;
+  border-left: 1px solid var(--h-line);
+  background: var(--h-surface);
+  padding-top: var(--h-pad-top, 0px);
+  padding-bottom: var(--safe-area-inset-bottom, 0px);
+}
+.uc-divider {
+  position: absolute;
+  left: -6px;
+  top: 0;
+  width: 12px;
+  height: 100%;
+  touch-action: none;
+  cursor: col-resize;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+}
+.uc-divider:after {
+  content: '';
+  width: 4px;
+  height: 42px;
+  background: var(--h-line);
+  border-radius: 6px;
+}
+.uc-divider:hover:after,
+.uc-divider:focus-visible:after {
+  background: var(--h-accent);
+}
+.uc-presentation.stacked {
+  flex-direction: column-reverse;
+}
+.stacked .uc-viewer {
+  width: 100%;
+  height: clamp(190px, var(--view-h, 49%), calc(100% - 160px));
+  border: 0;
+  border-bottom: 1px solid var(--h-line);
+  padding-bottom: 0;
+}
+.stacked .uc-divider {
+  bottom: -6px;
+  top: auto;
+  left: 0;
+  height: 12px;
+  width: 100%;
+  cursor: row-resize;
+}
+.stacked .uc-divider:after {
+  width: 42px;
+  height: 4px;
+}
+.uc-presentation.full .uc-viewer {
+  width: 100%;
+  height: 100%;
+}
+.uc-bar,
+.uc-refs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  font-size: 13px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--h-line);
+}
+.uc-grow,
+.uc-grow strong {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.uc-grow small {
+  color: var(--h-muted);
+}
+.uc-wizard,
+.uc-tour {
+  background: var(--h-raised);
+}
+.uc-refs {
+  overflow-x: auto;
+}
+.uc-refs button {
+  flex-shrink: 0;
+}
+.uc-refs [aria-pressed='true'] {
+  background: var(--h-accentSoft);
+}
+.uc-tour {
+  align-items: flex-start;
+  border: 1px solid var(--h-line);
+  border-radius: 14px;
+  padding: 10px;
+  font-size: 14px;
+  gap: 3px;
+}
+.uc-tour button,
+.uc-view-chip button {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+}
+.uc-tour strong {
+  padding: 6px 10px;
+}
+.uc-view-chip {
+  font-size: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+.uc-view-chip pre {
+  max-height: 120px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.uc-content {
+  overflow: hidden;
+}
+.uc-reader {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.uc-markdown,
+.uc-status {
+  padding: 16px;
+}
+.uc-bubble {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--anchor, 46%) - var(--scroll, 0px));
+  left: 6%;
+  width: min(380px, 88%);
+  max-height: 49%;
+  background: var(--h-surface);
+  box-shadow: 0 6px 24px #0002;
+  border: 1px solid var(--h-accent);
+  border-radius: 5px 16px 16px;
+  overflow: hidden;
+}
+.uc-handle {
+  cursor: grab;
+  touch-action: none;
+  color: var(--h-accent);
+  font-weight: 600;
+  user-select: none;
+  padding: 6px 0;
+}
+.uc-handle:active {
+  cursor: grabbing;
+}
+.uc-explanation {
+  padding: 8px 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.uc-bubble .uc-bar {
+  padding: 0 10px;
+  background: var(--h-accentSoft);
+  border: 0;
+}
+.stacked.typing .uc-viewer {
+  height: calc(42px + var(--h-pad-top, 0px));
+}
+.stacked.typing .uc-wizard,
+.stacked.typing .uc-divider {
+  display: none;
+}
+.stacked.typing .uc-content {
+  visibility: hidden;
+}
+/* Let CodeMirror own scrolling so its viewport matches the file context. */
+.uc-reader [data-id='code-editor'] .cm-editor {
+  height: 100%;
+}

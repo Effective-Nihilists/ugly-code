@@ -1,3 +1,4 @@
+import { PresentationContext } from './presentationContext';
 // A path rendered as a link. Hover (400 ms) shows a small preview, click opens the
 // file in the editor popup, Cmd/Ctrl-click opens a Studio tab (popup when Studio
 // cannot), and adding Shift requests a new pane. Enter opens the popup.
@@ -60,17 +61,19 @@ export function useOpenFile(
   hash = '',
 ): (abs: string, target?: FileTarget) => void {
   const popup = useOpenFilePopup(cwd, hash);
+  const viewer = React.useContext(PresentationContext);
   return React.useCallback(
     (abs: string, target: FileTarget = 'popup') => {
       if (target === 'popup') {
-        popup(abs);
+        if (viewer) viewer.openFile(abs, hash);
+        else popup(abs);
         return;
       }
       void openInStudioTab(abs, target === 'split').then((r) => {
         if (r === 'unsupported') popup(abs);
       });
     },
-    [popup],
+    [popup, viewer, hash],
   );
 }
 

@@ -1,3 +1,9 @@
+import {
+  ViewingContext,
+  ViewChip,
+  attachView,
+  splitView,
+} from './presentationContext';
 import { GoalEditor } from './GoalEditor';
 import { WorkingIndicator } from './ChatDock';
 import { LEGACY_LINK } from '../remote/linkRecovery';
@@ -637,7 +643,7 @@ export function Composer({
   React.useEffect(
     () =>
       subscribePrefill(sessionId, (t, mode) => {
-        const restored = splitFiles(t);
+        const restored = splitFiles(splitView(t).text);
         if (restored.files.length)
           draft.setFiles((cur) =>
             mode === 'append' ? [...cur, ...restored.files] : restored.files,
@@ -688,6 +694,7 @@ export function Composer({
   React.useLayoutEffect(() => {
     if (pendingVoice && !voiceReady) setPendingVoice(null);
   }, [pendingVoice, voiceReady]);
+  const viewing = React.useContext(ViewingContext);
   const send = (): void => {
     cancelVoice();
     if (draft.blocked || dictating) return;
@@ -741,8 +748,10 @@ export function Composer({
       );
       return;
     }
-    const request = handle ? handle.send(t) : startAndSend?.(t);
+    const message = attachView(t, viewing?.view ?? null);
+    const request = handle ? handle.send(message) : startAndSend?.(message);
     if (!request) return;
+    viewing?.sent();
     if (!handle) setStarting(true);
     setText('');
     draft.setFiles([]);
@@ -957,7 +966,9 @@ export function Composer({
       e.preventDefault();
       cancelVoice();
       const shown =
-        index < 0 ? cursor.original : splitFiles(cursor.messages[index].text);
+        index < 0
+          ? cursor.original
+          : splitFiles(splitView(cursor.messages[index].text).text);
       recall.current = index < 0 ? null : { ...cursor, index, shown };
       setMenuOpen(false);
       setText(shown.text);
@@ -990,6 +1001,7 @@ export function Composer({
         position: 'relative',
       }}
     >
+      <ViewChip />
       {snap.goal && handle && (
         <div
           style={{

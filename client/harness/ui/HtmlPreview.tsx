@@ -23,11 +23,15 @@ export function HtmlPreview({
   html,
   read = readAsset,
   hash = '',
+  onScrollY,
+  onNavigate,
 }: {
   path: string;
   html: string;
   read?: typeof readAsset;
   hash?: string;
+  onScrollY?: (y: number) => void;
+  onNavigate?: (path: string, hash: string) => void;
 }): React.ReactElement {
   const [doc, setDoc] = React.useState<Awaited<
     ReturnType<typeof htmlDocument>
@@ -63,9 +67,20 @@ export function HtmlPreview({
       if (current === request) {
         setError('');
         setDoc(next);
+        onNavigate?.(target.path, target.hash);
       }
     };
     const listener = (e: MessageEvent<unknown>) => {
+      if (
+        e.source &&
+        e.source === frame.current?.contentWindow &&
+        e.data &&
+        typeof e.data === 'object' &&
+        'previewScroll' in e.data &&
+        typeof e.data.previewScroll === 'number' &&
+        Number.isFinite(e.data.previewScroll)
+      )
+        onScrollY?.(e.data.previewScroll);
       void follow(e);
     };
     window.addEventListener('message', listener);
@@ -73,7 +88,7 @@ export function HtmlPreview({
       request++;
       window.removeEventListener('message', listener);
     };
-  }, [doc, read, path, html, hash]);
+  }, [doc, read, path, html, hash, onScrollY, onNavigate]);
   React.useEffect(() => {
     let alive = true;
     // Typing in Source re-renders the preview; wait for a pause first.

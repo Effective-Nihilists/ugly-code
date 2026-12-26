@@ -1,3 +1,4 @@
+import { PresentationContext, splitView } from './presentationContext';
 import React from 'react';
 import { Paperclip } from 'lucide-react';
 import { FilePickerContent } from '../../studio/components/FilePicker';
@@ -177,7 +178,9 @@ export function useChatDraft(
       });
   };
   const restore = (messages: string[]) => {
-    const parts = messages.map(splitFiles);
+    const parts = messages.map((message) =>
+      splitFiles(splitView(message).text),
+    );
     setFiles((cur) => [...parts.flatMap((p) => p.files), ...cur]);
     setText((cur) =>
       [...parts.map((p) => p.text), cur].filter(Boolean).join('\n\n'),
@@ -331,10 +334,30 @@ function UserText({ text }: { text: string }) {
 }
 
 export function UserMessage({ text }: { text: string }) {
-  const parsed = splitFiles(text);
-  if (!parsed.files.length) return <UserText text={text} />;
+  const host = React.useContext(PresentationContext);
+  const part = splitView(text);
+  const parsed = splitFiles(part.text);
+  const view = part.view;
+  const lines = view?.lines ?? view?.visible;
+  if (!parsed.files.length && !view) return <UserText text={text} />;
   return (
     <>
+      {view && (
+        <Button
+          variant="ghost"
+          data-id="sent-view"
+          disabled={!host}
+          onClick={() => {
+            host?.openFile(
+              view.file,
+              lines ? '#L' + lines.join('-L') : (view.fragment ?? ''),
+            );
+          }}
+        >
+          ↗ {view.file.split('/').pop()}
+          {lines ? ' · ' + lines.join('–') : ''}
+        </Button>
+      )}
       {parsed.files.map((f, i) => (
         <span
           key={i}

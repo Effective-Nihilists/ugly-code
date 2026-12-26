@@ -2,6 +2,14 @@
 
 [Open the interactive demo](./source-walkthrough.html). Choose Walkthrough or Single file. MCP call shows the full simulated request. Mobile previews a phone layout on desktop. A phone uses it automatically. The demo uses sample files and scripted replies. It reads no workspace files and sends no messages.
 
+## Using the viewer in Ugly Code
+
+Open Chat in a Claude or Codex session and ask “Walk me through this page using file_explain” or “Show me the submit handler with file_show.” You can also click a file link directly. The viewer opens beside chat on wider screens and above chat on narrow screens. Choose Editor on desktop or Open on a phone to return to the dedicated file controls.
+
+The numbered outline stays in the transcript. Reopening a step reads the current file from the session computer. The viewer keeps the loaded copy while you read. The chip above the composer previews what your next question will include. Remove the chip to omit the context once, or close the viewer to stop sharing. The viewer never shares HTML form inputs or screenshots.
+
+Both tools are registered under `ugly_files` when the agent process starts. A session already running an older task needs to reconnect to the updated task before the tools become available. A completed tool call records a reference. The viewer checks file access when opening it and shows any read error in the pane.
+
 ## Two ways to show source
 
 - **Walkthrough.** “Walk me through your page.” One `file_explain` call creates one message with a complete numbered list. Select any section in any order. Try Search input and switch between the two file references. A movable chat bubble overlays the active file and scrolls with its content. Previous and Next move one step at a time. The first and last steps disable the corresponding button. The numbered outline in chat supports direct jumps. The agent can finish the turn immediately.
@@ -29,7 +37,7 @@ Keep the existing Chat / Code picker, session header, sidebar preference, compos
 
 ## Who controls the viewport?
 
-- **Following.** After validation, open the first location of the requested explanation and highlight its lines. An unsolicited reference offers Show source. Ordinary file links keep their existing behavior. Animate short moves within a file, jump across files and honor reduced motion.
+- **Following.** After validation, open the first location of the requested explanation and highlight its lines. An unsolicited reference offers Show source. Ordinary file links open in this same viewer. Command or Control keeps Studio tab and split-pane navigation available. Animate short moves within a file, jump across files and honor reduced motion.
 - **Reading independently.** Scrolling and selecting a line keep the wizard on its current step. Refocus returns to the current reference. Closing the pane stops sharing and prevents a later action in that turn from reopening it.
 - **Pacing.** Navigation is manual. There is no timer or Play button. A step can contain several locations. The first is the default and the others are selectable in place. Switching reference keeps the same explanation and updates the composer. No decoding of partial JSON, artificial delays between model actions or model calls for navigation.
 - **History.** Keep file and line links in message history. Reload, reconnect, background updates and opening the same session on another device must never animate through old actions. Following is per viewer. Show a quiet new-stop marker when the viewer is reading earlier chat.

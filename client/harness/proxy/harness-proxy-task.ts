@@ -1,3 +1,4 @@
+import { claudeFileTools, codexFileArgs } from './fileTools';
 import { readDynamicTools } from '../codex/dynamicTools';
 // Studio background task: one per session (id `harness:<harness>:<sessionId>`), owns a
 // session proxy so the CLI outlives the page: SessionProxy for Claude, CodexSessionProxy
@@ -286,6 +287,15 @@ function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
       // The session still works without asset tools.
       console.error('harness-proxy: asset tools unavailable', e);
     })
+    .then(() => {
+      const prior = deps.queryOptions?.();
+      const files = claudeFileTools(params.cwd);
+      deps.queryOptions = () => ({
+        ...prior,
+        mcpServers: { ...prior?.mcpServers, ugly_files: files.server },
+        allowedTools: [...(prior?.allowedTools ?? []), ...files.names],
+      });
+    })
     .then(() => wireForkGuard())
     .then(() => proxy.start());
   started.catch((e: unknown) => {
@@ -308,7 +318,12 @@ function startCodex(): { proxy: CodexSessionProxy; started: Promise<void> } {
     dynamicTools: () => readDynamicTools(homedir()),
     queueStore: queueStore(homedir(), 'codex'),
     appServer: () =>
-      startAppServer({ bin: paramsCliPath(params), cwd, env: process.env }),
+      startAppServer({
+        bin: paramsCliPath(params),
+        args: codexFileArgs(process.execPath),
+        cwd,
+        env: process.env,
+      }),
     // A fork is told where it lives through the thread's developer instructions
     // (ruling 18's note), and once settled, that it moved: the old note stays in its
     // rollout. A fork always opens by resuming the thread thread/fork made.

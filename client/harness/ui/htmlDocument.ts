@@ -77,6 +77,7 @@ export async function htmlDocument(page: HtmlPage, source: string, read: Read) {
   }
   const doc = await inlineHtmlAssets(html, path, read);
   const script = `<script>(()=>{${bootstrap}
+    addEventListener('scroll',()=>parent.postMessage({previewScroll:scrollY},'*'),{passive:true});
     if (${literal(hash)}) location.hash=${literal(hash)};
     const links=new Set(${literal([...links.keys()])});
     document.addEventListener('click',event=>{
