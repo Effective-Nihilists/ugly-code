@@ -1107,7 +1107,7 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
                 ? '# Project notes\n\n[Code](src/index.ts#L2)'
                 : input.payload?.path?.endsWith('index.ts')
                   ? 'line one\nline two'
-                  : '<h1>Rendered on phone</h1>',
+                  : '<h1>Rendered on phone</h1><script>document.querySelector("h1").textContent+=location.hash</script>',
               mtime: 1,
               editable: false,
             }
@@ -1233,7 +1233,7 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
                                     kind: 'assistant',
                                     id: 'preview',
                                     turn: 1,
-                                    text: '[Mobile preview](../previews/phone.png) [Demo HTML](./demo.html) [Notes](./notes.md) `src/index.ts:2` [Live](http://localhost:5173/deep?q=8#part) http://127.0.0.1:4321',
+                                    text: '[Mobile preview](../previews/phone.png) [Demo HTML](./demo.html#settings) [Notes](./notes.md) `src/index.ts:2` [Live](http://localhost:5173/deep?q=8#part) http://127.0.0.1:4321',
                                   },
                                 ],
                           },
@@ -1362,7 +1362,7 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
 
   await expect(
     page.frameLocator('[data-id="html-preview"]').getByRole('heading'),
-  ).toHaveText('Rendered on phone');
+  ).toHaveText('Rendered on phone#settings');
   await page.locator('[data-id="phone-file-close"]').click();
   await page.getByText('Notes', { exact: true }).click();
   await expect(page.locator('[data-id="phone-markdown"]')).toContainText(

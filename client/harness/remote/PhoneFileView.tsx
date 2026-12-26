@@ -36,6 +36,7 @@ export function fileLines(text: string): string[] {
 export function PhoneFileView(p: {
   api: AiCommentsApi;
   preview?: boolean;
+  hash?: string;
   column?: number;
   computerId?: string;
   sessionId?: string;
@@ -354,6 +355,7 @@ export function PhoneFileView(p: {
               ) : (
                 <HtmlPreview
                   key={p.path}
+                  hash={p.hash ?? ''}
                   path={p.path}
                   html={load.text}
                   read={readAsset}

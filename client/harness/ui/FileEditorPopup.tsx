@@ -298,6 +298,7 @@ function CommandFileNotice({ path }: { path: string }) {
 
 function TextFile({
   abs,
+  hash = '',
   cwd,
   outside,
   local,
@@ -305,6 +306,7 @@ function TextFile({
   onDirtyChange,
 }: {
   abs: string;
+  hash?: string;
   cwd: string;
   outside: boolean;
   local: boolean;
@@ -545,7 +547,9 @@ function TextFile({
             />
           </div>
         )}
-        {view === 'preview' && !md && <HtmlPreview path={abs} html={text} />}
+        {view === 'preview' && !md && (
+          <HtmlPreview hash={hash} path={abs} html={text} />
+        )}
         {view === 'tree' && json !== null && (
           <div
             style={{
@@ -585,12 +589,14 @@ function TextFile({
 
 export function FileEditorPopup({
   abs,
+  hash = '',
   cwd,
   outside,
   local,
   onClose,
 }: {
   abs: string;
+  hash?: string;
   cwd: string;
   outside: boolean;
   /** The file is on this computer; false on a phone, which never gets a language server. */
@@ -696,6 +702,7 @@ export function FileEditorPopup({
         ) : (
           <LocalFilesContext.Provider value={local}>
             <TextFile
+              hash={hash}
               abs={abs}
               cwd={cwd}
               outside={outside}

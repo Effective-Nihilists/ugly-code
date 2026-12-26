@@ -813,9 +813,10 @@ function Node({
       if (abs !== null && !path.startsWith('~/'))
         return (
           <FileLink
+            hash={/\.html?$/i.test(abs) ? (/#.*$/.exec(path)?.[0] ?? '') : ''}
             path={
               abs +
-              (ctx.remote
+              (ctx.remote && !/\.html?$/i.test(abs)
                 ? (/#L\d+(?:C\d+)?(?:-L?\d+)?$/i.exec(path)?.[0] ?? '')
                 : '')
             }

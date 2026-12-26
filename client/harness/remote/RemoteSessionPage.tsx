@@ -870,6 +870,7 @@ function LiveTabs({
   const [file, setFile] = React.useState<{
     column?: number;
     fromLink?: boolean;
+    hash?: string;
     path: string;
     line: number;
   } | null>(null);
@@ -879,7 +880,7 @@ function LiveTabs({
   const [fileNote, setFileNote] = React.useState('');
   const fileRequest = React.useRef(0);
   const openChatFile = React.useCallback(
-    (raw: string) => {
+    (raw: string, hash = '') => {
       const { path, line, column } = sourceLocation(raw);
       const request = ++fileRequest.current;
       const show = (target: string) => {
@@ -903,6 +904,7 @@ function LiveTabs({
           line: line ?? 1,
           column,
           fromLink: line === undefined,
+          hash,
         });
       };
       if (!resolveFiles || !isInside(path, snap.cwd)) {
@@ -1267,6 +1269,7 @@ function LiveTabs({
               <PhoneFileView
                 key={file.path + ':' + String(file.line)}
                 preview={file.fromLink}
+                hash={file.hash ?? ''}
                 column={file.column}
                 computerId={computerId}
                 sessionId={sessionId}

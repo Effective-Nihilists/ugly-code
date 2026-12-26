@@ -53,7 +53,7 @@ const SNAPSHOT = {
       kind: 'assistant',
       id: 'a1',
       turn: 1,
-      text: `Done. [Launch benchmark](<${COMMAND}>)\n\n\uE200visualize\uE202{"path":"${CWD}/app/page.html","mode":"wide"}\uE201`,
+      text: `Done. [Settings shortcut](./app/shortcut.html) [Direct settings](./app/demo.html#settings) [Launch benchmark](<${COMMAND}>)\n\n\uE200visualize\uE202{"path":"${CWD}/app/page.html","mode":"wide"}\uE201`,
     },
     {
       kind: 'turnEnd',
@@ -73,6 +73,11 @@ const SNAPSHOT = {
 };
 
 const FILES: Record<string, string> = {
+  [`${CWD}/app/shortcut.html`]: `<!doctype html><script>location.replace('demo.html#settings')</script>`,
+  [`${CWD}/app/demo.html`]: `<!doctype html><h1></h1><script>
+  localStorage.setItem('example','ready');
+  document.querySelector('h1').textContent=location.hash+' '+localStorage.getItem('example');
+  </script><a href="./page.html">Next page</a>`,
   [COMMAND]: '#!/bin/zsh\necho test\n',
   [`${CWD}/app/server/a.ts`]: 'export const a = 1;\n',
   [`${CWD}/app/page.html`]:
@@ -912,4 +917,23 @@ test('image previews resize, pinch around the fingers and reset to fit', async (
   }
   await popup.getByRole('button', { name: 'Fit image' }).click();
   await expect(popup.getByRole('slider')).toHaveValue('100');
+});
+
+test('local HTML links preserve fragments, isolated storage and sibling navigation', async ({
+  page,
+}) => {
+  const message = page.locator('[data-id="assistant-a1"]');
+  for (const name of ['Settings shortcut', 'Direct settings']) {
+    await message.getByText(name, { exact: true }).click();
+    const frame = page.frameLocator('[data-id="html-preview"]');
+    await expect(frame.getByRole('heading')).toHaveText('#settings ready');
+    expect(
+      await page.evaluate(() => localStorage.getItem('example')),
+    ).toBeNull();
+    await frame.getByText('Next page').click();
+    await expect(frame.locator('#t')).toHaveText('Rendered with support.js');
+    await page
+      .locator('[data-id="file-preview-popup"] [data-id="modal-close"]')
+      .click();
+  }
 });

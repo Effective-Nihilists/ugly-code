@@ -20,13 +20,17 @@ export const HOVER_DELAY_MS = 400;
 let closeActive: (() => void) | null = null;
 
 /** Opens a file in the editor popup (images, PDFs and videos in a preview). */
-export function useOpenFilePopup(cwd: string): (abs: string) => void {
+export function useOpenFilePopup(
+  cwd: string,
+  hash = '',
+): (abs: string) => void {
   const router = useRouter();
   const local = React.useContext(LocalFilesContext);
   return React.useCallback(
     (abs: string) => {
       const popup = router.openPopup(
         <FileEditorPopup
+          hash={hash}
           abs={abs}
           cwd={cwd}
           outside={!isInside(abs, cwd)}
@@ -38,7 +42,7 @@ export function useOpenFilePopup(cwd: string): (abs: string) => void {
         { mode: 'transient' },
       );
     },
-    [router, cwd, local],
+    [router, cwd, local, hash],
   );
 }
 
@@ -53,8 +57,9 @@ export function fileTarget(event: React.MouseEvent): FileTarget {
 
 export function useOpenFile(
   cwd: string,
+  hash = '',
 ): (abs: string, target?: FileTarget) => void {
-  const popup = useOpenFilePopup(cwd);
+  const popup = useOpenFilePopup(cwd, hash);
   return React.useCallback(
     (abs: string, target: FileTarget = 'popup') => {
       if (target === 'popup') {
@@ -124,7 +129,7 @@ function HoverCard({
 }
 
 export const RemoteFileContext = React.createContext<
-  ((path: string) => void) | null
+  ((path: string, hash?: string) => void) | null
 >(null);
 
 export function FileLink({
@@ -132,6 +137,7 @@ export function FileLink({
   cwd,
   label,
   row = false,
+  hash = '',
 }: {
   path: string;
   cwd: string;
@@ -139,15 +145,20 @@ export function FileLink({
   label?: string;
   /** One line with an ellipsis and no "outside repo" tag (the files rail draws its own). */
   row?: boolean;
+  hash?: string;
 }): React.ReactElement {
   const abs = resolveInCwd(path, cwd);
   const outside = !isInside(abs, cwd);
-  const localOpen = useOpenFile(cwd);
+  const localOpen = useOpenFile(cwd, hash);
   const remoteOpen = React.useContext(RemoteFileContext);
-  const open = remoteOpen ?? localOpen;
+  const open = remoteOpen
+    ? (path: string) => {
+        remoteOpen(path, hash);
+      }
+    : localOpen;
   // Native menus use the anchor destination for Copy Link Address. A path
   // on a paired computer must never become a file URL on this device.
-  const href = !remoteOpen && isAbsolutePath(abs) ? fileUri(abs) : null;
+  const href = !remoteOpen && isAbsolutePath(abs) ? fileUri(abs) + hash : null;
   const [hover, setHover] = React.useState<DOMRect | null>(null);
   const anchorRef = React.useRef<HTMLSpanElement>(null);
   const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
