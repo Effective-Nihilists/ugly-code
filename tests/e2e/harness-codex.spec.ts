@@ -1397,7 +1397,9 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
   await expect.poll(() => previewCalls).toEqual(['start', 'desktop']);
   await page.locator('[data-id="preview-ask"]').click();
   await expect.poll(() => previewCalls).toEqual(['start', 'desktop', 'stop']);
-  await expect(input).toHaveValue(/Draft before preview[\s\S]*Please review .*deep/);
+  await expect(input).toHaveValue(
+    /Draft before preview[\s\S]*Please review .*deep/,
+  );
   await input.fill('');
   await input.blur();
   await page.getByText('Mobile preview', { exact: true }).click();
