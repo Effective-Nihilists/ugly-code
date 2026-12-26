@@ -1202,7 +1202,7 @@ export function useBooks(search: string) {
       endLine,
     });
     const walkthrough = {
-      name: 'explain_code',
+      name: 'file_explain',
       arguments: {
         title: 'How library search works',
         steps: example.map(([file, a, b, title, explanation], i) => ({
@@ -1220,7 +1220,7 @@ export function useBooks(search: string) {
       },
     };
     const single = {
-      name: 'show_source',
+      name: 'file_show',
       arguments: {
         ...source(hook, 36, 36),
         title: 'Cancel the previous request',

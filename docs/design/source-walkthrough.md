@@ -4,8 +4,8 @@
 
 ## Two ways to show source
 
-- **Walkthrough.** “Walk me through your page.” One `explain_code` call creates one message with a complete numbered list. Select any section in any order. Try Search input and switch between the two file references. The wizard shows the explanation directly above the file. Previous and Next move one step at a time. The first and last steps disable the corresponding button. The numbered outline in chat supports direct jumps. The agent can finish the turn immediately.
-- **Single file.** “Where do you cancel the previous search?” One `show_source` call opens useBooks.ts at line 36. The regular chat response explains the code beside a clickable reference. Clicking the citation reopens the location. There is no step list or playback.
+- **Walkthrough.** “Walk me through your page.” One `file_explain` call creates one message with a complete numbered list. Select any section in any order. Try Search input and switch between the two file references. The wizard shows the explanation directly above the file. Previous and Next move one step at a time. The first and last steps disable the corresponding button. The numbered outline in chat supports direct jumps. The agent can finish the turn immediately.
+- **Single file.** “Where do you cancel the previous search?” One `file_show` call opens useBooks.ts at line 36. The regular chat response explains the code beside a clickable reference. Clicking the citation reopens the location. There is no step list or playback.
 - **Follow-up.** Click line 36, open the context chip to inspect the attachment and ask “Why this line?” The reader can keep inspecting code while the conversation continues.
 
 ## Walkthrough example
@@ -48,13 +48,13 @@ Include the walkthrough ID, step title, step and active reference index when app
 
 1. Register both presentation tools for Codex through the session app-server tool path and Claude through the in-process SDK MCP server. Only the main agent can direct the pane. Where tools are unavailable, preserve clickable citations and manual Ask. Use these argument shapes.
 
-   **show_source**
+   **file_show**
 
    ```json
    { "file": "src/useBooks.ts", "startLine": 36, "endLine": 36, "title": "Cancel the previous request" }
    ```
 
-   **explain_code** accepts a title and ordered steps. Each step has a title, Markdown explanation and one or more locations. This abbreviated tour covers the input and cleanup.
+   **file_explain** accepts a title and ordered steps. Each step has a title, Markdown explanation and one or more locations. This abbreviated tour covers the input and cleanup.
 
    ```json
    {
