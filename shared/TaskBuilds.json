@@ -10,13 +10,13 @@
     "prefix": "tool-smoke"
   },
   "harness-proxy": {
-    "id": "1798262730311",
-    "hash": "7403c06b8d787cf5a4f3caceb0979e2243b79319fd53dadf87dd811672b12d7a",
+    "id": "1798272733165",
+    "hash": "97f9cd208d57db8ee1b31a5e91220358199ee9500577b0a837625c0f215bbc5f",
     "prefix": "harness"
   },
   "harness-index": {
-    "id": "1798262730311",
-    "hash": "5222972b10c78e56a1a48b602c6275295ebc104a004bca2963c1d41f0ee6b099",
+    "id": "1798272733165",
+    "hash": "381d3ae3dabcf64540c6126fac2d3fd6f1f1b617519b856c6ef3aa9d18c94036",
     "prefix": "harness-index"
   },
   "harness-lsp": {
