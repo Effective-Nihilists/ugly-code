@@ -65,6 +65,7 @@ export function createRelayLink(o: {
   token: string;
   ws: WsFactory;
   fetch: typeof fetch;
+  onDisconnect?: () => void;
   log?: (message: string) => void;
 }): RelayLink {
   const log =
@@ -130,6 +131,7 @@ export function createRelayLink(o: {
       if (ws !== sock) return;
       ws = null;
       state = 'closed';
+      o.onDisconnect?.();
       clearTimeout(deadline);
       if (ping !== null) clearInterval(ping);
       ping = null;

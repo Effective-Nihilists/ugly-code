@@ -1,3 +1,4 @@
+import { PreviewAction, ReadPart } from '../../../shared/harness/preview';
 import { buildId } from '../../../shared/Build';
 import { gitSearch } from '../index/gitSearch';
 import { isGitRepo } from '../index/folderScan';
@@ -119,6 +120,8 @@ export interface HostTasks {
  * the same code the desktop page calls does the work.
  */
 export interface HostWorkspace {
+  previewFile?(sessionId: string, cwd: string, part: unknown): Promise<unknown>;
+  previewSite?(owner: string, action: PreviewAction): Promise<unknown>;
   attachDesktopFile?(
     sessionId: string,
     path: string,
@@ -233,6 +236,8 @@ const WORKSPACE_METHODS = new Set<string>([
   'sessionWork',
   'sessionHistory',
   'agentHistory',
+  'previewFile',
+  'previewSite',
   'resolveChatFile',
   'codeReview',
   'commit',
@@ -827,6 +832,23 @@ export function createRemoteHost(o: {
       throw new Error('That session is not on this computer.');
     if (f.method.startsWith('aiComments.')) return handleAi(f, sessionId, cwd);
     switch (f.method) {
+      case 'previewSite': {
+        if (!ws.previewSite)
+          throw new Error(
+            'Update Ugly Code on your computer to preview websites.',
+          );
+        return ws.previewSite(
+          JSON.stringify([sessionId, f.viewerId]),
+          PreviewAction.parse(f.payload),
+        );
+      }
+      case 'previewFile': {
+        if (!ws.previewFile)
+          throw new Error(
+            'Update Ugly Code on your computer to preview files.',
+          );
+        return ws.previewFile(sessionId, cwd, ReadPart.parse(f.payload));
+      }
       case 'chatPreview': {
         const { path, offset } = z
           .object({

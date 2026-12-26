@@ -58,6 +58,7 @@ export const FORK_DONE_TITLE = 'A fork finished';
 export const FORK_DONE_BODY = 'Open it to compare.';
 
 export interface RelayDeps {
+  grant?: () => Promise<{ id: string; ticket: string; hostKey: string }>;
   getComputer(id: string): Promise<ComputerRow | null>;
   putComputer(row: ComputerRow): Promise<void>;
   deleteComputer(id: string): Promise<void>;
@@ -201,6 +202,12 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
       return { ok: true };
     },
 
+    async remotePreviewGrant(userId: string, input: { computerId: string }) {
+      await owned(userId, input.computerId);
+      if (!d.grant)
+        throw new Error('The preview gateway is unavailable on this server.');
+      return d.grant();
+    },
     async remoteCall(
       userId: string,
       input: RemoteCallInput,

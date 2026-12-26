@@ -1,3 +1,6 @@
+import { Markdown } from '../ui/Markdown';
+import { previewBytes } from './previewBytes';
+import { isInside } from '../../../shared/harness/paths';
 import { isHtmlPath } from '../ui/fileViewMode';
 import { HtmlPreview } from '../ui/HtmlPreview';
 import { GlassTabs } from '../ui/GlassTabs';
@@ -32,6 +35,10 @@ export function fileLines(text: string): string[] {
 
 export function PhoneFileView(p: {
   api: AiCommentsApi;
+  preview?: boolean;
+  column?: number;
+  computerId?: string;
+  sessionId?: string;
   path: string;
   line?: number;
   scan: AiScan | null;
@@ -44,15 +51,32 @@ export function PhoneFileView(p: {
 }): React.ReactElement {
   const [load, setLoad] = React.useState<Load>({ kind: 'loading' });
   const [view, setView] = React.useState<'source' | 'preview'>('source');
+  const markdown = /\.(?:md|markdown|mdx)$/i.test(p.path);
+  const outside = !!p.cwd && !isInside(p.path, p.cwd);
   const readAsset = React.useCallback(
     async (path: string) => {
+      if (p.computerId && p.sessionId) {
+        try {
+          return (
+            await previewBytes(
+              p.computerId,
+              p.sessionId,
+              path,
+              undefined,
+              2 * 1024 * 1024,
+            )
+          ).bytes;
+        } catch {
+          return null;
+        }
+      }
       if (!/\.(css|js|mjs|svg)$/i.test(path)) return null;
       const result = await p.api.readFile(path);
       return result.ok && !result.truncated
         ? new TextEncoder().encode(result.text)
         : null;
     },
-    [p.api],
+    [p.api, p.computerId, p.sessionId],
   );
   const [reload, setReload] = React.useState(0);
   const [picked, setPicked] = React.useState<number | null>(null);
@@ -72,12 +96,37 @@ export function PhoneFileView(p: {
   const scrolledFor = React.useRef(0);
 
   React.useEffect(() => {
-    setView('source');
     let alive = true;
-    p.api
-      .readFile(p.path)
+    const ctrl = new AbortController();
+    const read = async (): ReturnType<AiCommentsApi['readFile']> => {
+      const first = outside ? null : await p.api.readFile(p.path);
+      if (first && (!first.ok || !first.truncated)) return first;
+      if (!p.computerId || !p.sessionId)
+        return first ?? { ok: false, error: 'File unavailable.' };
+      try {
+        const { bytes, mtime } = await previewBytes(
+          p.computerId,
+          p.sessionId,
+          p.path,
+          ctrl.signal,
+          2 * 1024 * 1024,
+        );
+        if (bytes.includes(0))
+          return { ok: false, error: 'This is a binary file.' };
+        return { ok: true, text: new TextDecoder().decode(bytes), mtime };
+      } catch (e) {
+        if (first) return first;
+        throw e;
+      }
+    };
+    void read()
       .then((r) => {
         if (!alive) return;
+        setView(
+          p.preview && r.ok && !r.truncated && (markdown || isHtmlPath(p.path))
+            ? 'preview'
+            : 'source',
+        );
         setLoad(
           r.ok
             ? {
@@ -98,8 +147,18 @@ export function PhoneFileView(p: {
       });
     return () => {
       alive = false;
+      ctrl.abort();
     };
-  }, [p.api, p.path, reload]);
+  }, [
+    p.api,
+    p.path,
+    reload,
+    p.computerId,
+    p.sessionId,
+    outside,
+    markdown,
+    p.preview,
+  ]);
 
   // Scroll to the requested line once per load of the file.
   React.useEffect(() => {
@@ -230,6 +289,15 @@ export function PhoneFileView(p: {
             ? p.path.slice(p.cwd.length + 1)
             : p.path}
         </div>
+        <Button
+          data-id="phone-file-ask"
+          variant="ghost"
+          onClick={() => {
+            p.onAskInChat?.('About ' + p.path + ', ');
+          }}
+        >
+          Ask agent
+        </Button>
       </div>
       {load.kind === 'loading' && (
         <div data-id="phone-file-loading" style={{ ...muted, padding: 16 }}>
@@ -243,10 +311,10 @@ export function PhoneFileView(p: {
       )}
       {load.kind === 'ready' && (
         <>
-          {isHtmlPath(p.path) && !truncated && (
+          {(isHtmlPath(p.path) || markdown) && !truncated && (
             <div style={{ padding: '6px 12px' }}>
               <GlassTabs
-                ariaLabel="HTML view"
+                ariaLabel={markdown ? 'Markdown view' : 'HTML view'}
                 idPrefix="phone-html-"
                 selected={view}
                 tabs={[
@@ -273,12 +341,24 @@ export function PhoneFileView(p: {
           )}
           <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
             {view === 'preview' && !truncated ? (
-              <HtmlPreview
-                key={p.path}
-                path={p.path}
-                html={load.text}
-                read={readAsset}
-              />
+              markdown ? (
+                <ScrollView data-id="phone-markdown">
+                  <div style={{ padding: 16, overflowWrap: 'anywhere' }}>
+                    <Markdown
+                      text={load.text}
+                      cwd={p.cwd ?? ''}
+                      base={p.path.slice(0, p.path.lastIndexOf('/'))}
+                    />
+                  </div>
+                </ScrollView>
+              ) : (
+                <HtmlPreview
+                  key={p.path}
+                  path={p.path}
+                  html={load.text}
+                  read={readAsset}
+                />
+              )
             ) : (
               <ScrollView data-id="phone-file-lines">
                 <div style={{ fontFamily: MONO, fontSize: 12.5 }}>
@@ -297,7 +377,8 @@ export function PhoneFileView(p: {
                         aria-label={`Line ${n}`}
                         data-ai={on ? 'true' : undefined}
                         onPointerDown={(e) => {
-                          if (!pressable(n) || composing !== null) return;
+                          if (outside || !pressable(n) || composing !== null)
+                            return;
                           cancelPress();
                           press.current = {
                             x: e.clientX,
@@ -349,7 +430,17 @@ export function PhoneFileView(p: {
                           {n}
                         </span>
                         <span style={{ whiteSpace: 'pre', minHeight: '1.4em' }}>
-                          {text}
+                          {p.column && n === p.line ? (
+                            <>
+                              {text.slice(0, p.column - 1)}
+                              <mark>
+                                {text.slice(p.column - 1, p.column) || ' '}
+                              </mark>
+                              {text.slice(p.column)}
+                            </>
+                          ) : (
+                            text
+                          )}
                         </span>
                       </div>
                     );

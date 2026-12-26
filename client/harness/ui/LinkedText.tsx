@@ -8,7 +8,8 @@ import {
   resolveInCwd,
 } from '../assets/linkable';
 import { fileExists } from '../native/fileExists';
-import { FileLink } from './FileLink';
+import { remoteLinks } from '../remote/remoteLinks';
+import { FileLink, RemoteFileContext } from './FileLink';
 
 export function LinkedText({
   text,
@@ -19,9 +20,14 @@ export function LinkedText({
   cwd: string;
   /** Bumps when negative stat results expire. */ epoch?: number;
 }): React.ReactElement {
-  const matches = React.useMemo(() => candidateMatches(text, cwd), [text, cwd]);
+  const remote = React.useContext(RemoteFileContext);
+  const matches = React.useMemo(
+    () => (remote ? remoteLinks(text) : candidateMatches(text, cwd)),
+    [text, cwd, remote],
+  );
   const [ok, setOk] = React.useState<ReadonlySet<string>>(new Set());
   React.useEffect(() => {
+    if (remote) return;
     let alive = true;
     void confirmedMatches(text, cwd, fileExists).then((found) => {
       if (alive) setOk(new Set(found.map((f) => f.abs)));
@@ -29,15 +35,24 @@ export function LinkedText({
     return () => {
       alive = false;
     };
-  }, [text, cwd, epoch]);
+  }, [text, cwd, epoch, remote]);
 
   const parts: React.ReactNode[] = [];
   let at = 0;
   for (const m of matches) {
-    if (!ok.has(resolveInCwd(m.path, cwd))) continue;
+    if (!remote && !ok.has(resolveInCwd(m.path, cwd))) continue;
     if (m.start < at) continue;
     if (m.start > at) parts.push(text.slice(at, m.start));
-    parts.push(<FileLink key={`${m.start}`} path={m.path} cwd={cwd} />);
+    const label = text.slice(m.start, m.end);
+    parts.push(
+      remote && /^https?:/i.test(m.path) ? (
+        <a key={m.start} href={m.path} className="h-md-link" data-id="md-link">
+          {label}
+        </a>
+      ) : (
+        <FileLink key={m.start} path={m.path} cwd={cwd} label={label} />
+      ),
+    );
     at = m.end;
   }
   if (at < text.length) parts.push(text.slice(at));

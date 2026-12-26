@@ -1,3 +1,6 @@
+import { PhoneBinary, PhoneWebsite } from './PhonePreview';
+import { loopbackUrl, sourceLocation } from '../../../shared/harness/preview';
+import { isInside } from '../../../shared/harness/paths';
 import { ChatDock } from '../ui/ChatDock';
 import { RECONNECT_MS } from './linkRecovery';
 import { UsageAccountLink } from '../ui/UsageAccountLink';
@@ -696,6 +699,7 @@ function SessionPicker({
 
 /** Shared by saved and live sessions so starting the agent preserves the composer. */
 function LiveTabs({
+  computerName,
   requestedAgent,
   onPauseLink,
   updates,
@@ -715,6 +719,7 @@ function LiveTabs({
   error,
   onRename,
 }: {
+  computerName: string;
   requestedAgent: { id: string } | undefined;
   onPauseLink: () => void;
   computerId: string;
@@ -748,6 +753,24 @@ function LiveTabs({
   const [scopeTurn, setScopeTurn] = React.useState<number | undefined>(
     undefined,
   );
+  const attachPreview = React.useRef<((file: File) => void) | null>(null);
+  const [question, setQuestion] = React.useState<{
+    text: string;
+    image?: File | undefined;
+  }>();
+  React.useEffect(() => {
+    if (!question || tab !== 'chat') return;
+    if (question.image) attachPreview.current?.(question.image);
+    appendComposer(sessionId, question.text);
+    setQuestion(undefined);
+  }, [question, tab, sessionId]);
+  const askAboutPreview = (text: string, image?: File) => {
+    setQuestion({ text, image });
+    setTab('chat');
+    setFile(null);
+    setWebsite(undefined);
+    setBinary('');
+  };
   const [pendingPrefill, setPendingPrefill] = React.useState<string | null>(
     null,
   );
@@ -845,27 +868,44 @@ function LiveTabs({
   );
   const [trayOpen, setTrayOpen] = React.useState(false);
   const [file, setFile] = React.useState<{
+    column?: number;
+    fromLink?: boolean;
     path: string;
     line: number;
   } | null>(null);
   const [preview, setPreview] = React.useState('');
+  const [website, setWebsite] = React.useState<URL>();
+  const [binary, setBinary] = React.useState('');
   const [fileNote, setFileNote] = React.useState('');
   const fileRequest = React.useRef(0);
   const openChatFile = React.useCallback(
-    (path: string) => {
+    (raw: string) => {
+      const { path, line, column } = sourceLocation(raw);
       const request = ++fileRequest.current;
-      if (imageMime(path)) {
-        setFileNote('');
-        setPreview(path);
-        return;
-      }
       const show = (target: string) => {
         if (request !== fileRequest.current) return;
         setFileNote('');
         setTrayOpen(false);
-        setFile({ path: target, line: 1 });
+        if (imageMime(target)) {
+          setPreview(target);
+          return;
+        }
+        if (
+          /\.(?:pdf|svg|avif|mp4|webm|mov|wav|mp3|zip|gz|docx?|xlsx?|pptx?|bin)$/i.test(
+            target,
+          )
+        ) {
+          setBinary(target);
+          return;
+        }
+        setFile({
+          path: target,
+          line: line ?? 1,
+          column,
+          fromLink: line === undefined,
+        });
       };
-      if (!resolveFiles) {
+      if (!resolveFiles || !isInside(path, snap.cwd)) {
         show(path);
         return;
       }
@@ -885,7 +925,7 @@ function LiveTabs({
             setFileNote(e instanceof Error ? e.message : String(e));
         });
     },
-    [computerId, sessionId, resolveFiles],
+    [computerId, sessionId, resolveFiles, snap.cwd],
   );
   const aiComments = useAiComments(aiApi, {
     open: trayOpen || file !== null,
@@ -1027,6 +1067,16 @@ function LiveTabs({
   return (
     <>
       <div
+        onClickCapture={(e) => {
+          if (!(e.target instanceof Element)) return;
+          const a = e.target.closest('a[href]');
+          if (!a) return;
+          const url = loopbackUrl(a.getAttribute('href') ?? '');
+          if (!url) return;
+          e.preventDefault();
+          e.stopPropagation();
+          setWebsite(url);
+        }}
         style={{
           ...pads,
           position: 'relative',
@@ -1036,6 +1086,31 @@ function LiveTabs({
           flexDirection: 'column',
         }}
       >
+        {website && (
+          <PhoneWebsite
+            url={website}
+            computerId={computerId}
+            sessionId={sessionId}
+            computerName={computerName}
+            close={() => {
+              setWebsite(undefined);
+            }}
+            ask={askAboutPreview}
+          />
+        )}
+        {binary && (
+          <PhoneBinary
+            key={binary}
+            path={binary}
+            computerId={computerId}
+            sessionId={sessionId}
+            computerName={computerName}
+            close={() => {
+              setBinary('');
+            }}
+            ask={askAboutPreview}
+          />
+        )}
         {previousTitle && <ReturnToSession title={previousTitle} />}
         {error}
         {tab === 'chat' && (
@@ -1147,6 +1222,7 @@ function LiveTabs({
 
               {(handle !== null || startAndSend) && (
                 <Composer
+                  attachPreview={attachPreview}
                   onPauseLink={onPauseLink}
                   onOpenAgent={(id) => {
                     const card = [
@@ -1186,24 +1262,29 @@ function LiveTabs({
         )}
         {file !== null && (
           // The Code tab is read-only; this view is where an @ai comment is added.
-          <PhoneFileView
-            api={aiApi}
-            path={file.path}
-            line={file.line}
-            scan={aiComments.scan}
-            cwd={snap.cwd}
-            onClose={() => {
-              setFile(null);
-            }}
-            onChanged={() => {
-              aiComments.refresh();
-            }}
-            onAskInChat={(text) => {
-              setFile(null);
-              setPendingPrefill(text);
-              setTab('chat');
-            }}
-          />
+          <RemoteFileContext.Provider value={openChatFile}>
+            <ImageHost.Provider value={{ computerId, sessionId }}>
+              <PhoneFileView
+                key={file.path + ':' + String(file.line)}
+                preview={file.fromLink}
+                column={file.column}
+                computerId={computerId}
+                sessionId={sessionId}
+                api={aiApi}
+                path={file.path}
+                line={file.line}
+                scan={aiComments.scan}
+                cwd={snap.cwd}
+                onClose={() => {
+                  setFile(null);
+                }}
+                onChanged={() => {
+                  aiComments.refresh();
+                }}
+                onAskInChat={askAboutPreview}
+              />
+            </ImageHost.Provider>
+          </RemoteFileContext.Provider>
         )}
         {tab === 'changes' && (
           <Button
@@ -1846,6 +1927,7 @@ function Session({
   return (
     <>
       <LiveTabs
+        computerName={computerName}
         requestedAgent={requestedAgent}
         onPauseLink={onPauseLink}
         details={details}

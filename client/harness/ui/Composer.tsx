@@ -460,6 +460,7 @@ function VoiceCountdown({
 }
 
 export function Composer({
+  attachPreview,
   onStopped,
   onPauseLink,
   listedAgents,
@@ -474,6 +475,7 @@ export function Composer({
   canPickModel = false,
   inset = 32,
 }: {
+  attachPreview?: React.Ref<(file: File) => void>;
   onStopped?: () => void;
   onPauseLink?: () => void;
   onOpenAgent?: (id: string) => void;
@@ -507,6 +509,7 @@ export function Composer({
   const waveform = React.useRef<SVGSVGElement>(null);
   const [dictating, setDictating] = React.useState<DictationStatus>(null);
   const draft = useChatDraft(snap.sessionId || sessionId, computerId, setError);
+  React.useImperativeHandle(attachPreview, () => draft.upload, [draft.upload]);
   const { text, setText, files } = draft;
   // A queue event can arrive before the command acknowledgement. Keep
   // the selected row in place until the send or delete call settles.

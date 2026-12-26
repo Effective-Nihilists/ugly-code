@@ -62,6 +62,8 @@ export const SESSION_METHODS = [
   'repos',
   'sessionWork',
   'sessionHistory',
+  'previewFile',
+  'previewSite',
   'resolveChatFile',
   'codeReview',
   'commit',

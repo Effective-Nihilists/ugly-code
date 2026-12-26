@@ -282,6 +282,8 @@ describe('phone methods for new session, Changes, Code and undo', () => {
       'repos',
       'sessionWork',
       'sessionHistory',
+      'previewFile',
+      'previewSite',
       'resolveChatFile',
       'codeReview',
       'commit',

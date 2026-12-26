@@ -1,3 +1,6 @@
+import { previewHost } from './previewHost';
+import { readPreviewFile } from '../index/previewFile';
+import { sessionWrittenPaths } from '../../../shared/harness/turnWrites';
 import type { UsageLimits } from '../../../shared/harness/usageLimits';
 import { join } from 'node:path';
 import {
@@ -929,6 +932,18 @@ export function createHostWorkspace(o: {
     attachDesktopFile,
     uploadChunk,
     generatedImage: readGeneratedImage,
+    previewFile(sessionId, cwd, part) {
+      return readPreviewFile(sessionId, cwd, part, async () =>
+        sessionWrittenPaths(
+          (
+            (await liveSnapshot(sessionId))?.items ??
+            (await this.history?.(sessionId))?.items ??
+            []
+          ).filter((item) => item.kind === 'tool' && item.status === 'done'),
+          cwd,
+        ),
+      );
+    },
     async chatPreview(sessionId, path, cwd, offset) {
       return readChatPreview(
         path,
@@ -1112,7 +1127,26 @@ export function startComputerLink(o: {
     ...(o.sessionWork !== undefined ? { sessionWork: o.sessionWork } : {}),
   });
 
+  const previews = previewHost(
+    async () => {
+      if (
+        !link ||
+        !current ||
+        o.origin !== 'https://code.ugly.bot' ||
+        link.state() !== 'open'
+      )
+        throw new Error(
+          'Website previews need a connected production desktop.',
+        );
+      return link.post('remotePreviewGrant', { computerId: current.id });
+    },
+    async (url) => {
+      await native.system.openExternal({ url });
+    },
+  );
+  workspace.previewSite = (owner, action) => previews.act(owner, action);
   const stop = (reason: string | undefined): void => {
+    previews.close();
     stopReason = reason;
     if (timer !== null) clearInterval(timer);
     timer = null;
@@ -1249,6 +1283,9 @@ export function startComputerLink(o: {
       origin: o.origin,
       token: o.token,
       ws: nodeWsFactory(),
+      onDisconnect: () => {
+        previews.close();
+      },
       fetch: globalThis.fetch.bind(globalThis),
     });
     link = l;

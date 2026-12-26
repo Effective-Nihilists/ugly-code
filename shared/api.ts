@@ -1,3 +1,4 @@
+import { HostGrant } from './harness/preview';
 import {
   authReq,
   defineMessages,
@@ -408,6 +409,11 @@ export const requests = defineRequests({
     input: z.object({}),
     output: z.object({ computers: z.array(RemoteComputerSchema) }),
     rateLimit: { max: 60, window: 60 },
+  }),
+  remotePreviewGrant: authReq({
+    input: z.object({ computerId: ComputerIdSchema }),
+    output: HostGrant,
+    rateLimit: { max: 12, window: 60 },
   }),
   remoteCall: authReq({
     input: RemoteCallInputSchema,

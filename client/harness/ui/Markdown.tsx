@@ -20,16 +20,18 @@ import { normalize } from '../../../shared/harness/paths';
 import { assetKind } from '../assets/sessionAssets';
 import { loadPreview } from '../native/loadPreview';
 import { Button, Link } from 'ugly-app/client';
-import { ImageHost } from './GeneratedImage';
+import { ImageHost, GeneratedImage } from './GeneratedImage';
 import { GitReply } from '../../../shared/harness/gitWorkspace';
 import { call } from '../index/folderClient';
 import { callParsed } from '../remote/remoteSources';
 import { pageRelay } from '../remote/remoteClient';
+import { loopbackUrl } from '../../../shared/harness/preview';
 import { FileLink, RemoteFileContext, useOpenFile } from './FileLink';
 import { LinkedText } from './LinkedText';
 import { MONO, useHarnessMode, v } from './theme';
 
 interface Ctx {
+  remote: boolean;
   cwd: string;
   epoch: number;
   definitions: ReadonlyMap<string, string>;
@@ -360,12 +362,14 @@ function MdImage({
   linked?: boolean;
   alt: string;
 }): React.ReactElement {
+  const host = React.useContext(ImageHost);
   const video = assetKind(abs) === 'video';
   const [url, setUrl] = React.useState<string | null>(null);
   React.useEffect(() => {
     let alive = true;
     let made: string | null = null;
     setUrl(null);
+    if (host) return;
     void loadPreview(abs, video ? 'video' : 'image').then((r) => {
       if (r.type !== 'image' && r.type !== 'video') return;
       made = r.url;
@@ -376,7 +380,13 @@ function MdImage({
       alive = false;
       if (made !== null) URL.revokeObjectURL(made);
     };
-  }, [abs, video]);
+  }, [abs, video, host]);
+  if (host)
+    return !video && /\.(?:jpe?g|png|gif|webp)$/i.test(abs) ? (
+      <GeneratedImage key={abs} path={abs} preview />
+    ) : (
+      <FileLink path={abs} label={alt} cwd="" />
+    );
   return (
     <span data-id={`md-image-${abs}`}>
       {url !== null ? (
@@ -739,7 +749,11 @@ function Node({
       }
       if (ctx.inLink) return <>{label}</>;
       const href = url.startsWith('//') ? 'https:' + url : url;
-      if (image && ctx.base === undefined) {
+      if (
+        image &&
+        ctx.base === undefined &&
+        !(ctx.remote && loopbackUrl(href))
+      ) {
         if (/^https?:\/\//i.test(href))
           return (
             <SharedImage
@@ -797,7 +811,18 @@ function Node({
       const path = url.replace(/^file:\/\/(?:localhost)?(?=\/)/i, '');
       const abs = resolveMdRef(path, ctx.base ?? ctx.cwd);
       if (abs !== null && !path.startsWith('~/'))
-        return <FileLink path={abs} cwd={ctx.cwd} label={label} />;
+        return (
+          <FileLink
+            path={
+              abs +
+              (ctx.remote
+                ? (/#L\d+(?:C\d+)?(?:-L?\d+)?$/i.exec(path)?.[0] ?? '')
+                : '')
+            }
+            cwd={ctx.cwd}
+            label={label}
+          />
+        );
       // Keep unfamiliar and executable schemes visible as selectable text.
       return (
         <span data-id="md-link-text" style={{ overflowWrap: 'anywhere' }}>
@@ -843,6 +868,7 @@ export function Markdown({
   'data-id'?: string;
 }): React.ReactElement {
   useMarkdownStyles();
+  const remote = !!React.useContext(RemoteFileContext);
   const mode = useHarnessMode();
   const visible = React.useMemo(
     () => (streaming ? streamingMarkdown(text) : text),
@@ -856,11 +882,12 @@ export function Markdown({
     () => ({
       cwd,
       epoch,
-      linkify,
+      linkify: linkify || (remote && !streaming),
       base,
+      remote,
       definitions: definitions(ast),
     }),
-    [cwd, epoch, linkify, base, ast],
+    [cwd, epoch, linkify, base, ast, remote, streaming],
   );
   const content = React.useMemo(
     () => <Node node={ast} ctx={ctx} />,

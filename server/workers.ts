@@ -1,3 +1,5 @@
+import { registerPreview, previewRoute } from './previewGateway';
+export { PreviewDO } from './previewGateway';
 /**
  * Cloudflare Workers entry — built by `npm run build:workers` and
  * uploaded by Studio's `workers-deploy` step.
@@ -164,6 +166,7 @@ const requestHandlers: Partial<RequestHandlers<typeof requests>> = {
   // (the Workers router maps every handler error to 400).
   ...makeRemoteRelayHandlers({
     ...computerDbDeps(workersDb),
+    grant: () => registerPreview(getAppContext().env),
     deliver: async (userId, frame) => {
       const env = getAppContext().env;
       if (!env) return 0;
@@ -267,5 +270,10 @@ const app = createWorkersApp(
   },
 );
 
-export default app;
+export default {
+  ...app,
+  async fetch(...args: Parameters<typeof app.fetch>) {
+    return previewRoute(args[0], args[1]) ?? app.fetch(...args);
+  },
+};
 export { CollectionDO, SessionDO };
