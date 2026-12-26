@@ -681,6 +681,23 @@ function settleRunningTools(s: CodexState): Out {
 
 function onTurnCompleted(s: CodexState, turn: Turn, ctx?: Ctx): Out {
   let out: Out = settleRunningTools(s);
+  // On cancellation Codex can abort the entire agent tree without writing
+  // individual interrupted activities to the parent thread. This boundary is
+  // present both live and in thread/turns/list. Normal turn ends leave
+  // background work alone.
+  if (turn.status === 'interrupted') {
+    const at =
+      ctx?.now ??
+      (turn.completedAt == null ? undefined : turn.completedAt * 1000);
+    out = merge(
+      out,
+      updateCards(
+        out.state,
+        (c) => c.status === 'running',
+        (c) => settle(c, 'stopped', at),
+      ),
+    );
+  }
   // Live item/completed can be absent. Replay already consumed all turn items.
   if (ctx && turn.status === 'completed') {
     const rows: ChatItem[] = [];
@@ -808,10 +825,37 @@ function onSubNote(
       if (!store) return { state: s, events: [] };
       const sub = new Map(s.sub);
       sub.set(cardId, { ...store, turn: store.turn + 1 });
-      return { state: { ...s, sub }, events: [] };
+      return updateCards(
+        { ...s, sub },
+        (c) => c.id === cardId && c.status !== 'running',
+        (c) => settle(c, 'running', ctx.now),
+      );
+    }
+    case 'turn/completed': {
+      const status = note.params.turn.status;
+      if (
+        status !== 'completed' &&
+        status !== 'failed' &&
+        status !== 'interrupted'
+      )
+        return { state: s, events: [] };
+      return updateCards(
+        s,
+        (c) => c.id === cardId && c.status === 'running',
+        (c) =>
+          settle(
+            c,
+            status === 'completed'
+              ? 'done'
+              : status === 'failed'
+                ? 'failed'
+                : 'stopped',
+            ctx.now,
+          ),
+      );
     }
     default:
-      // Deltas, usage, warnings and turn ends of a sub-agent stay out of the main chat.
+      // Deltas, usage and warnings of a sub-agent stay out of the main chat.
       return { state: s, events: [] };
   }
 }

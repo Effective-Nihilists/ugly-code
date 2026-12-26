@@ -39,6 +39,7 @@ import type { ChatItem } from '../../../shared/harness/types';
 const event = z.object({
   type: z.literal('event_msg'),
   payload: z.discriminatedUnion('type', [
+    z.object({ type: z.literal('turn_aborted') }),
     z.object({
       type: z.literal('item_completed'),
       item: z.union([
@@ -168,6 +169,12 @@ export async function codexHistory(path: string) {
       const parsed = event.safeParse(record);
       if (!parsed.success) continue;
       const p = parsed.data.payload;
+      if (p.type === 'turn_aborted') {
+        for (const card of items)
+          if (card.kind === 'subagent' && card.status === 'running')
+            card.status = 'stopped';
+        continue;
+      }
       if (p.type === 'thread_rolled_back') {
         turn = Math.max(0, turn - p.num_turns);
         while (items.length && items[items.length - 1].turn > turn) items.pop();

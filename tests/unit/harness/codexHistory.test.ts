@@ -120,6 +120,16 @@ it('pairs tool calls on saved phone history and restores reviews and activity', 
         agent_path: 'helper',
         kind: 'completed',
       }),
+      completed({
+        type: 'SubAgentActivity',
+        agent_thread_id: 'restart',
+        agent_path: 'worker',
+        kind: 'interacted',
+      }),
+      {
+        type: 'event_msg',
+        payload: { type: 'turn_aborted', reason: 'interrupted' },
+      },
       completed({ type: 'ExitedReviewMode', review: 'test.ts:10' }),
     ];
     await writeFile(path, events.map((e) => JSON.stringify(e)).join('\n'));
@@ -127,6 +137,7 @@ it('pairs tool calls on saved phone history and restores reviews and activity', 
       { kind: 'user' },
       { kind: 'tool', name: 'Bash', links: ['https://example.net/result'] },
       { kind: 'subagent', status: 'done' },
+      { kind: 'subagent', status: 'stopped' },
       { kind: 'assistant', text: expect.stringContaining('test.ts:10') },
     ]);
   } finally {

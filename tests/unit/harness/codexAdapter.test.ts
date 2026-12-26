@@ -589,6 +589,91 @@ describe('codex adapter: sub-agents', () => {
     return c?.kind === 'subagent' ? c : undefined;
   };
 
+  const end = (threadId: string, status: string) =>
+    n('turn/completed', { threadId, turn: { id: 't1', status } });
+  it.each([
+    ['completed', 'done'],
+    ['interrupted', 'stopped'],
+    ['failed', 'failed'],
+  ])(
+    'uses a child turn ending as %s without a parent activity',
+    (status, expected) => {
+      const result = run([spawn('item/completed'), end(SUB, status)]);
+      expect(card(result.events)).toMatchObject({
+        status: expected,
+        endedAt: 2000,
+      });
+      const resumed = run(
+        [
+          n('turn/started', {
+            threadId: SUB,
+            turn: { id: 'next', status: 'inProgress' },
+          }),
+        ],
+        result.state,
+      );
+      expect(card(resumed.events)?.status).toBe('running');
+      expect(card(resumed.events)?.endedAt).toBeUndefined();
+    },
+  );
+
+  it('stops running cards throughout the tree on parent interruption, but not normal completion', () => {
+    const nested = item(
+      'item/completed',
+      {
+        type: 'subAgentActivity',
+        id: 'deep',
+        agentThreadId: 'child',
+        agentPath: '/root/helper/child',
+        kind: 'started',
+      },
+      SUB,
+    );
+    const before = run([
+      spawn('item/completed'),
+      nested,
+      end(MAIN, 'completed'),
+    ]);
+    expect(card(before.events)?.status).toBe('running');
+    const after = run([end(MAIN, 'interrupted')], before.state);
+    expect(card(after.events)?.status).toBe('stopped');
+    expect(
+      after.state.sub.get('s1:' + SUB)?.items.get('deep:child'),
+    ).toMatchObject({ status: 'stopped' });
+    expect(after.events).toContainEqual(
+      expect.objectContaining({
+        type: 'subItems',
+        items: [expect.objectContaining({ status: 'stopped' })],
+      }),
+    );
+  });
+
+  it('replays interrupted interactions without reviving old work or losing successful results', () => {
+    const activity = (id: string, kind: string) => ({
+      type: 'subAgentActivity',
+      agentThreadId: id,
+      agentPath: '/root/' + id,
+      id,
+      kind,
+    });
+    const turns = [
+      TurnSchema.parse({
+        id: 'first',
+        status: 'completed',
+        items: [activity('a', 'completed'), activity('b', 'completed')],
+      }),
+      TurnSchema.parse({
+        id: 'next',
+        status: 'interrupted',
+        items: [activity('a', 'interacted')],
+      }),
+      TurnSchema.parse({ id: 'verify', status: 'completed' }),
+    ];
+    const { state } = itemsFromTurns(turns, CWD, MAIN);
+    expect(state.items.get('a:a')).toMatchObject({ status: 'stopped' });
+    expect(state.items.get('b:b')).toMatchObject({ status: 'done' });
+  });
+
   it('makes one card per receiver thread', () => {
     const r = run([spawn('item/started'), spawn('item/completed')]);
     expect(card(r.events)).toEqual({

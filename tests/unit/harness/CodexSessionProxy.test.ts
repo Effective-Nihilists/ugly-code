@@ -1426,6 +1426,20 @@ describe('CodexSessionProxy interrupt, choice, models, fork', () => {
     expect(h.app.callsOf('turn/interrupt')).toEqual([
       { threadId: 'sub-1', turnId: 'sub-turn' },
     ]);
+    expect(h.proxy.status().agents).toBe(1);
+    const end = (id: string) =>
+      h.app.note('turn/completed', {
+        threadId: 'sub-1',
+        turn: { id, status: 'interrupted' },
+      });
+    end('old-turn');
+    expect(h.proxy.status().agents).toBe(1);
+    end('sub-turn');
+    expect(h.proxy.status().agents).toBeUndefined();
+    expect(h.proxy.status().agentRows).toMatchObject([{ status: 'stopped' }]);
+    expect(h.proxy.attach().items.find((i) => i.id === cardId)).toMatchObject({
+      status: 'stopped',
+    });
   });
 });
 

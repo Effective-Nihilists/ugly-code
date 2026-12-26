@@ -1595,13 +1595,16 @@ export class CodexSessionProxy implements HarnessProxy {
     )
       return;
     if (note.method === 'turn/completed' && !main) {
-      if (this.subTurns.get(note.params.threadId) === note.params.turn.id)
-        this.subTurns.delete(note.params.threadId);
+      const current = this.subTurns.get(note.params.threadId);
+      // A delayed end for a previous turn must not retire a resumed agent.
+      if (current !== undefined && current !== note.params.turn.id) return;
+      this.subTurns.delete(note.params.threadId);
     }
     this.reduce(note);
     if (note.method === 'turn/completed' && main) {
       const n = this.turnOf.get(note.params.turn.id) ?? this.turn;
       if (n === this.turn && note.params.turn.status === 'interrupted') {
+        this.subTurns.clear();
         this.stoppingTurn = true;
         this.cancelPending();
       }
