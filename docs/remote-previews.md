@@ -18,8 +18,8 @@ Use relative or root-relative URLs and same-origin WebSockets. Cross-origin redi
 
 ## Production rollout
 
-1. Provision proxied wildcard DNS and TLS covering `*.preview.ugly.bot`. Route `*.preview.ugly.bot/*` to the same Ugly Code Worker as `code.ugly.bot`, preserving the request host, HTTP methods and WebSocket upgrades. Exclude preview traffic from caching and request body logging.
-2. Deploy Ugly Code with the PREVIEW binding for PreviewDO. Verify that an unauthenticated request to a fresh UUID subdomain gets the preview gateway's 403. File previews use the existing session relay and need no wildcard route.
+1. Use a proxied wildcard DNS record for `*.ugly.bot` with an originless target (`AAAA 100::`). This also resolves otherwise undefined names in the zone. Keep explicit records for other services. A single label such as `<uuid>-preview.ugly.bot` uses the existing first-level wildcard certificate. Route only `*-preview.ugly.bot/*` to the same Ugly Code Worker as `code.ugly.bot`, preserving the request host, HTTP methods and WebSocket upgrades. Exclude preview traffic from caching and request body logging.
+2. Deploy Ugly Code with the PREVIEW binding for PreviewDO. Verify that an unauthenticated request to a fresh `<uuid>-preview.ugly.bot` hostname gets the preview gateway's 403. File previews use the existing session relay and need no wildcard route.
 3. Load the updated desktop task and phone client. Open a local site linked in chat. Check a nested URL with a query and fragment, a relative asset, a form and hot reload. Close the preview and verify that the previous preview origin refuses further requests. Never publish the activation ticket or host key.
 
 The Worker integration test in `tests/unit/harness/previewGateway.test.ts` uses Miniflare and real loopback HTTP and WebSocket servers. The browser test in `tests/e2e/harness-codex.spec.ts` uses a simulated phone relay and preview origin. Neither requires production DNS.

@@ -1044,7 +1044,7 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
   const previewCalls: string[] = [];
   const grantId = '3fcff882-091d-47e1-b42b-85ba424d37cd';
   await page.route(
-    'https://' + grantId + '.preview.ugly.bot/**',
+    'https://' + grantId + '-preview.ugly.bot/**',
     async (route) => {
       const form = new URLSearchParams(route.request().postData() ?? '');
       await route.fulfill({

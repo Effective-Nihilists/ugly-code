@@ -18,7 +18,7 @@ export function loopbackUrl(raw: string): URL | null {
   }
 }
 
-export const PREVIEW_BASE = 'preview.ugly.bot';
+export const PREVIEW_SUFFIX = '-preview.ugly.bot';
 export const PREVIEW_LIFETIME = 30 * 60_000;
 export const PREVIEW_IDLE = 5 * 60_000;
 export const PreviewGrant = z.object({ id: z.uuid(), ticket: z.uuid() });
@@ -53,7 +53,7 @@ export const ReadPart = z.object({
     .max(32 * 1024 * 1024),
 });
 export function previewOrigin(id: string) {
-  return 'https://' + id + '.' + PREVIEW_BASE;
+  return 'https://' + id + PREVIEW_SUFFIX;
 }
 export function sourceLocation(path: string) {
   const match =

@@ -1,5 +1,5 @@
 import {
-  PREVIEW_BASE,
+  PREVIEW_SUFFIX,
   PREVIEW_IDLE,
   PREVIEW_LIFETIME,
   HostGrant,
@@ -42,11 +42,18 @@ export function previewRoute(
   const prefix = '/_desktop-preview/';
   const host =
     url.hostname === 'code.ugly.bot' && url.pathname.startsWith(prefix);
-  if (!host && !url.hostname.endsWith('.' + PREVIEW_BASE)) return null;
+  // Never serve the main app on a retired or malformed preview hostname.
+  if (url.hostname.endsWith('.preview.ugly.bot')) return denied();
+  if (!host && !url.hostname.endsWith(PREVIEW_SUFFIX)) return null;
   const id = host
     ? url.pathname.slice(prefix.length)
-    : url.hostname.slice(0, -PREVIEW_BASE.length - 1);
-  if (!/^[a-f0-9-]{36}$/.test(id) || url.protocol !== 'https:') return denied();
+    : url.hostname.slice(0, -PREVIEW_SUFFIX.length);
+  if (
+    !HostGrant.shape.id.safeParse(id).success ||
+    url.protocol !== 'https:' ||
+    url.port
+  )
+    return denied();
   return binding(env).getByName(id).fetch(request);
 }
 function upgrade(socket: Socket, protocol = '') {
@@ -62,6 +69,7 @@ interface Pending {
   stream?: ReadableStreamDefaultController<Uint8Array>;
   ws?: Socket;
   head: boolean;
+  hostname: string;
 }
 const COOKIE = '__Host-uc-preview';
 const CODE = 'https://code.ugly.bot';
@@ -149,8 +157,8 @@ export class PreviewDO {
           'Content-Security-Policy',
           'frame-ancestors ' +
             CODE +
-            "; worker-src 'none'; base-uri 'self'; form-action 'self'; connect-src 'self' wss://*." +
-            PREVIEW_BASE,
+            "; worker-src 'none'; base-uri 'self'; form-action 'self'; connect-src 'self' wss://" +
+            p.hostname,
         );
         headers.set('X-Content-Type-Options', 'nosniff');
         headers.set(
@@ -343,7 +351,12 @@ export class PreviewDO {
         this.finish(seq, true);
         this.send({ kind: 'end', seq });
       }, 60000);
-      this.requests.set(seq, { resolve, timer, head: req.method === 'HEAD' });
+      this.requests.set(seq, {
+        resolve,
+        timer,
+        hostname: url.hostname,
+        head: req.method === 'HEAD',
+      });
       this.send(frame.data);
     });
   }

@@ -72,6 +72,15 @@ it('leases an isolated preview and streams a real local site through a Worker so
     );
     const origin = previewOrigin(grant.id),
       app = 'https://code.ugly.bot';
+    expect(origin).toBe('https://' + grant.id + '-preview.ugly.bot');
+    for (const hostname of [
+      grant.id + '.preview.ugly.bot',
+      'bad-preview.ugly.bot',
+      'nested.' + grant.id + '-preview.ugly.bot',
+    ]) {
+      expect((await mf.dispatchFetch('https://' + hostname)).status).toBe(403);
+    }
+    expect((await mf.dispatchFetch(app)).status).toBe(404);
     const host = await mf.dispatchFetch(app + '/_desktop-preview/' + grant.id, {
       headers: {
         upgrade: 'websocket',
@@ -111,6 +120,9 @@ it('leases an isolated preview and streams a real local site through a Worker so
       });
     const page = await get('/deep?x=2');
     expect(page.status).toBe(200);
+    expect(page.headers.get('content-security-policy')).toContain(
+      "connect-src 'self' wss://" + grant.id + '-preview.ugly.bot',
+    );
     expect(page.headers.has('set-cookie')).toBe(false);
     expect(await page.json()).toEqual({
       url: '/deep?x=2',
