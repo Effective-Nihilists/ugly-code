@@ -1,0 +1,1272 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Walk through the library · Ugly Code</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      color-scheme: dark;
+      --bg: #1c191a;
+      --paper: #242122;
+      --raised: #302a2c;
+      --rule: #453b3d;
+      --text: #f7eade;
+      --muted: #c5afae;
+      --accent: #f2a3ad;
+      --accentInk: #30131a;
+      --wash: #462c32;
+      --note: #aa9997;
+      --kw: #e8a0b2;
+      --str: #aad5b3;
+      --func: #ebc08b;
+      --mono: 'SF Mono', Menlo, Consolas, monospace;
+      --row: 24px;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        color-scheme: light;
+        --bg: #fcf9f3;
+        --paper: #fffdf9;
+        --raised: #f3eee6;
+        --rule: #ded6ca;
+        --text: #331b22;
+        --muted: #735e61;
+        --accent: #931d35;
+        --accentInk: #fff7e9;
+        --wash: #f4e3e2;
+        --note: #88716d;
+        --kw: #942e52;
+        --str: #21664a;
+        --func: #88430c;
+      }
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font:
+        15px/1.52 'Helvetica Neue',
+        Arial,
+        sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    button,
+    textarea {
+      font: inherit;
+      color: inherit;
+    }
+    button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 38px;
+      border: 0;
+      background: none;
+      border-radius: 8px;
+      cursor: pointer;
+      padding: 0 10px;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    button:hover {
+      background: var(--raised);
+    }
+    button:active {
+      transform: scale(0.98);
+    }
+    button:focus-visible,
+    summary:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+    button:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    svg {
+      width: 17px;
+      height: 17px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      flex: none;
+    }
+    header,
+    .bar,
+    .controls,
+    .foot,
+    .composebar,
+    .file,
+    .byline,
+    .tabs,
+    .meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    header {
+      height: 64px;
+      padding: 0 20px;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--rule);
+    }
+    h1 {
+      font:
+        600 19px/1.2 Georgia,
+        serif;
+      margin: 0;
+      letter-spacing: -0.45px;
+    }
+    small,
+    .muted {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .tabs {
+      padding: 3px;
+      gap: 0;
+      background: var(--raised);
+      border-radius: 10px;
+    }
+    .tabs button {
+      width: 84px;
+      min-height: 31px;
+      font-weight: 600;
+    }
+    .tabs [aria-pressed='true'] {
+      background: #931d35;
+      color: #fff7e9;
+    }
+    main {
+      height: calc(100dvh - 64px);
+      display: grid;
+      grid-template-columns: minmax(355px, 42%) 1fr;
+    }
+    section {
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    #chat {
+      max-width: 760px;
+      width: 100%;
+      margin: auto;
+      height: 100%;
+      overflow: hidden;
+    }
+    #messages {
+      overflow: auto;
+      flex: 1;
+      min-height: 0;
+      padding: 24px clamp(15px, 2.3vw, 42px) 8px;
+      overscroll-behavior: contain;
+    }
+    .me {
+      margin: 0 0 24px auto;
+      background: var(--raised);
+      padding: 11px 16px;
+      border-radius: 18px 18px 4px 18px;
+      max-width: 88%;
+      width: fit-content;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+    .byline {
+      font-size: 13px;
+      font-weight: 600;
+      margin: 0 0 12px;
+    }
+    .byline svg {
+      color: var(--accent);
+    }
+    p {
+      margin: 0 0 13px;
+      text-wrap: pretty;
+    }
+    .stop {
+      border-left: 2px solid var(--rule);
+      padding: 0 0 0 15px;
+      margin: 18px 0 20px;
+    }
+    .stop.current {
+      border-color: var(--accent);
+    }
+    .jump {
+      padding: 0;
+      color: var(--muted);
+      min-height: 30px;
+      max-width: 100%;
+      font: 12px var(--mono);
+    }
+    .current .jump,
+    .jump:hover,
+    .label {
+      color: var(--accent);
+    }
+    .stop strong {
+      display: block;
+      font-size: 16px;
+      margin: 4px 0 5px;
+    }
+    code {
+      font: 0.91em var(--mono);
+      color: var(--accent);
+    }
+    #composer {
+      padding: 10px clamp(12px, 2vw, 30px) 20px;
+    }
+    form {
+      background: var(--paper);
+      border: 1px solid var(--rule);
+      border-radius: 16px;
+      padding: 6px 10px 9px;
+      box-shadow: 0 3px 12px #0000000d;
+    }
+    form:focus-within {
+      border-color: var(--muted);
+    }
+    textarea {
+      width: 100%;
+      padding: 7px 5px;
+      resize: none;
+      border: none;
+      background: none;
+      outline: none;
+      display: block;
+      font-size: 15px;
+      line-height: 1.4;
+    }
+    textarea::placeholder {
+      color: var(--note);
+    }
+    .composebar,
+    .foot,
+    .bar,
+    .controls {
+      justify-content: space-between;
+    }
+    .composebar {
+      padding-left: 5px;
+    }
+    #context {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+      gap: 2px;
+    }
+    #inspect {
+      font: 12px var(--mono);
+      overflow: hidden;
+      min-width: 0;
+      color: var(--accent);
+      background: var(--wash);
+      min-height: 30px;
+    }
+    #ctxText,
+    .file b {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    #detach {
+      padding: 4px;
+      min-height: 32px;
+      color: var(--muted);
+    }
+    #send,
+    .primary {
+      background: var(--accent);
+      color: var(--accentInk);
+      font-weight: 600;
+    }
+    #send {
+      width: 36px;
+      border-radius: 50%;
+      min-height: 36px;
+    }
+    #send:hover,
+    .primary:hover {
+      background: var(--accent);
+      filter: brightness(1.08);
+    }
+    #source {
+      background: var(--paper);
+      border-left: 1px solid var(--rule);
+    }
+    .bar,
+    .controls,
+    .foot {
+      padding: 0 14px;
+      min-height: 52px;
+      border-bottom: 1px solid var(--rule);
+      flex: none;
+    }
+    .file {
+      min-width: 0;
+      font-size: 13px;
+    }
+    .file svg {
+      color: var(--accent);
+    }
+    .controls {
+      min-height: 58px;
+      background: var(--bg);
+    }
+    #stepName {
+      font-size: 14px;
+      font-weight: 600;
+    }
+    #progress {
+      display: flex;
+      gap: 4px;
+      align-items: center;
+    }
+    #progress i {
+      width: 21px;
+      height: 3px;
+      border-radius: 3px;
+      background: var(--rule);
+    }
+    #progress i.past {
+      background: var(--accent);
+    }
+    #follow {
+      font-weight: 600;
+      color: var(--accent);
+    }
+    #follow[aria-pressed='false'] {
+      background: var(--wash);
+    }
+    #editor {
+      overflow: auto;
+      flex: 1;
+      min-height: 0;
+      outline: none;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      position: relative;
+      padding: 8px 0 32px;
+    }
+    #editor:focus-visible {
+      box-shadow: inset 0 0 0 1px var(--accent);
+    }
+    #listing {
+      min-width: max-content;
+      font: 13px/var(--row) var(--mono);
+      font-variant-ligatures: none;
+    }
+    .line {
+      display: flex;
+      cursor: text;
+      white-space: pre;
+      padding-right: 25px;
+    }
+    .num {
+      position: sticky;
+      left: 0;
+      flex: 0 0 54px;
+      margin-right: 15px;
+      background: var(--paper);
+      color: var(--note);
+      text-align: right;
+      padding-right: 14px;
+      user-select: none;
+      cursor: pointer;
+      font-size: 12px;
+      border-left: 3px solid transparent;
+    }
+    .line:hover,
+    .line:hover .num {
+      background: var(--raised);
+    }
+    .line.mark,
+    .mark .num {
+      background: var(--wash);
+    }
+    .mark .num {
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+    .line.point,
+    .point .num {
+      background: var(--raised);
+    }
+    .point .num {
+      border-color: var(--func);
+      color: var(--func);
+    }
+    .kw {
+      color: var(--kw);
+    }
+    .str {
+      color: var(--str);
+    }
+    .fn {
+      color: var(--func);
+    }
+    .comment {
+      color: var(--note);
+    }
+    .foot {
+      border: 0;
+      border-top: 1px solid var(--rule);
+      min-height: 44px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    #ask {
+      color: var(--accent);
+    }
+    #shared {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 6px;
+      max-height: 110px;
+      overflow: auto;
+    }
+    pre {
+      font: 12px/1.55 var(--mono);
+      margin: 5px 0;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .meta {
+      gap: 3px;
+    }
+    #guide {
+      margin-left: auto;
+    }
+    main.only,
+    main.closed {
+      grid-template-columns: 1fr;
+    }
+    .only #chat,
+    .closed #source {
+      display: none;
+    }
+    #reopen {
+      color: var(--accent);
+      margin: 0 auto 8px;
+    }
+    @media (max-width: 820px) {
+      header {
+        padding: 0 10px;
+        height: 53px;
+      }
+      h1 {
+        font-size: 16px;
+      }
+      header small,
+      .wide {
+        display: none;
+      }
+      .tabs button {
+        width: 54px;
+        font-size: 12px;
+      }
+      main {
+        height: calc(100dvh - 53px);
+        grid-template-columns: 1fr;
+        grid-template-rows: 44% 56%;
+      }
+      #source {
+        grid-row: 1;
+        border-left: 0;
+        border-bottom: 1px solid var(--rule);
+      }
+      #chat {
+        grid-row: 2;
+      }
+      main.only,
+      main.closed {
+        grid-template-rows: 100%;
+      }
+      .closed #chat {
+        grid-row: 1;
+      }
+      #listing {
+        font-size: 12px;
+        --row: 21px;
+      }
+      .num {
+        flex-basis: 36px;
+        padding-right: 7px;
+        margin-right: 8px;
+      }
+      .bar,
+      .controls {
+        padding: 0 7px;
+        min-height: 41px;
+        gap: 4px;
+      }
+      .foot {
+        display: none;
+      }
+      .file {
+        font-size: 12px;
+      }
+      #stepName {
+        font-size: 13px;
+      }
+      #progress {
+        display: none;
+      }
+      button {
+        padding: 0 7px;
+      }
+      #messages {
+        padding: 12px 16px 0;
+        font-size: 14px;
+      }
+      .me {
+        margin-bottom: 14px;
+      }
+      .stop {
+        margin: 10px 0;
+        padding-left: 10px;
+      }
+      #composer {
+        padding: 4px 9px max(8px, env(safe-area-inset-bottom));
+      }
+      textarea {
+        height: 37px;
+        font-size: 16px;
+      }
+      form {
+        padding: 4px 7px;
+      }
+      #inspect {
+        font-size: 11px;
+      }
+      #send {
+        min-height: 32px;
+        width: 32px;
+      }
+      .composebar small {
+        display: none;
+      }
+    }
+    @media (max-height: 500px) and (max-width: 820px) {
+      main:not(.only) {
+        grid-template-rows: 0 1fr;
+      }
+      main:not(.only) #source {
+        display: none;
+      }
+    }
+  </style>
+  <header>
+    <div>
+      <h1>Library search</h1>
+      <small>bookshelf · Codex</small>
+    </div>
+    <div class="tabs" aria-label="View">
+      <button id="chatTab" aria-pressed="true">Chat</button
+      ><button id="codeTab" aria-pressed="false">Code</button>
+    </div>
+    <button
+      id="restart"
+      title="Restart demo"
+      aria-label="Restart demo"
+      data-icon="reset"
+    >
+      <span class="wide">Restart demo</span>
+    </button>
+  </header>
+  <main id="layout">
+    <section id="chat" aria-label="Conversation">
+      <div id="messages" role="log"></div>
+      <div id="composer">
+        <button id="reopen" hidden data-icon="file">Show source</button>
+        <form id="prompt">
+          <div id="context">
+            <button
+              type="button"
+              id="inspect"
+              aria-expanded="false"
+              data-icon="target"
+            >
+              <span id="ctxText"></span></button
+            ><button
+              id="detach"
+              type="button"
+              data-icon="close"
+              aria-label="Remove source from next message"
+              title="Remove source from next message"
+            ></button>
+          </div>
+          <div id="shared" hidden></div>
+          <textarea
+            aria-label="Message Codex"
+            rows="2"
+            placeholder="Ask about this code…"
+          ></textarea>
+          <div class="composebar">
+            <small>Codex · Simulated chat</small
+            ><button type="button" id="suggest">Why this line?</button
+            ><button
+              id="send"
+              data-icon="up"
+              aria-label="Send question"
+            ></button>
+          </div>
+        </form>
+      </div>
+    </section>
+    <section id="source" aria-label="Walkthrough source">
+      <div class="bar">
+        <div class="file" data-icon="file">
+          <span class="wide muted">src / </span><b id="filename"></b>
+        </div>
+        <div class="meta">
+          <button id="follow" data-icon="target" aria-pressed="true">
+            Following</button
+          ><button
+            id="close"
+            data-icon="close"
+            aria-label="Close source"
+          ></button>
+        </div>
+      </div>
+      <div class="controls">
+        <div>
+          <div id="stepName"></div>
+          <div id="progress"></div>
+        </div>
+        <div class="meta">
+          <button id="prev" data-icon="left" aria-label="Previous stop"></button
+          ><button
+            id="play"
+            data-icon="play"
+            title="Play walkthrough"
+            aria-label="Play walkthrough"
+          ></button
+          ><button class="primary" id="next">Next</button>
+        </div>
+      </div>
+      <div
+        id="editor"
+        tabindex="0"
+        aria-label="Source. Click a line or Shift-click to select a range."
+      >
+        <div id="listing"></div>
+      </div>
+      <div class="foot">
+        <span id="visible"></span
+        ><span class="wide">Click a line · Shift-click for a range</span
+        ><button id="ask">Ask about this</button>
+      </div>
+    </section>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      input = document.querySelector('textarea');
+    const icons = {
+      file: 'M5 3h9l5 5v13H5z M14 3v6h5 M10 12l-2 2 2 2 M14 12l2 2-2 2',
+      target:
+        'M12 2v4 M12 18v4 M2 12h4 M18 12h4 M12 4a8 8 0 1 0 .01 0 M12 10a2 2 0 1 0 .01 0',
+      close: 'M6 6l12 12M18 6L6 18',
+      up: 'M12 19V5M5 12l7-7 7 7',
+      left: 'M15 5l-7 7 7 7',
+      play: 'M7 4v16l12-8z',
+      pause: 'M8 5v14M16 5v14',
+      reset: 'M3 11a9 9 0 1 1 2 7 M3 4v7h7',
+      agent: 'M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z',
+    };
+    const icon = (k) =>
+      '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="' +
+      icons[k] +
+      '"/></svg>';
+    document
+      .querySelectorAll('[data-icon]')
+      .forEach((b) => b.insertAdjacentHTML('afterbegin', icon(b.dataset.icon)));
+    const files = {
+      'LibraryPage.tsx': `import { useState } from 'react'
+import { useBooks } from './useBooks'
+import { BookList } from './BookList'
+
+export function LibraryPage() {
+  const [query, setQuery] = useState('')
+  const search = query.trim()
+  const { books, loading, error } = useBooks(search)
+
+  return (
+    <main aria-label="Library">
+      <h1>My library</h1>
+
+      <label htmlFor="find">Search books</label>
+      <input
+        id="find"
+        type="search"
+        placeholder="Title or author"
+        value={query}
+        onChange={e => setQuery(e.target.value)}
+      />
+
+      <section aria-live="polite">
+        {loading && <p>Searching…</p>}
+        {error && <p role="alert">{error}</p>}
+        {!loading && !error && (
+          books.length > 0
+            ? <BookList books={books} />
+            : <p>No books found</p>
+        )}
+      </section>
+    </main>
+  )
+}`,
+      'useBooks.ts': `import { useEffect, useState } from 'react'
+import type { Book } from './Book'
+
+export function useBooks(search: string) {
+  const [books, setBooks] = useState<Book[]>([])
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+
+    async function load() {
+      setLoading(true)
+      setError('')
+      try {
+        const q = encodeURIComponent(search)
+        const response = await fetch(
+          '/api/books?q=' + q,
+          { signal }
+        )
+        if (!response.ok) throw Error('Search failed')
+        const data = await response.json()
+        if (!signal.aborted) setBooks(data)
+      } catch {
+        if (!signal.aborted) setError('Search failed')
+      } finally {
+        if (!signal.aborted) setLoading(false)
+      }
+    }
+
+    // Wait for a pause before searching.
+    const timer = setTimeout(load, 250)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [search])
+
+  return { books, loading, error }
+}`,
+    };
+    const [page, hook] = Object.keys(files);
+    const stops = [
+      [
+        page,
+        5,
+        8,
+        'Page state',
+        'The page keeps exactly what you type in <code>query</code>. It trims a separate copy for the search, so typing a trailing space won’t trigger a second request.',
+      ],
+      [
+        page,
+        14,
+        21,
+        'Search input',
+        'The input reads <code>query</code>. Line 20 writes each keystroke back into state. Let’s follow that value into the search hook.',
+      ],
+      [
+        hook,
+        32,
+        38,
+        'Request cleanup',
+        'The hook waits 250 ms before fetching. When you type again, it cancels the timer and aborts the previous request. That keeps an old search from replacing newer results.',
+      ],
+      [
+        page,
+        23,
+        31,
+        'Results and errors',
+        'Back in the page, the list only renders after loading ends without an error. A successful search with zero matches gets its own message.',
+      ],
+    ];
+    const editor = $('editor'),
+      log = $('messages'),
+      list = $('listing');
+    let step,
+      latest,
+      following,
+      selection,
+      anchor,
+      pausedShare,
+      timer,
+      programmatic = false,
+      animation;
+    const lines = () => files[stops[step][0]].split('\n');
+    const text = (t) =>
+      t
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;');
+    function syntax(line) {
+      return line
+        .split(
+          /(\/\/.*|'.*?'|".*?"|\b(?:import|from|function|const|export|return|async|await|try|catch|finally|throw|new|if|type|true|false)\b|\b[A-Za-z]+(?=\()|\b\d+\b)/g,
+        )
+        .map((s, i) =>
+          i % 2
+            ? '<span class="' +
+              (s.startsWith('//')
+                ? 'comment'
+                : /^['"]/.test(s)
+                  ? 'str'
+                  : /^(?:use|set|[A-Z]|fetch|clear|encode|abort|trim|json|\d)/.test(
+                        s,
+                      )
+                    ? 'fn'
+                    : 'kw') +
+              '">' +
+              text(s) +
+              '</span>'
+            : text(s),
+        )
+        .join('');
+    }
+    function visible() {
+      if (!editor.clientHeight) return stops[step].slice(1, 3);
+      const h = list.firstElementChild.offsetHeight || 24;
+      return [
+        Math.min(
+          lines().length,
+          Math.max(1, Math.floor((editor.scrollTop - 8) / h) + 1),
+        ),
+        Math.max(
+          1,
+          Math.min(
+            lines().length,
+            Math.ceil((editor.scrollTop + editor.clientHeight - 8) / h),
+          ),
+        ),
+      ];
+    }
+    function ref() {
+      const [file, a, b] = stops[step];
+      const [start, end] = selection || (following ? [a, b] : visible());
+      return {
+        file,
+        start,
+        end,
+        kind: selection ? 'Selected' : following ? 'Focus' : 'Visible',
+      };
+    }
+    const range = (a, b) => (a === b ? String(a) : a + '–' + b);
+    const tag = (r) => r.file + ' ' + range(r.start, r.end);
+    function sync() {
+      const r = ref(),
+        [a, b] = visible();
+      $('visible').textContent =
+        'Lines ' + range(a, b) + ' of ' + lines().length;
+      const off = pausedShare || $('layout').classList.contains('closed');
+      $('ctxText').textContent = off
+        ? 'Attach source'
+        : r.kind + ' · ' + tag(r);
+      $('detach').hidden = off;
+      $('context').hidden = $('layout').classList.contains('closed');
+      $('suggest').hidden = off;
+      $('inspect').title = off
+        ? 'Share the current location'
+        : 'Preview what will be shared';
+      $('shared').innerHTML = off
+        ? ''
+        : 'src/' +
+          text(r.file) +
+          ' · ' +
+          r.kind +
+          ' ' +
+          range(r.start, r.end) +
+          ' · Visible ' +
+          range(a, b) +
+          '<pre>' +
+          text(
+            lines()
+              .slice(r.start - 1, r.end)
+              .join('\n'),
+          ) +
+          '</pre>';
+      $('follow').innerHTML =
+        icon('target') +
+        (following
+          ? 'Following'
+          : latest > step
+            ? 'Resume · ' + (latest - step)
+            : 'Resume');
+      $('follow').setAttribute('aria-pressed', following);
+      $('follow').title = following
+        ? 'Pause following'
+        : 'Return to the latest explanation';
+      $('send').disabled = !input.value.trim();
+      $('prev').disabled = !step;
+      $('next').textContent = step === stops.length - 1 ? 'Replay' : 'Next';
+      $('stepName').textContent = step + 1 + ' / 4  ·  ' + stops[step][3];
+      $('progress').innerHTML = stops
+        .map((_, i) => '<i class="' + (i <= step ? 'past' : '') + '"></i>')
+        .join('');
+      $('filename').textContent = r.file;
+      $('play').innerHTML = icon(timer ? 'pause' : 'play');
+      $('play').setAttribute(
+        'aria-label',
+        timer ? 'Pause walkthrough' : 'Play walkthrough',
+      );
+      $('play').title = $('play').getAttribute('aria-label');
+    }
+    function mark() {
+      const [a, b] = selection || stops[step].slice(1, 3);
+      [...list.children].forEach(
+        (node, i) =>
+          (node.className =
+            'line' +
+            (i >= a - 1 && i < b ? (selection ? ' point' : ' mark') : '')),
+      );
+      log
+        .querySelectorAll('.stop')
+        .forEach((node) =>
+          node.classList.toggle('current', Number(node.dataset.step) === step),
+        );
+    }
+    function stop() {
+      clearInterval(timer);
+      timer = null;
+    }
+    function pause() {
+      following = false;
+      programmatic = false;
+      cancelAnimationFrame(animation);
+      sync();
+    }
+    function mode(value) {
+      $('layout').className = value;
+      $('chatTab').setAttribute('aria-pressed', value !== 'only');
+      $('codeTab').setAttribute('aria-pressed', value === 'only');
+      $('reopen').hidden = value !== 'closed';
+      sync();
+    }
+    function show(i, manual = false) {
+      const old = stops[step]?.[0],
+        [file, a, b] = stops[i];
+
+      step = i;
+      selection = null;
+      following = !manual || i === latest;
+      anchor = a;
+      if (old !== file || !list.children.length) {
+        list.innerHTML = lines()
+          .map(
+            (s, n) =>
+              '<div class="line" data-n="' +
+              (n + 1) +
+              '"><span class="num">' +
+              (n + 1) +
+              '</span><span>' +
+              syntax(s) +
+              '</span></div>',
+          )
+          .join('');
+        editor.scrollLeft = 0;
+      }
+      mark();
+      sync();
+      cancelAnimationFrame(animation);
+      const height = list.firstElementChild.offsetHeight;
+      const to = Math.max(
+        0,
+        Math.min(
+          editor.scrollHeight - editor.clientHeight,
+          (a - 1) * height +
+            8 -
+            Math.max(0, (editor.clientHeight - (b - a + 1) * height) * 0.34),
+        ),
+      );
+      const from = editor.scrollTop,
+        start = performance.now();
+      programmatic = true;
+      function move(t) {
+        const f =
+          old !== file || matchMedia('(prefers-reduced-motion:reduce)').matches
+            ? 1
+            : Math.min(1, (t - start) / 240);
+        editor.scrollTop = from + (to - from) * (1 - (1 - f) ** 3);
+        if (f < 1) animation = requestAnimationFrame(move);
+        else
+          animation = requestAnimationFrame(() => {
+            programmatic = false;
+            sync();
+          });
+      }
+      animation = requestAnimationFrame(move);
+    }
+    function append(html) {
+      log.insertAdjacentHTML('beforeend', html);
+      log.scrollTop = log.scrollHeight;
+    }
+    function jump(i) {
+      if ($('layout').className === 'closed') mode('');
+      show(i, true);
+    }
+    function go(i, incoming = false) {
+      if (i > latest) {
+        const [file, a, b, title, body] = stops[i];
+        append(
+          '<div class="stop" data-step="' +
+            i +
+            '"><button class="jump" data-jump="' +
+            i +
+            '">' +
+            icon('file') +
+            file +
+            ' · ' +
+            range(a, b) +
+            '</button><strong>' +
+            title +
+            '</strong><p>' +
+            body +
+            '</p></div>',
+        );
+        latest = i;
+      } else
+        log
+          .querySelector('[data-step="' + i + '"]')
+          .scrollIntoView({ block: 'nearest' });
+      if (i === stops.length - 1) stop();
+      if (incoming && !following) {
+        sync();
+        return;
+      }
+      show(i);
+    }
+    function reset() {
+      stop();
+      latest = -1;
+      step = 0;
+      pausedShare = false;
+      input.value = '';
+      list.replaceChildren();
+      $('shared').hidden = true;
+      $('inspect').setAttribute('aria-expanded', false);
+      $('layout').className = '';
+      log.innerHTML =
+        '<div class="me">Walk me through your page.</div><div class="byline">' +
+        icon('agent') +
+        ' Codex</div><p>I’ll trace a search from the first keystroke to the results. There are two files to look at.</p>';
+      go(0);
+      mode('');
+    }
+    $('next').onclick = () => {
+      stop();
+      go((step + 1) % 4);
+    };
+    $('prev').onclick = () => {
+      stop();
+      go(step - 1);
+    };
+    $('play').onclick = () => {
+      if (timer) {
+        stop();
+        sync();
+        return;
+      }
+      let cursor = step === 3 ? 0 : step + 1;
+      go(cursor);
+      if (cursor !== 3) timer = setInterval(() => go(++cursor, true), 6500);
+      sync();
+    };
+    $('follow').onclick = () => (following ? pause() : show(latest));
+    $('restart').onclick = reset;
+    $('close').onclick = () => {
+      pause();
+      mode('closed');
+    };
+    $('reopen').onclick = () => {
+      mode('');
+      show(step, true);
+    };
+    $('chatTab').onclick = () => {
+      mode('');
+      log.scrollTop = log.scrollHeight;
+    };
+    $('codeTab').onclick = () => {
+      stop();
+      mode('only');
+      show(step, true);
+    };
+    $('ask').onclick = () => {
+      stop();
+      mode('');
+      pausedShare = false;
+      sync();
+      input.focus();
+    };
+    $('inspect').onclick = () => {
+      if (pausedShare) {
+        pausedShare = false;
+        sync();
+        return;
+      }
+      $('shared').hidden = !$('shared').hidden;
+      $('inspect').setAttribute('aria-expanded', !$('shared').hidden);
+    };
+    $('detach').onclick = () => {
+      pausedShare = true;
+      $('shared').hidden = true;
+      $('inspect').setAttribute('aria-expanded', false);
+      sync();
+    };
+    editor.onscroll = () => {
+      if (!programmatic && following) pause();
+      if (selection) {
+        const [a, b] = visible();
+        if (selection[1] < a || selection[0] > b) {
+          selection = null;
+          mark();
+        }
+      }
+      sync();
+    };
+    editor.onwheel = () => {
+      pause();
+      selection = null;
+      mark();
+      sync();
+    };
+    editor.ontouchstart = () => pause();
+    editor.onkeydown = (e) => {
+      if (
+        ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(
+          e.key,
+        )
+      ) {
+        pause();
+        selection = null;
+        mark();
+        sync();
+      }
+    };
+    list.onclick = (e) => {
+      const n = Number(e.target.closest('[data-n]')?.dataset.n);
+      if (!n) return;
+      pause();
+      if (!e.shiftKey) anchor = n;
+      selection = [Math.min(anchor, n), Math.max(anchor, n)];
+      mark();
+      sync();
+    };
+    log.onclick = (e) => {
+      const b = e.target.closest('[data-jump]');
+      if (!b) return;
+      jump(Number(b.dataset.jump));
+      if (b.dataset.at) {
+        pause();
+        selection = [+b.dataset.at, +b.dataset.end];
+        anchor = selection[0];
+        mark();
+        list.children[anchor - 1].scrollIntoView({ block: 'center' });
+        sync();
+      }
+    };
+    input.onfocus = () => {
+      stop();
+      sync();
+    };
+    input.oninput = () => {
+      if (input.value) stop();
+      sync();
+    };
+    input.onkeydown = (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        $('prompt').requestSubmit();
+      }
+    };
+    $('suggest').onclick = () => {
+      input.value = 'Why is this here?';
+      sync();
+      input.focus();
+    };
+    function answer(r) {
+      const [a, b] = [r.start, r.end];
+      if (r.file === hook) {
+        if (a <= 36 && b >= 33)
+          return 'The timer avoids a fetch on every keystroke. Clearing it only works before the fetch starts, so line 36 also cancels an in-flight request.';
+        if (a <= 28 && b >= 22)
+          return 'Each state update checks the signal. An older request can finish after a newer one starts. Without the guard it could replace the books, set a misleading error, or hide the loading message.';
+        if (a <= 21 && b >= 17)
+          return 'Encoding the search keeps an ampersand in a title from starting a second query parameter. The signal connects this fetch to the cleanup on line 36.';
+        return 'This hook owns the results, loading state and errors. Each change to the trimmed search gets its own request and cancellation signal.';
+      }
+      if (a <= 20 && b >= 19)
+        return 'The input is controlled. Line 19 displays the current value and line 20 copies the typed text into state. Only the network request is delayed, so typing feels immediate.';
+      if (a <= 31 && b >= 23)
+        return 'The results region stays mounted so assistive technology can announce changes. Waiting for a successful response also prevents a false “No books found” message during loading.';
+      if (a <= 8 && b >= 6)
+        return 'The raw text stays in the input. Trimming only the search value lets you type spaces naturally while avoiding a redundant fetch when the search term hasn’t changed.';
+      return 'This page connects the search field to the book list. The request logic lives in useBooks, which lets the page focus on rendering.';
+    }
+    $('prompt').onsubmit = (e) => {
+      e.preventDefault();
+      const q = input.value.trim();
+      if (!q) return;
+      const r =
+        pausedShare || $('layout').className === 'closed' ? null : ref();
+      stop();
+      input.value = '';
+      pausedShare = false;
+      $('shared').hidden = true;
+      $('inspect').setAttribute('aria-expanded', false);
+      append(
+        '<div class="me">' +
+          (r
+            ? '<button class="jump" data-jump="' +
+              step +
+              '" data-at="' +
+              r.start +
+              '" data-end="' +
+              r.end +
+              '">' +
+              icon('file') +
+              tag(r) +
+              '</button>\n'
+            : '') +
+          text(q) +
+          '</div>',
+      );
+      if (/walk me through|start over/i.test(q)) {
+        reset();
+        return;
+      }
+      if (/^(next|continue)\b/i.test(q) && step < 3) {
+        mode('');
+        go(step + 1);
+        return;
+      }
+      append(
+        '<div class="byline">' +
+          icon('agent') +
+          ' Codex <small>· Demo reply</small></div><p>' +
+          (r
+            ? answer(r)
+            : 'No source was attached. Which file and lines should I look at?') +
+          '</p>',
+      );
+      sync();
+    };
+    window.onresize = sync;
+    reset();
+  </script>
+</html>
