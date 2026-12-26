@@ -4,14 +4,22 @@
 
 ## Two ways to show source
 
-- **Walkthrough.** “Walk me through your page.” One `file_explain` call creates one message with a complete numbered list. Select any section in any order. Try Search input and switch between the two file references. The wizard shows the explanation directly above the file. Previous and Next move one step at a time. The first and last steps disable the corresponding button. The numbered outline in chat supports direct jumps. The agent can finish the turn immediately.
+- **Walkthrough.** “Walk me through your page.” One `file_explain` call creates one message with a complete numbered list. Select any section in any order. Try Search input and switch between the two file references. A movable chat bubble overlays the active file and scrolls with its content. Previous and Next move one step at a time. The first and last steps disable the corresponding button. The numbered outline in chat supports direct jumps. The agent can finish the turn immediately.
 - **Single file.** “Where do you cancel the previous search?” One `file_show` call opens useBooks.ts at line 36. The regular chat response explains the code beside a clickable reference. Clicking the citation reopens the location. There is no step list or playback.
 - **Follow-up.** Click line 36, open the context chip to inspect the attachment and ask “Why this line?” The reader can keep inspecting code while the conversation continues.
+
+## Explanation bubbles
+
+The step title and Previous / Next stay in the viewer toolbar. The explanation belongs to the scrollable document. Place its speech bubble just below the highlighted code, beside the pictured subject, or clear of an HTML control. Scrolling moves the bubble with the document. It may scroll offscreen. It never shrinks the viewer or shifts the underlying lines.
+
+Drag the bubble by its header with a mouse or touch. Keyboard users can focus the grip and use the arrow keys. The close button or Escape while focused dismisses only that step’s explanation. Show explanation in the file bar restores it at its original anchor. Remember movement per reference and dismissal per step until the demo restarts. Keep these choices local to the viewer.
 
 ## Walkthrough example
 
 | Agent action | What the reader sees |
 | --- | --- |
+| Show art/shelf.svg | A static image introduces the three illustrated book covers. |
+| Open demo/library.html | Try typing Moon or clicking a shortcut, then clear the search. The sandboxed page filters sample books locally. |
 | Open LibraryPage.tsx at 5–8 | The page keeps raw input separate from the trimmed search. |
 | Move to 14–21 | The input changes state on line 20. |
 | Open useBooks.ts at 32–38 | A timer delays the request. Cleanup cancels obsolete work. |
@@ -28,7 +36,7 @@ Keep the existing Chat / Code picker, session header, sidebar preference, compos
 
 ## What the agent knows
 
-The composer shows one removable source chip. Activating it previews the exact location and excerpt to be sent. The priority is an explicit selection or clicked line, then the current agent highlight while following, then the visible line range. A cursor left outside the viewport is stale. Scrolling alone tells us a range. Only an explicit action establishes the reader's exact line.
+The composer shows one removable source chip. Activating it previews the exact location and excerpt to be sent. For an image or HTML preview send the current file, type and step only. Exclude form values, page DOM and screenshots. For source, the priority is an explicit selection or clicked line, then the current agent highlight while following, then the visible line range. A cursor left outside the viewport is stale. Scrolling alone tells us a range. Only an explicit action establishes the reader's exact line.
 
 For example, clicking line 36 and asking “Why this?” sends that question with this attachment. The answer can explain that clearing a timer alone cannot stop a request that has already begun.
 
@@ -51,33 +59,43 @@ Include the walkthrough ID, step title, step and active reference index when app
    **file_show**
 
    ```json
-   { "file": "src/useBooks.ts", "startLine": 36, "endLine": 36, "title": "Cancel the previous request" }
+   { "type": "source", "file": "src/useBooks.ts", "startLine": 36, "endLine": 36, "title": "Cancel the previous request" }
    ```
 
-   **file_explain** accepts a title and ordered steps. Each step has a title, Markdown explanation and one or more locations. This abbreviated tour covers the input and cleanup.
+   **file_explain** accepts a title and ordered steps. Each step has a title, Markdown explanation and one or more locations. Each location uses a file path and type. Source locations may include a line range. The demo embeds sample assets and keeps the HTML isolated in a sandbox. This abbreviated tour spans all three types.
 
    ```json
    {
      "title": "How library search works",
      "steps": [
        {
+         "title": "Cover artwork",
+         "explanation": "Compare the book covers.",
+         "locations": [{ "type": "image", "file": "art/shelf.svg" }]
+       },
+       {
+         "title": "Try the search",
+         "explanation": "Search for Moon.",
+         "locations": [{ "type": "html", "file": "demo/library.html" }]
+       },
+       {
          "title": "Search input",
          "explanation": "The input updates on every keystroke. The hook receives the trimmed query.",
          "locations": [
-           { "file": "src/LibraryPage.tsx", "startLine": 14, "endLine": 21 },
-           { "file": "src/useBooks.ts", "startLine": 4, "endLine": 9 }
+           { "type": "source", "file": "src/LibraryPage.tsx", "startLine": 14, "endLine": 21 },
+           { "type": "source", "file": "src/useBooks.ts", "startLine": 4, "endLine": 9 }
          ]
        },
        {
          "title": "Request cleanup",
          "explanation": "Cleanup cancels both the timer and any active request.",
-         "locations": [{ "file": "src/useBooks.ts", "startLine": 32, "endLine": 38 }]
+         "locations": [{ "type": "source", "file": "src/useBooks.ts", "startLine": 32, "endLine": 38 }]
        }
      ]
    }
    ```
 
-   Use one-based inclusive positions. Default the end to the start. Resolve the path on the paired computer using the session worktree and existing file permissions. Check canonical paths, ranges, file type and size. Reject traversal, outside-worktree symlinks, URLs, binary content and disallowed files. Never execute, edit, or open an external app. Return recorded, unavailable, or invalid to the tool. Recording an action cannot prove a human is looking at it.
+   Use one-based inclusive positions. Default the end to the start. Resolve the path on the paired computer using the session worktree and existing file permissions. Check canonical paths, ranges, file type and size. Reject traversal, outside-worktree symlinks, URLs, unsupported file formats and disallowed files. Use the existing image viewer for images and the sandboxed HTML preview for interactive pages. Never run page scripts in the host, edit the file, or open an external app. Return recorded, unavailable, or invalid to the tool. Recording an action cannot prove a human is looking at it.
 
 2. Normalize a completed, validated call to a durable source item in the existing ordered proxy stream. Key by session, turn and tool-call ID. Keep subsequent text after that item. Deduplicate replay and snapshot repair. Reconstruct items from saved tool calls for both providers. A partial argument stream, Markdown block or raw tool output cannot drive navigation.
 
@@ -87,4 +105,4 @@ Include the walkthrough ID, step title, step and active reference index when app
 
 ## Acceptance checks
 
-Exercise the four stops on desktop and phone, direct jumps, range selection, keyboard navigation, divider dragging and double-click restoration, out-of-order file reads, a queued question followed by scrolling, detached context, a changed file, reconnect and two independent viewers. Verify that closing never reopens the pane on replay, and that existing drafts, edits, approvals and Stop remain usable during a tour.
+Exercise the six stops, dragging, dismissal and restoration on desktop and phone, direct jumps, range selection, keyboard navigation, divider dragging and double-click restoration, out-of-order file reads, a queued question followed by scrolling, detached context, a changed file, reconnect and two independent viewers. Verify that closing never reopens the pane on replay, and that existing drafts, edits, approvals and Stop remain usable during a tour.

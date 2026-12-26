@@ -929,6 +929,131 @@
         height: calc(100dvh - 53px);
       }
     }
+    #editor {
+      overflow-anchor: none;
+    }
+    #media {
+      width: 100%;
+      min-height: 100%;
+    }
+    #media img,
+    #media iframe {
+      width: 100%;
+      display: block;
+      border: none;
+    }
+    #media iframe {
+      height: 880px;
+    }
+    #editor.asset {
+      padding: 0;
+    }
+    #bubble {
+      position: absolute;
+      width: min(368px, calc(100% - 28px));
+      z-index: 1;
+      isolation: isolate;
+      margin-bottom: 14px;
+      border: 1px solid var(--rule);
+      background: var(--bg);
+      border-radius: 16px;
+      box-shadow:
+        0 5px 12px #19060d15,
+        0 12px 35px #13070e32;
+      overscroll-behavior: contain;
+    }
+    #bubble:before {
+      content: '';
+      position: absolute;
+      top: -8px;
+      left: 26px;
+      width: 14px;
+      height: 14px;
+      transform: rotate(45deg);
+      background: var(--bg);
+      border-top: 1px solid var(--rule);
+      border-left: 1px solid var(--rule);
+    }
+    #bubbleHead {
+      display: flex;
+      align-items: center;
+      padding: 1px 5px 0 3px;
+      gap: 2px;
+    }
+    #grip {
+      flex: 1;
+      justify-content: flex-start;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      font-weight: 600;
+      color: var(--accent);
+      min-height: 34px;
+      position: relative;
+    }
+    #grip:active {
+      cursor: grabbing;
+    }
+    #grip span {
+      font-size: 11px;
+      font-weight: 400;
+      color: var(--muted);
+    }
+    #hideNote {
+      min-width: 34px;
+      min-height: 34px;
+      padding: 0;
+      color: var(--muted);
+    }
+    #bubble #explanation {
+      margin: 0;
+      padding: 0 14px 13px;
+      font-size: 14px;
+      line-height: 1.45;
+      max-height: 165px;
+    }
+    #restoreNote {
+      color: var(--accent);
+      background: var(--wash);
+      min-height: 32px;
+    }
+    #editor.moving iframe {
+      pointer-events: none;
+    }
+    #wizard {
+      padding: 6px 15px;
+    }
+    #references:not(:empty) {
+      margin: 3px 0;
+    }
+    @container viewer (max-width:565px) {
+      #bubble {
+        width: min(300px, calc(100% - 24px));
+      }
+      #bubble #explanation {
+        font-size: 13px;
+        padding: 0 12px 10px;
+      }
+      #stepName {
+        font-size: 14px;
+      }
+      #source .file .wide {
+        display: none;
+      }
+      #source .bar {
+        gap: 3px;
+        padding: 0 6px;
+      }
+      #source .bar button {
+        padding: 0 5px;
+      }
+      #restoreNote span {
+        display: none;
+      }
+      #wizard {
+        padding: 4px 8px;
+      }
+    }
   </style>
   <nav id="demo" aria-label="Demo controls">
     <span class="muted">Interactive demo</span>
@@ -1034,14 +1159,24 @@
               ><button class="primary" id="next">Next</button>
             </div>
           </div>
-          <p id="explanation" aria-live="polite"></p>
+
           <div id="references" class="refs"></div>
         </div>
         <div class="bar">
           <div class="file" data-icon="file">
-            <span class="wide muted">src / </span><b id="filename"></b>
+            <span id="folder" class="wide muted">src / </span
+            ><b id="filename"></b>
           </div>
           <div class="meta">
+            <button
+              id="restoreNote"
+              data-icon="bubble"
+              aria-label="Show explanation"
+              title="Show explanation"
+              hidden
+            >
+              <span>Explanation</span>
+            </button>
             <button id="follow" data-icon="target" aria-pressed="true">
               Following</button
             ><button id="expand" aria-label="Expand viewer"></button
@@ -1058,6 +1193,36 @@
           aria-label="Source. Click a line or Shift-click to select a range."
         >
           <div id="listing"></div>
+          <div id="media" hidden>
+            <img
+              id="shelf"
+              hidden
+              alt="Library artwork with three illustrated book covers"
+            /><iframe
+              id="prototype"
+              hidden
+              sandbox="allow-scripts"
+              title="Interactive library search"
+            ></iframe>
+          </div>
+          <aside id="bubble" hidden aria-label="Step explanation">
+            <div id="bubbleHead">
+              <button
+                id="grip"
+                title="Drag or use arrow keys to move"
+                aria-label="Move explanation"
+                data-icon="grip"
+              >
+                Codex <span>Drag to move</span></button
+              ><button
+                id="hideNote"
+                title="Dismiss explanation"
+                aria-label="Dismiss explanation"
+                data-icon="close"
+              ></button>
+            </div>
+            <p id="explanation" aria-live="polite"></p>
+          </aside>
         </div>
         <div class="foot">
           <span id="visible"></span
@@ -1078,6 +1243,8 @@
       up: 'M12 19V5M5 12l7-7 7 7',
       expand: 'M9 4H4v5 M15 4h5v5 M4 15v5h5 M20 15v5h-5',
       restore: 'M4 9h5V4 M20 9h-5V4 M4 15h5v5 M20 15h-5v5',
+      grip: 'M9 5h.2 M15 5h.2 M9 12h.2 M15 12h.2 M9 19h.2 M15 19h.2',
+      bubble: 'M4 4h16v13H9l-5 4z M8 9h8 M8 12h5',
       reset: 'M3 11a9 9 0 1 1 2 7 M3 4v7h7',
       agent: 'M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z',
     };
@@ -1179,14 +1346,14 @@ export function useBooks(search: string) {
         14,
         21,
         'Search input',
-        'The input reads <code>query</code>. Line 20 writes each keystroke back into state. Let’s follow that value into the search hook.',
+        'Line 20 saves each keystroke. The hook receives the trimmed search term.',
       ],
       [
         hook,
         32,
         38,
         'Request cleanup',
-        'The hook waits 250 ms before fetching. When you type again, it cancels the timer and aborts the previous request. That keeps an old search from replacing newer results.',
+        'The hook waits 250 ms. New input cancels the timer and aborts the previous request.',
       ],
       [
         page,
@@ -1197,6 +1364,7 @@ export function useBooks(search: string) {
       ],
     ];
     const source = (file, startLine, endLine) => ({
+      type: 'source',
       file: 'src/' + file,
       startLine,
       endLine,
@@ -1205,18 +1373,32 @@ export function useBooks(search: string) {
       name: 'file_explain',
       arguments: {
         title: 'How library search works',
-        steps: example.map(([file, a, b, title, explanation], i) => ({
-          title,
-          explanation: explanation.replaceAll(/<\/?code>/g, '`'),
-          locations: [
-            source(file, a, b),
-            ...(i === 2
-              ? [source(hook, 17, 24)]
-              : i === 1
-                ? [source(hook, 4, 9)]
-                : []),
-          ],
-        })),
+        steps: [
+          {
+            title: 'Cover artwork',
+            explanation:
+              'These three covers form the library shelf. Next, try finding one of them by title in the live page.',
+            locations: [{ type: 'image', file: 'art/shelf.svg' }],
+          },
+          {
+            title: 'Try the search',
+            explanation:
+              'Type “moon” above or tap a suggested search. The list filters in place. Clear the search to bring every title back.',
+            locations: [{ type: 'html', file: 'demo/library.html' }],
+          },
+          ...example.map(([file, a, b, title, explanation], i) => ({
+            title,
+            explanation: explanation.replaceAll(/<\/?code>/g, '`'),
+            locations: [
+              source(file, a, b),
+              ...(i === 2
+                ? [source(hook, 17, 24)]
+                : i === 1
+                  ? [source(hook, 4, 9)]
+                  : []),
+            ],
+          })),
+        ],
       },
     };
     const single = {
@@ -1244,7 +1426,53 @@ export function useBooks(search: string) {
         ? call.arguments.steps
         : [{ title: call.arguments.title, locations: [call.arguments] }];
     const current = () => steps()[step].locations[locationIndex];
-    const fileName = (loc) => loc.file.slice(4);
+    const fileName = (loc) => loc.file.split('/').pop();
+    const asset = () => current().type !== 'source';
+    const books = [
+      ['The Quiet Sea', 'Ada Marsh', '#173e49', '#9bd4c5', '#f1c56c'],
+      ['Moon Garden', 'Iris Vale', '#50283c', '#e89285', '#ffe4ab'],
+      ['North Woods', 'Emil Reed', '#283f35', '#a5bc69', '#f2d8a8'],
+    ];
+    const covers = books.map(
+      (
+        [title, author, bg, fg, sun],
+        i,
+      ) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 295" width="200" height="295">
+    <rect width="200" height="295" rx="4" fill="${bg}"/>
+    <text font-family="Georgia,serif" font-size="23" fill="${sun}" x="103" y="46" text-anchor="middle">${title}</text>
+    <circle cx="${[129, 102, 74][i]}" cy="117" r="38" fill="${sun}"/>
+    ${i === 0 ? Array.from({ length: 9 }, (_, j) => `<path d="M0 ${152 + 10 * j}q28 -22 67 0t68 0t68 0v11q-34 22 -68 0t-68 0t-67 0" fill="${j % 2 ? bg : fg}"/>`).join('') : i === 1 ? Array.from({ length: 15 }, (_, j) => `<ellipse cx="100" cy="192" rx="8" ry="46" transform="rotate(${j * 24} 100 220)" fill="${j % 2 ? fg : sun}"/>`).join('') : `<path d="M0 206L47 143 69 164 119 93 200 202V241H0" fill="${fg}"/><path d="M0 221L68 179 124 207 200 147V242H0" fill="${bg}"/>`}
+    <rect y="243" width="200" height="52" fill="${bg}"/><text x="103" y="271" text-anchor="middle" font-family="Georgia" font-style="italic" font-size="15" fill="${sun}">${author}</text>
+    <path d="M7 0V295" stroke="#000" stroke-opacity=".16" stroke-width="5"/></svg>`,
+    );
+    const svgUrl = (svg) =>
+      'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    const art = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 890"><rect width="760" height="890" fill="#ede4d1"/>
+    <text x="44" y="54" fill="#463526" font-family="Georgia" font-size="29">The reading shelf</text>
+    <path d="M44 75H716" stroke="#b7ac96"/>
+    ${covers.map((svg, i) => `<g transform="translate(${44 + i * 236} 105)"><rect x="5" y="7" width="200" height="295" rx="4" fill="#c5b9a4"/>${svg}</g>`).join('')}
+    <path d="M44 443H716" stroke="#b7ac96"/>
+    ${books.map(([title, author, bg], i) => `<g transform="translate(44 ${490 + i * 115})"><text font-size="14" font-family="sans-serif" fill="#75614a" y="7">0${i + 1}</text><text x="50" y="9" font-family="Georgia" font-size="24" fill="${bg}">${title}</text><text x="50" y="38" font-family="Georgia" font-style="italic" font-size="18" fill="#75614a">${author}</text><path d="M0 70H672" stroke="#c8baa2"/></g>`).join('')}</svg>`;
+    $('shelf').src = svgUrl(art);
+    const live = `<!doctype html><meta name="viewport" content="width=device-width"><style>
+    *{box-sizing:border-box}body{margin:0;background:#fcf7ed;color:#382c23;font:15px Arial;padding:20px 6%}
+    h1{font:30px Georgia;margin:0 0 14px}input{font:16px Arial;padding:12px;width:100%;border-radius:10px;border:1px solid #c7b8a0;background:white}
+    button{color:#4b342c;background:#efe4d5;border:0;border-radius:16px;padding:8px 13px;margin:9px 5px 0 0;cursor:pointer}
+    article{display:flex;align-items:center;gap:18px;padding:16px 0;border-top:1px solid #ddd3c1}
+    article[hidden]{display:none}img{width:84px;box-shadow:1px 3px 6px #3b27193b}strong{font:23px Georgia;display:block;margin-bottom:7px}
+    #count{font-size:13px;color:#715c47}</style>
+    <h1>My library</h1><input type="search" id="search" aria-label="Search books" placeholder="Title or author">
+    <div><button>Moon</button><button>Sea</button><button>Woods</button><button>Clear</button></div>
+    <p id="count" aria-live="polite">3 books</p>
+    ${books.map(([title, author], i) => `<article><img alt="" src="${svgUrl(covers[i])}"><div><strong>${title}</strong>${author}</div></article>`).join('')}
+    <script>
+    const q=document.querySelector('input');
+    q.oninput=()=>{let n=0;document.querySelectorAll('article').forEach(row=>{
+      row.hidden=!row.textContent.toLowerCase().includes(q.value.trim().toLowerCase());if(!row.hidden)n++
+    });document.getElementById('count').textContent=n===1?'1 book':n?n+' books':'No books found'};
+    document.querySelectorAll('button').forEach(b=>b.onclick=()=>{q.value=b.textContent==='Clear'?'':b.textContent;q.oninput()})
+    <\/script>`;
+
     const lines = () => files[fileName(current())].split('\n');
     const focusRange = () => [current().startLine, current().endLine];
     const text = (t) =>
@@ -1277,6 +1505,7 @@ export function useBooks(search: string) {
         .join('');
     }
     function visible() {
+      if (asset()) return [0, 0];
       if (!editor.clientHeight) return focusRange();
       const h = list.firstElementChild.offsetHeight || 24;
       return [
@@ -1296,6 +1525,13 @@ export function useBooks(search: string) {
     function ref() {
       const file = fileName(current()),
         [a, b] = focusRange();
+      if (asset())
+        return {
+          file,
+          kind: current().type === 'image' ? 'Image' : 'HTML',
+          start: 0,
+          end: 0,
+        };
       const [start, end] = selection || (following ? [a, b] : visible());
       return {
         file,
@@ -1305,12 +1541,14 @@ export function useBooks(search: string) {
       };
     }
     const range = (a, b) => (a === b ? String(a) : a + '–' + b);
-    const tag = (r) => r.file + ' ' + range(r.start, r.end);
+    const tag = (r) =>
+      r.start ? r.file + ' ' + range(r.start, r.end) : r.file;
     function sync() {
       const r = ref(),
         [a, b] = visible();
-      $('visible').textContent =
-        'Lines ' + range(a, b) + ' of ' + lines().length;
+      $('visible').textContent = asset()
+        ? r.kind + ' preview'
+        : 'Lines ' + range(a, b) + ' of ' + lines().length;
       const off = pausedShare || $('layout').classList.contains('closed');
       $('ctxText').textContent = off
         ? 'Attach source'
@@ -1321,26 +1559,44 @@ export function useBooks(search: string) {
       $('inspect').title = off
         ? 'Share the current location'
         : 'Preview what will be shared';
+      input.placeholder = asset()
+        ? 'Ask about this ' +
+          (current().type === 'image' ? 'image' : 'demo') +
+          '…'
+        : 'Ask about this code…';
+      $('suggest').textContent = asset()
+        ? 'Why this design?'
+        : 'Why this line?';
+      $('folder').textContent = current().file.split('/')[0] + ' / ';
+      $('visible').nextElementSibling.hidden = asset();
       $('shared').innerHTML = off
         ? ''
-        : (isTour()
-            ? 'Step ' + (step + 1) + ' · ' + steps()[step].title + ' · '
-            : '') +
-          'src/' +
-          text(r.file) +
-          ' · ' +
-          r.kind +
-          ' ' +
-          range(r.start, r.end) +
-          ' · Visible ' +
-          range(a, b) +
-          '<pre>' +
-          text(
-            lines()
-              .slice(r.start - 1, r.end)
-              .join('\n'),
-          ) +
-          '</pre>';
+        : asset()
+          ? 'Step ' +
+            (step + 1) +
+            ' · ' +
+            text(steps()[step].title) +
+            ' · ' +
+            text(current().file)
+          : (isTour()
+              ? 'Step ' + (step + 1) + ' · ' + steps()[step].title + ' · '
+              : '') +
+            'src/' +
+            text(r.file) +
+            ' · ' +
+            r.kind +
+            ' ' +
+            range(r.start, r.end) +
+            ' · Visible ' +
+            range(a, b) +
+            '<pre>' +
+            text(
+              lines()
+                .slice(r.start - 1, r.end)
+                .join('\n'),
+            ) +
+            '</pre>';
+      $('follow').hidden = asset();
       $('follow').innerHTML =
         icon('target') +
         (following ? (isTour() ? 'Following' : 'Focused') : 'Refocus');
@@ -1352,8 +1608,109 @@ export function useBooks(search: string) {
       $('filename').textContent = r.file;
       updateDivider();
     }
+    const bubble = $('bubble'),
+      grip = $('grip'),
+      hiddenNotes = new Set(),
+      positions = new Map();
+    const noteId = () => step + '-' + locationIndex;
+    function placeNote() {
+      if (bubble.hidden || !editor.clientWidth) return;
+      const w = editor.clientWidth;
+      const pos = positions.get(noteId());
+      const y = asset()
+        ? current().type === 'image'
+          ? Math.max(
+              20,
+              Math.min(
+                Math.round(w * 0.56),
+                editor.clientHeight - bubble.offsetHeight - 14,
+              ),
+            )
+          : 184
+        : list.children[current().endLine - 1].offsetTop +
+          list.firstElementChild.offsetHeight +
+          15;
+      const x = pos
+        ? pos.x
+        : current().type === 'html' && w > 640
+          ? w - bubble.offsetWidth - 20
+          : Math.max(14, Math.min(w * 0.16, (w - bubble.offsetWidth) / 2));
+      bubble.style.left =
+        Math.max(6, Math.min(w - bubble.offsetWidth - 6, x)) + 'px';
+      bubble.style.top = (pos ? pos.y : y) + 'px';
+    }
+    function moveNote(x, y) {
+      const left = editor.scrollLeft,
+        top = editor.scrollTop;
+      const limit = (v, min, max) => Math.max(min, Math.min(max, v));
+      positions.set(noteId(), {
+        x: limit(
+          x,
+          left + 6,
+          left + editor.clientWidth - bubble.offsetWidth - 6,
+        ),
+        y: limit(
+          y,
+          top + 10,
+          top + editor.clientHeight - bubble.offsetHeight - 6,
+        ),
+      });
+      placeNote();
+    }
+    let moving;
+    grip.onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      moving = {
+        x: e.clientX - bubble.offsetLeft,
+        y: e.clientY - bubble.offsetTop,
+      };
+      grip.setPointerCapture(e.pointerId);
+      editor.classList.add('moving');
+    };
+    grip.onpointermove = (e) => {
+      if (moving) moveNote(e.clientX - moving.x, e.clientY - moving.y);
+    };
+    grip.onlostpointercapture = () => {
+      moving = null;
+      editor.classList.remove('moving');
+    };
+    grip.onkeydown = (e) => {
+      const delta = {
+        ArrowLeft: [-12, 0],
+        ArrowRight: [12, 0],
+        ArrowUp: [0, -12],
+        ArrowDown: [0, 12],
+      }[e.key];
+      if (delta) {
+        e.preventDefault();
+        e.stopPropagation();
+        moveNote(bubble.offsetLeft + delta[0], bubble.offsetTop + delta[1]);
+      }
+    };
+    function dismissNote() {
+      hiddenNotes.add(step);
+      bubble.hidden = true;
+      $('restoreNote').hidden = false;
+      $('restoreNote').focus({ preventScroll: true });
+    }
+    $('hideNote').onclick = dismissNote;
+    bubble.onkeydown = (e) => {
+      if (e.key === 'Escape') dismissNote();
+    };
+    $('restoreNote').onclick = () => {
+      hiddenNotes.delete(step);
+      positions.delete(noteId());
+      bubble.hidden = false;
+      $('restoreNote').hidden = true;
+      placeNote();
+      bubble.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      grip.focus({ preventScroll: true });
+    };
+    new ResizeObserver(() => placeNote()).observe(editor);
     function renderWizard() {
       $('wizard').hidden = !isTour();
+      $('bubble').hidden = !isTour() || hiddenNotes.has(step);
+      $('restoreNote').hidden = !isTour() || !$('bubble').hidden;
       if (!isTour()) return;
       const item = steps()[step];
       $('prev').disabled = step === 0;
@@ -1529,7 +1886,12 @@ export function useBooks(search: string) {
       following = true;
       anchor = a;
       renderWizard();
-      if (old !== file || !list.children.length) {
+      editor.classList.toggle('asset', asset());
+      list.hidden = asset();
+      $('media').hidden = !asset();
+      $('shelf').hidden = current().type !== 'image';
+      $('prototype').hidden = current().type !== 'html';
+      if (!asset() && (old !== file || !list.children.length)) {
         list.innerHTML = lines()
           .map(
             (s, n) =>
@@ -1547,8 +1909,15 @@ export function useBooks(search: string) {
       mark();
       sync();
       cancelAnimationFrame(animation);
+      placeNote();
+      if (asset()) {
+        editor.scrollLeft = 0;
+        editor.scrollTop = 0;
+        programmatic = false;
+        return;
+      }
       const height = list.firstElementChild.offsetHeight;
-      const to = Math.max(
+      let to = Math.max(
         0,
         Math.min(
           editor.scrollHeight - editor.clientHeight,
@@ -1557,6 +1926,11 @@ export function useBooks(search: string) {
             Math.max(0, (editor.clientHeight - (b - a + 1) * height) * 0.34),
         ),
       );
+      if (!bubble.hidden && !positions.has(noteId())) {
+        const needed =
+          bubble.offsetTop + bubble.offsetHeight + 12 - editor.clientHeight;
+        to = Math.max(to, needed);
+      }
       const from = editor.scrollTop,
         start = performance.now();
       programmatic = true;
@@ -1598,7 +1972,7 @@ export function useBooks(search: string) {
         text(call.arguments.title) +
         '</h2><small>' +
         steps().length +
-        ' steps · 2 files</small><div id="tour">' +
+        ' steps · Image, HTML and source</small><div id="tour">' +
         steps()
           .map((s, i) => {
             return (
@@ -1622,6 +1996,9 @@ export function useBooks(search: string) {
       );
     }
     function reset() {
+      if (isTour()) $('prototype').srcdoc = live;
+      hiddenNotes.clear();
+      positions.clear();
       step = locationIndex = 0;
       pausedShare = false;
       input.value = '';
@@ -1764,7 +2141,7 @@ export function useBooks(search: string) {
       const b = e.target.closest('[data-jump]');
       if (!b) return;
       go(Number(b.dataset.jump), Number(b.dataset.loc || 0), !b.dataset.at);
-      if (b.dataset.at) {
+      if (Number(b.dataset.at)) {
         pause();
         selection = [+b.dataset.at, +b.dataset.end];
         anchor = selection[0];
@@ -1786,11 +2163,15 @@ export function useBooks(search: string) {
       }
     };
     $('suggest').onclick = () => {
-      input.value = 'Why is this here?';
+      input.value = asset() ? 'Why this design?' : 'Why is this here?';
       sync();
       input.focus();
     };
     function answer(r) {
+      if (r.kind === 'Image')
+        return 'The covers use different silhouettes and colors to help you recognize a book before reading the title.';
+      if (r.kind === 'HTML')
+        return 'The search keeps the results on the same page, so you can change the query without losing your place. Try a title or an author.';
       const [a, b] = [r.start, r.end];
       if (r.file === hook) {
         if (a === 36 && b === 36)
