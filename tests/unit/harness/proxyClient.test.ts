@@ -14,7 +14,9 @@ vi.mock('ugly-app/native', () => ({
   taskEntryUrl: (name: string, buildId: string, origin?: string) =>
     `${origin ?? 'https://app'}/${buildId}/tasks/${name}.js`,
 }));
-vi.mock('../../../shared/Build', () => ({ buildId: 'b123' }));
+vi.mock('../../../shared/TaskBuilds.json', () => ({
+  default: { 'harness-proxy': { id: 'b123' } },
+}));
 
 import { native } from 'ugly-app/native';
 import {

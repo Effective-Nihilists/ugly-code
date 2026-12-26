@@ -12,7 +12,9 @@ vi.mock('ugly-app/native', () => ({
   taskEntryUrl: (name: string, buildId: string) =>
     `https://app/${buildId}/tasks/${name}.js`,
 }));
-vi.mock('../../../../shared/Build', () => ({ buildId: 'b123' }));
+vi.mock('../../../../shared/TaskBuilds.json', () => ({
+  default: { 'harness-lsp': { id: 'b123' } },
+}));
 
 import { native } from 'ugly-app/native';
 

@@ -18,6 +18,11 @@ import type { ProxyEvent, ProxySnapshot } from '../../../shared/harness/types';
 
 vi.mock('ugly-app/native', () => ({ native: {}, taskEntryUrl: () => '' }));
 
+vi.mock('../../../shared/Build', () => ({ buildId: '1900000000000' }));
+vi.mock('../../../shared/TaskBuilds.json', () => ({
+  default: { 'harness-index': { id: '1800000000000' } },
+}));
+
 const C = 'mbp-abcd1234';
 
 function setup(delivered: number | null = 1) {
@@ -117,6 +122,7 @@ describe('page relay', () => {
     expect(h.posts[0]).toMatchObject({
       name: 'remoteCall',
       input: {
+        uiBuildId: '1800000000000',
         computerId: C,
         method: 'list',
         viewerId: h.relay.viewerId,

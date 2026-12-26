@@ -6,8 +6,10 @@ import {
   type ComputerRow,
   type PushText,
 } from '../../server/remoteRelay';
-import { buildId } from '../../shared/Build';
+import taskBuilds from '../../shared/TaskBuilds.json';
 import type { ComputerHealth, RelayFrame } from '../../shared/harness/remote';
+
+const buildId = taskBuilds['harness-index'].id;
 
 class Forbidden extends Error {}
 

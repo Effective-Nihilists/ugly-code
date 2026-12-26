@@ -3,7 +3,7 @@
 // task.listen subscription for the whole page dispatches by key.
 import type { Transport } from '@codemirror/lsp-client';
 import { native, taskEntryUrl } from 'ugly-app/native';
-import { buildId } from '../../../shared/Build';
+import taskBuilds from '../../../shared/TaskBuilds.json';
 import {
   LSP_TASK_ID,
   LspMessageEventSchema,
@@ -17,6 +17,8 @@ import {
 } from '../../../shared/harness/lspSchemas';
 import { waitForTaskRunning } from '../../studio/hooks/taskReady';
 import type { z } from 'zod';
+
+const buildId = taskBuilds['harness-lsp'].id;
 
 const handlers = new Map<string, Set<(message: string) => void>>();
 const statusListeners = new Set<(e: LspStatusEvent) => void>();

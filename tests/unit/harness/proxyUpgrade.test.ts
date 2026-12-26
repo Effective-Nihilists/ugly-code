@@ -10,7 +10,10 @@ vi.mock('ugly-app/native', () => ({
   taskEntryUrl: (name: string, id: string, origin: string) =>
     origin + '/' + id + '/tasks/' + name + '.js',
 }));
-vi.mock('../../../shared/Build', () => ({ buildId: '1797980099639' }));
+vi.mock('../../../shared/Build', () => ({ buildId: '1900000000000' }));
+vi.mock('../../../shared/TaskBuilds.json', () => ({
+  default: { 'harness-proxy': { id: '1797980099639' } },
+}));
 const origin = 'https://code.ugly.bot';
 const row = {
   origin,
@@ -31,6 +34,14 @@ const row = {
   },
 } as const;
 beforeEach(() => vi.resetAllMocks());
+it('reuses the session owner after a UI-only release', async () => {
+  const running = { ...row, buildId: '1797980099639' };
+  vi.mocked(native.task.enum).mockResolvedValue([running]);
+  expect(await versionedProxyTasks(origin, { threadId: 'thread' })).toEqual([
+    running,
+  ]);
+  expect(native.task.ensure).not.toHaveBeenCalled();
+});
 it('hands over a new Codex thread using its original checkpoint key', async () => {
   const current = { ...row, buildId: '1797980099639' };
   vi.mocked(native.task.enum)

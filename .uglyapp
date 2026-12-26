@@ -30,6 +30,13 @@
     "lastDeployedAt": "2026-12-26T02:45:14.438Z"
   },
   "domain": "code.ugly.bot",
+  "taskVersioning": {
+    "coding": {},
+    "tool-smoke": {},
+    "harness-proxy": { "idPrefix": "harness" },
+    "harness-index": { "dependsOn": ["harness-proxy"] },
+    "harness-lsp": {}
+  },
   "tasks": {
     "coding": "client/studio/agent/coding-task.ts",
     "tool-smoke": "client/studio/agent/tool-smoke-task.ts",

@@ -108,6 +108,7 @@ export const ComputerNameSchema = z.string().trim().min(1).max(60);
 export const RunIdSchema = z.string().regex(/^[A-Za-z0-9-]{4,64}$/);
 
 export const RemoteCallInputSchema = z.object({
+  // The index task build targeted by this UI, independent of the page release.
   uiBuildId: z.string().max(64).optional(),
   computerId: ComputerIdSchema,
   callId: RelayIdSchema,

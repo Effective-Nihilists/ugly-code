@@ -25,7 +25,9 @@ vi.mock('ugly-app/native', () => ({
   taskEntryUrl: (name: string, buildId: string) =>
     `https://app/${buildId}/tasks/${name}.js`,
 }));
-vi.mock('../../../../shared/Build', () => ({ buildId: 'b1' }));
+vi.mock('../../../../shared/TaskBuilds.json', () => ({
+  default: { 'harness-lsp': { id: 'b1' } },
+}));
 
 import { startCompletion } from '@codemirror/autocomplete';
 import { showSignatureHelp } from '@codemirror/lsp-client';

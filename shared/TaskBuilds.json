@@ -1,0 +1,27 @@
+{
+  "coding": {
+    "id": "1798262182772",
+    "hash": "a4bce7e8ccbb3232904857a2017807849e569c3bb7162de58fc688bcbd9c8fe9",
+    "prefix": "coding"
+  },
+  "tool-smoke": {
+    "id": "1798262182772",
+    "hash": "285e78443221babbff070bec622e70b8e1a4ecdbc2402668a6bb5df59675ecd9",
+    "prefix": "tool-smoke"
+  },
+  "harness-proxy": {
+    "id": "1798262182772",
+    "hash": "2db99894bd3f52cba71f761067d6cc0b3ca8a20e4a4b2eee774f8693a01c3d66",
+    "prefix": "harness"
+  },
+  "harness-index": {
+    "id": "1798262182772",
+    "hash": "b24e14c27f8e20758e10821c55e9417644619c9c6d6ced189a55a5e3881b9090",
+    "prefix": "harness-index"
+  },
+  "harness-lsp": {
+    "id": "1798262182772",
+    "hash": "0285b0f5337208970d573d4315fece101ada469c192cceacde461260e119e546",
+    "prefix": "harness-lsp"
+  }
+}

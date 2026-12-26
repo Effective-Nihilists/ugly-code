@@ -19,7 +19,7 @@ import {
 import { withTimeout } from '../proxy/withTimeout';
 import { native, taskEntryUrl } from 'ugly-app/native';
 import { z } from 'zod';
-import { buildId } from '../../../shared/Build';
+import taskBuilds from '../../../shared/TaskBuilds.json';
 import {
   AiReadFileResultSchema,
   AiScanSchema,
@@ -75,6 +75,8 @@ import {
   type ForkKeepResult,
   type ForkRecord,
 } from '../../../shared/harness/forks';
+
+const buildId = taskBuilds['harness-index'].id;
 
 export const INDEX_TASK_ID = 'harness-index';
 const OkSchema = z.object({ ok: z.boolean() });

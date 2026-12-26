@@ -15,7 +15,7 @@
 import { useContext, useMemo } from 'react';
 import type { AppSocket } from 'ugly-app/client';
 import { native, permissions, taskEntryUrl } from 'ugly-app/native';
-import { buildId } from '../../../shared/Build';
+import taskBuilds from '../../../shared/TaskBuilds.json';
 import type {
   AppRegistry,
   ReasoningEffort,
@@ -158,6 +158,7 @@ import {
   setActiveProjectPath,
   getActiveRepoPath,
 } from '../projectPath';
+
 export {
   getActiveProjectPath,
   setActiveProjectPath,
@@ -206,7 +207,7 @@ function readAuthTokenCookie(): string {
 /** Start (or re-attach to) the session's coding task + wire its events to emitCustom. */
 async function ensureCodingTask(sessionId: string): Promise<string> {
   const id = 'coding:' + sessionId;
-  const entry = taskEntryUrl('coding', buildId);
+  const entry = taskEntryUrl('coding', taskBuilds.coding.id);
   // Diagnostic (answers "why did my session restart, and did a send kill another
   // session's task?"): capture the task's status BEFORE ensure so we can tell a fresh
   // start from a REPLACE that stops a live child (which kills its in-flight turn).
@@ -1297,7 +1298,7 @@ const handlers: Record<string, Handler> = {
         sessionId,
         projectId,
         prompt: message,
-        buildId,
+        buildId: taskBuilds.coding.id,
         ...(Object.keys(sel).length > 0
           ? { selection: JSON.stringify(sel) }
           : {}),

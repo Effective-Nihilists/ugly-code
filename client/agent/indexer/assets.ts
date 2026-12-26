@@ -28,7 +28,8 @@ import { join } from 'node:path';
 import { INDEXER_VERSION } from './indexerVersion.js';
 import { buildId } from '../../../shared/Build.js';
 
-// Where the assets live at the origin, most-specific first.
+// The task compiler binds buildId to the coding task version. Stage the
+// indexer under that same ID even on a later UI-only deploy.
 //
 // PROD (Cloudflare Worker): only `/{buildId}/…`, `/assets/…`, `/favicon.ico`
 // and single-segment image/font files are served from R2 — a nested `.json`/`.py`

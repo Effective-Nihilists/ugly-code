@@ -11,7 +11,7 @@ import {
 import type { CodexPermission } from '../../../shared/harness/codexPermissions';
 import type { ClaudePermission } from '../../../shared/harness/claudePermissions';
 import { native, taskEntryUrl, type TaskInfo } from 'ugly-app/native';
-import { buildId } from '../../../shared/Build';
+import taskBuilds from '../../../shared/TaskBuilds.json';
 import {
   ProxyParamsSchema,
   ChatCursorSchema,
@@ -49,6 +49,8 @@ import {
 } from '../../../shared/harness/sessionChoice';
 import { waitForTaskRunning } from '../../studio/hooks/taskReady';
 import { STATUS_TIMEOUT_MS, withTimeout } from './withTimeout';
+
+const buildId = taskBuilds['harness-proxy'].id;
 
 const ProxyOkSchema = z.object({ ok: z.boolean() });
 const SendReplySchema = z.object({

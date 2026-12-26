@@ -1,5 +1,5 @@
 import { PreviewAction, ReadPart } from '../../../shared/harness/preview';
-import { buildId } from '../../../shared/Build';
+import taskBuilds from '../../../shared/TaskBuilds.json';
 import { gitSearch } from '../index/gitSearch';
 import { isGitRepo } from '../index/folderScan';
 import { gitWorkspace } from '../index/gitWorkspace';
@@ -101,6 +101,8 @@ import { createHostForks, isForkMethod, type ForkBackend } from './hostForks';
 import { timeZone, unknownHealth } from './machineChecks';
 import type { LinkTransport } from './relayLink';
 import type { Computer } from './computerIdentity';
+
+const buildId = taskBuilds['harness-index'].id;
 
 export interface HostTasks {
   /** Session ids with a running proxy task on this computer. */

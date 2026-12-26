@@ -1,5 +1,5 @@
 import { requireTaskReload, taskBuild } from 'ugly-app/native';
-import { buildId } from '../../../shared/Build';
+import taskBuilds from '../../../shared/TaskBuilds.json';
 // The phone's side of the relay (runs in a page). Calls go out as
 // `POST /api/remoteCall` with the page's session cookie; replies and session
 // events arrive on the page's own app socket as `pushNotification` frames (the
@@ -11,6 +11,8 @@ import {
   type RelayFrame,
 } from '../../../shared/harness/remote';
 import type { ProxyEvent } from '../../../shared/harness/types';
+
+const buildId = taskBuilds['harness-index'].id;
 
 export const CALL_TIMEOUT_MS = 12_000;
 export const NOT_CONNECTED =

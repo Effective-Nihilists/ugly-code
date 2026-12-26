@@ -4,7 +4,7 @@
 // Every endpoint that names a computer first checks it belongs to the caller, and
 // a frame is only ever delivered to the caller's own sockets. Frames are never
 // logged or stored.
-import { buildId } from '../shared/Build';
+import taskBuilds from '../shared/TaskBuilds.json';
 import { computerStatus } from './remoteOffline';
 import {
   MAX_CALL_BYTES,
@@ -21,6 +21,8 @@ import {
   type RemoteHeartbeatInput,
   type RemoteReplyInput,
 } from '../shared/harness/remote';
+
+const buildId = taskBuilds['harness-index'].id;
 
 export interface ComputerRow {
   _id: string;
@@ -142,7 +144,7 @@ export function makeRemoteRelayHandlers(d: RelayDeps) {
 
     /**
      * Who the caller's token belongs to (the computer link checks its sign-in with
-     * it) and this server's build (the link moves itself to a newer bundle).
+     * it) and the deployed index task build (the link moves itself to a newer bundle).
      */
     remoteWhoAmI(userId: string): Promise<{ userId: string; buildId: string }> {
       return Promise.resolve({ userId, buildId });
