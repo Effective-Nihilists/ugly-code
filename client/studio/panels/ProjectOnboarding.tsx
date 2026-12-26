@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { isNativeAvailable } from 'ugly-app/native';
-import { useAppOptional } from 'ugly-app/client';
+import { createSdkProject } from './sdkProject';
+import { Button, useAppOptional } from 'ugly-app/client';
 import {
   useRecentProjects,
   useSelfDeviceId,
@@ -492,6 +493,23 @@ export function ProjectOnboarding({
     [selfDeviceId, app],
   );
 
+  const handleNewSdkProject = async (existing = false) => {
+    if (loading) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const path = existing
+        ? await createSdkProject(openPath.trim())
+        : await createSdkProject(newParentDir.trim(), newName.trim());
+      const result = await apiRequest<OpenedProject>('openProject', { path });
+      onProjectOpen(result.name, result.path);
+    } catch (err) {
+      setError('Rust project creation failed. ' + (err as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleNewProject = useCallback(() => {
     if (!newName.trim() || loading) return;
     // Hand off to StudioShell's <ProjectCreationProgress>, which spawns the
@@ -819,6 +837,19 @@ export function ProjectOnboarding({
                       handleBrowse(setNewParentDir, newParentDir);
                     }}
                   />
+                  {hasElectronAPI && (
+                    <Button
+                      data-id="onboarding-create-sdk"
+                      aria-label="Create Rust app"
+                      variant="secondary"
+                      disabled={
+                        loading || !newName.trim() || !newParentDir.trim()
+                      }
+                      onClick={() => void handleNewSdkProject()}
+                    >
+                      Create Rust app
+                    </Button>
+                  )}
                   <div data-id="onboarding-features" style={featuresBoxStyle}>
                     <div style={featuresLabelStyle}>Optional features</div>
                     {FEATURE_OPTIONS.map((f) => (
@@ -888,6 +919,17 @@ export function ProjectOnboarding({
                     }}
                     autoFocus
                   />
+                  {hasElectronAPI && (
+                    <Button
+                      data-id="onboarding-init-sdk"
+                      aria-label="Create Rust app in empty folder"
+                      variant="secondary"
+                      disabled={loading || !openPath.trim()}
+                      onClick={() => void handleNewSdkProject(true)}
+                    >
+                      Create Rust app in empty folder
+                    </Button>
+                  )}
                   <button
                     type="button"
                     data-id="onboarding-open-folder"

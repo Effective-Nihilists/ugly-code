@@ -6,6 +6,7 @@ import {
   getSessionWorkspace,
   sessionWorktreeDir,
 } from '../agent/sessionWorkspace';
+import { grantSdk, isSdkProject, sdkPreviewOrigin } from './sdkProject';
 import { devServerSpawn } from './devServerCmd';
 import { persistDevLog, flushDevLog, readDevLog } from './devServerLog';
 import { readDevControl } from './devServerControl';
@@ -52,6 +53,8 @@ interface DevServer {
   stopping: boolean;
   port: number;
   log: string;
+  sdkOrigin?: string;
+  sdk?: boolean;
   // cloudflared quick tunnel exposing localhost:port at a public https URL, so the MOBILE
   // preview can reach the host's dev server. `tunnelUrl` is the trycloudflare.com URL once
   // cloudflared prints it (null until then, or if cloudflared is unavailable → localhost).
@@ -151,7 +154,7 @@ function startTunnel(d: DevServer, projectPath: string, port: number): void {
 }
 
 /**
- * Start the dev server, once we've confirmed the target really is an ugly-app project.
+ * Select the pinned Rust SDK before checking for an ugly-app project.
  *
  * The ugly-app check is ASYNC and asks the filesystem (resolveIsUglyApp). It used to be a
  * sync lookup in the repo-scan cache, which is false for any path the scan never walked —
@@ -166,7 +169,11 @@ function startDev(
   databaseUrl?: string,
 ): void {
   const d = getDev(key, port);
-  void resolveIsUglyApp(projectPath).then((ok) => {
+  const token = ++d.startToken;
+  d.sdkOrigin = undefined;
+  void isSdkProject(projectPath).then(async (sdk) => {
+    const ok = sdk || (await resolveIsUglyApp(projectPath));
+    if (d.startToken !== token) return;
     if (!ok) {
       d.log =
         `[error] Cannot start dev server: ${projectPath} is not an ugly-app project.\n` +
@@ -176,7 +183,7 @@ function startDev(
       notify(d);
       return;
     }
-    startDevChecked(key, projectPath, port, databaseUrl);
+    startDevChecked(key, projectPath, port, databaseUrl, sdk);
   });
 }
 
@@ -185,6 +192,7 @@ function startDevChecked(
   projectPath: string,
   port: number,
   databaseUrl?: string,
+  sdk = false,
 ): void {
   const d = getDev(key, port);
   d.stopping = true; // killing any prior proc below is intentional, not a crash
@@ -200,10 +208,19 @@ function startDevChecked(
   d.running = true;
   d.port = port;
   const myToken = ++d.startToken; // this start's id; a later start/stop invalidates it
-  notify(d);
-  d.log = `$ pnpm dev  (PORT=${port})\n`;
+  if (sdk && d.tunnelProc) {
+    d.tunnelProc.kill();
+    d.tunnelProc = null;
+    d.tunnelUrl = null;
+  }
+  d.sdk = sdk;
+  d.sdkOrigin = undefined;
+  d.log = sdk ? '$ ugly dev\n' : `$ pnpm dev  (PORT=${port})\n`;
   d.stopping = false;
-  const spec = devServerSpawn(port, databaseUrl);
+  notify(d);
+  const spec = sdk
+    ? { cmd: 'ugly', args: ['dev'], env: {} }
+    : devServerSpawn(port, databaseUrl);
   const cmdStr = `${spec.cmd} ${spec.args.join(' ')}`;
   // Log the cwd and whether the selected repo differs from the project root
   // so error telemetry captures the exact scenario when the dev server fails
@@ -218,78 +235,96 @@ function startDevChecked(
   // Grant the process capability (bundles bash/pnpm/... onto the spawn PATH)
   // before spawning — required on Windows, idempotent elsewhere. The grant is
   // async; do the spawn once it resolves so the daemon doesn't deny it.
-  void ensureDevToolsGranted().then(() => {
-    if (d.startToken !== myToken) return; // superseded by a newer start/stop
-    try {
-      const p = native.process.spawn(spec.cmd, spec.args, {
-        cwd: projectPath,
-        env: spec.env,
-      });
-      d.proc = p;
-      p.onStdout((c) => {
-        d.log = (d.log + c).slice(-12000);
-        notify(d);
-        void persistDevLog(projectPath, d.log);
-      });
-      p.onStderr((c) => {
-        d.log = (d.log + c).slice(-12000);
-        notify(d);
-        void persistDevLog(projectPath, d.log);
-      });
-      p.onError((e) => {
-        if (d.proc !== p) return; // superseded by a restart — ignore the stale proc
-        // Ship spawn failures to the error telemetry (browser Logger → errorLog); the
-        // in-panel log alone isn't visible when the host is a remote/other machine.
-        console.error(
-          '[PreviewPanel:dev-server-error]',
-          JSON.stringify({ cmd: cmdStr, cwd: projectPath, port, error: e }),
-        );
-        d.log = (d.log + `\n[error: ${e}]\n`).slice(-12000);
-        d.running = false;
-        d.proc = null;
-        notify(d);
-        void flushDevLog(projectPath, d.log);
-      });
-      p.onExit((code) => {
-        if (d.proc !== p) return; // superseded by a restart — ignore the stale proc
-        // A non-zero exit we didn't ask for is a real failure — e.g. 127 = `pnpm:
-        // command not found` when the host lacks pnpm on PATH. Log it WITH the boot-log
-        // tail (carries the shell's error text) so it's debuggable from another machine.
-        if (!d.stopping && code !== 0 && code != null) {
-          console.error(
-            '[PreviewPanel:dev-server-exit]',
-            JSON.stringify({
-              cmd: cmdStr,
-              cwd: projectPath,
-              port,
-              code,
-              logTail: d.log.slice(-1500),
-            }),
-          );
-        }
-        d.log = (d.log + `\n[dev server exited ${code ?? ''}]\n`).slice(-12000);
-        d.running = false;
-        d.proc = null;
-        notify(d);
-      });
-      // Publish it to a public https URL so the mobile preview can reach it.
-      startTunnel(d, projectPath, port);
-    } catch (e) {
-      // Synchronous throw — e.g. NativeUnavailable when no host shell is wired.
-      console.error(
-        '[PreviewPanel:dev-server-threw]',
-        JSON.stringify({
-          cmd: cmdStr,
+  void (sdk ? grantSdk() : ensureDevToolsGranted())
+    .then(() => {
+      if (d.startToken !== myToken) return; // superseded by a newer start/stop
+      try {
+        const p = native.process.spawn(spec.cmd, spec.args, {
           cwd: projectPath,
-          port,
-          error: e instanceof Error ? e.message : String(e),
-        }),
-      );
-      d.log += `[error: ${(e as Error).message}]\n`;
+          env: spec.env,
+        });
+        d.proc = p;
+        let output = '';
+        p.onStdout((c) => {
+          if (d.proc !== p) return;
+          if (sdk && !d.sdkOrigin) {
+            output = (output + c).slice(-2048);
+            if (output.includes('\n'))
+              d.sdkOrigin = sdkPreviewOrigin(
+                output.slice(0, output.lastIndexOf('\n')),
+              );
+          }
+          d.log = (d.log + c).slice(-12000);
+          notify(d);
+          void persistDevLog(projectPath, d.log);
+        });
+        p.onStderr((c) => {
+          d.log = (d.log + c).slice(-12000);
+          notify(d);
+          void persistDevLog(projectPath, d.log);
+        });
+        p.onError((e) => {
+          if (d.proc !== p) return; // superseded by a restart — ignore the stale proc
+          // Ship spawn failures to the error telemetry (browser Logger → errorLog); the
+          // in-panel log alone isn't visible when the host is a remote/other machine.
+          console.error(
+            '[PreviewPanel:dev-server-error]',
+            JSON.stringify({ cmd: cmdStr, cwd: projectPath, port, error: e }),
+          );
+          d.log = (d.log + `\n[error: ${e}]\n`).slice(-12000);
+          d.running = false;
+          d.proc = null;
+          notify(d);
+          void flushDevLog(projectPath, d.log);
+        });
+        p.onExit((code) => {
+          if (d.proc !== p) return; // superseded by a restart — ignore the stale proc
+          // A non-zero exit we didn't ask for is a real failure — e.g. 127 = `pnpm:
+          // command not found` when the host lacks pnpm on PATH. Log it WITH the boot-log
+          // tail (carries the shell's error text) so it's debuggable from another machine.
+          if (!d.stopping && code !== 0 && code != null) {
+            console.error(
+              '[PreviewPanel:dev-server-exit]',
+              JSON.stringify({
+                cmd: cmdStr,
+                cwd: projectPath,
+                port,
+                code,
+                logTail: d.log.slice(-1500),
+              }),
+            );
+          }
+          d.log = (d.log + `\n[dev server exited ${code ?? ''}]\n`).slice(
+            -12000,
+          );
+          d.running = false;
+          d.proc = null;
+          notify(d);
+        });
+        // Publish it to a public https URL so the mobile preview can reach it.
+        if (!sdk) startTunnel(d, projectPath, port);
+      } catch (e) {
+        // Synchronous throw — e.g. NativeUnavailable when no host shell is wired.
+        console.error(
+          '[PreviewPanel:dev-server-threw]',
+          JSON.stringify({
+            cmd: cmdStr,
+            cwd: projectPath,
+            port,
+            error: e instanceof Error ? e.message : String(e),
+          }),
+        );
+        d.log += `[error: ${(e as Error).message}]\n`;
+        d.running = false;
+        notify(d);
+      }
+    })
+    .catch((error: unknown) => {
+      if (d.startToken !== myToken) return;
       d.running = false;
+      d.log += '[error] ' + String(error);
       notify(d);
-    }
-  });
+    });
 }
 function stopDev(key: string): void {
   const d = devServers.get(key);
@@ -533,12 +568,16 @@ export function PreviewPanel({
     if (!dev.running) return;
     const token = dev.startToken;
     if (reloadedTokenRef.current === token) return; // already reloaded this run
-    if (READY_RE.test(stripAnsi(dev.log))) {
+    if (dev.sdkOrigin) {
+      setUrl(dev.sdkOrigin);
+      setCommitted(dev.sdkOrigin);
+      reloadedTokenRef.current = token;
+      setReloadKey((k) => k + 1);
+    } else if (!dev.sdk && READY_RE.test(stripAnsi(dev.log))) {
       reloadedTokenRef.current = token;
       setReloadKey((k) => k + 1);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dev.log, dev.running, dev.startToken]);
+  }, [dev.log, dev.running, dev.startToken, dev.sdkOrigin, dev.sdk]);
 
   // Fallback while the ready marker hasn't matched yet (unusual dev server, or a
   // reload that landed before the server was listening / mid Vite cold-optimize —
@@ -613,7 +652,7 @@ export function PreviewPanel({
           title={
             dev.running
               ? 'Restart the dev server'
-              : 'Start the dev server (pnpm dev)'
+              : 'Start the project dev server'
           }
           onClick={startOrRestart}
         >
