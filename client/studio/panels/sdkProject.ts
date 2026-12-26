@@ -90,3 +90,65 @@ export async function createSdkProject(
     });
   });
 }
+
+const dependencies = z.object({
+  kind: z.literal('dependencies'),
+  command: z.literal('inspect'),
+  schema: z.literal(1),
+  startupBytes: z.number().int().nonnegative(),
+  totalBytes: z.number().int().nonnegative(),
+  rows: z.array(
+    z.object({
+      category: z.enum(['startup', 'deferred', 'source', 'build', 'test']),
+      path: z.array(z.string()).min(2),
+      version: z.string(),
+      bytes: z.number().int().nonnegative(),
+      reason: z.string(),
+    }),
+  ),
+});
+
+export type DependencyReport = z.infer<typeof dependencies>;
+
+export async function inspectSdkProject(
+  dir: string,
+): Promise<DependencyReport> {
+  await grantSdk();
+  return new Promise((resolve, reject) => {
+    const child = native.process.spawn(
+      'ugly',
+      ['inspect', '--offline', '--json'],
+      { cwd: dir },
+    );
+    let output = '';
+    child.onStdout((chunk) => {
+      output += chunk;
+    });
+    child.onError((e) => { reject(Error(e)); });
+    child.onExit((code) => {
+      try {
+        const events = output
+          .trim()
+          .split('\n')
+          .map(
+            (line) => JSON.parse(line) as { kind?: string; message?: string },
+          );
+        const failure = events.find((e) => e.kind === 'error');
+        if (code !== 0 || failure) {
+          reject(
+            Error(
+              failure?.message ??
+                'Check that the installed SDK supports ugly inspect.',
+            ),
+          );
+          return;
+        }
+        resolve(
+          dependencies.parse(events.find((e) => e.kind === 'dependencies')),
+        );
+      } catch {
+        reject(Error('The SDK returned an invalid dependency report.'));
+      }
+    });
+  });
+}

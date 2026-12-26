@@ -1,3 +1,4 @@
+import { DependencyInspector } from './DependencyInspector';
 import React from 'react';
 import { native, isNativeAvailable, permissions } from 'ugly-app/native';
 import { NativeHostRequired } from '../common/NativeHostRequired';
@@ -690,6 +691,9 @@ export function PreviewPanel({
           ↻
         </button>
         <GitRepoSelector />
+        {resolvedProj && (
+          <DependencyInspector key={resolvedProj} dir={resolvedProj} />
+        )}
         <input
           data-id="preview-url"
           style={S.input}

@@ -63,3 +63,40 @@ it('only accepts the CLI loopback preview URL', () => {
   ])
     expect(sdkPreviewOrigin('Ugly preview: http://' + host)).toBeUndefined();
 });
+
+it('reads pinned dependency paths offline and preserves shared byte counts', async () => {
+  const { inspectSdkProject } =
+    await import('../../client/studio/panels/sdkProject');
+  const report = {
+    schema: 1,
+    command: 'inspect',
+    kind: 'dependencies',
+    startupBytes: 12,
+    totalBytes: 12,
+    rows: [
+      {
+        category: 'startup',
+        path: ['app', 'ugly/text'],
+        version: '1.1.0',
+        bytes: 12,
+        reason: 'Locked for line 1.1',
+      },
+      {
+        category: 'deferred',
+        path: ['app', 'ugly/ui', 'ugly/text'],
+        version: '1.1.0',
+        bytes: 0,
+        reason: 'Locked for line 1.1 (shared)',
+      },
+    ],
+  };
+  resetMock({ proc: () => ({ stdout: JSON.stringify(report) }) });
+  expect(await inspectSdkProject('/app')).toEqual(report);
+  expect(
+    mockCalls().find((c) => c.channel === 'process.spawn')?.payload,
+  ).toMatchObject({ cmd: 'ugly', args: ['inspect', '--offline', '--json'] });
+  resetMock({ proc: () => ({ stdout: '{}' }) });
+  await expect(inspectSdkProject('/app')).rejects.toThrow(
+    'invalid dependency report',
+  );
+});
