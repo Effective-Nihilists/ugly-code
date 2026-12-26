@@ -1,6 +1,9 @@
 {
   "durableObjects": [
-    { "binding": "PREVIEW", "className": "PreviewDO" }
+    {
+      "binding": "PREVIEW",
+      "className": "PreviewDO"
+    }
   ],
   "projectId": "nelbipxwfm",
   "title": "Ugly Code",
@@ -24,7 +27,7 @@
       "push": "",
       "search": ""
     },
-    "lastDeployedAt": "2026-12-25T23:17:21.925Z"
+    "lastDeployedAt": "2026-12-26T00:19:33.367Z"
   },
   "domain": "code.ugly.bot",
   "tasks": {
