@@ -1711,3 +1711,39 @@ it.each(['interrupt', 'external', 'shutdown'])(
     expect(await next).toEqual(denied);
   },
 );
+
+it('edits a running Codex goal in place and ignores another thread clearing it', async () => {
+  const h = harness();
+  h.app.results.set('thread/goal/set', () => ({
+    goal: { objective: 'Revised', status: 'active', tokensUsed: 10 },
+  }));
+  await h.proxy.start();
+  await h.proxy.send('Start');
+  expect(await h.proxy.send('/goal Revised')).toEqual({ queued: false });
+  expect(h.app.callsOf('thread/goal/set')).toEqual([
+    {
+      threadId: THREAD,
+      origin: 'user',
+      objective: 'Revised',
+      status: 'active',
+    },
+  ]);
+  h.app.note('thread/goal/cleared', { threadId: 'other' });
+  expect(h.proxy.attach().goal).toBe('Revised');
+  h.app.note('thread/goal/cleared', { threadId: THREAD });
+  expect(h.proxy.attach().goal).toBeUndefined();
+});
+
+it('restores a Codex goal on resume and removes it on completion', async () => {
+  const h = harness({ resume: true });
+  const goal = { objective: 'Finish docs', status: 'active', tokensUsed: 54 };
+  h.app.results.set('thread/goal/get', () => ({ goal }));
+  await h.proxy.start();
+  await flush();
+  expect(h.proxy.attach().goal).toBe(goal.objective);
+  h.app.note('thread/goal/updated', {
+    threadId: THREAD,
+    goal: { ...goal, status: 'complete' },
+  });
+  expect(h.proxy.attach().goal).toBeUndefined();
+});

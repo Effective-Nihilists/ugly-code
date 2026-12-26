@@ -2466,3 +2466,44 @@ it('drains the active turn on upgrade without dispatching the next queued messag
   await finish;
   expect(h.proxy.attach().queued).toEqual(['queued']);
 });
+
+it('keeps a queued goal edit separate until dispatched and follows Claude completion', async () => {
+  const h = harness();
+  await h.proxy.start();
+  await h.proxy.send('/goal First');
+  expect(await h.proxy.send('/goal Second\nwith details')).toEqual({
+    queued: true,
+  });
+  expect(h.proxy.attach().goal).toBe('First');
+  h.feed(result());
+  await flush();
+  expect(ProxySnapshotSchema.parse(h.proxy.attach()).goal).toBe(
+    'Second\nwith details',
+  );
+  h.feed(sdk({ type: 'active_goal', value: { condition: 'Revised' } }));
+  await flush();
+  expect(h.proxy.attach().goal).toBe('Revised');
+  h.feed(sdk({ type: 'active_goal', value: null }));
+  await flush();
+  expect(h.proxy.attach().goal).toBeUndefined();
+  expect(h.events).toContainEqual({ type: 'goal', objective: null });
+});
+
+it('restores the latest Claude goal command on resume and honors clear', async () => {
+  const history = ['Original', 'Revised'].map((objective, i) => ({
+    type: 'user',
+    uuid: 'goal-' + String(i),
+    session_id: 's',
+    parent_tool_use_id: null,
+    parent_agent_id: null,
+    message: {
+      role: 'user',
+      content: `<command-name>/goal</command-name>\n<command-message>goal</command-message>\n<command-args>${objective}</command-args>`,
+    },
+  })) as SessionMessage[];
+  const h = harness({ resume: true, history });
+  await h.proxy.start();
+  expect(h.proxy.attach().goal).toBe('Revised');
+  await h.proxy.send('/goal clear');
+  expect(h.proxy.attach().goal).toBeUndefined();
+});

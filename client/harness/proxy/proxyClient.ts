@@ -800,6 +800,12 @@ export function applyProxyEvent(
     }
     case 'suggestion':
       return { ...s, promptSuggestion: e.text };
+    case 'goal': {
+      if (e.objective !== null) return { ...s, goal: e.objective };
+      const next = { ...s };
+      delete next.goal;
+      return next;
+    }
     case 'warning': {
       if (e.text) return { ...s, warning: e.text };
       const next = { ...s };

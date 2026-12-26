@@ -1,3 +1,4 @@
+import { GoalEditor } from './GoalEditor';
 import { WorkingIndicator } from './ChatDock';
 import { LEGACY_LINK } from '../remote/linkRecovery';
 import { AgentMenu } from './AgentMenu';
@@ -989,6 +990,53 @@ export function Composer({
         position: 'relative',
       }}
     >
+      {snap.goal && handle && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            paddingInline: 8,
+            fontSize: 13,
+          }}
+        >
+          <strong>Goal</strong>
+          <span
+            style={{
+              flex: 1,
+              overflow: 'hidden',
+              whiteSpace: 'nowrap',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {snap.goal}
+          </span>
+          <Button
+            data-id="goal-edit"
+            variant="ghost"
+            onClick={() => {
+              if (!snap.goal) return;
+              const popup = router.openPopup(
+                <GoalEditor
+                  objective={snap.goal}
+                  codex={snap.harness === 'codex'}
+                  queued={
+                    snap.harness === 'claude' &&
+                    (running || snap.queued.length > 0)
+                  }
+                  save={(command) => handle.send(command)}
+                  close={() => {
+                    popup.hide();
+                  }}
+                />,
+                { mode: 'transient' },
+              );
+            }}
+          >
+            Edit goal
+          </Button>
+        </div>
+      )}
       <ReviewLink
         computerId={computerId}
         session={sessionId}

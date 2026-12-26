@@ -72,6 +72,11 @@ import {
   type SessionChoice,
 } from '../../../shared/harness/sessionChoice';
 
+function goalCommand(text: string): string | null | undefined {
+  const arg = /^\/goal\s+([\s\S]+)$/.exec(text.trim())?.[1];
+  return arg === 'clear' ? null : arg;
+}
+
 export interface QueryLike extends AsyncIterable<SDKMessage> {
   setPermissionMode?: Query['setPermissionMode'];
   interrupt(): Promise<unknown>;
@@ -268,6 +273,13 @@ export class SessionProxy implements HarnessProxy {
   private ending: Promise<void> | null = null;
   private errorText: string | undefined;
   private errorAt: number | undefined;
+  private objective: string | null = null;
+  private updateGoal(objective: string | null): void {
+    if (objective === this.objective) return;
+    this.objective = objective;
+    this.d.emit({ type: 'goal', objective });
+  }
+
   private warning: string | undefined;
   private state: ProxyState = 'starting';
   private usage: UsageInfo = {};
@@ -330,6 +342,11 @@ export class SessionProxy implements HarnessProxy {
         next.cwd = this.p.cwd;
         // Commands and agents die with their process: one the transcript never saw finish is not running.
         this.adapter = stopRunning(next).state;
+        for (const item of items) {
+          if (item.kind !== 'user') continue;
+          const objective = goalCommand(item.text);
+          if (objective !== undefined) this.objective = objective;
+        }
         historyTurn = h.turn;
       } catch (e) {
         console.warn('SessionProxy: loading history failed', e);
@@ -498,6 +515,7 @@ export class SessionProxy implements HarnessProxy {
       queued: this.queuedView(),
       ...(this.suggestion ? { promptSuggestion: this.suggestion } : {}),
       ...(this.errorText !== undefined ? { error: this.errorText } : {}),
+      ...(this.objective ? { goal: this.objective } : {}),
       ...(this.warning !== undefined ? { warning: this.warning } : {}),
       ...(nested.length ? { nestedAgents: structuredClone(nested) } : {}),
       choice: { ...this.choice },
@@ -1213,6 +1231,9 @@ export class SessionProxy implements HarnessProxy {
       this.publishQueued();
       this.reduce(msg);
       this.prompt.push(msg);
+      // A queued replacement is not the current goal until it reaches Claude.
+      const objective = goalCommand(text);
+      if (objective !== undefined) this.updateGoal(objective);
       if (this.stopAfterDispatch)
         void this.query?.interrupt().catch(() => undefined);
     } finally {
@@ -1439,6 +1460,17 @@ export class SessionProxy implements HarnessProxy {
       for await (const msg of q) {
         // Anything heard (sub-agent messages and task events too) counts as activity.
         this.touch();
+        // The SDK forwards active_goal but its public SDKMessage union omits it.
+        if ((msg.type as string) === 'active_goal') {
+          const event = z
+            .object({
+              value: z.object({ condition: z.string() }).nullable(),
+            })
+            .safeParse(msg);
+          if (event.success)
+            this.updateGoal(event.data.value?.condition ?? null);
+          continue;
+        }
         if (msg.type === 'prompt_suggestion') {
           // The SDK sends this after result, possibly while finishTurn is recording.
           if (

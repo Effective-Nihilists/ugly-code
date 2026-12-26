@@ -206,6 +206,7 @@ export interface ProxySnapshot {
   promptSuggestion?: string;
   error?: string;
   /** Something the user should know that did not stop the session (e.g. history failed to load). */
+  goal?: string;
   warning?: string;
   /** Cards of sub-agents started by other sub-agents (not in `items`); kept live from subItems. */
   nestedAgents?: SubagentItem[];
@@ -240,6 +241,7 @@ export type ProxyEvent = { cursor?: ChatCursor } & (
     }
   | { type: 'queued'; queued: string[]; steerToken?: string } // full replacement
   | { type: 'suggestion'; text: string }
+  | { type: 'goal'; objective: string | null }
   | { type: 'warning'; text: string }
   | { type: 'usage'; usage: UsageInfo } // merged into current usage
   | {

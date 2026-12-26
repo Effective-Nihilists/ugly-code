@@ -226,6 +226,7 @@ export const ProxySnapshotSchema = z.object({
   steerToken: z.string().optional(),
   promptSuggestion: z.string().optional(),
   error: z.string().optional(),
+  goal: z.string().optional(),
   warning: z.string().optional(),
   nestedAgents: z.array(SubagentItemSchema).optional(),
   choice: SessionChoiceSchema.optional(),
@@ -264,6 +265,7 @@ export const ProxyEventSchema = z
       steerToken: z.string().optional(),
     }),
     z.object({ type: z.literal('suggestion'), text: z.string() }),
+    z.object({ type: z.literal('goal'), objective: z.string().nullable() }),
     z.object({ type: z.literal('warning'), text: z.string() }),
     z.object({ type: z.literal('usage'), usage: UsageInfoSchema }),
     z.object({

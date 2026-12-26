@@ -427,6 +427,15 @@ export class CodexSessionProxy implements HarnessProxy {
   private ending: Promise<void> | null = null;
   private errorText: string | undefined;
   private errorAt: number | undefined;
+  private goalRevision = 0;
+  private objective: string | null = null;
+  private updateGoal(objective: string | null): void {
+    this.goalRevision++;
+    if (objective === this.objective) return;
+    this.objective = objective;
+    this.d.emit({ type: 'goal', objective });
+  }
+
   private warning: string | undefined;
   /** Set when the history's turn ids could not be listed (CODEX_TURNS_UNKNOWN). */
   private turnsUnknown = false;
@@ -562,8 +571,18 @@ export class CodexSessionProxy implements HarnessProxy {
     this.queued = new PendingQueue(this.d.queueStore, threadId);
     if (this.p.resume) this.queued.restore();
     if (r.thread.cliVersion) this.cliVersion = r.thread.cliVersion;
-    if (this.p.resume) await this.loadHistory(app, threadId);
-    else this.adapter = initialCodexState({ threadId });
+    if (this.p.resume) {
+      await this.loadHistory(app, threadId);
+      // Older app-servers do not support goals. Never block a resume on this read.
+      const revision = this.goalRevision;
+      void app
+        .call('thread/goal/get', { threadId }, goalSchema)
+        .then(({ goal }) => {
+          if (revision === this.goalRevision && goal?.status === 'active')
+            this.updateGoal(goal.objective);
+        })
+        .catch(() => undefined);
+    } else this.adapter = initialCodexState({ threadId });
     if (this.d.loadChoice) {
       try {
         this.choice = await this.d.loadChoice(threadId);
@@ -705,6 +724,7 @@ export class CodexSessionProxy implements HarnessProxy {
       turn: this.turn,
       ...this.queueView(),
       ...(this.errorText !== undefined ? { error: this.errorText } : {}),
+      ...(this.objective ? { goal: this.objective } : {}),
       ...(this.warning !== undefined ? { warning: this.warning } : {}),
       choice: { ...this.choice },
       ...(this.defaults
@@ -760,6 +780,7 @@ export class CodexSessionProxy implements HarnessProxy {
         { threadId, origin: 'user' },
         EmptyResultSchema,
       );
+      this.updateGoal(null);
       this.setWarning('Goal cleared.');
       return;
     }
@@ -774,6 +795,7 @@ export class CodexSessionProxy implements HarnessProxy {
           goalSchema,
         )
       : await app.call('thread/goal/get', { threadId }, goalSchema);
+    this.updateGoal(goal?.status === 'active' ? goal.objective : null);
     this.setWarning(
       goal
         ? `Goal · ${goal.status} · ${goal.objective} · ${goal.tokensUsed}${goal.tokenBudget ? ' / ' + String(goal.tokenBudget) : ''} tokens`
@@ -1560,6 +1582,19 @@ export class CodexSessionProxy implements HarnessProxy {
   private readonly unmapped = messageDiagnostics('codex');
   private onNotification(method: string, params: unknown): void {
     this.touch();
+    if (method === 'thread/goal/updated' || method === 'thread/goal/cleared') {
+      const thread = z.object({ threadId: z.string() }).safeParse(params);
+      if (thread.data?.threadId !== this.threadId || !this.threadId) return;
+      if (method === 'thread/goal/cleared') this.updateGoal(null);
+      else {
+        const result = goalSchema.safeParse(params);
+        if (result.success) {
+          const { goal } = result.data;
+          this.updateGoal(goal?.status === 'active' ? goal.objective : null);
+        }
+      }
+      return;
+    }
     const note = parseNotification(method, params);
     if (note === null) {
       if (/^(item|turn|thread)\//.test(method) && !method.endsWith('/delta'))

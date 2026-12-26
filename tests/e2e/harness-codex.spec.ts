@@ -2243,3 +2243,31 @@ test('background session polls never call or replace a different build', async (
   await expect(card).toBeVisible();
   await expect(page.locator('[data-id="new-version-banner"]')).toHaveCount(0);
 });
+
+test('edit an active goal without losing the composer draft', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  const input = page.locator('[data-id="composer-input"]');
+  await input.fill('Keep this draft');
+  await page.evaluate(() => {
+    const emit = (window as unknown as { __emit: (e: unknown) => void }).__emit;
+    emit({ type: 'goal', objective: 'Original' });
+  });
+  await page.locator('[data-id="goal-edit"]').click();
+  const field = page.getByRole('textbox', { name: 'Goal objective' });
+  await expect(field).toHaveValue('Original');
+  const save = page.locator('[data-id="goal-save"]');
+  await expect(save).toBeDisabled();
+  await field.fill('clear');
+  await expect(save).toBeDisabled();
+  await field.fill('New objective\nKeep tests green');
+  await save.click();
+  await expect(field).toHaveCount(0);
+  await expect(input).toHaveValue('Keep this draft');
+  expect(
+    (await callsOf(page)).find((c) => c.payload?.method === 'send')?.payload
+      .payload,
+  ).toMatchObject({ text: '/goal New objective\nKeep tests green' });
+});
