@@ -98,3 +98,15 @@ it('shows the time left in a weekly window in seconds or milliseconds without co
     '31% of week used · 1 hour left',
   );
 });
+
+it('keeps the usage badge useful without a weekly report', () => {
+  expect(usageBadgeText({ fiveHourPct: 17, costUsd: 2 }, 1024)).toBe(
+    '17% of 5-hour limit used · 1 KB',
+  );
+  expect(usageBadgeText({ costUsd: 1.234 }, 1024)).toBe(
+    '$1.23 session cost · 1 KB',
+  );
+  expect(usageBadgeText({ weekPct: 0, fiveHourPct: 17 })).toBe(
+    '0% of week used',
+  );
+});

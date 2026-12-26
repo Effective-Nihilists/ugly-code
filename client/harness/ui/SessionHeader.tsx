@@ -100,7 +100,7 @@ export function SessionHeader({
   const router = useRouter();
   const frame = React.useContext(SessionFrameContext);
   const usage = snap ? usageBadgeText(snap.usage, diskBytes) : null;
-  const week = snap?.usage.weekPct;
+  const ringPct = snap?.usage.weekPct ?? snap?.usage.fiveHourPct;
 
   // The usage popover, like the agents popup, keeps showing live spend after it opens.
   const usageInfo = snap?.usage;
@@ -269,15 +269,15 @@ export function SessionHeader({
     }
     setUsage({
       usage,
-      week,
+      ringPct,
       open: () => {
         openRef.current();
       },
     });
     return () => {
-      setUsage({ usage, week, open: null });
+      setUsage({ usage, ringPct, open: null });
     };
-  }, [setUsage, attached, usage, week]);
+  }, [setUsage, attached, usage, ringPct]);
   return (
     <header
       data-id="session-header"
@@ -438,7 +438,7 @@ export function SessionHeader({
         {!frame?.desktop && usage !== null && (
           <UsageBadge
             usage={usage}
-            week={week}
+            ringPct={ringPct}
             open={openUsage}
             desktop={false}
           />
@@ -472,12 +472,12 @@ export function SessionHeader({
 
 export function UsageBadge({
   usage,
-  week,
+  ringPct,
   open,
   desktop,
 }: {
   usage: string;
-  week: number | undefined;
+  ringPct: number | undefined;
   open: (() => void) | null;
   desktop: boolean;
 }) {
@@ -520,7 +520,7 @@ export function UsageBadge({
             }),
       }}
     >
-      {week !== undefined && (
+      {ringPct !== undefined && (
         <svg
           style={{ flexShrink: 0 }}
           width="16"
@@ -543,14 +543,16 @@ export function UsageBadge({
             fill="none"
             stroke="var(--h-accent)"
             strokeWidth="5"
-            strokeDasharray={`${Math.min(100, Math.max(0, week)) * 0.88} 88`}
+            strokeDasharray={`${Math.min(100, Math.max(0, ringPct)) * 0.88} 88`}
             transform="rotate(-90 18 18)"
           />
         </svg>
       )}
-      {/* No week ring (Codex before its first rate-limit report): keep the words, or the pill is empty. */}
+      {/* No usage ring (Codex before its first rate-limit report): keep the words, or the pill is empty. */}
       <span
-        className={!desktop && week !== undefined ? 'h-usage-text' : undefined}
+        className={
+          !desktop && ringPct !== undefined ? 'h-usage-text' : undefined
+        }
         style={
           desktop
             ? { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }

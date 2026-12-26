@@ -2507,3 +2507,80 @@ it('restores the latest Claude goal command on resume and honors clear', async (
   await h.proxy.send('/goal clear');
   expect(h.proxy.attach().goal).toBeUndefined();
 });
+
+describe('Claude plan usage', () => {
+  it('reads plan windows without a turn or transcript scan and refreshes after a minute', async () => {
+    const h = harness({ resume: true });
+    const read = vi.fn(async () => ({
+      rate_limits: {
+        five_hour: { utilization: 0.5, resets_at: 'invalid' },
+        seven_day: {
+          utilization: 42,
+          utilization_precise: 42.3,
+          resets_at: '2026-12-26T12:00:00Z',
+        },
+      },
+    }));
+    h.query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET = read;
+    await h.proxy.start();
+    await flush();
+    expect(read).toHaveBeenCalledWith({ skipBehaviors: true });
+    expect(h.proxy.attach().usage).toEqual({
+      fiveHourPct: 0.5,
+      weekPct: 42.3,
+      weekResetsAt: Date.parse('2026-12-26T12:00:00Z') / 1000,
+    });
+    await h.proxy.send('first');
+    h.feed(result());
+    await flush();
+    expect(read).toHaveBeenCalledTimes(1);
+    h.advance(61000);
+    await h.proxy.send('next');
+    h.feed(result());
+    await flush();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+  it('preserves a newer live window while a slow read fills in the other one', async () => {
+    const h = harness();
+    let finish!: (v: unknown) => void;
+    h.query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+    await h.proxy.start();
+    h.feed(
+      sdk({
+        type: 'rate_limit_event',
+        rate_limit_info: {
+          status: 'allowed',
+          rateLimitType: 'seven_day',
+          utilization: 0.7,
+        },
+      }),
+    );
+    await flush();
+    finish({
+      rate_limits: {
+        seven_day: { utilization: 55 },
+        five_hour: { utilization: 0 },
+      },
+    });
+    await flush();
+    expect(h.proxy.attach().usage).toMatchObject({
+      weekPct: 70,
+      fiveHourPct: 0,
+    });
+  });
+  it('keeps chat and cost updates working when the CLI rejects the usage read', async () => {
+    const h = harness();
+    h.query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET =
+      async () => {
+        throw new Error('unsupported');
+      };
+    await h.proxy.start();
+    await h.proxy.send('hello');
+    h.feed(result({ total_cost_usd: 1.23 }));
+    await flush();
+    expect(h.proxy.attach().usage.costUsd).toBe(1.23);
+  });
+});

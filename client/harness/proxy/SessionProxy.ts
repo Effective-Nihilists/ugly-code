@@ -1,3 +1,4 @@
+import { planUsage } from '../claude/planUsage';
 import { updatePreview } from './updatePreview';
 import { messageDiagnostics } from './messageDiagnostics';
 import { agentActivity } from '../proxy/agentActivity';
@@ -82,6 +83,9 @@ export interface QueryLike extends AsyncIterable<SDKMessage> {
   interrupt(): Promise<unknown>;
   setModel(model?: string): Promise<void>;
   getContextUsage: Query['getContextUsage'];
+  usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?(opts: {
+    skipBehaviors: boolean;
+  }): Promise<unknown>;
   /** Stops one background task (a sub-agent); optional so older fakes still type. */
   stopTask?: Query['stopTask'];
   /** Effort and ultracode mid-session; optional so older fakes still type. */
@@ -384,6 +388,7 @@ export class SessionProxy implements HarnessProxy {
     this.state = 'idle';
     this.publishState();
     void this.consume(this.query);
+    void this.refreshPlan(this.query);
   }
 
   private baseOptions(): Options {
@@ -1318,6 +1323,7 @@ export class SessionProxy implements HarnessProxy {
       this.touch();
       this.publishState();
       void this.refreshContext(q);
+      void this.refreshPlan(q);
       this.drain();
     }
   }
@@ -1591,6 +1597,37 @@ export class SessionProxy implements HarnessProxy {
     this.state = 'error';
     this.lastTask = '';
     this.publishState();
+  }
+
+  private nextPlanRead = 0;
+  private readingPlan = false;
+
+  // Claude may only emit a limit event for the window closest to exhaustion.
+  // Seed both windows on attach and refresh after turns, without scanning transcripts.
+  private async refreshPlan(q: QueryLike): Promise<void> {
+    const read =
+      q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET?.bind(q);
+    if (
+      !read ||
+      this.readingPlan ||
+      this.ended() ||
+      this.d.now() < this.nextPlanRead
+    )
+      return;
+    this.readingPlan = true;
+    this.nextPlanRead = this.d.now() + 60_000;
+    const before = this.usage;
+    try {
+      const raw = await read({ skipBehaviors: true });
+      if (this.ended()) return;
+      const usage = planUsage(raw, before, this.usage);
+      if (Object.keys(usage).length) this.apply({ type: 'usage', usage });
+    } catch (e) {
+      if (!this.ended())
+        console.warn('SessionProxy: reading Claude plan usage failed', e);
+    } finally {
+      this.readingPlan = false;
+    }
   }
 
   private async refreshContext(q: QueryLike): Promise<void> {

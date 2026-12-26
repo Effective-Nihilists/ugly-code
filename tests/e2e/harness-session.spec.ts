@@ -106,7 +106,10 @@ const CODE = [
   '',
 ].join('\n');
 
-async function installScriptedNative(page: Page): Promise<void> {
+async function installScriptedNative(
+  page: Page,
+  usage: Record<string, number> = SNAPSHOT.usage,
+): Promise<void> {
   await scriptedSocket(page);
   await page.addInitScript(
     ([snapshot, taskId, sid, outsideRow, diffText, codeText]) => {
@@ -569,7 +572,7 @@ async function installScriptedNative(page: Page): Promise<void> {
         },
       };
     },
-    [SNAPSHOT, TASK, SID, OUTSIDE_ROW, DIFF, CODE] as const,
+    [{ ...SNAPSHOT, usage }, TASK, SID, OUTSIDE_ROW, DIFF, CODE] as const,
   );
 }
 
@@ -3064,4 +3067,18 @@ test('desktop keeps the sidebar until chat has less than 200px', async ({
   await expect(id('panel-toggle')).toBeVisible();
   await id('panel-toggle').click();
   await expect(id('session-panel')).toBeVisible();
+});
+
+test('Claude usage remains visible without a weekly limit event', async ({
+  page,
+}) => {
+  await installScriptedNative(page, { fiveHourPct: 23, costUsd: 1.25 });
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  const badge = page.locator('[data-id="usage-badge"]');
+  await expect(badge).toContainText('23% of 5-hour');
+  await badge.click();
+  await expect(page.locator('[data-id="usage-5-hour"]')).toHaveText('23%');
+  await expect(page.locator('[data-id="usage-session-cost"]')).toHaveText(
+    '$1.2500',
+  );
 });

@@ -38,6 +38,12 @@ export function usageBadgeText(
   const parts: string[] = [];
   if (u.weekPct !== undefined)
     parts.push(`${pct(u.weekPct)} of week used${remaining(u.weekResetsAt)}`);
+  else if (u.fiveHourPct !== undefined)
+    parts.push(
+      `${pct(u.fiveHourPct)} of 5-hour limit used${remaining(u.fiveHourResetsAt)}`,
+    );
+  else if (u.costUsd !== undefined)
+    parts.push(`$${u.costUsd.toFixed(2)} session cost`);
   if (diskBytes !== undefined) parts.push(formatBytes(diskBytes));
   const assets = assetBadgeLine(u.assets);
   if (assets !== null) parts.push(assets);
