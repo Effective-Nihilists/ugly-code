@@ -681,6 +681,62 @@ describe('SessionProxy', () => {
     expect(store.write).toHaveBeenCalledWith('sid', []);
   });
 
+  it('interrupt and send waits for the current result and snapshots the next prompt once', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('working');
+    await h.proxy.send('first');
+    const stale = h.proxy.attach().steerToken!;
+    await h.proxy.send('second');
+    const token = h.proxy.attach().steerToken!;
+    await expect(h.proxy.steerQueued(0, stale)).rejects.toThrow(/changed/);
+    await expect(h.proxy.steerQueued(1, token)).rejects.toThrow(/changed/);
+    expect(h.query.interrupt).not.toHaveBeenCalled();
+    await h.proxy.steerQueued(0, token);
+    await expect(h.proxy.steerQueued(0, token)).rejects.toThrow(/changed/);
+    expect(h.query.interrupt).toHaveBeenCalledTimes(1);
+    expect(h.proxy.attach().queued).toEqual(['first', 'second']);
+    expect(h.prompts).toHaveLength(1);
+    h.feed(result({ subtype: 'error_during_execution' }));
+    await flush();
+    expect(h.order).toEqual([
+      'snapshot:1',
+      'push',
+      'end:1',
+      'snapshot:2',
+      'push',
+    ]);
+    expect(h.proxy.attach().queued).toEqual(['second']);
+    expect(h.proxy.attach().steerToken).toBeTruthy();
+    await expect(h.proxy.steerQueued(0, token)).rejects.toThrow(/changed/);
+    h.feed(result());
+    await flush();
+    expect(h.prompts).toHaveLength(3);
+    expect(h.proxy.attach().queued).toEqual([]);
+  });
+  it('keeps the queue and allows retry when Claude refuses the interrupt', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('running');
+    await h.proxy.send('later');
+    vi.mocked(h.query.interrupt).mockRejectedValueOnce(new Error('busy'));
+    await expect(
+      h.proxy.steerQueued(0, h.proxy.attach().steerToken!),
+    ).rejects.toThrow('busy');
+    expect(h.proxy.attach().queued).toEqual(['later']);
+    await h.proxy.steerQueued(0, h.proxy.attach().steerToken!);
+    expect(h.query.interrupt).toHaveBeenCalledTimes(2);
+  });
+  it('can explicitly send a recovered idle queue without an extra prompt', async () => {
+    const h = harness({ resume: true });
+    h.deps.queueStore = { read: () => ['recovered'], write: vi.fn() };
+    await h.proxy.start();
+    await h.proxy.steerQueued(0, h.proxy.attach().steerToken!);
+    await flush();
+    expect(h.query.interrupt).not.toHaveBeenCalled();
+    expect(h.prompts).toHaveLength(1);
+    expect(h.proxy.attach().queued).toEqual([]);
+  });
   it('interrupt hands queued messages back instead of sending them', async () => {
     const h = harness();
     await h.proxy.start();

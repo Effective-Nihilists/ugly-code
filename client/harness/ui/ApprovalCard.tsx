@@ -130,6 +130,10 @@ function GenericApprovalCard({
 
   const visible = cleanInput(approval.input);
   const target = toolTarget(visible);
+  const decisionReason =
+    harness === 'claude' && typeof visible.decisionReason === 'string'
+      ? visible.decisionReason.trim()
+      : '';
   const pill = { height: 42, borderRadius: 7, fontSize: 14 } as const;
   return (
     <div
@@ -176,6 +180,15 @@ function GenericApprovalCard({
           {waiting(approval.askedAt, Date.now())}
         </span>
       </div>
+      {decisionReason && (
+        <div
+          data-id="approval-reason"
+          style={{ fontSize: 14, lineHeight: 1.45, overflowWrap: 'anywhere' }}
+        >
+          <strong>Why Claude is asking</strong>
+          <div>{decisionReason}</div>
+        </div>
+      )}
       <div style={{ fontSize: 13, color: v('muted') }}>{approval.toolName}</div>
       <div
         data-id="approval-target"
@@ -205,6 +218,7 @@ function GenericApprovalCard({
           .filter(
             ([key, value]) =>
               value != null &&
+              !(key === 'decisionReason' && decisionReason) &&
               !(key === 'description' && value === approval.input.reason) &&
               !(typeof value === 'string' && value === target),
           )

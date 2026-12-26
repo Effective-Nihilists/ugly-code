@@ -517,7 +517,7 @@ export class SessionProxy implements HarnessProxy {
       slashCommands: [...this.slashCommands],
       model: this.model,
       turn: this.adapter.turn,
-      queued: this.queuedView(),
+      ...this.queueView(),
       ...(this.suggestion ? { promptSuggestion: this.suggestion } : {}),
       ...(this.errorText !== undefined ? { error: this.errorText } : {}),
       ...(this.objective ? { goal: this.objective } : {}),
@@ -1203,8 +1203,58 @@ export class SessionProxy implements HarnessProxy {
     this.queued.edit(req);
     this.publishQueued();
   }
+  private queueRevision = newId();
+  private queueView() {
+    const queued = this.queuedView();
+    const ready =
+      queued.length > 0 &&
+      !this.dispatching &&
+      !this.stoppingTurn &&
+      !this.ending &&
+      !this.pending.size &&
+      !this.ended() &&
+      !this.drainingForUpgrade;
+    return {
+      queued,
+      ...(ready
+        ? {
+            steerToken:
+              this.queueRevision +
+              '/' +
+              String(this.adapter.turn) +
+              (this.turnActive ? '/running' : '/idle'),
+          }
+        : {}),
+    };
+  }
   private publishQueued(): void {
-    this.d.emit({ type: 'queued', queued: this.queuedView() });
+    this.queueRevision = newId();
+    this.d.emit({ type: 'queued', ...this.queueView() });
+  }
+
+  // Claude needs a separate snapshot for each prompt. Unlike Stop, this
+  // interrupts only the current turn and keeps the FIFO on disk. Its result
+  // event finishes the old snapshot before drain starts the next prompt.
+  async steerQueued(index: number, token: string): Promise<void> {
+    if (!this.query || index !== 0 || this.queueView().steerToken !== token)
+      throw new Error('The queue or turn changed. Check it and try again.');
+    this.touch();
+    if (!this.turnActive) {
+      this.drain();
+      return;
+    }
+    const turn = this.adapter.turn;
+    this.stoppingTurn = true;
+    this.publishQueued();
+    try {
+      await this.query.interrupt();
+    } catch (e) {
+      if (this.adapter.turn === turn) {
+        this.stoppingTurn = false;
+        this.publishQueued();
+      }
+      throw e;
+    }
   }
 
   /** Snapshot turn n+1, then hand the message to the query. */
@@ -1244,6 +1294,8 @@ export class SessionProxy implements HarnessProxy {
     } finally {
       this.dispatching = false;
       this.stopAfterDispatch = false;
+      if (this.dispatchingText === null && this.queued.length)
+        this.publishQueued();
       if (this.dispatchingText !== null) {
         this.dispatchingText = null;
         this.publishQueued();
@@ -1266,8 +1318,10 @@ export class SessionProxy implements HarnessProxy {
     if (this.busy() || this.state === 'error') return;
     const next = this.queued.prepare();
     if (next === undefined) return;
-    // dispatch shows it first in the queue until it is sent.
-    this.dispatch(next).catch((e: unknown) => {
+    // Invalidate the interrupt action as soon as the next snapshot starts.
+    const sending = this.dispatch(next);
+    this.publishQueued();
+    sending.catch((e: unknown) => {
       if (this.queued.rollback()) {
         this.publishQueued();
         this.setWarning(
@@ -1357,6 +1411,7 @@ export class SessionProxy implements HarnessProxy {
   }
 
   private publishPending(): void {
+    if (this.queued.length) this.publishQueued();
     this.d.emit({
       type: 'pending',
       pending: [...this.pending.values()].map((e) => e.approval),

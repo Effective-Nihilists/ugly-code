@@ -347,7 +347,34 @@ export function RepositoryList({
 }) {
   const router = useRouter();
   const { favorites, toggleFavorite } = useRepoFavorites(computerId);
-  const [expanded, toggle] = React.useState(!computerId);
+  // The home page and sidebar have different space constraints. Remember
+  // each independently, including when switching between paired computers.
+  const expansionKey =
+    'ugly-code:git-expanded:' +
+    (compact ? 'sidebar:' : 'home:') +
+    (computerId ?? 'local');
+  const [override, setOverride] = React.useState<{
+    key: string;
+    expanded: boolean;
+  }>();
+  const expanded = React.useMemo(() => {
+    if (override?.key === expansionKey) return override.expanded;
+    try {
+      const value = localStorage.getItem(expansionKey);
+      if (value === '1' || value === '0') return value === '1';
+    } catch {
+      /* Storage may be disabled. */
+    }
+    return !computerId;
+  }, [override, expansionKey, computerId]);
+  function toggle(value: boolean) {
+    setOverride({ key: expansionKey, expanded: value });
+    try {
+      localStorage.setItem(expansionKey, value ? '1' : '0');
+    } catch {
+      /* Still allow this panel to collapse. */
+    }
+  }
   const [more, showMore] = React.useState(false);
   const [version, reload] = React.useReducer((n: number) => n + 1, 0);
   const [repos, set] = React.useState<

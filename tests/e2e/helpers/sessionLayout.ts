@@ -58,7 +58,14 @@ export async function expectSessionLayout(
           ? [[selectors(link)[0], selectors(button)[0]]]
           : [];
       }),
-      chat: selectors(chat),
+      // The presentation host wraps the scrolling chat. Its empty top
+      // margin extends behind the header, but viewer controls must not.
+      chat: [
+        ...selectors(chat),
+        ...(chat.closest('[data-id="presentation-host"]')
+          ? ['[data-id=presentation-host]']
+          : []),
+      ],
       dock: dock ? selectors(dock) : [],
     };
   });

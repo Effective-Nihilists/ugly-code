@@ -180,7 +180,8 @@ function ClaudePermissions({
                   plan: 'Explore and plan without editing',
                   auto: 'Let Claude assess actions automatically',
                   dontAsk: 'Block actions that need approval',
-                  bypassPermissions: 'Skip permission prompts for tools',
+                  bypassPermissions:
+                    'Allow ordinary tools automatically. Safety checks and explicit rules can still ask.',
                 }[next]
               }
               aria-pressed={mode === next}
@@ -1152,7 +1153,9 @@ export function Composer({
           </div>
           <div style={{ overflowY: 'auto', maxHeight: 'min(24vh, 200px)' }}>
             {shownQueue.map((q, i) => {
-              const token = snap.steerToken;
+              const claude = snap.harness === 'claude';
+              const token = claude && i !== 0 ? undefined : snap.steerToken;
+              const action = running ? 'Interrupt & send' : 'Send now';
               return (
                 <div
                   key={i}
@@ -1233,17 +1236,22 @@ export function Composer({
                       {!operation &&
                         handle?.steerQueued &&
                         token &&
-                        !['/review', '/compact'].includes(q.trim()) && (
+                        (claude ||
+                          !['/review', '/compact'].includes(q.trim())) && (
                           <Button
                             data-id={`queue-send-${i}`}
-                            aria-label={`Send queued message ${i + 1} now`}
+                            aria-label={
+                              claude
+                                ? action
+                                : `Send queued message ${i + 1} now`
+                            }
                             variant="ghost"
                             style={{
                               flexShrink: 0,
                               color: v('accent'),
-                              width: 36,
+                              width: claude ? 'auto' : 36,
                               height: 36,
-                              padding: 0,
+                              padding: claude ? '0 8px' : 0,
                               background: v('accentSoft'),
                               borderRadius: 8,
                             }}
@@ -1258,7 +1266,13 @@ export function Composer({
                               void handle
                                 .steerQueued?.(i, token)
                                 .then(() => {
-                                  setReceipt('Sent to the current turn');
+                                  setReceipt(
+                                    claude
+                                      ? running
+                                        ? 'Interrupt requested. Sending next.'
+                                        : 'Sending queued message…'
+                                      : 'Sent to the current turn',
+                                  );
                                 })
                                 .catch((e: unknown) => {
                                   setError(
@@ -1270,7 +1284,7 @@ export function Composer({
                                 });
                             }}
                           >
-                            <SendIcon />
+                            {claude ? action : <SendIcon />}
                           </Button>
                         )}
                     </>

@@ -57,7 +57,10 @@ const SNAPSHOT = {
     {
       id: 'ap1',
       toolName: 'Bash',
-      input: { command: 'pnpm run test:e2e -- tests/leads.spec.ts' },
+      input: {
+        command: 'pnpm run test:e2e -- tests/leads.spec.ts',
+        decisionReason: 'Claude cannot rule out a destructive shell command.',
+      },
       askedAt: Date.now() - 4 * 60_000,
       canAlwaysAllow: true,
     },
@@ -357,6 +360,8 @@ async function installScriptedNative(
               };
               return Promise.resolve(snap);
             }
+            if (payload.method === 'steerQueued')
+              return Promise.resolve({ ok: true });
             if (payload.method === 'undoPreview') {
               return Promise.resolve({
                 turn: 1,
@@ -594,6 +599,10 @@ function callsOf(page: Page): Promise<
 test('approval card renders, Allow answers by id, and a reload re-attaches', async ({
   page,
 }) => {
+  // WebKit requests the production manifest even on the Vite test server.
+  await page.route('**/manifest.webmanifest', (route) =>
+    route.fulfill({ json: {} }),
+  );
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -608,6 +617,12 @@ test('approval card renders, Allow answers by id, and a reload re-attaches', asy
 
   const card = page.locator('[data-id="approval-card-ap1"]');
   await expect(card).toBeVisible();
+  await expect(card.locator('[data-id="approval-reason"]')).toContainText(
+    'Claude cannot rule out a destructive shell command.',
+  );
+  await expect(card.locator('[data-id="approval-scope"]')).not.toContainText(
+    'decisionReason',
+  );
   await expect(card.locator('[data-id="approval-target"]')).toHaveText(
     'pnpm run test:e2e -- tests/leads.spec.ts',
   );
@@ -3080,5 +3095,36 @@ test('Claude usage remains visible without a weekly limit event', async ({
   await expect(page.locator('[data-id="usage-5-hour"]')).toHaveText('23%');
   await expect(page.locator('[data-id="usage-session-cost"]')).toHaveText(
     '$1.2500',
+  );
+});
+
+test('Claude offers an explicit interrupt for the first queued message', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.addInitScript(() => {
+    sessionStorage.setItem('answered', '1');
+    sessionStorage.setItem(
+      'choice',
+      JSON.stringify({ queued: ['first', 'second'], steerToken: 'run1' }),
+    );
+  });
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}`);
+  const first = page.locator('[data-id="queue-send-0"]');
+  await expect(first).toHaveText('Interrupt & send');
+  await expect(page.locator('[data-id="queue-send-1"]')).toHaveCount(0);
+  await first.click();
+  await expect
+    .poll(async () =>
+      (await callsOf(page))
+        .filter(
+          (c) =>
+            c.channel === 'task.call' && c.payload.method === 'steerQueued',
+        )
+        .map((c) => c.payload.payload),
+    )
+    .toEqual([{ index: 0, token: 'run1' }]);
+  await expect(page.locator('[data-id="queue-receipt"]')).toContainText(
+    'Interrupt requested',
   );
 });

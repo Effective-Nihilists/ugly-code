@@ -1227,3 +1227,21 @@ test('sidebar agents open in a menu and switch transcripts without navigating aw
   expect(await panel?.evaluate((el) => el.isConnected)).toBe(true);
   expect(await page.evaluate(() => history.length)).toBe(length);
 });
+
+test('Git sidebar remembers collapse and expansion after reload', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await installScriptedNative(page);
+  await open(page, 'cur-1', '/w/overhaul');
+  const toggle = page.locator(
+    '[data-id="session-panel"] [data-id="git-toggle"]',
+  );
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await toggle.click();
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+});

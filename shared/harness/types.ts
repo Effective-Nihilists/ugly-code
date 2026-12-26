@@ -201,7 +201,7 @@ export interface ProxySnapshot {
   turn: number;
   /** Messages sent while a turn was running; each is sent when the turn before it ends. */
   queued: string[];
-  /** Identifies the Codex turn and queue revision that can be steered. */
+  /** Identifies the turn and queue revision for Codex steering or Claude interrupt and send. */
   steerToken?: string;
   promptSuggestion?: string;
   error?: string;

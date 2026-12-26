@@ -633,9 +633,10 @@ defineTask<{ threadId?: string }>({
         p,
         'steerQueued',
       );
-      if (!codex) throw new Error('Only available for Codex');
       await started;
-      await codex.proxy.steerQueued(index, token);
+      if (proxy instanceof SessionProxy) await proxy.steerQueued(index, token);
+      else if (codex) await codex.proxy.steerQueued(index, token);
+      else throw new Error('Queue unavailable');
       return { ok: true };
     },
     setClaudePermission: async (p: unknown) => {
