@@ -1,3 +1,7 @@
+import {
+  readApproval,
+  ApprovalPart,
+} from '../../../shared/harness/approvalReview';
 // A ProxyHandle for a session on another computer, over the relay. The phone's
 // session page uses the same controller and chat as the desktop through it. Chat,
 // answers and undo go over the relay; model switch and stop stay on the desktop.
@@ -239,6 +243,20 @@ export function openRemoteProxy(o: {
         text,
         direct ? targetRun : undefined,
       );
+    },
+    async reviewApproval(preview, signal) {
+      const { approval, token } = await readApproval(preview, signal, (p) =>
+        call('approvalChunk', ApprovalPart, p),
+      );
+      return {
+        approval,
+        answer: (decision) =>
+          call('answer', OkSchema, {
+            approvalId: approval.id,
+            decision,
+            reviewToken: token,
+          }),
+      };
     },
     async answer(approvalId, decision) {
       return call('answer', OkSchema, { approvalId, decision });

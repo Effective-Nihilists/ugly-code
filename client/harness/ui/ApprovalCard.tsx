@@ -1,3 +1,4 @@
+import type { ProxyHandle } from '../proxy/proxyClient';
 import { cleanInput } from '../../../shared/harness/richOutput';
 import {
   fieldsFor,
@@ -24,12 +25,14 @@ import { approvalTitle, toolTarget, waiting } from './toolText';
 
 /** AskUserQuestion and ExitPlanMode get their own cards; any other tool the generic one. */
 export function ApprovalCard({
+  reviewApproval,
   approval,
   onAnswer,
   onFork,
   harness = 'claude',
 }: {
   approval: PendingApproval;
+  reviewApproval?: ProxyHandle['reviewApproval'];
   /** The session's agent, named in the card copy; absent: Claude. */
   harness?: HarnessKind;
   onAnswer: (
@@ -41,10 +44,12 @@ export function ApprovalCard({
 }): React.ReactElement {
   if (approval.incomplete)
     return (
-      <div data-id="approval-incomplete">
-        This request is too large to display in full. Review and answer it on
-        your computer.
-      </div>
+      <FullApproval
+        preview={approval}
+        harness={harness}
+        load={reviewApproval}
+        {...(onFork ? { onFork } : {})}
+      />
     );
   if (approval.elicitation)
     return (
@@ -93,6 +98,77 @@ export function ApprovalCard({
       onAnswer={onAnswer}
       harness={harness}
     />
+  );
+}
+
+// An incomplete preview never gets approval controls. Resolve it separately
+// from chat updates and discard the result when the request goes away.
+function FullApproval({
+  preview,
+  harness,
+  load,
+  onFork,
+}: {
+  preview: PendingApproval;
+  harness: HarnessKind;
+  load: ProxyHandle['reviewApproval'];
+  onFork?: () => void;
+}) {
+  const [attempt, retry] = React.useReducer((n: number) => n + 1, 0);
+  const [full, setFull] =
+    React.useState<Awaited<ReturnType<NonNullable<typeof load>>>>();
+  const [error, fail] = React.useState('');
+  const { id, askedAt, toolName } = preview;
+  React.useEffect(() => {
+    if (!load) return;
+    const abort = new AbortController();
+    fail('');
+    setFull(undefined);
+    void load({ id, askedAt, toolName }, abort.signal)
+      .then((result) => {
+        if (!abort.signal.aborted) setFull(result);
+      })
+      .catch((e: unknown) => {
+        if (!abort.signal.aborted)
+          fail(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      abort.abort();
+    };
+  }, [load, id, askedAt, toolName, attempt]);
+  if (full)
+    return (
+      <ApprovalCard
+        approval={full.approval}
+        harness={harness}
+        {...(onFork ? { onFork } : {})}
+        onAnswer={async (_, decision) => {
+          try {
+            return await full.answer(decision);
+          } catch (e) {
+            setFull(undefined);
+            fail(e instanceof Error ? e.message : String(e));
+            return { ok: false };
+          }
+        }}
+      />
+    );
+  return (
+    <div data-id="approval-incomplete" role="status">
+      <strong>{approvalTitle(toolName)}</strong>
+      {!load ? (
+        <div>Open this request on your computer.</div>
+      ) : error ? (
+        <>
+          <div>{error}</div>
+          <Button variant="ghost" data-id="approval-retry" onClick={retry}>
+            Reload full request
+          </Button>
+        </>
+      ) : (
+        <div>Loading the full request from your computer…</div>
+      )}
+    </div>
   );
 }
 
@@ -198,6 +274,8 @@ function GenericApprovalCard({
           background: v('raised'),
           borderRadius: 12,
           padding: '12px 14px',
+          maxHeight: '38dvh',
+          overflow: 'auto',
           wordBreak: 'break-all',
           whiteSpace: 'pre-wrap',
         }}

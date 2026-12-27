@@ -1069,6 +1069,8 @@ export function createRemoteHost(o: {
           .parse(f.payload);
         return o.tasks.call(sessionId, 'stopSubagent', request);
       }
+      case 'approvalChunk':
+        return o.tasks.call(sessionId, 'approvalChunk', f.payload);
       case 'historyChunk':
         return o.tasks.call(sessionId, 'historyChunk', f.payload);
       case 'attach': {
@@ -1133,6 +1135,7 @@ export function createRemoteHost(o: {
         return o.tasks.call(sessionId, 'answer', {
           approvalId: p.data.approvalId,
           phone: true,
+          ...(p.data.reviewToken ? { reviewToken: p.data.reviewToken } : {}),
           decision,
         });
       }

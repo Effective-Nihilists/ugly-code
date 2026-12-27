@@ -35,6 +35,10 @@ function Conversation({
     more: boolean;
   }>();
   const loading = React.useRef(false);
+  const reviewApproval = React.useMemo(
+    () => handle?.reviewApproval?.bind(handle),
+    [handle],
+  );
   const [busy, setBusy] = React.useState(false);
   const [search, setSearch] = React.useState<string>();
   const [error, setError] = React.useState('');
@@ -259,6 +263,7 @@ function Conversation({
         >
           <ChatList
             {...rest}
+            reviewApproval={reviewApproval}
             {...(onOpenAgentItem
               ? {
                   onOpenSubagent: (id: string) => {

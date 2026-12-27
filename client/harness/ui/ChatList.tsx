@@ -1,3 +1,4 @@
+import type { ProxyHandle } from '../proxy/proxyClient';
 import { presentationOf } from '../../../shared/harness/presentation';
 import { PresentationCard } from './presentationContext';
 import { SessionLoading } from './SessionLoading';
@@ -530,6 +531,7 @@ export function ChatList({
   visibleItems,
   outgoing,
   snap,
+  reviewApproval,
   onAnswer,
   onReview,
   onFork,
@@ -541,6 +543,7 @@ export function ChatList({
   onEarlier?: (() => void) | undefined;
   visibleItems?: ChatItem[] | undefined;
   snap: ProxySnapshot;
+  reviewApproval?: ProxyHandle['reviewApproval'];
   outgoing?: readonly { id: string; text: string; accepted: boolean }[];
   /** Outcome cards for sent @ai messages. Absent: those messages render as plain chat. */
   ai?: ChatAi;
@@ -668,7 +671,8 @@ export function ChatList({
       {!hasComposer && <WorkingIndicator snap={snap} />}
       {snap.pending.map((p) => (
         <ApprovalCard
-          key={p.id}
+          key={p.id + ':' + String(p.askedAt)}
+          reviewApproval={reviewApproval}
           approval={p}
           onAnswer={onAnswer}
           {...(planFork ? { onFork: planFork } : {})}

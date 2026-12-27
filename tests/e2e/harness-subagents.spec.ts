@@ -1,3 +1,4 @@
+import { scriptedSocket } from './helpers/scriptedSocket';
 import { expect, test, type Page } from '@playwright/test';
 import type { SessionMessage } from '@anthropic-ai/claude-agent-sdk';
 import { expectClean } from 'ugly-app/playwright';
@@ -717,6 +718,7 @@ for (const vp of [
 test('all running agents are in a scrollable strip without a More popup', async ({
   page,
 }) => {
+  await scriptedSocket(page);
   const agent = SNAPSHOT.items.find((item) => item.id === RUN);
   const items = Array.from({ length: 8 }, (_, i) => ({
     ...agent,
@@ -741,6 +743,14 @@ test('all running agents are in a scrollable strip without a More popup', async 
   );
   await list.locator('[data-id="strip-agent-tool7"]').scrollIntoViewIfNeeded();
   expect(await list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  const toggle = page.locator('[data-id="running-agents-toggle"]');
+  await toggle.click();
+  await expect(list).toHaveCount(0);
+  await expect(toggle).toContainText('8 agents running');
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(list.locator('[data-id^="strip-agent-"]')).toHaveCount(8);
 });
 
 test('a finished Codex card renders its Markdown and opens the child chat', async ({

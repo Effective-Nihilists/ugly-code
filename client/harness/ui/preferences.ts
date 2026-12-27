@@ -9,6 +9,7 @@ export const choices = {
   filter: ['All', 'Favorites', 'Running', 'Largest'],
   enter: ['New line', 'Send'],
   suggestions: ['On', 'Off'],
+  runningAgents: ['Expanded', 'Collapsed'],
 } as const;
 export type Preference = keyof typeof choices;
 const key = (id: Preference) => 'ugly-code:preference:' + id;

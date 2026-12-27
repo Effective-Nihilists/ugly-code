@@ -1,3 +1,4 @@
+import { approvalTransfer } from './approvalTransfer';
 import { claudeFileTools, codexFileArgs } from './fileTools';
 import { readDynamicTools } from '../codex/dynamicTools';
 // Studio background task: one per session (id `harness:<harness>:<sessionId>`), owns a
@@ -442,6 +443,7 @@ const RecoveryP = z.object({
   ref: z.string().regex(/^refs\/ugly-code\/[A-Za-z0-9_-]+\/recovery-[0-9-]+$/),
 });
 const AnswerP = z.object({
+  reviewToken: z.uuid().optional(),
   phone: z.boolean().optional(),
   approvalId: z.string(),
   decision: ApprovalDecisionSchema,
@@ -477,6 +479,9 @@ async function readHistory(before: string, exact = false) {
 }
 // Per-session task only. A token pins one immutable page during phone transfer.
 const chunks = pageTransfer();
+const reviews = approvalTransfer((id) =>
+  proxy.attach().pending.find((a) => a.id === id),
+);
 
 defineTask<{ threadId?: string }>({
   upgrade: { strategy: 'graceful', timeoutMs: 5000, onTimeout: 'defer' },
@@ -573,17 +578,19 @@ defineTask<{ threadId?: string }>({
         ...(v?.probe ? { probe: v.probe } : {}),
       };
     },
-    answer: async (p: unknown) => {
-      const { approvalId, decision, phone } = parse(AnswerP, p, 'answer');
+    approvalChunk: async (p: unknown) => {
       await started;
-      if (phone && decision.behavior === 'allow') {
-        const pending = proxy.attach().pending.find((a) => a.id === approvalId);
-        if (
-          !pending ||
-          new TextEncoder().encode(JSON.stringify(pending)).length > 2000
-        )
-          throw new Error('Review this request on your computer.');
-      }
+      return reviews.chunk(p);
+    },
+    answer: async (p: unknown) => {
+      const { approvalId, decision, phone, reviewToken } = parse(
+        AnswerP,
+        p,
+        'answer',
+      );
+      await started;
+      if (phone && decision.behavior === 'allow')
+        reviews.verify(approvalId, reviewToken);
       return proxy.answer(approvalId, decision);
     },
     interrupt: async (p: unknown) => {

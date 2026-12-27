@@ -26,6 +26,7 @@ import {
 import type {
   AgentRow,
   ApprovalDecision,
+  PendingApproval,
   ChatCursor,
   ChatItem,
   HarnessKind,
@@ -97,6 +98,13 @@ export interface ProxyHandle {
   steerQueued?(index: number, token: string): Promise<void>;
   /** queued: a turn was running, so the message waits and is sent when it ends. */
   send(text: string): Promise<{ queued: boolean }>;
+  reviewApproval?: (
+    preview: Pick<PendingApproval, 'id' | 'askedAt' | 'toolName'>,
+    signal: AbortSignal,
+  ) => Promise<{
+    approval: PendingApproval;
+    answer: (d: ApprovalDecision) => Promise<{ ok: boolean }>;
+  }>;
   answer(approvalId: string, d: ApprovalDecision): Promise<{ ok: boolean }>;
   /** Stops the turn; returns queued messages that were not sent. */
   /** When recovering an idle queue, reject if another viewer has since started a turn. */

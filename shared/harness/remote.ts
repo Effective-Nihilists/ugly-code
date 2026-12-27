@@ -47,6 +47,7 @@ export const COMPUTER_METHODS = [
 export const SESSION_METHODS = [
   'attach',
   'historyChunk',
+  'approvalChunk',
   'agentHistory',
   'stopSubagent',
   'editQueue',
@@ -162,6 +163,7 @@ export const SendPayloadSchema = z.object({
   text: z.string().min(1).max(40_000),
 });
 export const AnswerPayloadSchema = z.object({
+  reviewToken: z.uuid().optional(),
   approvalId: z.string().min(1).max(200),
   decision: ApprovalDecisionSchema,
 });
@@ -613,13 +615,16 @@ export function trimPending(
   const pending = p.map((a) => {
     if (jsonBytes(a) <= maxText) return a;
     trimmed = true;
+    // A wide input with many short fields can still exceed the entire frame.
+    // The phone fetches the full request separately before showing controls.
+    const preview = trimInput(a.input, maxText);
     return {
       id: a.id,
       toolName: a.toolName,
       askedAt: a.askedAt,
       canAlwaysAllow: false,
       incomplete: true,
-      input: trimInput(a.input, maxText),
+      input: jsonBytes(preview) <= maxText + 512 ? preview : {},
     };
   });
   return { pending, trimmed };

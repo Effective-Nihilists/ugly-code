@@ -2280,3 +2280,98 @@ test('edit an active goal without losing the composer draft', async ({
       .payload,
   ).toMatchObject({ text: '/goal New objective\nKeep tests green' });
 });
+
+test('phone waits for a complete large approval and sends its review receipt', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    (window as unknown as Record<string, unknown>)['__AUTH_TOKEN__'] =
+      'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
+  });
+  await scriptedSocket(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const computerId = 'linked-mac';
+  const approval = {
+    id: 'big',
+    toolName: 'Bash',
+    askedAt: 42,
+    canAlwaysAllow: true,
+    input: { command: 'echo ' + 'abc '.repeat(6200) + 'FINAL_ARGUMENT' },
+  };
+  const { approvalTransfer } =
+    await import('../../client/harness/proxy/approvalTransfer');
+  const reviews = approvalTransfer(() => approval);
+  const { trimPending } = await import('../../shared/harness/remote');
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let count = 0,
+    answered = false;
+  await page.route('**/api/remoteComputers', (route) =>
+    route.fulfill({
+      json: {
+        result: {
+          computers: [
+            { computerId, name: 'Mac', lastSeen: Date.now(), status: 'online' },
+          ],
+        },
+      },
+    }),
+  );
+  await page.route('**/api/remoteCall', async (route) => {
+    const { input } = route.request().postDataJSON();
+    let result: unknown = { ok: true };
+    if (input.method === 'attach')
+      result = {
+        snap: { ...SNAPSHOT, pending: trimPending([approval]).pending },
+        seq: 0,
+        run: 'run-1',
+        direct: true,
+        supportsTargetRun: true,
+        trimmed: true,
+      };
+    if (input.method === 'list')
+      result = {
+        computer: { id: computerId, name: 'Mac' },
+        sessions: [
+          { ...CODEX_ROW, status: 'needs_you', repo: 'payments', pending: 1 },
+        ],
+      };
+    if (input.method === 'approvalChunk') {
+      count++;
+      if (count === 2) await gate;
+      result = reviews.chunk(input.payload);
+    }
+    if (input.method === 'answer') {
+      reviews.verify(input.payload.approvalId, input.payload.reviewToken);
+      answered = true;
+    }
+    await page.evaluate(
+      (frame) => {
+        window.dispatchEvent(
+          new CustomEvent('push-notification-received', { detail: frame }),
+        );
+      },
+      {
+        r: 'ugly-code/1',
+        kind: 'reply',
+        computerId,
+        viewerId: input.viewerId,
+        callId: input.callId,
+        ok: true,
+        result,
+      },
+    );
+    await route.fulfill({ json: { result: { delivered: 1 } } });
+  });
+  await page.goto('/' + computerId + '/' + SID);
+  await expect.poll(() => count, { timeout: 30000 }).toBe(2);
+  await expect(page.locator('[data-id="approval-allow"]')).toHaveCount(0);
+  release();
+  await expect(page.locator('[data-id="approval-target"]')).toContainText(
+    'FINAL_ARGUMENT',
+  );
+  await page.locator('[data-id="approval-allow"]').click();
+  await expect.poll(() => answered).toBe(true);
+});

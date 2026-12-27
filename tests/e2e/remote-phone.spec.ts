@@ -1,3 +1,4 @@
+import { approvalTransfer } from '../../client/harness/proxy/approvalTransfer';
 import { expectSessionLayout } from './helpers/sessionLayout';
 import type {
   Options,
@@ -856,6 +857,9 @@ async function startDesktop(
     deps,
   );
   await proxy.start();
+  const reviews = approvalTransfer((id) =>
+    proxy.attach().pending.find((a) => a.id === id),
+  );
   await proxy.send('Run the unit tests and fix what fails.');
 
   const link = createRelayLink({
@@ -1141,7 +1145,14 @@ async function startDesktop(
             return proxy.attach();
           case 'send':
             return proxy.send(String(p['text']));
+          case 'approvalChunk':
+            return reviews.chunk(p);
           case 'answer':
+            if ((p['decision'] as { behavior: string }).behavior === 'allow')
+              reviews.verify(
+                String(p['approvalId']),
+                p['reviewToken'] as string | undefined,
+              );
             return proxy.answer(
               String(p['approvalId']),
               p['decision'] as Parameters<SessionProxy['answer']>[1],
@@ -1469,7 +1480,7 @@ test.describe('phone access', () => {
     expect(r.behavior).toBe('allow');
     await expect(card).toHaveCount(0);
 
-    // A 120 KB Write: the phone gets a preview, answers it, and Claude gets the full input.
+    // A 120 KB Write: the phone loads the full request, answers it, and Claude gets the full input.
     const content = `export const big = '${'x'.repeat(120 * 1024)}';\n`;
     const write: Promise<PermissionResult> = desktop.canUse()(
       'Write',

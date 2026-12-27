@@ -837,11 +837,27 @@ describe('remote host: runs and size', () => {
     expect(h.events()).toHaveLength(2);
     for (const e of h.events())
       expect(JSON.stringify(e).length).toBeLessThan(10_000);
-    // The answer names only the approval; the proxy resolves it with its own full input.
+    const request = { approvalId: 'w1', askedAt: 1 };
+    await h.call({
+      method: 'approvalChunk',
+      sessionId: 's1',
+      payload: request,
+    });
+    expect(h.calls.at(-1)).toEqual({
+      method: 'approvalChunk',
+      sessionId: 's1',
+      payload: request,
+    });
+    // Forward the receipt and decision, never replacement tool input.
+    const reviewToken = '4493927a-178d-4b43-939f-2ee9ca677dda';
     await h.call({
       method: 'answer',
       sessionId: 's1',
-      payload: { approvalId: 'w1', decision: { behavior: 'allow' } },
+      payload: {
+        approvalId: 'w1',
+        reviewToken,
+        decision: { behavior: 'allow' },
+      },
     });
     expect(h.calls.at(-1)).toEqual({
       sessionId: 's1',
@@ -849,6 +865,7 @@ describe('remote host: runs and size', () => {
       payload: {
         phone: true,
         approvalId: 'w1',
+        reviewToken,
         decision: { behavior: 'allow' },
       },
     });

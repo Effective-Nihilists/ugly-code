@@ -1,3 +1,5 @@
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import { savePreference, usePreference } from './preferences';
 // Running sub-agents: the strip above the composer, and the full list (from the
 // header pill off the Chat tab), each opening its history.
 import { ActivitySpinner } from '../../ActivitySpinner';
@@ -144,6 +146,9 @@ export function RunningAgentsStrip({
   /** The composer's side padding, so the strip lines up with it. */
   inset?: number;
 }): React.ReactElement | null {
+  const saved = usePreference('runningAgents');
+  const [temporary, setTemporary] = React.useState<boolean>();
+  const expanded = temporary ?? saved === 'Expanded';
   if (agents.length === 0) return null;
   return (
     <div
@@ -168,7 +173,24 @@ export function RunningAgentsStrip({
           gap: 2,
         }}
       >
-        <div
+        <Pressable
+          data-id="running-agents-toggle"
+          aria-expanded={expanded}
+          aria-label={
+            (expanded ? 'Collapse ' : 'Expand ') +
+            runningAgentsLabel(agents.length)
+          }
+          onPress={() => {
+            try {
+              savePreference(
+                'runningAgents',
+                expanded ? 'Collapsed' : 'Expanded',
+              );
+              setTemporary(undefined);
+            } catch {
+              setTemporary(!expanded);
+            }
+          }}
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -183,71 +205,76 @@ export function RunningAgentsStrip({
           <span data-id="running-agents-strip-label" style={{ flex: 1 }}>
             {runningAgentsLabel(agents.length)}
           </span>
-        </div>
-        <div
-          data-id="running-agents-list"
-          style={{
-            display: 'grid',
-            gap: 2,
-            maxHeight: 'min(22dvh, 144px)',
-            overflowY: 'auto',
-            overscrollBehavior: 'contain',
-          }}
-        >
-          {agents.map((a) => (
-            <Pressable
-              key={a.id}
-              data-id={`strip-agent-${a.id}`}
-              aria-label={`Open ${a.description}`}
-              onPress={() => {
-                onOpen(a.id);
-              }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                padding: '7px 8px',
-                borderRadius: 10,
-                background: v('surface'),
-                color: v('text'),
-                minWidth: 0,
-                textAlign: 'left',
-              }}
-            >
-              <span
+          {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+        </Pressable>
+        {expanded && (
+          <div
+            data-id="running-agents-list"
+            style={{
+              display: 'grid',
+              gap: 2,
+              maxHeight: 'min(22dvh, 144px)',
+              overflowY: 'auto',
+              overscrollBehavior: 'contain',
+            }}
+          >
+            {agents.map((a) => (
+              <Pressable
+                key={a.id}
+                data-id={`strip-agent-${a.id}`}
+                aria-label={`Open ${a.description}`}
+                onPress={() => {
+                  onOpen(a.id);
+                }}
                 style={{
-                  fontSize: 13.5,
-                  fontWeight: 500,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '7px 8px',
+                  borderRadius: 10,
+                  background: v('surface'),
+                  color: v('text'),
                   minWidth: 0,
-                  flex: '0 1 auto',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
+                  textAlign: 'left',
                 }}
               >
-                {a.description}
-              </span>
-              <span
-                style={{
-                  fontSize: 12,
-                  color: v('muted'),
-                  minWidth: 0,
-                  flex: '1 1 0',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {a.activity !== undefined && a.activity !== ''
-                  ? a.activity
-                  : subagentKindLine(a)}
-              </span>
-              <span style={{ fontSize: 12, color: v('muted'), flexShrink: 0 }}>
-                <SubagentElapsed card={a} />
-              </span>
-            </Pressable>
-          ))}
-        </div>
+                <span
+                  style={{
+                    fontSize: 13.5,
+                    fontWeight: 500,
+                    minWidth: 0,
+                    flex: '0 1 auto',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {a.description}
+                </span>
+                <span
+                  style={{
+                    fontSize: 12,
+                    color: v('muted'),
+                    minWidth: 0,
+                    flex: '1 1 0',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {a.activity !== undefined && a.activity !== ''
+                    ? a.activity
+                    : subagentKindLine(a)}
+                </span>
+                <span
+                  style={{ fontSize: 12, color: v('muted'), flexShrink: 0 }}
+                >
+                  <SubagentElapsed card={a} />
+                </span>
+              </Pressable>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
