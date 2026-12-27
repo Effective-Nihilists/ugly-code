@@ -1392,6 +1392,56 @@ describe('CodexSessionProxy interrupt, choice, models, fork', () => {
     await expect(h.proxy.undoTurn(1)).rejects.toThrow(/in progress/);
   });
 
+  it.each([
+    ['completed', 'done'],
+    ['failed', 'failed'],
+    ['interrupted', 'stopped'],
+    ['inProgress', 'running'],
+    ['newer', 'running'],
+  ])('checks idle parent against child status %s', async (status, expected) => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('x');
+    runTurn(h, 'turn-1');
+    h.app.note('item/completed', {
+      threadId: THREAD,
+      turnId: 'turn-1',
+      item: {
+        type: 'collabAgentToolCall',
+        id: 'spawn',
+        tool: 'spawnAgent',
+        status: 'completed',
+        receiverThreadIds: ['sub-1'],
+        prompt: 'Look around',
+        agentsStates: { 'sub-1': { status: 'running' } },
+      },
+    });
+
+    h.app.results.set('thread/turns/list', () => ({
+      data: [
+        { id: 'child-turn', status: status === 'newer' ? 'completed' : status },
+      ],
+    }));
+    complete(h, 'turn-1');
+    if (status === 'newer')
+      h.app.note('turn/started', {
+        threadId: 'sub-1',
+        turn: { id: 'next', status: 'inProgress' },
+      });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(h.app.callsOf('thread/turns/list')).toContainEqual(
+      expect.objectContaining({
+        threadId: 'sub-1',
+        limit: 1,
+        itemsView: 'notLoaded',
+      }),
+    );
+    expect(h.proxy.status().agentRows).toMatchObject([{ status: expected }]);
+    expect(h.proxy.status().agents).toBe(
+      expected === 'running' ? 1 : undefined,
+    );
+  });
+
   it('stops a sub-agent by interrupting its thread turn', async () => {
     const h = harness();
     await h.proxy.start();

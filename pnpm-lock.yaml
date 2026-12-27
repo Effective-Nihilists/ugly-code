@@ -105,8 +105,8 @@ importers:
         specifier: ^0.183.2
         version: 0.183.2
       ugly-app:
-        specifier: 0.1.1198
-        version: 0.1.1198(@types/react@19.2.17)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(three@0.183.2)(typescript@5.9.3)(ugly-game@0.15.90(react@18.3.1))(vega-lite@6.4.3(vega@6.2.0))(vega@6.2.0)(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
+        specifier: 0.1.1199
+        version: 0.1.1199(@types/react@19.2.17)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(three@0.183.2)(typescript@5.9.3)(ugly-game@0.15.90(react@18.3.1))(vega-lite@6.4.3(vega@6.2.0))(vega@6.2.0)(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31)
       ugly-game:
         specifier: 0.15.90
         version: 0.15.90(react@18.3.1)
@@ -4519,8 +4519,8 @@ packages:
     engines: {node: '>=0.8.0'}
     hasBin: true
 
-  ugly-app@0.1.1198:
-    resolution: {integrity: sha512-uoVJBwffcS2Ka5+wu1WED/XH5a+JSSsoHCbDsb9YdNZtY4LWs5tiN2Qzo9uFbqq1OYiMqrCRcbGstdoJX6UrIg==}
+  ugly-app@0.1.1199:
+    resolution: {integrity: sha512-2t5PXzOMLGgrZt6dystpGwAvxFXfKBFg5Lri/rbOQoei22hhn5J4PnCz5WRAXnZ8FPivJfMIWh+fO/ub9I4X3Q==}
     engines: {node: '>=22.12'}
     hasBin: true
     peerDependencies:
@@ -10152,7 +10152,7 @@ snapshots:
   uglify-js@3.19.3:
     optional: true
 
-  ugly-app@0.1.1198(@types/react@19.2.17)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(three@0.183.2)(typescript@5.9.3)(ugly-game@0.15.90(react@18.3.1))(vega-lite@6.4.3(vega@6.2.0))(vega@6.2.0)(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31):
+  ugly-app@0.1.1199(@types/react@19.2.17)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(three@0.183.2)(typescript@5.9.3)(ugly-game@0.15.90(react@18.3.1))(vega-lite@6.4.3(vega@6.2.0))(vega@6.2.0)(y-protocols@1.0.7(yjs@13.6.31))(yjs@13.6.31):
     dependencies:
       '@aws-sdk/client-s3': 3.1194.0
       '@aws-sdk/s3-request-presigner': 3.1194.0

@@ -3,6 +3,7 @@ import { requests } from '../shared/api';
 import en from '../shared/lang/en';
 import { stringsDef } from '../shared/strings';
 import { RouterProvider, RouterView } from './router';
+import { ActivitySpinner } from './ActivitySpinner';
 import './styles.css';
 
 // Ship the studio renderer's console.error/warn + uncaught errors/rejections to
@@ -43,6 +44,22 @@ if (typeof document !== 'undefined') {
 }
 
 bootstrapApp({
+  reconnecting: (
+    <div
+      data-id="code-reconnecting"
+      role="status"
+      style={{
+        minHeight: '100dvh',
+        display: 'grid',
+        placeContent: 'center',
+        justifyItems: 'center',
+        gap: 12,
+      }}
+    >
+      <ActivitySpinner size={28} />
+      Reconnecting to Ugly Code…
+    </div>
+  ),
   requests,
   RouterProvider,
   render: () => <RouterView />,

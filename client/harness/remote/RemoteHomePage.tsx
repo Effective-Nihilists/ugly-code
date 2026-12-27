@@ -613,15 +613,35 @@ export default function RemoteHomePage({
       });
   };
 
+  const [refreshPending, setRefreshPending] = React.useState(false);
+  React.useEffect(() => {
+    if (refreshPending && !busy) {
+      setRefreshPending(false);
+      refresh();
+    }
+  }, [refreshPending, busy, refresh]);
+
   React.useEffect(() => {
     refresh();
     const wake = () => {
       if (document.visibilityState === 'visible') refresh();
     };
+    // A list reply travels over the socket, even when its HTTP request
+    // succeeded. Retry when the socket returns, after any pending list.
+    const reconnected = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return;
+      const detail = event.detail as
+        { state?: string; wasReconnect?: boolean } | undefined;
+      if (detail?.state === 'connected' && detail.wasReconnect) {
+        setRefreshPending(true);
+      }
+    };
+    window.addEventListener('ws-connection-state', reconnected);
     document.addEventListener('visibilitychange', wake);
     window.addEventListener('online', wake);
     const t = setInterval(wake, REFRESH_MS);
     return () => {
+      window.removeEventListener('ws-connection-state', reconnected);
       document.removeEventListener('visibilitychange', wake);
       window.removeEventListener('online', wake);
       clearInterval(t);

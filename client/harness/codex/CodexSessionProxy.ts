@@ -405,6 +405,8 @@ export class CodexSessionProxy implements HarnessProxy {
   private turn = 0;
   /** The main thread's running Codex turn. */
   private runningTurnId: string | undefined;
+  private checkingAgents = false;
+  private nextAgentCheck = 0;
   /** Running turn of each sub-agent thread, for stopSubagent. */
   private subTurns = new Map<string, string>();
   /** Turn number of a start request in flight, whose turn/started is ours. */
@@ -595,6 +597,7 @@ export class CodexSessionProxy implements HarnessProxy {
     if (this.state === 'error') return; // it died while starting
     this.state = 'idle';
     this.publishState();
+    this.checkRunningAgents();
     this.d.emit({
       type: 'meta',
       slashCommands: [...CODEX_SLASH_COMMANDS],
@@ -689,6 +692,7 @@ export class CodexSessionProxy implements HarnessProxy {
     agentNames?: string[];
     agentRows?: AgentRow[];
   } {
+    this.checkRunningAgents();
     return {
       state: this.state,
       pending: this.pending.size,
@@ -701,6 +705,7 @@ export class CodexSessionProxy implements HarnessProxy {
 
   attach(): ProxySnapshot {
     this.touch();
+    this.checkRunningAgents();
     const nested: SubagentItem[] = [];
     for (const sub of this.adapter.sub.values())
       for (const it of sub.items.values())
@@ -1265,6 +1270,70 @@ export class CodexSessionProxy implements HarnessProxy {
 
   // ---------- internals: turns ----------
 
+  // Child notifications can be lost or overtaken by a late interaction.
+  // Idle parents can have real background work, so ask Codex for the latest
+  // child turn without loading its transcript or blocking attach/status.
+  private checkRunningAgents() {
+    const app = this.app;
+    const now = this.d.now();
+    if (
+      !app ||
+      this.state !== 'idle' ||
+      this.turnActive ||
+      this.checkingAgents ||
+      !this.adapter.subThreads.size ||
+      now < this.nextAgentCheck
+    )
+      return;
+    this.nextAgentCheck = now + 30000;
+    const stillIdle = () =>
+      this.app === app && this.state === 'idle' && !this.turnActive;
+    const pending = [...this.adapter.subThreads];
+    const check = async () => {
+      for (const [threadId, id] of pending) {
+        if (!stillIdle()) return;
+        const card = this.findCard(id);
+        if (card?.status !== 'running' || threadId === this.threadId) continue;
+        const liveTurn = this.subTurns.get(threadId);
+        try {
+          const page = await app.call(
+            'thread/turns/list',
+            {
+              threadId,
+              cursor: null,
+              limit: 1,
+              sortDirection: 'desc',
+              itemsView: 'notLoaded',
+            },
+            ThreadTurnsListResultSchema,
+            { timeoutMs: 3000 },
+          );
+          const turn = page.data.at(0);
+          if (
+            !turn ||
+            !['completed', 'failed', 'interrupted'].includes(turn.status) ||
+            !stillIdle() ||
+            this.findCard(id) !== card ||
+            this.subTurns.get(threadId) !== liveTurn ||
+            (liveTurn && turn.id !== liveTurn)
+          )
+            continue;
+          this.onNotification('turn/completed', { threadId, turn });
+        } catch (e) {
+          console.warn(
+            '[codex] could not check background agent status',
+            threadId,
+            errText(e),
+          );
+        }
+      }
+    };
+    this.checkingAgents = true;
+    void check().finally(() => {
+      this.checkingAgents = false;
+    });
+  }
+
   private hasRunningSubagent(): boolean {
     const running = (items: Map<string, ChatItem>): boolean =>
       [...items.values()].some(
@@ -1573,6 +1642,8 @@ export class CodexSessionProxy implements HarnessProxy {
       this.touch();
       this.publishState();
       this.drain();
+      this.nextAgentCheck = 0;
+      this.checkRunningAgents();
     }
   }
 

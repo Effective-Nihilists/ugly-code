@@ -2472,6 +2472,102 @@ test('a saved Guardian review URL opens its parent without starting a second wri
   expect(starts).not.toContain('harness:codex:review-helper');
 });
 
+test('phone home refreshes the computer list on socket recovery', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    (window as unknown as Record<string, unknown>)['__AUTH_TOKEN__'] =
+      'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
+  });
+  await scriptedSocket(page);
+  let requests = 0;
+  await page.route('**/api/remoteComputers', async (route) => {
+    requests++;
+    await route.fulfill({ json: { result: { computers: [] } } });
+  });
+  await page.goto('/remote');
+  await expect(page.locator('[data-id="remote-home-empty"]')).toBeVisible();
+  const prior = requests;
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent('ws-connection-state', {
+        detail: { state: 'connected', wasReconnect: true },
+      }),
+    ),
+  );
+  await expect.poll(() => requests, { timeout: 3000 }).toBeGreaterThan(prior);
+});
+
+test('phone reconnects after startup disconnect without showing login', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    (window as unknown as Record<string, unknown>)['__AUTH_TOKEN__'] =
+      'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
+  });
+  let resume!: () => void;
+  await scriptedSocket(
+    page,
+    new Promise<void>((resolve) => {
+      resume = resolve;
+    }),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  const computerId = 'linked-mac';
+  await page.route('**/api/remoteComputers', (route) =>
+    route.fulfill({
+      json: {
+        result: {
+          computers: [
+            { computerId, name: 'Mac', lastSeen: Date.now(), status: 'online' },
+          ],
+        },
+      },
+    }),
+  );
+  await page.route('**/api/remoteCall', async (route) => {
+    const { input } = route.request().postDataJSON();
+    let result: unknown = { ok: true };
+    if (input.method === 'list')
+      result = {
+        computer: { id: computerId, name: 'Mac', history: true },
+        sessions: [
+          {
+            ...CLAUDE_ROW,
+            status: 'not_running',
+            repo: 'payments',
+            pending: 0,
+          },
+        ],
+      };
+    await page.evaluate(
+      (frame) => {
+        window.dispatchEvent(
+          new CustomEvent('push-notification-received', { detail: frame }),
+        );
+      },
+      {
+        r: 'ugly-code/1',
+        kind: 'reply',
+        computerId,
+        viewerId: input.viewerId,
+        callId: input.callId,
+        ok: true,
+        result,
+      },
+    );
+    await route.fulfill({ json: { result: { delivered: 1 } } });
+  });
+  await page.goto('/linked-mac/claude-2');
+  await expect(page.locator('[data-id="code-reconnecting"]')).toBeVisible();
+  await expect(page.getByText('Continue with ugly.bot')).toHaveCount(0);
+  resume();
+  await expect(
+    page.locator('[data-id="remote-session-stopped"]'),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/linked-mac\/claude-2/);
+});
+
 test('phone can wait or confirm stopping the previous session before sending once', async ({
   page,
 }) => {
