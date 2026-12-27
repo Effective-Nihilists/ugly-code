@@ -2402,3 +2402,52 @@ test('phone waits for a complete large approval and sends its review receipt', a
   await page.locator('[data-id="approval-allow"]').click();
   await expect.poll(() => answered).toBe(true);
 });
+
+test('quiet turns show elapsed time, keep diagnostic details and resume on output', async ({
+  page,
+}) => {
+  const start = Date.now();
+  await page.clock.setFixedTime(start);
+  await installScriptedNative(page);
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  await expect(page.locator('[data-id="composer-input"]')).toBeVisible();
+  const emit = (e: unknown) =>
+    page.evaluate(
+      (event) =>
+        (window as unknown as { __emit: (e: unknown) => void }).__emit(event),
+      e,
+    );
+  await emit({ type: 'pending', pending: [] });
+  await emit({ type: 'state', state: 'running' });
+  const indicator = page.locator('[data-id="working-indicator"]');
+  await expect(indicator).toBeVisible();
+  await page.clock.setFixedTime(start + 130000);
+  await emit({ type: 'queued', queued: ['next'] });
+  await emit({
+    type: 'warning',
+    text: "Codex couldn't save diagnostic logs to its local database. Run codex doctor.",
+  });
+  await expect(indicator).toContainText('2m 10s');
+  const details = page.locator('[data-id="session-warning"] details');
+  await details.locator('summary').click();
+  await expect(details).toContainText('codex doctor');
+  await emit({
+    type: 'items',
+    items: [
+      {
+        kind: 'tool',
+        id: 'running-cmd',
+        turn: 1,
+        name: 'Bash',
+        status: 'running',
+        input: { command: 'sleep 1' },
+        paths: [],
+      },
+    ],
+  });
+  await expect(indicator).toHaveText('Bash');
+  await emit({ type: 'streaming', text: 'New output' });
+  await expect(indicator).toHaveText('Writing…');
+  await emit({ type: 'state', state: 'idle' });
+  await expect(indicator).toHaveCount(0);
+});

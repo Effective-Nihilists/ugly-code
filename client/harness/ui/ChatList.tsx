@@ -688,7 +688,18 @@ export function ChatList({
             data-id="session-warning"
             style={{ fontSize: 13.5, color: v('muted') }}
           >
-            {snap.warning}
+            {snap.harness === 'codex' &&
+            snap.warning.startsWith("Codex couldn't save diagnostic logs") ? (
+              <details>
+                <summary style={{ cursor: 'pointer' }}>
+                  Codex couldn’t save diagnostic logs. Show troubleshooting
+                  steps
+                </summary>
+                {snap.warning}
+              </details>
+            ) : (
+              snap.warning
+            )}
           </div>
         )}
       {snap.error !== undefined && (
