@@ -292,3 +292,65 @@ it.each(['old host', 'unknown owner', 'disposed', 'replacement', 'force'])(
     }
   },
 );
+
+import { remoteStarts } from '../../../client/harness/remote/remoteUpgrade';
+
+it.each(['force', 'replacement', 'unsupported', 'different owner', 'natural'])(
+  'phone upgrade waits for the exact session and instance: %s',
+  async (scenario) => {
+    vi.useFakeTimers();
+    try {
+      const task = {
+        ...row,
+        taskAlias: scenario === 'different owner' ? 'other' : 'thread',
+        instanceId: 'first',
+        draining: true,
+        canForceUpgrade: scenario !== 'unsupported',
+      };
+      vi.mocked(native.task.enum).mockResolvedValue([task]);
+      const start = vi
+        .fn(async (_id: string) => {})
+        .mockRejectedValueOnce(
+          new PendingUpgrade({ id: row.id, entry: '/new.js' }),
+        );
+      const resume = remoteStarts('run-1', Date.now, () => false, start);
+      const request = { sessionId: 'thread', waitForUpgrade: true };
+      const wait = await resume('viewer', request);
+      if (wait.ok) throw new Error('expected upgrade');
+      const poll = { ...request, upgrade: { token: wait.token, force: false } };
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await resume('viewer', poll, 'run-1')).toMatchObject({
+        canForce: !['unsupported', 'different owner'].includes(scenario),
+      });
+      poll.upgrade.force = true;
+      await expect(resume('other', poll, 'run-1')).rejects.toThrow('expired');
+      await expect(resume('viewer', poll, 'run-2')).rejects.toThrow('expired');
+      await expect(
+        resume('viewer', { ...poll, sessionId: 'other' }, 'run-1'),
+      ).rejects.toThrow('expired');
+      expect(native.task.ensure).not.toHaveBeenCalled();
+      if (scenario !== 'natural') await resume('viewer', poll, 'run-1');
+      if (scenario === 'replacement')
+        vi.mocked(native.task.enum).mockResolvedValue([
+          { ...task, instanceId: 'second' },
+        ]);
+      if (scenario === 'natural')
+        vi.mocked(native.task.enum).mockResolvedValue([]);
+      await vi.advanceTimersByTimeAsync(550);
+      if (scenario === 'force')
+        expect(native.task.ensure).toHaveBeenCalledWith({
+          id: row.id,
+          entry: '/new.js',
+          forceUpgradeInstanceId: 'first',
+        });
+      else expect(native.task.ensure).not.toHaveBeenCalled();
+      vi.mocked(native.task.enum).mockResolvedValue([]);
+      await vi.advanceTimersByTimeAsync(600);
+      expect(await resume('viewer', poll, 'run-1')).toEqual({ ok: true });
+      expect(start).toHaveBeenCalledTimes(2);
+      await expect(resume('viewer', poll, 'run-1')).rejects.toThrow('expired');
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);

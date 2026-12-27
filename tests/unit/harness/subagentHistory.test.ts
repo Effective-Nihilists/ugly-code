@@ -69,6 +69,15 @@ describe('findSubagent', () => {
     });
   });
 
+  it('opens a background task by its exact task id despite a different original tool id', async () => {
+    const dir = folder();
+    const m = await findSubagent(dir, 'background-' + AGENT, AGENT);
+    expect(m?.toolUseId).toBe(TOOL);
+    expect((await readSubagentItems(m!.path)).items.length).toBeGreaterThan(0);
+    expect(await findSubagent(dir, 'background-other', AGENT)).toBeNull();
+    expect(await findSubagent(dir, 'background-' + AGENT, 'other')).toBeNull();
+  });
+
   it('uses a known agent id directly', async () => {
     const dir = folder();
     expect((await findSubagent(dir, TOOL, AGENT))?.agentId).toBe(AGENT);

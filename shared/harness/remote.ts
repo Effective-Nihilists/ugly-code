@@ -172,7 +172,22 @@ export const PingPayloadSchema = z.object({ visible: z.boolean() });
 export const ListPayloadSchema = z
   .object({ include: SessionIdSchema.optional() })
   .optional();
-export const StartPayloadSchema = z.object({ sessionId: SessionIdSchema });
+export const StartPayloadSchema = z.object({
+  sessionId: SessionIdSchema,
+  waitForUpgrade: z.boolean().optional(),
+  upgrade: z.object({ token: z.uuid(), force: z.boolean() }).optional(),
+});
+export const StartReplySchema = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true) }),
+  z.object({
+    ok: z.literal(false),
+    token: z.uuid(),
+    run: RunIdSchema,
+    canForce: z.boolean(),
+    stopping: z.boolean(),
+    unsupported: z.boolean(),
+  }),
+]);
 
 /** Diff and file text sent to a phone is cut to this many characters (marked truncated). */
 export const PHONE_TEXT_MAX = 60_000;

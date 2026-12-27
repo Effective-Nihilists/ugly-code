@@ -1483,9 +1483,9 @@ html {
 .phone-session-picker .uc-settings-button button {
   width: 44px;
   height: 44px;
-  border-radius: 50%;
+  border-radius: 0;
   color: var(--h-text);
-  background: var(--h-accentSoft);
+  background: transparent;
 }
 .phone-session-picker > :last-child {
   padding: 0 !important;

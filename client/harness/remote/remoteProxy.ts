@@ -1,3 +1,4 @@
+import type { UpgradeWait } from '../proxy/upgradeWait';
 import {
   readApproval,
   ApprovalPart,
@@ -9,6 +10,7 @@ import { LEGACY_LINK } from './linkRecovery';
 import { HistoryChunk, readChunks } from '../../../shared/harness/historyPage';
 import { z } from 'zod';
 import {
+  StartReplySchema,
   HistoryPageSchema,
   RemoteListResultSchema,
   RemoteSnapshotSchema,
@@ -406,11 +408,55 @@ export async function startRemoteSession(
   relay: PageRelay,
   computerId: string,
   sessionId: string,
+  wait?: {
+    signal: AbortSignal;
+    show: (state: UpgradeWait & { token: string }) => void;
+  },
 ): Promise<void> {
-  await relay.call(
-    computerId,
-    'start',
-    { payload: { sessionId }, timeoutMs: 30_000 },
-    OkSchema,
-  );
+  let offer: { token: string; run: string; force: boolean } | undefined;
+  for (;;) {
+    wait?.signal.throwIfAborted();
+    const reply = await relay.call(
+      computerId,
+      'start',
+      {
+        ...(offer ? { targetRun: offer.run, direct: true } : {}),
+        payload: {
+          sessionId,
+          ...(wait ? { waitForUpgrade: true } : {}),
+          ...(offer
+            ? { upgrade: { token: offer.token, force: offer.force } }
+            : {}),
+        },
+        timeoutMs: 30000,
+      },
+      StartReplySchema,
+    );
+    wait?.signal.throwIfAborted();
+    if (reply.ok) return;
+    if (!wait) throw new Error('Waiting for the previous task to finish.');
+    const next: { run: string; token: string; force: boolean } =
+      offer?.token === reply.token
+        ? offer
+        : { run: reply.run, token: reply.token, force: false };
+    offer = next;
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 1000);
+      wait.show({
+        token: next.token,
+        stopping: reply.stopping || next.force,
+        unsupported: reply.unsupported,
+        ...(reply.canForce && !next.force
+          ? {
+              force: () => {
+                clearTimeout(timer);
+                next.force = true;
+                wait.show({ token: next.token, stopping: true });
+                resolve();
+              },
+            }
+          : {}),
+      });
+    });
+  }
 }

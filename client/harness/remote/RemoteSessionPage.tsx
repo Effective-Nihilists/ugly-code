@@ -1,3 +1,5 @@
+import type { UpgradeWait } from '../proxy/upgradeWait';
+import { UpgradeNotice } from '../ui/UpgradeNotice';
 import { PresentationHost } from '../ui/PresentationHost';
 import { PhoneBinary, PhoneWebsite } from './PhonePreview';
 import { loopbackUrl, sourceLocation } from '../../../shared/harness/preview';
@@ -591,12 +593,10 @@ function SessionPicker({
                 title="Home"
                 style={{
                   minHeight: 44,
-                  borderRadius: 22,
                   display: 'grid',
                   placeItems: 'center',
                   color: v('text'),
                   textDecoration: 'none',
-                  background: v('accentSoft'),
                   fontWeight: 600,
                 }}
                 onClick={() => {
@@ -1407,6 +1407,16 @@ function Session({
   );
   const [sessionRows, setSessionRows] = React.useState<RemoteSessionRow[]>([]);
   const [starting, setStarting] = React.useState(false);
+  const [upgrade, showUpgrade] = React.useState<
+    UpgradeWait & { token: string }
+  >();
+  const waiting = React.useRef<AbortController | null>(null);
+  React.useEffect(
+    () => () => {
+      waiting.current?.abort();
+    },
+    [],
+  );
   const [startError, setStartError] = React.useState<string | null>(null);
 
   const load = React.useCallback(() => {
@@ -1835,9 +1845,32 @@ function Session({
     </SessionInfo>
   );
   const resume = async () => {
-    await startRemoteSession(pageRelay(), computerId, sessionId);
-    patchRow({ status: 'idle' });
+    if (waiting.current) throw new Error('Already opening this session.');
+    const controller = new AbortController();
+    waiting.current = controller;
+    try {
+      await startRemoteSession(pageRelay(), computerId, sessionId, {
+        signal: controller.signal,
+        show: showUpgrade,
+      });
+      patchRow({ status: 'idle' });
+    } finally {
+      waiting.current = null;
+      showUpgrade(undefined);
+    }
   };
+  const upgradeModal = upgrade && (
+    <Modal
+      data-id="phone-upgrade"
+      title="Session update"
+      width={440}
+      onClose={() => {
+        waiting.current?.abort(new Error('Stopped waiting.'));
+      }}
+    >
+      <UpgradeNotice key={upgrade.token} state={upgrade} />
+    </Modal>
+  );
   if (!live && supportsHistory && !snap && !saved.error)
     return (
       <OpeningSession openSessions={openSessions} details={details}>
@@ -1891,6 +1924,7 @@ function Session({
           >
             {starting ? 'Starting...' : 'Resume here'}
           </Button>
+          {upgradeModal}
           {startError !== null && (
             <Note id="remote-session-start-error" tone="del">
               {startError}
@@ -1999,7 +2033,12 @@ function Session({
         handle={handle}
         // A computer too old for forks never answers the list: no Fork there.
         {...(forksView.loaded ? { onFork: openFork } : {})}
-        error={error}
+        error={
+          <>
+            {upgradeModal}
+            {error}
+          </>
+        }
         {...(favorite !== undefined ? { onRename: rename } : {})}
       />
     </>

@@ -100,6 +100,10 @@ export async function findSubagent(
   for (const id of new Set([agentId, memo.get(toolUseId)])) {
     if (id === undefined) continue;
     const m = await readMeta(dir, id);
+    // background_tasks_changed can arrive without the original Agent block.
+    // Its synthetic card names the task, while disk metadata keeps the tool id.
+    if (m && id === agentId && toolUseId === 'background-' + id && m.background)
+      return m;
     if (m !== null && m.toolUseId === toolUseId) {
       memo.set(toolUseId, id);
       return m;

@@ -1,3 +1,4 @@
+import { remoteStarts } from './remoteUpgrade';
 import { PreviewAction, ReadPart } from '../../../shared/harness/preview';
 import taskBuilds from '../../../shared/TaskBuilds.json';
 import { gitSearch } from '../index/gitSearch';
@@ -397,6 +398,12 @@ export function createRemoteHost(o: {
   let lastRegister = 0;
   let error: string | undefined;
   let stopped = false;
+  const resumeSession = remoteStarts(
+    run,
+    () => o.now(),
+    () => stopped,
+    (id) => o.tasks.start(id),
+  );
   let lastBeat = 0;
   let beating = false;
   /** Set by goingAway for every reason but sleep. */
@@ -1336,8 +1343,7 @@ export function createRemoteHost(o: {
       } else if (f.method === 'start') {
         const p = StartPayloadSchema.safeParse(f.payload);
         if (!p.success) throw new Error('Bad start request');
-        await o.tasks.start(p.data.sessionId);
-        result = { ok: true };
+        result = await resumeSession(f.viewerId, p.data, f.targetRun);
       } else if (PICKER_METHODS.has(f.method)) {
         result = await handleComputer(f);
       } else {

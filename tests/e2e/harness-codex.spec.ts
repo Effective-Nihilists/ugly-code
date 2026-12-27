@@ -1749,6 +1749,11 @@ test('a phone opens desktop links with bottom navigation that stays behind the k
   await expect(footer).toHaveCount(1);
   await expect(footer).toHaveText(CLAUDE_ROW.title);
   await page.locator('[data-id="phone-sessions"]').click();
+  for (const id of ['picker-home', 'picker-settings']) {
+    const icon = page.locator('[data-id="' + id + '"]');
+    await expect(icon).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    await expect(icon).toHaveCSS('width', '44px');
+  }
   await page.locator('[data-id="picker-home"]').click();
   const start = page.locator('[data-id="phone-new-session-linked-mac"]');
   await expect(start).toBeVisible();
@@ -2465,4 +2470,109 @@ test('a saved Guardian review URL opens its parent without starting a second wri
     .map((c) => c.payload.id);
   expect(starts).toContain(TASK);
   expect(starts).not.toContain('harness:codex:review-helper');
+});
+
+test('phone can wait or confirm stopping the previous session before sending once', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    (window as unknown as Record<string, unknown>)['__AUTH_TOKEN__'] =
+      'h.eyJ1c2VySWQiOiJ1Iiwic3ViIjoidSIsImV4cCI6OTk5OTk5OTk5OX0.s';
+  });
+  await scriptedSocket(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const computerId = 'linked-mac';
+  const token = '4493927a-178d-4b43-939f-2ee9ca677dda';
+  let forced = 0,
+    sends = 0;
+  const snap = { ...SNAPSHOT, state: 'idle', pending: [] };
+  await page.route('**/api/remoteComputers', (route) =>
+    route.fulfill({
+      json: {
+        result: {
+          computers: [
+            { computerId, name: 'Mac', lastSeen: Date.now(), status: 'online' },
+          ],
+        },
+      },
+    }),
+  );
+  await page.route('**/api/remoteCall', async (route) => {
+    const { input } = route.request().postDataJSON();
+    let result: unknown = { ok: true };
+    if (input.method === 'list')
+      result = {
+        computer: { id: computerId, name: 'Mac', history: true },
+        sessions: [
+          { ...CODEX_ROW, status: 'not_running', repo: 'payments', pending: 0 },
+        ],
+      };
+    if (input.method === 'sessionHistory') result = { snap, before: 0 };
+    if (input.method === 'start') {
+      if (
+        input.payload.upgrade?.force &&
+        input.direct &&
+        input.targetRun === 'run-1' &&
+        input.payload.upgrade.token === token
+      )
+        forced++;
+      if (!forced)
+        result = {
+          ok: false,
+          run: 'run-1',
+          token,
+          canForce: true,
+          unsupported: false,
+          stopping: false,
+        };
+    }
+    if (input.method === 'attach')
+      result = {
+        snap,
+        seq: 0,
+        run: 'run-1',
+        direct: true,
+        supportsTargetRun: true,
+        trimmed: false,
+      };
+    if (input.method === 'send') sends++;
+    await page.evaluate(
+      (frame) => {
+        window.dispatchEvent(
+          new CustomEvent('push-notification-received', { detail: frame }),
+        );
+      },
+      {
+        r: 'ugly-code/1',
+        kind: 'reply',
+        computerId,
+        viewerId: input.viewerId,
+        callId: input.callId,
+        ok: true,
+        result,
+      },
+    );
+    await route.fulfill({ json: { result: { delivered: 1 } } });
+  });
+  await page.goto('/' + computerId + '/' + SID);
+  const input = page.locator('[data-id="composer-input"]');
+  await expect(input).toBeVisible({ timeout: 30000 });
+  await input.fill('continue');
+  await page.locator('[data-id="composer-send"]').click();
+  await page
+    .locator('[data-id="phone-upgrade"] [data-id="modal-close"]')
+    .click();
+  await expect(input).toHaveValue('continue');
+  expect(sends).toBe(0);
+  await page.locator('[data-id="composer-send"]').click();
+  const force = page.locator('[data-id="upgrade-force"]');
+  await force.click();
+  await page.locator('[data-id="upgrade-cancel"]').click();
+  expect(forced).toBe(0);
+  expect(sends).toBe(0);
+  await force.click();
+  await page.locator('[data-id="upgrade-confirm"]').click();
+  await expect.poll(() => sends).toBe(1);
+  expect(forced).toBe(1);
+  await expect(page.locator('[data-id="phone-upgrade"]')).toHaveCount(0);
 });
