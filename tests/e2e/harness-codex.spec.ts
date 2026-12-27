@@ -87,6 +87,7 @@ const SNAPSHOT = {
 };
 
 const CODEX_ROW = {
+  guardianIds: ['review-helper'],
   sessionId: SID,
   harness: 'codex',
   title: 'Wire the payments API',
@@ -2450,4 +2451,18 @@ test('quiet turns show elapsed time, keep diagnostic details and resume on outpu
   await expect(indicator).toHaveText('Writing…');
   await emit({ type: 'state', state: 'idle' });
   await expect(indicator).toHaveCount(0);
+});
+
+test('a saved Guardian review URL opens its parent without starting a second writer', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.goto(`/s/review-helper?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  await expect(page.locator('[data-id="composer-input"]')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/s/' + SID);
+  const starts = (await callsOf(page))
+    .filter((c) => c.channel === 'task.start')
+    .map((c) => c.payload.id);
+  expect(starts).toContain(TASK);
+  expect(starts).not.toContain('harness:codex:review-helper');
 });

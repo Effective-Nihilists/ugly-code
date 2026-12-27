@@ -263,6 +263,8 @@ export type ProxyEvent = { cursor?: ChatCursor } & (
 );
 
 export interface SessionRow {
+  /** Former sidebar links for Codex guardian review threads owned by this session. */
+  guardianIds?: string[];
   agents?: number;
   agentNames?: string[];
   sessionId: string;

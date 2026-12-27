@@ -16,6 +16,26 @@ const row = (status: SessionRow['status']): SessionRow => ({
 });
 
 describe('resolveSession', () => {
+  it('maps an old Guardian review URL to the parent without treating the helper as a chat', async () => {
+    const parent = {
+      ...row('idle'),
+      harness: 'codex' as const,
+      guardianIds: ['review'],
+    };
+    const deps = {
+      liveSessionIds: async () => [],
+      listRows: async () => [parent],
+      resumeOnly: true,
+    };
+    expect(await resolveSession('review', deps)).toEqual({
+      exists: true,
+      guardianOwner: { sessionId: 's1', cwd: '/r' },
+    });
+    expect(await resolveSession('s1', deps)).toEqual({
+      exists: true,
+      diskBytes: 4096,
+    });
+  });
   it('attaches when our own proxy is live, and still reports disk size', async () => {
     const listRows = vi.fn(async () => [row('idle')]);
     expect(

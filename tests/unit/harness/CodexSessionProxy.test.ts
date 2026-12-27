@@ -51,6 +51,7 @@ class FakeAppServer implements AppServer {
       thread: { id, turns: t, cliVersion: '0.179.0' },
       model: 'gpt-5.5-codex',
     });
+    this.results.set('thread/inject_items', () => ({}));
     this.results.set('thread/start', () => thread(THREAD));
     // excludeTurns: history comes from thread/turns/list.
     this.results.set('thread/resume', () => thread(THREAD));
@@ -1720,6 +1721,24 @@ it('edits a running Codex goal in place and ignores another thread clearing it',
   await h.proxy.start();
   await h.proxy.send('Start');
   expect(await h.proxy.send('/goal Revised')).toEqual({ queued: false });
+  expect(h.app.callsOf('thread/inject_items')).toEqual([
+    {
+      threadId: THREAD,
+      items: [
+        {
+          type: 'message',
+          role: 'user',
+          content: [
+            {
+              type: 'input_text',
+              text: expect.stringContaining('/goal Revised'),
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+  expect(h.app.callsOf('turn/start')).toHaveLength(1);
   expect(h.app.callsOf('thread/goal/set')).toEqual([
     {
       threadId: THREAD,
@@ -1746,4 +1765,76 @@ it('restores a Codex goal on resume and removes it on completion', async () => {
     goal: { ...goal, status: 'complete' },
   });
   expect(h.proxy.attach().goal).toBeUndefined();
+});
+
+it('records explicit resume before automatic continuation and keeps a later pause last', async () => {
+  const h = harness();
+  await h.proxy.start();
+  h.app.results.set('thread/goal/set', (p) => ({
+    goal: {
+      objective: 'Port',
+      status: (p as { status: string }).status,
+      tokensUsed: 0,
+    },
+  }));
+  h.app.results.set('thread/goal/get', () => ({ goal: null }));
+  h.app.results.set('thread/goal/clear', () => ({}));
+  const start = h.app.calls.length;
+  await Promise.all([
+    h.proxy.send('/goal resume'),
+    h.proxy.send('/goal pause'),
+  ]);
+  expect(
+    h.app.calls
+      .slice(start)
+      .filter(
+        (c) =>
+          c.method.startsWith('thread/goal/') ||
+          c.method === 'thread/inject_items',
+      ),
+  ).toEqual([
+    {
+      method: 'thread/inject_items',
+      params: {
+        threadId: THREAD,
+        items: [
+          {
+            type: 'message',
+            role: 'user',
+            content: [
+              {
+                type: 'input_text',
+                text: expect.stringMatching(
+                  /\/goal resume.*supersedes earlier/s,
+                ),
+              },
+            ],
+          },
+        ],
+      },
+    },
+    ...['active', 'paused'].map((status) => ({
+      method: 'thread/goal/set',
+      params: { origin: 'user', threadId: THREAD, status },
+    })),
+  ]);
+  expect(h.proxy.attach().goal).toBeUndefined();
+  await h.proxy.send('/goal');
+  await h.proxy.send('/goal clear');
+  expect(h.app.callsOf('thread/inject_items')).toHaveLength(1);
+  expect(h.app.callsOf('turn/start')).toHaveLength(0);
+});
+it('does not activate without recording the resume or block a subsequent clear', async () => {
+  const h = harness();
+  await h.proxy.start();
+  h.app.results.set('thread/inject_items', () => {
+    throw new Error('history unavailable');
+  });
+  h.app.results.set('thread/goal/clear', () => ({}));
+  await expect(h.proxy.send('/goal resume')).rejects.toThrow(
+    'history unavailable',
+  );
+  expect(h.app.callsOf('thread/goal/set')).toHaveLength(0);
+  await h.proxy.send('/goal clear');
+  expect(h.app.callsOf('thread/goal/clear')).toHaveLength(1);
 });

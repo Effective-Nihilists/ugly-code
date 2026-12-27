@@ -1391,6 +1391,7 @@ function Resolving({
 }): React.ReactElement {
   // A live view handed over by the page that opened this session under another id
   // (a new Codex session): it already runs, so there is nothing to resolve.
+  const { selectSession } = useFrame();
   const handedOver = React.useRef(hasHandoff(harness, sessionId, cwd));
   const [resolved, setResolved] = React.useState<
     (ResolvedSession & { resume: boolean }) | null
@@ -1416,15 +1417,21 @@ function Resolving({
     resolveSession(sessionId, {
       resumeOnly: !isNewRef.current,
       cachedRow: sessionRowsSnapshot().find(
-        (row) => row.sessionId === sessionId && row.harness === harness,
+        (row) =>
+          row.harness === harness &&
+          (row.sessionId === sessionId || row.guardianIds?.includes(sessionId)),
       ),
       liveSessionIds: async () =>
         (await liveProxyStatuses()).map((s) => s.sessionId),
       listRows: listSessionRowsFromTask,
     })
       .then((r) => {
-        if (alive)
-          setResolved({ ...r, resume: shouldResume(isNewRef.current, r) });
+        if (!alive) return;
+        if (harness === 'codex' && r.guardianOwner) {
+          selectSession({ ...r.guardianOwner, h: 'codex', tab: 'chat' });
+          return;
+        }
+        setResolved({ ...r, resume: shouldResume(isNewRef.current, r) });
       })
       .catch((e: unknown) => {
         if (alive) setError(e instanceof Error ? e.message : String(e));
@@ -1432,7 +1439,7 @@ function Resolving({
     return () => {
       alive = false;
     };
-  }, [sessionId, attempt, harness]);
+  }, [sessionId, attempt, harness, selectSession]);
 
   if (error !== null) {
     return (

@@ -157,6 +157,54 @@ describe('codexHomeDir', () => {
 });
 
 describe('scanCodexSessions', () => {
+  it('keeps guardian reviewers out of the sidebar and accounts for them under the renamed parent', async () => {
+    const day = '2026/12/26';
+    const main = await rollout(
+      day,
+      PARENT,
+      [meta(PARENT), userItem('/goal resume'), userItem('Actual prompt')],
+      10000,
+    );
+    const review = await rollout(
+      day,
+      CHILD,
+      [
+        meta(CHILD, {
+          parent_thread_id: PARENT,
+          source: { subagent: { other: 'guardian' } },
+          thread_source: 'guardian_review',
+        }),
+      ],
+      11000,
+    );
+    await rollout(
+      day,
+      GRANDCHILD,
+      [meta(GRANDCHILD, { source: { subagent: { other: 'guardian' } } })],
+      12000,
+    );
+    await rollout(
+      day,
+      HUGE,
+      [meta(HUGE, { thread_source: 'guardian_review' })],
+      13000,
+    );
+    const rows = await scanCodexSessions(nodeDeps());
+    expect(rows).toHaveLength(1);
+    expect(rows[0].title).toBe('Actual prompt');
+    expect(rows[0].paths).toEqual([main, review]);
+    await writeFile(
+      join(home, 'session_index.jsonl'),
+      [
+        JSON.stringify({ id: PARENT, thread_name: 'Renamed' }),
+        JSON.stringify({ id: CHILD, thread_name: 'Guardian review' }),
+      ].join('\n'),
+    );
+    expect(await codexSessionRows(nodeDeps(), [PARENT])).toMatchObject([
+      { sessionId: PARENT, title: 'Renamed', guardianIds: [CHILD] },
+    ]);
+  });
+
   it('lists parents, folds sub-agent sizes into them, titles from the first user message', async () => {
     const p = await rollout(
       '2026/12/05',

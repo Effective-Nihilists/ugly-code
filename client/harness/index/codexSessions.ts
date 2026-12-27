@@ -33,6 +33,7 @@ export interface CodexDeps {
 
 /** One listed Codex thread, with every rollout file that belongs to it. */
 export interface CodexSession {
+  guardianIds?: string[];
   sessionId: string;
   cwd: string;
   branch?: string;
@@ -67,8 +68,12 @@ const MetaLineSchema = z.object({
     cwd: z.string(),
     source: z.unknown().optional(),
     thread_source: z.string().nullish(),
+    parent_thread_id: z.string().nullish(),
     git: z.object({ branch: z.string().nullish() }).nullish(),
   }),
+});
+const GuardianSourceSchema = z.object({
+  subagent: z.object({ other: z.literal('guardian') }),
 });
 const SubagentSourceSchema = z.object({
   subagent: z.object({
@@ -98,6 +103,7 @@ interface Parsed {
   branch?: string;
   /** Set for a sub-agent rollout; '' when its parent is not named. */
   parentId?: string;
+  guardian?: boolean;
   turnDurationMs?: number;
   firstPrompt?: string;
 }
@@ -117,10 +123,15 @@ function parseMeta(line: string): Parsed | null {
   const createdAt =
     typeof r.data.timestamp === 'string' ? Date.parse(r.data.timestamp) : NaN;
   const sub = SubagentSourceSchema.safeParse(p.source);
+  // Guardian reviews have a dedicated writer. Codex records the parent
+  // alongside source rather than in source.subagent.thread_spawn.
+  const guardian =
+    p.thread_source === 'guardian_review' ||
+    GuardianSourceSchema.safeParse(p.source).success;
   const parentId = sub.success
     ? sub.data.subagent.thread_spawn.parent_thread_id
-    : p.thread_source === 'subagent'
-      ? ''
+    : guardian || p.thread_source === 'subagent'
+      ? (p.parent_thread_id ?? '')
       : undefined;
   const branch = p.git?.branch ?? undefined;
   return {
@@ -128,6 +139,7 @@ function parseMeta(line: string): Parsed | null {
     ...(Number.isFinite(createdAt) ? { createdAt } : {}),
     cwd: p.cwd,
     ...(branch !== undefined ? { branch } : {}),
+    ...(guardian ? { guardian: true } : {}),
     ...(parentId !== undefined ? { parentId } : {}),
   };
 }
@@ -137,6 +149,7 @@ function parseMeta(line: string): Parsed | null {
 function injected(text: string): boolean {
   const t = text.trimStart();
   return (
+    t.startsWith('/goal ') ||
     t.startsWith('# AGENTS.md') ||
     t.startsWith('<environment_context>') ||
     t.startsWith('<user_instructions>') ||
@@ -350,6 +363,7 @@ export async function scanCodexSessions(d: CodexDeps): Promise<CodexSession[]> {
     if (!s) continue; // orphan: its thread is gone
     s.diskBytes += f.st.size;
     s.paths.push(f.path);
+    if (f.p.guardian) (s.guardianIds ??= []).push(f.p.id);
   }
   return [...out.values()].sort((a, b) => b.lastActive - a.lastActive);
 }

@@ -15,6 +15,7 @@ export interface ResolveDeps {
 export interface ResolvedSession {
   /** The index has a row (a transcript) for this session. */
   exists: boolean;
+  guardianOwner?: { sessionId: string; cwd: string };
   diskBytes?: number;
   /** A fork's folder now: a link from before Keep names a worktree that is gone. */
   cwd?: string;
@@ -36,7 +37,17 @@ export async function resolveSession(
         )
       : await scan;
   const row = rows.find((r) => r.sessionId === sessionId);
-  if (row === undefined) return { exists: running };
+  if (row === undefined) {
+    const owner = rows.find(
+      (r) => r.harness === 'codex' && r.guardianIds?.includes(sessionId),
+    );
+    return owner
+      ? {
+          exists: true,
+          guardianOwner: { sessionId: owner.sessionId, cwd: owner.cwd },
+        }
+      : { exists: running };
+  }
   return {
     exists: true,
     diskBytes: row.diskBytes,

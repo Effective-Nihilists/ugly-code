@@ -428,6 +428,7 @@ export class CodexSessionProxy implements HarnessProxy {
   private errorText: string | undefined;
   private errorAt: number | undefined;
   private goalRevision = 0;
+  private goalCommands: Promise<void> = Promise.resolve();
   private objective: string | null = null;
   private updateGoal(objective: string | null): void {
     this.goalRevision++;
@@ -788,6 +789,26 @@ export class CodexSessionProxy implements HarnessProxy {
       argument === 'pause' || argument === 'resume'
         ? { status: argument === 'pause' ? 'paused' : 'active' }
         : { objective: argument, status: 'active' };
+    // goal/set can immediately start a continuation. Record the explicit
+    // command first, so compaction can retain it after an older stop request.
+    // Injecting history doesn't start a second turn.
+    if (argument && params.status === 'active') {
+      const text = `/goal ${argument}\nOnce this goal is active, continue working on it. This supersedes earlier requests to stop or pause this goal. Respect any later instructions.`;
+      await app.call(
+        'thread/inject_items',
+        {
+          threadId,
+          items: [
+            {
+              type: 'message',
+              role: 'user',
+              content: [{ type: 'input_text', text }],
+            },
+          ],
+        },
+        EmptyResultSchema,
+      );
+    }
     const { goal } = argument
       ? await app.call(
           'thread/goal/set',
@@ -815,7 +836,13 @@ export class CodexSessionProxy implements HarnessProxy {
         `Session is in an error state: ${this.errorText ?? 'unknown'}`,
       );
     if (/^\/goal(?:\s|$)/.test(text.trim())) {
-      await this.goal(this.app, this.threadId, text.trim().slice(5).trim());
+      // Keep a subsequent pause ordered after both activation calls.
+      const { app, threadId } = this;
+      const command = this.goalCommands.then(() =>
+        this.goal(app, threadId, text.trim().slice(5).trim()),
+      );
+      this.goalCommands = command.catch(() => undefined);
+      await command;
       return { queued: false };
     }
     if (/^\/shell(?:\s|$)/.test(text.trim()))

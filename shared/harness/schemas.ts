@@ -388,6 +388,7 @@ export const StatusSchema = z
   });
 
 export const SessionRowSchema = z.object({
+  guardianIds: z.array(z.string()).optional(),
   agents: z.number().optional(),
   agentNames: z.array(z.string()).optional(),
   sessionId: z.string(),
