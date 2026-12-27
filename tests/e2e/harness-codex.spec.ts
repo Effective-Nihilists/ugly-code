@@ -438,6 +438,7 @@ async function installScriptedNative(
                 },
               ]);
             if (m === 'deleteSession') return Promise.resolve({ ok: true });
+            if (m === 'list' && w['__stallList']) return new Promise(() => {});
             if (m === 'list') return Promise.resolve(rows);
             if (m === 'listFavorites') return Promise.resolve({ ids: [] });
             if (m === 'listSeen' || m === 'markSeen')
@@ -2253,17 +2254,43 @@ test('background session polls never call or replace a different build', async (
   await expect(page.locator('[data-id="new-version-banner"]')).toHaveCount(0);
 });
 
+test('existing Codex chat opens while the index list is stalled', async ({
+  page,
+}) => {
+  await installScriptedNative(page);
+  await page.addInitScript(() => {
+    Object.assign(window, { __stallList: true });
+  });
+  await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
+  await expect(page.locator('[data-id="composer-input"]')).toBeVisible();
+  expect((await callsOf(page)).some((c) => c.payload?.method === 'list')).toBe(
+    true,
+  );
+});
+
 test('edit an active goal without losing the composer draft', async ({
   page,
 }) => {
   await installScriptedNative(page);
   await page.goto(`/s/${SID}?cwd=${encodeURIComponent(CWD)}&h=codex`);
   const input = page.locator('[data-id="composer-input"]');
+  await expect(input).toBeVisible();
   await input.fill('Keep this draft');
   await page.evaluate(() => {
     const emit = (window as unknown as { __emit: (e: unknown) => void }).__emit;
     emit({ type: 'goal', objective: 'Original' });
+    emit({
+      type: 'warning',
+      text: 'Goal · active · Original · 123 / 456 tokens',
+    });
   });
+  const panel = page.locator('[data-id="goal-panel"]');
+  await expect(panel).toContainText('123 / 456 tokens');
+  await expect(page.getByText(/Original/)).toHaveCount(1);
+  await page.getByRole('button', { name: 'Collapse goal' }).click();
+  await expect(panel).not.toContainText('Original');
+  await page.getByRole('button', { name: 'Expand goal' }).click();
+  await expect(panel).toContainText('Original');
   await page.locator('[data-id="goal-edit"]').click();
   const field = page.getByRole('textbox', { name: 'Goal objective' });
   await expect(field).toHaveValue('Original');

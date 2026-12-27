@@ -567,6 +567,7 @@ function Loaded({
     sessionId,
     written,
     turnEnds * 1000 + reposTick,
+    snap !== null,
   );
   // The chat holds only its own tool calls after the last compaction; this also has
   // earlier turns, sub-agents, shell writes and commits.
@@ -577,6 +578,7 @@ function Loaded({
   const work = useSessionWork(
     loadWork,
     `${turnEnds}:${reposTick}:${tab === 'code' || tab === 'changes' ? tab : ''}`,
+    snap !== null,
   );
   const aiApi = React.useMemo(
     () =>
@@ -1412,6 +1414,10 @@ function Resolving({
     // to its running proxy rather than start a second one, and a session that
     // already exists on disk must be resumed.
     resolveSession(sessionId, {
+      resumeOnly: !isNewRef.current,
+      cachedRow: sessionRowsSnapshot().find(
+        (row) => row.sessionId === sessionId && row.harness === harness,
+      ),
       liveSessionIds: async () =>
         (await liveProxyStatuses()).map((s) => s.sessionId),
       listRows: listSessionRowsFromTask,
@@ -1426,7 +1432,7 @@ function Resolving({
     return () => {
       alive = false;
     };
-  }, [sessionId, attempt]);
+  }, [sessionId, attempt, harness]);
 
   if (error !== null) {
     return (

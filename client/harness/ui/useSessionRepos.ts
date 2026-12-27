@@ -10,6 +10,7 @@ export function useSessionRepos(
   sessionId: string,
   paths: string[],
   refresh: number,
+  enabled: boolean,
 ): SessionReposInfo | null {
   const [repos, setRepos] = React.useState<SessionReposInfo | null>(null);
   const key = React.useMemo(
@@ -17,6 +18,7 @@ export function useSessionRepos(
     [paths],
   );
   React.useEffect(() => {
+    if (!enabled) return undefined;
     let alive = true;
     findSessionRepos(cwd, key === '' ? [] : key.split('\n'), sessionId)
       .then((r) => {
@@ -29,6 +31,6 @@ export function useSessionRepos(
     return () => {
       alive = false;
     };
-  }, [cwd, sessionId, key, refresh]);
+  }, [cwd, sessionId, key, refresh, enabled]);
   return repos;
 }

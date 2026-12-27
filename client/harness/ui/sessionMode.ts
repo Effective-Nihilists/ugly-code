@@ -5,6 +5,9 @@ import { withTimeout } from '../proxy/withTimeout';
 import type { SessionRow } from '../../../shared/harness/types';
 
 export interface ResolveDeps {
+  /** Existing links always resume. New links must check disk before starting. */
+  resumeOnly?: boolean;
+  cachedRow?: SessionRow | undefined;
   liveSessionIds: () => Promise<string[]>;
   listRows: (live: string[]) => Promise<SessionRow[]>;
 }
@@ -23,12 +26,15 @@ export async function resolveSession(
 ): Promise<ResolvedSession> {
   const live = await d.liveSessionIds();
   const running = live.includes(sessionId);
-  // Keep disk usage when the index answers promptly. A running writer is
-  // sufficient to resume even while a cold index is still reading the disk.
+  // Disk metadata is optional for a resume. Prefer fresh fork locations,
+  // then the last sidebar row if the index is busy scanning other sessions.
   const scan = d.listRows(live);
-  const rows = running
-    ? await withTimeout(scan, 1000).catch(() => [])
-    : await scan;
+  const rows =
+    running || d.resumeOnly
+      ? await withTimeout(scan, 1000).catch(() =>
+          d.cachedRow ? [d.cachedRow] : [],
+        )
+      : await scan;
   const row = rows.find((r) => r.sessionId === sessionId);
   if (row === undefined) return { exists: running };
   return {

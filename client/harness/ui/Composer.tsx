@@ -1,3 +1,4 @@
+import { goalUsage } from './goalStatus';
 import {
   ViewingContext,
   ViewChip,
@@ -44,7 +45,7 @@ import {
 } from '../../../shared/harness/claudePermissions';
 import { MenuItem, openAnchoredMenu } from './AnchoredMenu';
 import { useCommandChoices } from './useCommandChoices';
-import { Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Pencil, Trash2 } from 'lucide-react';
 import { ActivitySpinner } from '../../ActivitySpinner';
 import { SentMessages, sentMessages } from './SentMessages';
 import { ConfirmPopup } from './ConfirmPopup';
@@ -515,6 +516,7 @@ export function Composer({
   const [error, setError] = React.useState<string | null>(null);
   const socket = useAppOptional()?.uglyBotSocket;
   const waveform = React.useRef<SVGSVGElement>(null);
+  const [goalExpanded, setGoalExpanded] = React.useState(true);
   const [dictating, setDictating] = React.useState<DictationStatus>(null);
   const draft = useChatDraft(snap.sessionId || sessionId, computerId, setError);
   React.useImperativeHandle(attachPreview, () => draft.upload, [draft.upload]);
@@ -1005,49 +1007,83 @@ export function Composer({
       <ViewChip />
       {snap.goal && handle && (
         <div
+          data-id="goal-panel"
           style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            paddingInline: 8,
+            background: v('accentSoft'),
+            borderRadius: 16,
+            padding: '4px 8px',
+            marginBottom: 10,
             fontSize: 13,
           }}
         >
-          <strong>Goal</strong>
-          <span
-            style={{
-              flex: 1,
-              overflow: 'hidden',
-              whiteSpace: 'nowrap',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            {snap.goal}
-          </span>
-          <Button
-            data-id="goal-edit"
-            variant="ghost"
-            onClick={() => {
-              if (!snap.goal) return;
-              const popup = router.openPopup(
-                <GoalEditor
-                  objective={snap.goal}
-                  codex={snap.harness === 'codex'}
-                  queued={
-                    snap.harness === 'claude' &&
-                    (running || snap.queued.length > 0)
-                  }
-                  save={(command) => handle.send(command)}
-                  close={() => {
-                    popup.hide();
-                  }}
-                />,
-                { mode: 'transient' },
-              );
-            }}
-          >
-            Edit goal
-          </Button>
+          <div style={{ display: 'flex', alignItems: 'center' }}>
+            <Pressable
+              data-id="goal-toggle"
+              aria-label={goalExpanded ? 'Collapse goal' : 'Expand goal'}
+              aria-expanded={goalExpanded}
+              onPress={() => {
+                setGoalExpanded(!goalExpanded);
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                flex: 1,
+                gap: 8,
+                padding: '8px',
+                fontWeight: 600,
+                color: v('accent'),
+              }}
+            >
+              {goalExpanded ? (
+                <ChevronDown size={16} />
+              ) : (
+                <ChevronRight size={16} />
+              )}
+              Goal
+              <span style={{ fontWeight: 400, color: v('muted') }}>
+                {goalUsage(snap)}
+              </span>
+            </Pressable>
+            <Button
+              data-id="goal-edit"
+              aria-label="Edit goal"
+              variant="ghost"
+              onClick={() => {
+                if (!snap.goal) return;
+                const popup = router.openPopup(
+                  <GoalEditor
+                    objective={snap.goal}
+                    codex={snap.harness === 'codex'}
+                    queued={
+                      snap.harness === 'claude' &&
+                      (running || snap.queued.length > 0)
+                    }
+                    save={(command) => handle.send(command)}
+                    close={() => {
+                      popup.hide();
+                    }}
+                  />,
+                  { mode: 'transient' },
+                );
+              }}
+            >
+              <Pencil size={16} aria-hidden="true" />
+            </Button>
+          </div>
+          {goalExpanded && (
+            <div
+              style={{
+                maxHeight: 'min(18dvh, 120px)',
+                overflowY: 'auto',
+                overflowWrap: 'anywhere',
+                whiteSpace: 'pre-wrap',
+                padding: '0 8px 6px',
+                lineHeight: 1.45,
+              }}
+            >
+              {snap.goal}
+            </div>
+          )}
         </div>
       )}
       <ReviewLink

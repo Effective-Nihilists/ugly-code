@@ -95,3 +95,33 @@ it('resumes the live writer when the index hangs during reload', async () => {
     vi.useRealTimers();
   }
 });
+
+it('uses the last known fork folder for an existing link if the index stalls', async () => {
+  vi.useFakeTimers();
+  try {
+    const pending = resolveSession('s1', {
+      resumeOnly: true,
+      cachedRow: {
+        ...row('not_running'),
+        fork: { sourceSessionId: 'a', rootSessionId: 'a', status: 'kept' },
+      },
+      liveSessionIds: async () => [],
+      listRows: () => new Promise(() => {}),
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await pending).toEqual({ exists: true, cwd: '/r', diskBytes: 4096 });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('resumes an existing deep link without cached rows when the index fails', async () => {
+  const result = await resolveSession('s1', {
+    resumeOnly: true,
+    liveSessionIds: async () => [],
+    listRows: async () => {
+      throw new Error('index down');
+    },
+  });
+  expect(shouldResume(false, result)).toBe(true);
+});

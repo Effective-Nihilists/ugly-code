@@ -1,3 +1,4 @@
+import { goalUsage } from './goalStatus';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import { presentationOf } from '../../../shared/harness/presentation';
 import { PresentationCard } from './presentationContext';
@@ -680,6 +681,7 @@ export function ChatList({
         />
       ))}
       {snap.warning &&
+        goalUsage(snap) === undefined &&
         (snap.state === 'running' ||
           !snap.warning.startsWith(CODEX_RETRY_PREFIX)) && (
           <div
