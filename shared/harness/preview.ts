@@ -67,6 +67,22 @@ export function sourceLocation(path: string) {
     : { path, line: undefined, column: undefined };
 }
 
+// Both ends of the relay apply this list. WASM apps read the declared
+// same-origin endpoints from the module response before making API calls.
+// Cookies, login grants and arbitrary local headers stay on the computer.
+export const previewResponseHeaders = [
+  'content-type',
+  'content-range',
+  'accept-ranges',
+  'content-language',
+  'last-modified',
+  'etag',
+  'content-disposition',
+  'ugly-json-post',
+  'ugly-binary-post',
+  'ugly-long-requests',
+] as const;
+
 // Bounded messages on a separate, short-lived socket. Never put website
 // traffic, cookies or form bodies on the session notification channel.
 const seq = z.number().int().positive();

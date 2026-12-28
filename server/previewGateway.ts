@@ -1,5 +1,6 @@
 import {
   PREVIEW_SUFFIX,
+  previewResponseHeaders,
   PREVIEW_IDLE,
   PREVIEW_LIFETIME,
   HostGrant,
@@ -140,16 +141,7 @@ export class PreviewDO {
       }
       case 'response': {
         const headers = new Headers();
-        for (const key of [
-          'content-type',
-          'content-range',
-          'accept-ranges',
-          'content-language',
-          'last-modified',
-          'etag',
-          'location',
-          'content-disposition',
-        ])
+        for (const key of [...previewResponseHeaders, 'location'])
           if (msg.headers[key]) headers.set(key, msg.headers[key]);
         headers.set('Cache-Control', 'no-store');
         headers.set('Referrer-Policy', 'no-referrer');
@@ -320,16 +312,40 @@ export class PreviewDO {
       const value = req.headers.get(name);
       if (value) headers[name] = value;
     }
+    // Preserve the browser's fetch metadata only within this preview.
+    // The bootstrap form itself is posted from Code, a different origin.
+    if (
+      req.headers.get('sec-fetch-site') === 'same-origin' &&
+      (!origin || origin === url.origin)
+    )
+      headers['sec-fetch-site'] = 'same-origin';
     const seq = ++this.seq,
       path = url.pathname + url.search;
     let body: string | undefined;
     if (req.body) {
-      if (Number(req.headers.get('content-length') ?? Infinity) > 256 * 1024)
+      // A forwarded Worker request may be chunked even for a small JSON
+      // payload. Bound the stream itself instead of requiring Content-Length.
+      const limit = 256 * 1024;
+      if (Number(req.headers.get('content-length')) > limit)
         return new Response('Upload too large', { status: 413 });
-      const bytes = await req.arrayBuffer();
-      if (bytes.byteLength > 256 * 1024)
-        return new Response('Upload too large', { status: 413 });
-      body = encodeBytes(new Uint8Array(bytes));
+      const reader = req.body.getReader();
+      const bytes = new Uint8Array(limit);
+      let length = 0;
+      try {
+        for (;;) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          if (length + chunk.value.byteLength > limit) {
+            await reader.cancel();
+            return new Response('Upload too large', { status: 413 });
+          }
+          bytes.set(chunk.value, length);
+          length += chunk.value.byteLength;
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      body = encodeBytes(bytes.subarray(0, length));
     }
     const frame = FromBrowser.safeParse(
       ws

@@ -32,6 +32,33 @@ it('leases an isolated preview and streams a real local site through a Worker so
     durableObjects: { PREVIEW: 'PreviewDO' },
   });
   const server = createServer((req, res) => {
+    if (req.url === '/site.wasm') {
+      res.writeHead(200, {
+        'Content-Type': 'application/wasm',
+        'Ugly-Json-Post': '/api/ink',
+        'Ugly-Binary-Post': '/api/upload',
+        'Ugly-Long-Requests': '1',
+        'Ugly-Login': 'private',
+        'Set-Cookie': 'secret=1',
+      });
+      res.end(Buffer.from([0, 97, 115, 109, 1, 0, 0, 0]));
+      return;
+    }
+    if (req.url === '/api/ink') {
+      if (
+        req.method !== 'POST' ||
+        req.headers.origin !== 'http://' + req.headers.host ||
+        req.headers['sec-fetch-site'] !== 'same-origin' ||
+        req.headers['content-type'] !== 'application/json' ||
+        req.headers.cookie ||
+        req.headers.authorization
+      ) {
+        res.writeHead(403).end();
+        return;
+      }
+      req.pipe(res);
+      return;
+    }
     if (req.url === '/redirect') {
       res.writeHead(302, { location: '/ok' });
       res.end();
@@ -118,6 +145,41 @@ it('leases an isolated preview and streams a real local site through a Worker so
         headers: { cookie, authorization: 'private' },
         redirect: 'manual',
       });
+    const wasm = await get('/site.wasm');
+    expect(wasm.headers.get('ugly-json-post')).toBe('/api/ink');
+    expect(wasm.headers.get('ugly-binary-post')).toBe('/api/upload');
+    expect(wasm.headers.get('ugly-long-requests')).toBe('1');
+    expect(wasm.headers.has('ugly-login')).toBe(false);
+    expect(wasm.headers.has('set-cookie')).toBe(false);
+    await wasm.arrayBuffer();
+    const post = (site: string, source = origin) =>
+      mf.dispatchFetch(origin + '/api/ink', {
+        method: 'POST',
+        headers: {
+          cookie,
+          'origin': source,
+          'sec-fetch-site': site,
+          'content-type': 'application/json',
+          'authorization': 'private',
+        },
+        body: '{"chapter":1}',
+      });
+    const result = await post('same-origin');
+    expect(result.status).toBe(200);
+    expect(await result.json()).toEqual({ chapter: 1 });
+    expect((await post('cross-site')).status).toBe(403);
+    expect((await post('same-origin', app)).status).toBe(403);
+    const oversized = await mf.dispatchFetch(origin + '/api/ink', {
+      method: 'POST',
+      headers: {
+        cookie,
+        origin,
+        'sec-fetch-site': 'same-origin',
+        'content-type': 'application/json',
+      },
+      body: 'a'.repeat(256 * 1024 + 1),
+    });
+    expect(oversized.status).toBe(413);
     const page = await get('/deep?x=2');
     expect(page.status).toBe(200);
     expect(page.headers.get('content-security-policy')).toContain(

@@ -6,6 +6,7 @@ import {
   decodeBytes,
   encodeBytes,
   previewOrigin,
+  previewResponseHeaders,
   type PreviewAction,
 } from '../../../shared/harness/preview';
 import { nodeWsFactory, type WsLike } from './relayLink';
@@ -56,6 +57,8 @@ export async function serveLocal(
   ]) {
     if (request.headers[name]) headers.set(name, request.headers[name]);
   }
+  if (request.headers['sec-fetch-site'] === 'same-origin')
+    headers.set('sec-fetch-site', 'same-origin');
   if (method !== 'GET' && method !== 'HEAD') headers.set('origin', base.origin);
   const url = localTarget(base, path);
   const res = await fetch(url, {
@@ -67,15 +70,7 @@ export async function serveLocal(
     signal,
   });
   const back: Record<string, string> = {};
-  for (const name of [
-    'content-type',
-    'content-range',
-    'accept-ranges',
-    'content-language',
-    'last-modified',
-    'etag',
-    'content-disposition',
-  ]) {
+  for (const name of previewResponseHeaders) {
     const value = res.headers.get(name);
     if (value) back[name] = value;
   }
