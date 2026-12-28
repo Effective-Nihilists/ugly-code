@@ -806,6 +806,91 @@ describe('CodexSessionProxy turns', () => {
     expect(h.proxy.attach().queued).toEqual([]);
   });
 
+  it('recovers a missed goal turn boundary and steers the confirmed successor once', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('first');
+    await h.proxy.send('progress?');
+    await h.proxy.send('later');
+    h.app.results.set('thread/turns/list', () => ({
+      data: [
+        { id: 'turn-2', status: 'inProgress' },
+        { id: 'turn-1', status: 'inProgress' },
+      ],
+    }));
+    h.app.results.set('turn/steer', (p) => {
+      if ((p as { expectedTurnId: string }).expectedTurnId === 'turn-1')
+        throw new Error('expected active turn id `turn-1` but found `turn-2`');
+      return { turnId: 'turn-2' };
+    });
+    await h.proxy.steerQueued(0, h.proxy.attach().steerToken!);
+    expect(h.app.callsOf('turn/steer')).toMatchObject([
+      { expectedTurnId: 'turn-1', input: [{ text: 'progress?' }] },
+      { expectedTurnId: 'turn-2', input: [{ text: 'progress?' }] },
+    ]);
+    expect(h.proxy.attach().queued).toEqual(['later']);
+    expect(h.proxy.codexTurnId(2)).toBe('turn-2');
+    // An old start must not roll back the target for the next queued send.
+    h.app.note('turn/started', {
+      threadId: THREAD,
+      turn: { id: 'turn-1', status: 'inProgress' },
+    });
+    expect(h.proxy.attach().steerToken).toMatch(/^turn-2\//);
+    complete(h, 'turn-2');
+    await flush();
+    expect(h.app.callsOf('turn/start')[1]).toMatchObject({
+      input: [{ text: 'later' }],
+    });
+  });
+
+  it.each(['moved', 'completed', 'unavailable', 'twice', 'timeout'])(
+    'protects the queue when steer recovery is unsafe (%s)',
+    async (mode) => {
+      const h = harness();
+      await h.proxy.start();
+      await h.proxy.send('first');
+      await h.proxy.send('queued');
+      h.app.results.set('thread/turns/list', () => {
+        if (mode === 'unavailable') throw new Error('offline');
+        return {
+          data: [
+            {
+              id: mode === 'moved' ? 'turn-3' : 'turn-2',
+              status: mode === 'completed' ? 'completed' : 'inProgress',
+            },
+            { id: 'turn-1', status: 'completed' },
+          ],
+        };
+      });
+      h.app.results.set('turn/steer', () => {
+        if (mode === 'timeout') throw new Error('timeout');
+        throw new Error('expected active turn id `turn-1` but found `turn-2`');
+      });
+      await expect(
+        h.proxy.steerQueued(0, h.proxy.attach().steerToken!),
+      ).rejects.toThrow(mode === 'timeout' ? /timeout/ : /active turn changed/);
+      expect(h.app.callsOf('turn/steer')).toHaveLength(
+        mode === 'twice' ? 2 : 1,
+      );
+      expect(h.proxy.attach().queued).toEqual(['queued']);
+    },
+  );
+
+  it('does not retry a rejected steer after Stop', async () => {
+    const h = harness();
+    await h.proxy.start();
+    await h.proxy.send('first');
+    await h.proxy.send('later');
+    h.app.results.set('turn/steer', () => {
+      throw new Error('expected active turn id `turn-1` but found `turn-2`');
+    });
+    const steering = h.proxy.steerQueued(0, h.proxy.attach().steerToken!);
+    const stopped = h.proxy.interrupt();
+    await expect(steering).rejects.toThrow(/active turn changed/);
+    expect(await stopped).toEqual(['later']);
+    expect(h.app.callsOf('turn/steer')).toHaveLength(1);
+  });
+
   it('returns only unsent messages when Stop races a steer', async () => {
     const h = harness();
     await h.proxy.start();

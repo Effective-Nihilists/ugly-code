@@ -548,8 +548,6 @@ export function AttachButton({
           height: 44,
           fontSize: 23,
           padding: 0,
-          borderRadius: 22,
-          border: '1px solid ' + v('line'),
         }}
       >
         <Paperclip size={20} strokeWidth={1.8} aria-hidden="true" />

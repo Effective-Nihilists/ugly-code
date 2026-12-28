@@ -886,21 +886,83 @@ export class CodexSessionProxy implements HarnessProxy {
       throw new Error('This command needs its own turn.');
     this.touch();
     const app = this.app;
-    const request = this.inputs(text)
-      .then((input) =>
+    const threadId = this.sessionId();
+    const request = this.inputs(text).then(async (input) => {
+      const steer = (id: string) =>
         app.call(
           'turn/steer',
-          {
-            threadId: this.sessionId(),
-            expectedTurnId: turnId,
-            input,
-          },
-          z.object({ turnId: z.literal(turnId) }),
-        ),
-      )
-      .then(() => {
-        this.queued.steered(index);
-      });
+          { threadId, expectedTurnId: id, input },
+          z.object({ turnId: z.literal(id) }),
+        );
+      try {
+        await steer(turnId);
+      } catch (error) {
+        // A goal can advance to another turn without our receiving the boundary.
+        // Only a definite refusal is safe to retry. A timeout may have delivered.
+        const mismatch =
+          /expected active turn id `([^`]+)` but found `([^`]+)`/i;
+        const match = mismatch.exec(errText(error));
+        if (match?.[1] !== turnId) throw error;
+        const changed = new Error(
+          'The active turn changed. Check the queue before trying again.',
+        );
+        const nextId = match[2];
+        const cancelled = () =>
+          this.stoppingQueue || this.stoppingTurn || this.app !== app;
+        if (!nextId || cancelled()) throw changed;
+        const page = await app
+          .call(
+            'thread/turns/list',
+            {
+              threadId,
+              cursor: null,
+              limit: 2,
+              sortDirection: 'desc',
+              itemsView: 'notLoaded',
+            },
+            ThreadTurnsListResultSchema,
+            { timeoutMs: 3000 },
+          )
+          .catch((e: unknown) => {
+            console.warn(
+              '[codex] could not verify active turn after rejected steer',
+              errText(e),
+            );
+            return undefined;
+          });
+        if (!page) throw changed;
+        const latest = page.data.at(0);
+        const previous = page.data.at(1);
+        if (
+          latest?.id !== nextId ||
+          latest.status !== 'inProgress' ||
+          previous?.id !== turnId ||
+          cancelled() ||
+          !this.turnActive ||
+          this.queued.entries[index] !== text
+        )
+          throw changed;
+        if (this.runningTurnId === turnId && !this.turnOf.has(nextId)) {
+          // We missed the start. A snapshot now could undo work already in progress.
+          this.turn++;
+          this.noSnapshot.add(this.turn);
+          this.recordTurn(this.turn, nextId);
+          this.turnStartedAt = this.d.now();
+          this.publishState();
+        }
+        if (this.runningTurnId !== nextId) throw changed;
+        console.warn('[codex] recovered active turn after rejected steer', {
+          turn: this.turn,
+        });
+        try {
+          await steer(nextId);
+        } catch (retryError) {
+          if (mismatch.test(errText(retryError))) throw changed;
+          throw retryError;
+        }
+      }
+      this.queued.steered(index);
+    });
     this.steering = request;
     this.publishQueued();
     try {
@@ -1528,10 +1590,9 @@ export class CodexSessionProxy implements HarnessProxy {
 
   /** A main-thread turn started: ours (awaited) or one Codex began by itself. */
   private onTurnStarted(turnId: string): void {
-    if (this.turnOf.has(turnId)) {
-      this.runningTurnId = turnId;
-      return;
-    }
+    // The start RPC or history already recorded it. A delayed duplicate
+    // must never replace a newer running turn or resurrect a completed one.
+    if (this.turnOf.has(turnId)) return;
     if (this.awaitingStart !== undefined) {
       this.recordTurn(this.awaitingStart, turnId);
       if (this.stopOnStart === this.awaitingStart) {

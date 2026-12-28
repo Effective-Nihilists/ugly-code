@@ -1288,8 +1288,6 @@ export function Composer({
                               width: claude ? 'auto' : 36,
                               height: 36,
                               padding: claude ? '0 8px' : 0,
-                              background: v('accentSoft'),
-                              borderRadius: 8,
                             }}
                             onClick={() => {
                               setError(null);
@@ -1573,9 +1571,7 @@ export function Composer({
               overflow: 'hidden',
               textOverflow: 'ellipsis',
               whiteSpace: 'nowrap',
-              padding: '6px 12px',
-              borderRadius: 7,
-              background: v('raised'),
+              padding: '6px 4px',
               color: v('muted'),
               fontSize: 13,
             } as const;
@@ -1674,8 +1670,7 @@ export function Composer({
                   padding: 0,
                   width: 40,
                   height: 40,
-                  borderRadius: 7,
-                  border: `1px solid ${v('line')}`,
+                  color: v('text'),
                 }}
                 onClick={stop}
               >
@@ -1701,7 +1696,7 @@ export function Composer({
           <Button
             data-id="composer-send"
             aria-label="Send"
-            variant="primary"
+            variant="ghost"
             disabled={
               starting ||
               !!dictating ||
@@ -1712,9 +1707,7 @@ export function Composer({
               flexShrink: 0,
               width: 40,
               height: 40,
-              borderRadius: 7,
-              background: v('accent'),
-              color: v('accentText'),
+              color: v('accent'),
               padding: 0,
             }}
             onClick={send}
