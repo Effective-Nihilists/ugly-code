@@ -1,9 +1,11 @@
+import { z } from 'zod';
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { BINARIES_ROOT, findTool } from 'ugly-app/native/server/binaries';
 import {
   GithubAuthRequest,
-  GithubAuthReply,
+  GithubLogin,
+  accountArgs,
   type GithubAuthState,
 } from '../../../shared/harness/githubAuth';
 import { run } from './gitRun';
@@ -28,19 +30,34 @@ const missing = () =>
   error('Install the GitHub CLI in Studio’s Bundled tools on this computer.');
 async function account(): Promise<GithubAuthState> {
   try {
-    const login = await run(homedir(), 'gh', [
+    const raw = await run(homedir(), 'gh', [
       'auth',
       'status',
-      '--active',
       '--hostname',
       'github.com',
       '--json',
       'hosts',
       '--jq',
-      '.hosts["github.com"][]? | select(.state=="success") | .login',
+      '[.hosts["github.com"][]? | {login,active,state}]',
     ]);
-    const parsed = GithubAuthReply.safeParse({ state: 'connected', login });
-    if (parsed.success) return parsed.data;
+    const rows = z
+      .array(
+        z.object({
+          login: GithubLogin,
+          active: z.boolean(),
+          state: z.string(),
+        }),
+      )
+      .parse(JSON.parse(raw));
+    const active = rows.find((r) => r.active && r.state === 'success');
+    if (active)
+      return {
+        state: 'connected',
+        login: active.login,
+        accounts: rows.map((r) => r.login),
+        managed:
+          Boolean(process.env.GH_TOKEN) || Boolean(process.env.GITHUB_TOKEN),
+      };
   } catch (e) {
     if (e instanceof Error && e.message.includes('CLI is unavailable'))
       return missing();
@@ -57,6 +74,26 @@ export function stopGithubLogin() {
 export async function githubAuth(raw: unknown): Promise<GithubAuthState> {
   const q = GithubAuthRequest.parse(raw);
   if (q.op === 'status') return account();
+  if ('login' in q) {
+    const before = await account();
+    if (
+      before.state !== 'connected' ||
+      before.managed ||
+      current?.state.state === 'pending' ||
+      (q.op === 'switch'
+        ? !before.accounts?.includes(q.login)
+        : before.login !== q.login)
+    )
+      return error('The GitHub account changed. Refresh and try again.');
+    try {
+      await run(homedir(), 'gh', accountArgs(q));
+      return await account();
+    } catch {
+      return error(
+        'GitHub could not complete this change on the selected computer.',
+      );
+    }
+  }
   if (q.op === 'cancel') {
     if (current?.id === q.id) stopGithubLogin();
     return { state: 'disconnected' };

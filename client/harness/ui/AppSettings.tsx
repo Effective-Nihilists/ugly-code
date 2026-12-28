@@ -1,3 +1,4 @@
+import { GithubAccount } from './GithubAccount';
 import { AgentSection } from './AgentSettings';
 import React from 'react';
 import { Button, Input, Modal, Pressable } from 'ugly-app/client';
@@ -142,6 +143,13 @@ function AppSettings({
   const [target, choose] = React.useState<AgentTarget>(
     () => initial ?? { harness: preferred === 'Claude' ? 'claude' : 'codex' },
   );
+  const showGithub = searching
+    ? terms.every((term) =>
+        'github git account authentication login sign in logout switch configure credentials'.includes(
+          term,
+        ),
+      )
+    : section === 'GitHub';
   const agentSection = agentSections.find((s) => s.name === section);
   const agentResults = searching
     ? agentSections.filter((s) =>
@@ -234,9 +242,9 @@ function AppSettings({
             />
           </div>
           <div className="uc-sections">
-            {[...sections, ...agentSections].map((s, i) => (
+            {[...sections, { name: 'GitHub' }, ...agentSections].map((s, i) => (
               <React.Fragment key={s.name}>
-                {(i === 0 || i === sections.length) && (
+                {(i === 0 || i === sections.length + 1) && (
                   <strong>{i === 0 ? 'App' : 'Agent'}</strong>
                 )}
                 <Pressable
@@ -281,7 +289,25 @@ function AppSettings({
             </Pressable>
           </header>
           <div className="uc-settings-body" key={searching ? query : section}>
-            {matches.length === 0 &&
+            {showGithub && (
+              <div>
+                <h3>GitHub account</h3>
+                {desktop || target.computerId ? (
+                  <GithubAccount
+                    manage
+                    key={target.computerId}
+                    computerId={target.computerId}
+                  />
+                ) : (
+                  <p>
+                    Open settings on a linked computer to manage its GitHub
+                    accounts.
+                  </p>
+                )}
+              </div>
+            )}
+            {!showGithub &&
+              matches.length === 0 &&
               !agentResults.length &&
               (searching || !agentSection) && (
                 <p role="status">No matching settings. Try another search.</p>

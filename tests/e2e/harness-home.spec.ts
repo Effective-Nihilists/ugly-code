@@ -63,6 +63,7 @@ async function installScriptedNative(
       }[] = [];
       const calls: { channel: string; payload: unknown }[] = [];
       w['__nativeCalls'] = calls;
+      let login = '';
       const liveTask = {
         id: 'harness:claude:live-1',
         status: 'running',
@@ -84,6 +85,14 @@ async function installScriptedNative(
           payload: { id?: string; method?: string; path?: string },
         ) => {
           calls.push({ channel, payload });
+          if (channel === 'terminal.run') {
+            const { args } = payload as unknown as { args: string[] };
+            if (args[1] === 'login') login = 'reviewer';
+            if (args[1] === 'switch') login = args[args.length - 1];
+            if (args[1] === 'logout') login = '';
+            return Promise.resolve({ id: 'gh-dialog', exitCode: 0 });
+          }
+          if (channel === 'terminal.close') return Promise.resolve();
           if (channel === 'permissions.query' && Object.keys(files).length)
             return Promise.resolve({
               granted: {
@@ -152,6 +161,12 @@ async function installScriptedNative(
                 isRepo: false,
               });
             if (payload.method === 'githubAuth') {
+              if (login)
+                return Promise.resolve({
+                  state: 'connected',
+                  login,
+                  accounts: ['reviewer', 'other'],
+                });
               const { op } = (payload as unknown as { payload: { op: string } })
                 .payload;
               return Promise.resolve(
@@ -1246,6 +1261,53 @@ test('Git compares a fork against the selected upstream before creating a draft'
   ]);
 });
 
+test('GitHub terminal connects, switches and confirms credential changes in searchable settings', async ({
+  page,
+}) => {
+  await installScriptedNative(page, true);
+  await page.goto('/');
+  const id = (name: string) => page.locator('[data-id="' + name + '"]');
+  await id('git-accounts').click();
+  await id('github-sign-in').click();
+  await expect(id('github-account')).toContainText('@reviewer');
+  await page.keyboard.press('Escape');
+  await id('home-settings').click();
+  await id('settings-search').locator('input').fill('github');
+  await id('github-reauth').click();
+  await id('github-switch-other').click();
+  await expect(id('github-account')).toContainText('@other');
+  await id('github-setup').click();
+  await id('github-confirm').click();
+  await expect(id('github-account')).toContainText('Git now uses');
+  await id('github-logout').click();
+  await id('github-back').click();
+  await id('github-logout').click();
+  await id('github-confirm').click();
+  await expect(id('github-sign-in')).toBeVisible();
+  const calls = await page.evaluate(() =>
+    (
+      window as unknown as {
+        __nativeCalls: {
+          channel: string;
+          payload: { cmd: string; args: string[] };
+        }[];
+      }
+    ).__nativeCalls.filter((c) => c.channel.startsWith('terminal.')),
+  );
+  expect(calls.filter((c) => c.channel === 'terminal.close')).toHaveLength(5);
+  expect(
+    calls
+      .filter((c) => c.channel === 'terminal.run')
+      .map((c) => [c.payload.cmd, ...c.payload.args]),
+  ).toEqual([
+    ['gh', 'auth', 'login', '--hostname', 'github.com', '--clipboard'],
+    ['gh', 'auth', 'refresh', '--hostname', 'github.com', '--clipboard'],
+    ['gh', 'auth', 'switch', '--hostname', 'github.com', '--user', 'other'],
+    ['gh', 'auth', 'setup-git', '--hostname', 'github.com'],
+    ['gh', 'auth', 'logout', '--hostname', 'github.com', '--user', 'other'],
+  ]);
+});
+
 test('GitHub sign-in allows cancellation and loads private repositories after authorization', async ({
   page,
 }) => {
@@ -1254,14 +1316,14 @@ test('GitHub sign-in allows cancellation and loads private repositories after au
   const id = (name: string) => page.locator('[data-id="' + name + '"]');
   await id('git-add').click();
   await id('git-clone').click();
-  await id('github-sign-in').click();
+  await id('github-use-code').click();
   await expect(id('github-device-code')).toHaveText('ABCD-1234');
   await expect(id('github-device-link')).toHaveAttribute(
     'href',
     'https://github.com/login/device',
   );
   await id('github-cancel').click();
-  await id('github-sign-in').click();
+  await id('github-use-code').click();
   await expect(id('github-account')).toContainText('@reviewer');
   await expect(id('git-search-result-demo/relay')).toContainText('Private');
 });

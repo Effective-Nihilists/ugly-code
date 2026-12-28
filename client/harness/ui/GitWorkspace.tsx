@@ -347,6 +347,7 @@ export function RepositoryList({
   selectRepository?: ((path: string) => void) | undefined;
 }) {
   const router = useRouter();
+  const mode = useHarnessMode();
   const { favorites, toggleFavorite } = useRepoFavorites(computerId);
   // The home page and sidebar have different space constraints. Remember
   // each independently, including when switching between paired computers.
@@ -489,6 +490,37 @@ export function RepositoryList({
           {expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}Git
           repositories
         </Pressable>
+        {!compact && (
+          <Button
+            data-id="git-accounts"
+            variant="ghost"
+            onClick={() => {
+              const popup = router.openPopup(
+                <Modal
+                  data-id="git-accounts-modal"
+                  title="GitHub account"
+                  width={440}
+                  onClose={() => {
+                    popup.hide();
+                  }}
+                >
+                  <div
+                    style={{
+                      ...themeVars(mode),
+                      color: v('text'),
+                      padding: 16,
+                    }}
+                  >
+                    <GithubAccount manage computerId={computerId} />
+                  </div>
+                </Modal>,
+                { mode: 'transient' },
+              );
+            }}
+          >
+            GitHub
+          </Button>
+        )}
         {compact ? (
           <SidebarAddButton
             data-id="git-add"

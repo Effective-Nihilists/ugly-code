@@ -48,10 +48,12 @@ it('extracts only a split device code, scopes polling and verifies the account a
   await githubAuth({ op: 'cancel', id: other });
   expect(p.kill).not.toHaveBeenCalled();
   expect(spawn).toHaveBeenCalledTimes(1);
-  vi.mocked(run).mockResolvedValue('reviewer');
+  vi.mocked(run).mockResolvedValue(
+    JSON.stringify([{ login: 'reviewer', active: true, state: 'success' }]),
+  );
   p.emit('close', 0);
   await vi.waitFor(async () =>
-    expect(await githubAuth({ op: 'poll', id })).toEqual({
+    expect(await githubAuth({ op: 'poll', id })).toMatchObject({
       state: 'connected',
       login: 'reviewer',
     }),
@@ -79,4 +81,47 @@ it('does not accept CLI arguments or expose a token in a failed status check', a
   expect(spawn).not.toHaveBeenCalled();
   vi.mocked(run).mockRejectedValue(new Error('secret'));
   expect(await githubAuth({ op: 'status' })).toEqual({ state: 'disconnected' });
+});
+
+it('rejects stale account changes before touching the CLI configuration', async () => {
+  vi.mocked(run).mockResolvedValue(
+    JSON.stringify([{ login: 'new-user', active: true, state: 'success' }]),
+  );
+  for (const op of ['logout', 'setup-git', 'switch']) {
+    expect(await githubAuth({ op, login: 'old-user' })).toHaveProperty(
+      'state',
+      'error',
+    );
+  }
+  expect(vi.mocked(run).mock.calls.every((c) => c[2][1] === 'status')).toBe(
+    true,
+  );
+  await expect(githubAuth({ op: 'switch', login: '--help' })).rejects.toThrow();
+});
+
+it('switches only to a known account and rereads the active login', async () => {
+  const users = (active: string) =>
+    JSON.stringify(
+      ['one', 'two'].map((login) => ({
+        login,
+        active: login === active,
+        state: 'success',
+      })),
+    );
+  vi.mocked(run)
+    .mockResolvedValueOnce(users('one'))
+    .mockResolvedValueOnce('')
+    .mockResolvedValueOnce(users('two'));
+  expect(await githubAuth({ op: 'switch', login: 'two' })).toMatchObject({
+    state: 'connected',
+    login: 'two',
+  });
+  expect(vi.mocked(run).mock.calls[1][2]).toEqual([
+    'auth',
+    'switch',
+    '--hostname',
+    'github.com',
+    '--user',
+    'two',
+  ]);
 });
