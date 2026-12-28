@@ -1,7 +1,7 @@
 import { accessSync, constants, readdirSync, statSync } from 'node:fs';
 import { basename, delimiter, isAbsolute, join } from 'node:path';
 import { BUNDLED_TOOLS, type BundledTool } from 'ugly-app/native';
-import { commandPattern } from '../../../shared/harness/cliRequest';
+import { commandPattern } from '../../../shared/harness/feedbackDraft';
 
 // Use the launchers shipped with this Studio build. This also discovers
 // commands added after the framework version bundled with Ugly Code.
@@ -32,7 +32,7 @@ export function cliCatalog(path = process.env.PATH ?? '') {
           !commands.has(name) &&
           !hidden.has(name)
         )
-          commands.set(name, 'Studio CLI');
+          commands.set(name, 'Managed command');
       }
     } catch {
       /* An older Studio may have no launchers. */
@@ -65,9 +65,10 @@ export function cliCatalog(path = process.env.PATH ?? '') {
       );
   }
   return [
-    'Studio CLI commands at session start on ' +
+    'Bash / CLI tools on ' +
       process.platform +
-      '. Run by name in the shell. On-demand launchers can install approved tools on first use. Other system commands may also exist.',
+      '. Run listed commands directly for the task. Skip preliminary availability checks such as which, command -v and --version unless the task requires a version or execution fails. On-demand tools install automatically on first use and may take a moment. Prefer these over manual installs. Other system commands may also exist.',
     ...lines,
+    'Feedback: When the user asks to report a product issue or suggestion, use the feedback MCP tool to draft it. If a missing CLI would materially help, you may suggest adding it with type feature and requestedCli set to its executable name. Exclude private details and credentials. The user reviews and sends the draft in chat. Never claim it has been submitted or installed.',
   ].join('\n');
 }

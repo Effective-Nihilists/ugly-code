@@ -1,5 +1,7 @@
-import { CliRequest, commandPattern } from '../../../shared/harness/cliRequest';
-import { cliCatalog } from './cliCatalog';
+import {
+  FeedbackDraft,
+  commandPattern,
+} from '../../../shared/harness/feedbackDraft';
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import {
@@ -12,14 +14,12 @@ import {
   type Location,
 } from '../../../shared/harness/presentation';
 
-const listHelp =
-  'List Studio CLI commands and on-demand tools before installing software or requesting a missing command.';
 const requestHelp =
-  'Draft a request in chat to add a missing CLI to Studio after checking cli_list. The user decides whether to send feedback. This cannot install software.';
+  'Draft product feedback for user review when asked to report a bug, design issue or feature, or to suggest a missing CLI. Nothing is sent or installed by this tool.';
 const drafted =
-  'Draft shown in chat. Only the user can send feedback. No software was installed.';
+  'Draft available for review in chat. The user decides whether to send it.';
 const recorded = 'Recorded in chat. The reader can open and inspect the file.';
-export function claudeFileTools(cwd: string, catalog = cliCatalog()) {
+export function claudeFileTools(cwd: string) {
   const respond = (locations: Location[]) => {
     const ok = locations.every((loc) => safeLocation(loc, cwd));
     return Promise.resolve({
@@ -33,12 +33,7 @@ export function claudeFileTools(cwd: string, catalog = cliCatalog()) {
     });
   };
   const tools = [
-    tool('cli_list', listHelp, {}, () =>
-      Promise.resolve({
-        content: [{ type: 'text' as const, text: catalog }],
-      }),
-    ),
-    tool('cli_request', requestHelp, CliRequest.shape, () =>
+    tool('feedback', requestHelp, FeedbackDraft.shape, () =>
       Promise.resolve({
         content: [{ type: 'text' as const, text: drafted }],
       }),
@@ -57,17 +52,17 @@ export function claudeFileTools(cwd: string, catalog = cliCatalog()) {
 // The app-server supports MCP on start and resume. This stdio server has no
 // file access or actions. Completed tool arguments travel in the normal thread
 // event stream. The viewer validates them again before loading any content.
-export function codexFileArgs(execPath: string, catalog = cliCatalog()) {
+export function codexFileArgs(execPath: string) {
   const tools = [
     {
-      name: 'cli_list',
-      description: listHelp,
-      inputSchema: z.toJSONSchema(z.strictObject({})),
-    },
-    {
-      name: 'cli_request',
+      name: 'feedback',
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: false,
+      },
       description: requestHelp,
-      inputSchema: z.toJSONSchema(CliRequest),
+      inputSchema: z.toJSONSchema(FeedbackDraft),
     },
     {
       name: 'file_show',
@@ -90,11 +85,12 @@ export function codexFileArgs(execPath: string, catalog = cliCatalog()) {
  if(m.method==='tools/list')result={tools};
  if(m.method==='tools/call'&&tools.some(t=>t.name===m.params?.name)){
  const a=m.params.arguments;
- if(m.params.name==='cli_list'){
- result={isError:false,content:[{type:'text',text:${JSON.stringify(catalog)}}]};
- }else if(m.params.name==='cli_request'){
- const ok=typeof a?.command==='string'&&new RegExp(${JSON.stringify(commandPattern.source)}).test(a.command)&&typeof a.reason==='string'&&a.reason.trim().length>0&&a.reason.trim().length<=500&&Object.keys(a).length===2;
- result={isError:!ok,content:[{type:'text',text:ok?${JSON.stringify(drafted)}:'Provide a command name and a short public reason.'}]};
+ if(m.params.name==='feedback'){
+ const valid=(s,n)=>typeof s==='string'&&s.trim().length>0&&s.trim().length<=n;
+ const ok=['bug','feature','design'].includes(a?.type)&&valid(a.title,120)&&valid(a.description,1800)&&
+ (a.requestedCli===undefined||(typeof a.requestedCli==='string'&&new RegExp(${JSON.stringify(commandPattern.source)}).test(a.requestedCli)))&&
+ Object.keys(a).every(k=>['type','title','description','requestedCli'].includes(k));
+ result={isError:!ok,content:[{type:'text',text:ok?${JSON.stringify(drafted)}:'Provide a feedback type, title and public description.'}]};
  }else{
  const locs=m.params.name==='file_show'?[a]:Array.isArray(a?.steps)?a.steps.flatMap(s=>s?.locations):[];
  const ok=locs.length>0&&locs.every(l=>typeof l?.file==='string'&&l.file&&!l.file.split('/').includes('..')&&(!l.endLine||l.startLine<=l.endLine));

@@ -1,5 +1,5 @@
-import { CliRequestCard } from './CliRequestCard';
-import { cliRequestOf } from '../../../shared/harness/cliRequest';
+import { FeedbackCard } from './FeedbackCard';
+import { feedbackOf } from '../../../shared/harness/feedbackDraft';
 import { goalUsage } from './goalStatus';
 import type { ProxyHandle } from '../proxy/proxyClient';
 import { presentationOf } from '../../../shared/harness/presentation';
@@ -498,9 +498,9 @@ function ItemRow({
       );
     }
     case 'tool': {
-      const request = cliRequestOf(item);
+      const request = feedbackOf(item);
       if (request)
-        return <CliRequestCard key={item.id} id={item.id} request={request} />;
+        return <FeedbackCard key={item.id} id={item.id} request={request} />;
       const data = presentationOf(item);
       const fallback = <ToolRow item={item} cwd={cwd} />;
       return data ? (

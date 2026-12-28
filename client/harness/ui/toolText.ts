@@ -1,4 +1,4 @@
-import { cliRequestOf } from '../../../shared/harness/cliRequest';
+import { feedbackOf } from '../../../shared/harness/feedbackDraft';
 import { presentationOf } from '../../../shared/harness/presentation';
 // Short human text for a tool call: what it runs or touches.
 import type {
@@ -118,7 +118,7 @@ export function groupToolRuns(
       out.push({ kind: 'agent', id: it.id, card });
       continue;
     }
-    if (it.kind === 'tool' && !presentationOf(it) && !cliRequestOf(it)) {
+    if (it.kind === 'tool' && !presentationOf(it) && !feedbackOf(it)) {
       if (last?.kind === 'tools' && last.turn === it.turn) {
         last.tools.push(it);
         continue;

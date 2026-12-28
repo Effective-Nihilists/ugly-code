@@ -1,3 +1,4 @@
+import { studioFeedback } from './studioFeedback';
 import {
   createApp,
   emailSend,
@@ -244,6 +245,8 @@ const app = createApp(
       await flushPerf();
       return { ok: true };
     },
+
+    sendStudioFeedback: (_userId, input) => studioFeedback(input),
 
     triggerTestFeedback: async (userId, { type, description }) => {
       await recordFeedback({ type, description, userId });

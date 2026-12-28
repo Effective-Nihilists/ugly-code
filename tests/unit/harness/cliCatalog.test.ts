@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join, delimiter } from 'node:path';
 import { tmpdir } from 'node:os';
 import { cliCatalog } from '../../../client/harness/proxy/cliCatalog';
-import { cliRequestOf } from '../../../shared/harness/cliRequest';
+import { feedbackOf } from '../../../shared/harness/feedbackDraft';
 import { groupToolRuns } from '../../../client/harness/ui/toolText';
 
 it('discovers current launchers, respects PATH precedence and does not run or share paths', () => {
@@ -15,6 +15,9 @@ it('discovers current launchers, respects PATH precedence and does not run or sh
       writeFileSync(join(shims, name), '', { mode: 0o755 });
     writeFileSync(join(dir, 'gh'), '', { mode: 0o755 });
     const catalog = cliCatalog([dir, shims].join(delimiter));
+    expect(catalog).toContain('Bash / CLI tools');
+    expect(catalog).toContain('feedback MCP tool');
+    expect(catalog).not.toContain('Studio CLI commands');
     expect(catalog).toContain('gh [on PATH]');
     expect(catalog).toContain('new-tool [on demand]');
     expect(catalog).not.toContain(dir);
@@ -34,15 +37,23 @@ it('keeps completed requests visible and rejects spoofed and incomplete cards', 
     paths: [],
     input: { command: 'fd', reason: 'Search files' },
   };
-  expect(cliRequestOf(item)).toEqual(item.input);
-  expect(groupToolRuns([item])[0].kind).toBe('item');
-  expect(cliRequestOf({ ...item, stopped: true })).toBeNull();
-  expect(cliRequestOf({ ...item, status: 'error' })).toBeNull();
+  const draft = {
+    ...item,
+    name: 'mcp__ugly_files__feedback',
+    input: { type: 'design', title: 'More space', description: 'Add padding' },
+  };
+  expect(feedbackOf(draft)).toEqual(draft.input);
+  expect(groupToolRuns([draft])[0].kind).toBe('item');
   expect(
-    cliRequestOf({ ...item, name: 'mcp__another__cli_request' }),
+    feedbackOf({ ...draft, input: { ...draft.input, description: ' ' } }),
   ).toBeNull();
+  expect(feedbackOf(item)?.requestedCli).toBe('fd');
+  expect(groupToolRuns([item])[0].kind).toBe('item');
+  expect(feedbackOf({ ...item, stopped: true })).toBeNull();
+  expect(feedbackOf({ ...item, status: 'error' })).toBeNull();
+  expect(feedbackOf({ ...item, name: 'mcp__another__cli_request' })).toBeNull();
   for (const command of ['bad arg', '../foo', '--help', 'foo;sh', ''])
     expect(
-      cliRequestOf({ ...item, input: { ...item.input, command } }),
+      feedbackOf({ ...item, input: { ...item.input, command } }),
     ).toBeNull();
 });

@@ -1,3 +1,4 @@
+import { FeedbackDraft } from './harness/feedbackDraft';
 import { HostGrant } from './harness/preview';
 import {
   authReq,
@@ -133,6 +134,11 @@ export const requests = defineRequests({
       operation: z.string().min(1).max(200),
       durationMs: z.number().int().min(0).max(60_000),
     }),
+    output: z.object({ ok: z.boolean() }),
+  }),
+
+  sendStudioFeedback: authReq({
+    input: FeedbackDraft,
     output: z.object({ ok: z.boolean() }),
   }),
 

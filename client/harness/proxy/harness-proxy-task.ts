@@ -1,3 +1,4 @@
+import { cliCatalog } from './cliCatalog';
 import { agentShell } from './agentShell';
 import { approvalTransfer } from './approvalTransfer';
 import { claudeFileTools, codexFileArgs } from './fileTools';
@@ -293,12 +294,12 @@ function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
       console.error('harness-proxy: asset tools unavailable', e);
     })
     .then(() => {
-      const prior = deps.queryOptions?.();
+      const prior = withPromptNote(deps.queryOptions?.() ?? {}, cliCatalog());
       const files = claudeFileTools(params.cwd);
       deps.queryOptions = () => ({
         ...prior,
-        mcpServers: { ...prior?.mcpServers, ugly_files: files.server },
-        allowedTools: [...(prior?.allowedTools ?? []), ...files.names],
+        mcpServers: { ...prior.mcpServers, ugly_files: files.server },
+        allowedTools: [...(prior.allowedTools ?? []), ...files.names],
       });
     })
     .then(() => wireForkGuard())
@@ -321,7 +322,9 @@ function startCodex(): { proxy: CodexSessionProxy; started: Promise<void> } {
   const { cwd } = params;
   const shell = agentShell('codex', process.env);
   const codexDeps: CodexProxyDeps = {
-    shellInstructions: shell.instructions,
+    shellInstructions: [shell.instructions, cliCatalog(shell.env.PATH)]
+      .filter(Boolean)
+      .join('\n\n'),
     dynamicTools: () => readDynamicTools(homedir()),
     queueStore: queueStore(homedir(), 'codex'),
     appServer: () =>
