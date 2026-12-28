@@ -48,3 +48,15 @@ it('reports an unavailable executable without replaying a GitHub write', async (
   ).rejects.toThrow('Bundled tools');
   expect(execFile).toHaveBeenCalledTimes(1);
 });
+
+it('offers bundled credentials only for github.com and only for a network operation', async () => {
+  vi.mocked(findTool).mockReturnValueOnce("/Studio's tools/gh");
+  await run('/repo', 'git', ['fetch', '--', 'origin']);
+  expect(vi.mocked(execFile).mock.calls[0][1]).toEqual([
+    '-c',
+    "credential.https://github.com.helper=!'/Studio'\\''s tools/gh' auth git-credential",
+    'fetch',
+    '--',
+    'origin',
+  ]);
+});

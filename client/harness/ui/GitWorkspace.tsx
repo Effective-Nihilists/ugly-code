@@ -1,3 +1,4 @@
+import { GithubAccount } from './GithubAccount';
 import { SidebarAddButton } from './SidebarAddButton';
 import { NavigationMenuButton } from './NavigationMenuButton';
 import { FavoriteStar } from './FavoriteStar';
@@ -386,6 +387,7 @@ export function RepositoryList({
     let live = true;
     const isLive = () => live;
     let timer: number | undefined;
+    let retries = 0;
     window.addEventListener(refresh, reload);
     async function load() {
       try {
@@ -393,6 +395,7 @@ export function RepositoryList({
         if (!live) return;
         const found = await folders(computerId).findRepos();
         if (!isLive()) return;
+        retries = 0;
         fail('');
         const paths = new Set(saved.paths);
         // Recent session folders also appear here. Only scanned checkouts carry mtime.
@@ -413,7 +416,14 @@ export function RepositoryList({
             void load();
           }, 1500);
       } catch (e) {
-        if (live) fail(errorText(e));
+        if (!live) return;
+        if (
+          /timed out|did not become ready|still updating/i.test(errorText(e)) &&
+          retries < 2
+        ) {
+          retries++;
+          timer = window.setTimeout(() => void load(), 2000 * retries);
+        } else fail(errorText(e));
       }
     }
     void load();
@@ -498,7 +508,14 @@ export function RepositoryList({
       </div>
       {expanded && (
         <>
-          {error && <div role="alert">{error}</div>}
+          {error && (
+            <div role="alert">
+              {error}{' '}
+              <Button data-id="git-retry" variant="ghost" onClick={reload}>
+                Retry
+              </Button>
+            </div>
+          )}
           {repos.length > 0 && !matched.length && (
             <div style={muted}>No matching repositories</div>
           )}
@@ -1292,6 +1309,15 @@ export function Repository({
           {error}
         </span>
       )}
+      {error &&
+        info.github &&
+        (tab === 'Issues' || tab === 'Pull requests') && (
+          <GithubAccount
+            key={computerId}
+            computerId={computerId}
+            onConnected={reload}
+          />
+        )}
       {notice &&
         (notice.startsWith('https://') ? (
           <a
@@ -1394,6 +1420,13 @@ export function Repository({
                   submit({ op: saved ? 'remove' : 'save', path });
                 })}
               </div>
+              {info.github && (
+                <GithubAccount
+                  key={computerId}
+                  computerId={computerId}
+                  onConnected={reload}
+                />
+              )}
               {sessions.length > 0 && (
                 <section>
                   <strong>Sessions in this checkout</strong>

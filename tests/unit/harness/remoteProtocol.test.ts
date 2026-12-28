@@ -258,6 +258,7 @@ describe('phone methods for new session, Changes, Code and undo', () => {
       'findRepos',
       'gitWorkspace',
       'gitSearch',
+      'githubAuth',
       'gitFile',
       'newSession',
       'setFavorite',

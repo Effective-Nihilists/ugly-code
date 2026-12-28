@@ -151,6 +151,17 @@ async function installScriptedNative(
                 entries: [],
                 isRepo: false,
               });
+            if (payload.method === 'githubAuth') {
+              const { op } = (payload as unknown as { payload: { op: string } })
+                .payload;
+              return Promise.resolve(
+                op === 'start'
+                  ? { state: 'pending', code: 'ABCD-1234' }
+                  : op === 'poll'
+                    ? { state: 'connected', login: 'reviewer' }
+                    : { state: 'disconnected' },
+              );
+            }
             if (payload.method === 'gitSearch')
               return Promise.resolve({
                 items: [{ name: 'demo/relay', private: true }],
@@ -1233,6 +1244,26 @@ test('Git compares a fork against the selected upstream before creating a draft'
     { ...refs, op: 'compare' },
     { ...refs, op: 'create', expectedUser: 'reviewer', draft: true },
   ]);
+});
+
+test('GitHub sign-in allows cancellation and loads private repositories after authorization', async ({
+  page,
+}) => {
+  await installScriptedNative(page, true);
+  await page.goto('/');
+  const id = (name: string) => page.locator('[data-id="' + name + '"]');
+  await id('git-add').click();
+  await id('git-clone').click();
+  await id('github-sign-in').click();
+  await expect(id('github-device-code')).toHaveText('ABCD-1234');
+  await expect(id('github-device-link')).toHaveAttribute(
+    'href',
+    'https://github.com/login/device',
+  );
+  await id('github-cancel').click();
+  await id('github-sign-in').click();
+  await expect(id('github-account')).toContainText('@reviewer');
+  await expect(id('git-search-result-demo/relay')).toContainText('Private');
 });
 
 test('GitHub picker fills the clone URL and waits for confirmation', async ({

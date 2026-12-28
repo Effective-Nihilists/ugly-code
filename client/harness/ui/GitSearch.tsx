@@ -1,3 +1,4 @@
+import { GithubAccount } from './GithubAccount';
 import React from 'react';
 import { Button, Input, Pressable } from 'ugly-app/client';
 import {
@@ -17,9 +18,18 @@ export function GitSearch({
   computerId: string | undefined;
   onSelect: (url: string) => void;
 }) {
+  const [version, refresh] = React.useReducer((n: number) => n + 1, 0);
   const [open, toggle] = React.useState(false);
   return (
     <div>
+      <GithubAccount
+        key={computerId}
+        computerId={computerId}
+        onConnected={() => {
+          refresh();
+          toggle(true);
+        }}
+      />
       <Button
         data-id="git-search-toggle"
         variant="ghost"
@@ -31,7 +41,7 @@ export function GitSearch({
       </Button>
       {open && (
         <RepositorySearch
-          key={computerId}
+          key={String(computerId) + '-' + String(version)}
           computerId={computerId}
           onSelect={(url) => {
             toggle(false);

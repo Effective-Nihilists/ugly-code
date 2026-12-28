@@ -58,7 +58,13 @@ async function refresh(): Promise<void> {
     // The model overlays live state itself. Start the disk scan immediately
     // and show saved sessions even if a proxy hasn't responded yet.
     const scan = listSessionRowsFromTask([]);
-    const statuses = liveProxyStatuses();
+    // A slow Studio task enumeration must not discard a successful disk scan.
+    // Keep the last live overlay until the next poll can replace it.
+    const statuses = liveProxyStatuses().catch((error: unknown) => {
+      if (!(error instanceof Error && error.message.includes('timed out')))
+        throw error;
+      return state.live;
+    });
     if (state.rows === null)
       void scan.then(
         (rows) => {

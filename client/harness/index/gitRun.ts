@@ -13,6 +13,24 @@ export function run(
     // installation. Never replay a failed write with another executable.
     const executable =
       cmd === 'gh' ? (findTool(BINARIES_ROOT, 'gh') ?? cmd) : cmd;
+    // Studio's bundled gh may not be on Git's PATH. Append a fallback only
+    // for HTTPS GitHub credentials, without changing global Git settings.
+    if (
+      cmd === 'git' &&
+      args.some((arg) => ['clone', 'fetch', 'pull', 'push'].includes(arg))
+    ) {
+      const gh = (findTool(BINARIES_ROOT, 'gh') ?? 'gh').replaceAll(
+        "'",
+        "'\\''",
+      );
+      args = [
+        '-c',
+        "credential.https://github.com.helper=!'" +
+          gh +
+          "' auth git-credential",
+        ...args,
+      ];
+    }
     const proc = execFile(
       executable,
       args,

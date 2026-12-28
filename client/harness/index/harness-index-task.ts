@@ -1,3 +1,4 @@
+import { githubAuth, stopGithubLogin } from '../index/githubAuth';
 import { gitSearch } from '../index/gitSearch';
 import { gitWorkspace } from './gitWorkspace';
 import { ArchiveRequest } from '../../../shared/harness/codexArchive';
@@ -413,6 +414,7 @@ function liveOf(p: unknown): string[] {
 defineTask({
   upgrade: { strategy: 'graceful', timeoutMs: 10000, onTimeout: 'force' },
   async onShutdown({ reason }) {
+    stopGithubLogin();
     if (reason === 'upgrade') await link.goingAway('update');
   },
   onCall: {
@@ -440,6 +442,7 @@ defineTask({
       }
     },
     homeDir: () => folders.homeDir(),
+    githubAuth,
     gitSearch: (payload: unknown) => gitSearch(payload),
     gitWorkspace: (payload: unknown) => gitWorkspace(payload),
     pickerStart: () => folders.pickerStart(),

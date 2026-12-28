@@ -99,29 +99,80 @@ let ready: Promise<void> | null = null;
 
 export function ensureIndexTask(): Promise<void> {
   if (ready) return ready;
-  const attempt = withTimeout(
-    (async () => {
-      await native.task
-        .ensure({
-          id: INDEX_TASK_ID,
-          entry: taskEntryUrl('harness-index', buildId),
-          kind: 'harness-index',
-          // With an origin, Studio gives the task the user's session token, which
-          // the computer link (phone access) uses. Not secret; no token in params.
-          // Production builds always link to production; only a dev build (Vite dev
-          // server) links to the server it is served from.
-          params: {
-            origin: import.meta.env.DEV ? window.location.origin : PROD_ORIGIN,
-          },
-        })
-        .catch((error: unknown) => recoverLegacyIndex(error, buildId));
-      await waitForTaskRunning(INDEX_TASK_ID, () => native.task.enum());
-    })(),
-    15000,
-  ).catch((e: unknown) => {
-    if (ready === attempt) ready = null;
-    throw e;
+  const entry = taskEntryUrl(INDEX_TASK_ID, buildId);
+  // A graceful replacement gets 10s to drain and then Studio waits up to
+  // 20s for readiness. Keep all the home panels on one startup throughout.
+  // A delayed start acknowledgement can outlive the actual startup. Only
+  // accept a running task owned by this origin at the exact requested build.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let finished = false;
+  let phase = 'ensure';
+  let lastStatus = 'unobserved';
+  const observed = new Promise<void>((resolve) => {
+    const probe = async () => {
+      try {
+        const t = (await native.task.enum()).find(
+          (t) => t.id === INDEX_TASK_ID,
+        );
+        if (finished) return;
+        lastStatus = t
+          ? t.status + (t.buildId === buildId ? ' (current)' : ' (other build)')
+          : 'absent';
+        if (
+          t?.kind === INDEX_TASK_ID &&
+          t.status === 'running' &&
+          t.entry === entry &&
+          t.buildId === buildId &&
+          t.origin === window.location.origin
+        ) {
+          console.info(
+            '[session-index] confirmed running task during slow startup',
+            buildId,
+          );
+          resolve();
+          return;
+        }
+      } catch {
+        /* The original ensure still reports host failures. */
+      }
+      if (!finished) timer = setTimeout(() => void probe(), 2000);
+    };
+    timer = setTimeout(() => void probe(), 8000);
   });
+  const start = (async () => {
+    await native.task
+      .ensure({
+        id: INDEX_TASK_ID,
+        entry,
+        kind: 'harness-index',
+        // With an origin, Studio gives the task the user's session token, which
+        // the computer link (phone access) uses. Not secret; no token in params.
+        // Production builds always link to production; only a dev build (Vite dev
+        // server) links to the server it is served from.
+        params: {
+          origin: import.meta.env.DEV ? window.location.origin : PROD_ORIGIN,
+        },
+      })
+      .catch((error: unknown) => recoverLegacyIndex(error, buildId));
+    phase = 'readiness';
+    await waitForTaskRunning(INDEX_TASK_ID, () => native.task.enum());
+  })();
+  const attempt = withTimeout(Promise.race([start, observed]), 45000)
+    .finally(() => {
+      finished = true;
+      clearTimeout(timer);
+    })
+    .catch((e: unknown) => {
+      console.warn(
+        '[session-index] startup failed',
+        buildId,
+        phase,
+        lastStatus,
+        e instanceof Error ? e.message : 'unknown',
+      );
+      if (ready === attempt) ready = null;
+      throw e;
+    });
   ready = attempt;
   return ready;
 }

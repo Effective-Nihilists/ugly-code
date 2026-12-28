@@ -1,3 +1,4 @@
+import { githubAuth } from '../index/githubAuth';
 import { remoteStarts } from './remoteUpgrade';
 import { PreviewAction, ReadPart } from '../../../shared/harness/preview';
 import taskBuilds from '../../../shared/TaskBuilds.json';
@@ -226,6 +227,7 @@ const PICKER_METHODS = new Set<string>([
   'findRepos',
   'gitWorkspace',
   'gitSearch',
+  'githubAuth',
   'gitFile',
   'newSession',
 ]);
@@ -1252,6 +1254,8 @@ export function createRemoteHost(o: {
             }
           : file;
       }
+      case 'githubAuth':
+        return githubAuth(f.payload);
       case 'gitSearch':
         return gitSearch(f.payload);
       case 'gitWorkspace':
