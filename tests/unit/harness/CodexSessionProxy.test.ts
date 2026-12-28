@@ -176,6 +176,7 @@ class FakeAppServer implements AppServer {
 
 function harness(
   o: {
+    shellInstructions?: string;
     dynamicTools?: CodexProxyDeps['dynamicTools'];
     resume?: boolean;
     turns?: unknown[];
@@ -195,6 +196,7 @@ function harness(
   const loaded: string[] = [];
   const deps: CodexProxyDeps = {
     appServer: () => app,
+    shellInstructions: o.shellInstructions,
     ...(o.dynamicTools ? { dynamicTools: o.dynamicTools } : {}),
     ...(o.developerInstructions
       ? { developerInstructions: o.developerInstructions }
@@ -515,6 +517,24 @@ describe('CodexSessionProxy start', () => {
     await h.proxy.send('hi');
     expect(h.app.callsOf('turn/start')).toHaveLength(1);
   });
+
+  it.each([false, true])(
+    'passes shell instructions without losing fork context (resume=%s)',
+    async (resume) => {
+      const h = harness({
+        resume,
+        turns: [],
+        shellInstructions: 'Use Bash',
+        developerInstructions: async () => 'Stay in /f',
+      });
+      await h.proxy.start();
+      expect(
+        h.app.callsOf(resume ? 'thread/resume' : 'thread/start')[0],
+      ).toMatchObject({
+        developerInstructions: resume ? 'Stay in /f\n\nUse Bash' : 'Use Bash',
+      });
+    },
+  );
 
   it('resumes an active fork with its "stay in your folder" note as developer instructions', async () => {
     const note = vi.fn(async () => 'This session is a fork. Work only in /f.');

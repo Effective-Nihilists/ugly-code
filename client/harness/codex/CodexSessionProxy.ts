@@ -177,8 +177,9 @@ export interface CodexProxyParams {
 
 export interface CodexProxyDeps {
   queueStore?: QueueStore;
-  /** Spawn `codex app-server` (not yet initialized). */
+  shellInstructions?: string;
   dynamicTools?(): Promise<DynamicTool[]>;
+  /** Spawn `codex app-server` (not yet initialized). */
   appServer(): AppServer;
   /** Developer instructions sent on thread/resume: an active fork's "work only in your folder" note, or a settled one's "you moved" (forks ruling 18). */
   developerInstructions?(): Promise<string | undefined>;
@@ -508,9 +509,13 @@ export class CodexSessionProxy implements HarnessProxy {
     }
     this.registerServerRequests(app);
     await app.initialize();
-    const developerInstructions = this.p.resume
+    const forkInstructions = this.p.resume
       ? await this.d.developerInstructions?.()
       : undefined;
+    const developerInstructions = [forkInstructions, this.d.shellInstructions]
+      .filter(Boolean)
+      .join('\n\n');
+    const instructions = developerInstructions ? { developerInstructions } : {};
     const resume = () =>
       app.call(
         'thread/resume',
@@ -518,9 +523,7 @@ export class CodexSessionProxy implements HarnessProxy {
           threadId: this.p.sessionId,
           cwd: this.p.cwd,
           excludeTurns: true,
-          ...(developerInstructions !== undefined
-            ? { developerInstructions }
-            : {}),
+          ...instructions,
         },
         ThreadSessionResultSchema,
         { timeoutMs: 120_000 },
@@ -549,6 +552,7 @@ export class CodexSessionProxy implements HarnessProxy {
           'thread/start',
           {
             cwd: this.p.cwd,
+            ...instructions,
             ...(this.tools.length
               ? {
                   dynamicTools: this.tools.map(

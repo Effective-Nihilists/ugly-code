@@ -1,3 +1,4 @@
+import { agentShell } from './agentShell';
 import { approvalTransfer } from './approvalTransfer';
 import { claudeFileTools, codexFileArgs } from './fileTools';
 import { readDynamicTools } from '../codex/dynamicTools';
@@ -164,7 +165,10 @@ function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
   const deps: ProxyDeps = {
     queueStore: queueStore(homedir(), 'claude'),
     startQuery: (prompt, options) =>
-      query({ prompt, options: { ...options, env: process.env } }),
+      query({
+        prompt,
+        options: { ...options, env: agentShell('claude', process.env).env },
+      }),
     loadHistory: (sessionId, cwd) => sessionHistory(sessionId, cwd),
     maxSnapshotTurn: async () =>
       Math.max(0, ...(await listTurnSnapshots(params.cwd, params.sessionId))),
@@ -315,15 +319,17 @@ function startClaude(): { proxy: HarnessProxy; started: Promise<void> } {
  */
 function startCodex(): { proxy: CodexSessionProxy; started: Promise<void> } {
   const { cwd } = params;
+  const shell = agentShell('codex', process.env);
   const codexDeps: CodexProxyDeps = {
+    shellInstructions: shell.instructions,
     dynamicTools: () => readDynamicTools(homedir()),
     queueStore: queueStore(homedir(), 'codex'),
     appServer: () =>
       startAppServer({
         bin: paramsCliPath(params),
-        args: codexFileArgs(process.execPath),
+        args: [...codexFileArgs(process.execPath), ...shell.args],
         cwd,
-        env: process.env,
+        env: shell.env,
       }),
     // A fork is told where it lives through the thread's developer instructions
     // (ruling 18's note), and once settled, that it moved: the old note stays in its
