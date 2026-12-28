@@ -107,12 +107,10 @@ it('defaults missing tools to Studio and never sends dismissed drafts', async ()
 it('sends the edited text to the selected destination only after review', async () => {
   const el = document.createElement('div');
   const root = createRoot(el);
-  const post = vi
-    .fn()
-    .mockResolvedValue({
-      ok: true,
-      json: async () => ({ result: { ok: true } }),
-    });
+  const post = vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ result: { ok: true } }),
+  });
   vi.stubGlobal('fetch', post);
   const click = async (id: string) =>
     act(async () =>
