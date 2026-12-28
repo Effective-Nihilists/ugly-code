@@ -1,3 +1,4 @@
+import { launchErrors } from '../../../shared/harness/previewDiagnostics';
 import { BinaryContent, binaryMime } from '../ui/BinaryContent';
 import React from 'react';
 import { Button } from 'ugly-app/client';
@@ -103,6 +104,14 @@ function Bar({
   );
 }
 
+const launchDiagnostic = z.object({
+  type: z.literal('ugly-preview-launch-error'),
+  reason: z.enum(launchErrors),
+  gpu: z.boolean(),
+  secure: z.boolean(),
+  jspi: z.boolean(),
+});
+
 function WebFrame({ grant, url }: { grant: PreviewGrant; url: URL }) {
   const [width, setWidth] = React.useState<'phone' | 'tablet' | 'desktop'>(
     'phone',
@@ -125,6 +134,26 @@ function WebFrame({ grant, url }: { grant: PreviewGrant; url: URL }) {
       observer.disconnect();
     };
   }, []);
+  React.useEffect(() => {
+    const origin = previewOrigin(grant.id);
+    const seen = new Set<string>();
+    const receive = (event: MessageEvent) => {
+      if (
+        event.origin !== origin ||
+        !event.source ||
+        event.source !== frame.current?.contentWindow
+      )
+        return;
+      const report = launchDiagnostic.safeParse(event.data);
+      if (!report.success || seen.has(report.data.reason)) return;
+      seen.add(report.data.reason);
+      console.warn('[preview] launch failed', report.data);
+    };
+    window.addEventListener('message', receive);
+    return () => {
+      window.removeEventListener('message', receive);
+    };
+  }, [grant.id]);
   React.useEffect(() => {
     if (started.current) return;
     started.current = true;

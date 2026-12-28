@@ -23,3 +23,9 @@ Use relative or root-relative URLs and same-origin WebSockets. Cross-origin redi
 3. Load the updated desktop task and phone client. Open a local site linked in chat. Check a nested URL with a query and fragment, a relative asset, a form and hot reload. Close the preview and verify that the previous preview origin refuses further requests. Never publish the activation ticket or host key.
 
 The Worker integration test in `tests/unit/harness/previewGateway.test.ts` uses Miniflare and real loopback HTTP and WebSocket servers. The browser test in `tests/e2e/harness-codex.spec.ts` uses a simulated phone relay and preview origin. Neither requires production DNS.
+
+## Diagnosing a failed launch on a phone
+
+When a preview with an `ugly-launch` meta tag reports a startup failure, expand **Startup error details** inside the preview. The panel shows up to 4,096 characters of the runtime’s `data-error` message. Review it for private information before including an expanded screenshot in feedback.
+
+The gateway adds the observer to iframe HTML navigations. It stops on the first successful launch or failure. The phone verifies the preview origin and frame before logging a known runtime message or “Other startup error” plus the secure context, WebGPU API and WebAssembly JSPI flags. WebGPU API presence does not guarantee adapter or device creation. Arbitrary error text and stacks stay inside the preview. Failures before the runtime sets `data-error` do not produce this report.

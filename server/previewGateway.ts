@@ -1,3 +1,4 @@
+import { withLaunchDiagnostics } from './previewDiagnostics';
 import {
   PREVIEW_SUFFIX,
   previewResponseHeaders,
@@ -70,6 +71,7 @@ interface Pending {
   stream?: ReadableStreamDefaultController<Uint8Array>;
   ws?: Socket;
   head: boolean;
+  iframe: boolean;
   hostname: string;
 }
 const COOKIE = '__Host-uc-preview';
@@ -170,7 +172,8 @@ export class PreviewDO {
                 this.send({ kind: 'end', seq: msg.seq });
               },
             });
-        p.resolve(new Response(body, { status: msg.status, headers }));
+        const response = new Response(body, { status: msg.status, headers });
+        p.resolve(p.iframe ? withLaunchDiagnostics(response) : response);
         if (empty) this.finish(msg.seq);
         break;
       }
@@ -372,6 +375,9 @@ export class PreviewDO {
         timer,
         hostname: url.hostname,
         head: req.method === 'HEAD',
+        iframe:
+          req.method === 'GET' &&
+          req.headers.get('sec-fetch-dest') === 'iframe',
       });
       this.send(frame.data);
     });

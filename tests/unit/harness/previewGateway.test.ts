@@ -1,3 +1,4 @@
+import { JSDOM } from 'jsdom';
 import { WebSocketServer } from 'ws';
 import { it, expect } from 'vitest';
 import { build } from 'esbuild';
@@ -32,6 +33,15 @@ it('leases an isolated preview and streams a real local site through a Worker so
     durableObjects: { PREVIEW: 'PreviewDO' },
   });
   const server = createServer((req, res) => {
+    if (req.url === '/launch' || req.url === '/plain') {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(
+        req.url === '/launch'
+          ? '<!doctype html><meta name="ugly-launch"><body>Retry</body>'
+          : '<p>Plain</p>',
+      );
+      return;
+    }
     if (req.url === '/site.wasm') {
       res.writeHead(200, {
         'Content-Type': 'application/wasm',
@@ -145,6 +155,55 @@ it('leases an isolated preview and streams a real local site through a Worker so
         headers: { cookie, authorization: 'private' },
         redirect: 'manual',
       });
+    const iframe = async (path: string) =>
+      (
+        await mf.dispatchFetch(origin + path, {
+          headers: {
+            cookie,
+            'sec-fetch-dest': 'iframe',
+            'sec-fetch-site': 'same-site',
+          },
+        })
+      ).text();
+    expect(await iframe('/plain')).toBe('<p>Plain</p>');
+    expect(await (await get('/launch')).text()).not.toContain('<script>');
+    const launch = await iframe('/launch');
+    expect(launch).toContain('<script>');
+    for (const message of ['WebGPU unavailable', '<img src=x> private']) {
+      const { window } = new JSDOM(launch, {
+        runScripts: 'outside-only',
+        url: origin,
+      });
+      const reports: unknown[] = [];
+      try {
+        Object.defineProperty(window, 'parent', {
+          value: { postMessage: (...args: unknown[]) => reports.push(args) },
+        });
+        Object.defineProperty(window, 'isSecureContext', { value: true });
+        Object.defineProperty(window.navigator, 'gpu', { value: {} });
+        window.eval(window.document.querySelector('script')!.textContent!);
+        window.document.documentElement.dataset.error = message;
+        await Promise.resolve();
+        expect(window.document.querySelector('details')?.textContent).toContain(
+          message,
+        );
+        expect(window.document.querySelector('img')).toBeNull();
+        expect(reports).toEqual([
+          [
+            {
+              type: 'ugly-preview-launch-error',
+              reason: message.startsWith('<') ? 'Other startup error' : message,
+              gpu: true,
+              secure: true,
+              jspi: expect.any(Boolean),
+            },
+            app,
+          ],
+        ]);
+      } finally {
+        window.close();
+      }
+    }
     const wasm = await get('/site.wasm');
     expect(wasm.headers.get('ugly-json-post')).toBe('/api/ink');
     expect(wasm.headers.get('ugly-binary-post')).toBe('/api/upload');
