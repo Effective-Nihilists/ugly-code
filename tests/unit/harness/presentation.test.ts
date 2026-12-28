@@ -92,7 +92,7 @@ describe('file presentations', () => {
     expect(attachView('Why?', null)).toBe('Why?');
   });
   it('exposes matching tools to Claude and a local Codex stdio client', () => {
-    const args = codexFileArgs(process.execPath);
+    const args = codexFileArgs(process.execPath, 'gh [on demand]');
     const entry = args.find((s) =>
       s.startsWith('mcp_servers.ugly_files.args='),
     )!;
@@ -101,6 +101,21 @@ describe('file presentations', () => {
     ) as string[];
     const input = [
       { method: 'tools/list' },
+      { method: 'tools/call', params: { name: 'cli_list', arguments: {} } },
+      {
+        method: 'tools/call',
+        params: {
+          name: 'cli_request',
+          arguments: { command: 'fd', reason: 'Find files' },
+        },
+      },
+      {
+        method: 'tools/call',
+        params: {
+          name: 'cli_request',
+          arguments: { command: 'fd; ls', reason: 'Test' },
+        },
+      },
       { method: 'tools/call', params: { name: 'file_show', arguments: file } },
       {
         method: 'tools/call',
@@ -128,7 +143,10 @@ describe('file presentations', () => {
         (t: { name: string }) => 'mcp__ugly_files__' + t.name,
       ),
     ).toEqual(claudeFileTools('/work').names);
-    expect(replies.slice(1).map((r) => r.isError)).toEqual([
+    expect(replies[1].content[0].text).toBe('gh [on demand]');
+    expect(replies[2].content[0].text).toContain('Draft');
+    expect(replies[3].isError).toBe(true);
+    expect(replies.slice(4).map((r) => r.isError)).toEqual([
       false,
       false,
       true,
