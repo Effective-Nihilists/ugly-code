@@ -21,6 +21,7 @@ export interface SessionFrame {
   setUsage: (
     badge: {
       usage: string;
+      host?: string;
       ringPct: number | undefined;
       open: (() => void) | null;
     } | null,

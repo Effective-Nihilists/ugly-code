@@ -181,6 +181,12 @@ export const ApprovalDecisionSchema = z.discriminatedUnion('behavior', [
 ]);
 
 export const UsageInfoSchema = z.object({
+  host: z
+    .object({
+      cpuPct: z.number().min(0).max(100).optional(),
+      freeBytes: z.number().nonnegative().optional(),
+    })
+    .optional(),
   categories: z
     .array(z.object({ name: z.string(), tokens: z.number() }))
     .optional(),

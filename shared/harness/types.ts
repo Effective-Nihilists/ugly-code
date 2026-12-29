@@ -160,6 +160,7 @@ export type ApprovalDecision =
   | { behavior: 'deny'; message: string };
 
 export interface UsageInfo {
+  host?: { cpuPct?: number; freeBytes?: number };
   categories?: { name: string; tokens: number }[];
   costUsd?: number;
   lastCostUsd?: number;

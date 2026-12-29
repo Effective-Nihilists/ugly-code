@@ -31,6 +31,25 @@ function remaining(at: number | undefined): string {
   return ' · ' + String(n) + ' ' + unit + (n === 1 ? '' : 's') + ' left';
 }
 
+function hostStats(host: UsageInfo['host']) {
+  const cpu = host?.cpuPct;
+  const free = host?.freeBytes;
+  return [
+    ...(cpu === undefined ? [] : [{ label: 'CPU', value: pct(cpu) }]),
+    ...(free === undefined
+      ? []
+      : [{ label: 'Free disk', value: formatBytes(free) }]),
+  ];
+}
+
+export function hostBadgeText(host: UsageInfo['host']) {
+  return (
+    hostStats(host)
+      .map((r) => (r.label === 'CPU' ? 'CPU ' + r.value : r.value + ' free'))
+      .join(' · ') || null
+  );
+}
+
 export function usageBadgeText(
   u: UsageInfo,
   diskBytes?: number,
@@ -76,6 +95,7 @@ export function usageDetailRows(
     });
   if (diskBytes !== undefined)
     rows.push({ label: 'Session disk', value: formatBytes(diskBytes) });
+  rows.push(...hostStats(u.host));
   return rows;
 }
 

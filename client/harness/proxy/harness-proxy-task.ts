@@ -65,6 +65,7 @@ import {
 } from '../git/turnSnapshots';
 import { takeEnvSecret } from './envSecret';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { hostUsage } from './hostUsage';
 import { homedir } from 'node:os';
 import {
   claudeLimitStore,
@@ -146,6 +147,9 @@ async function ownFork(): Promise<
 
 // The account's rate-limit windows as this session last heard them (one task per session).
 let limits: UsageLimits | undefined;
+const machine = hostUsage(params.cwd, (host) => {
+  emitEvent({ type: 'usage', usage: { host } });
+});
 // The relay coalesces partial text and omits sub-agent messages. Count only
 // events that both desktop and phone must apply in order.
 const run = randomUUID();
@@ -532,7 +536,13 @@ defineTask<{ threadId?: string }>({
     },
     attach: async () => {
       await started;
-      return { ...proxy.attach(), cursor: cursor() };
+      machine.refresh();
+      const snap = proxy.attach();
+      return {
+        ...snap,
+        usage: { ...snap.usage, host: machine.current() },
+        cursor: cursor(),
+      };
     },
     status: async () => {
       await started;
@@ -579,6 +589,7 @@ defineTask<{ threadId?: string }>({
             );
       await started;
       proxy.ping(v);
+      if (v?.visible) machine.refresh();
       // Exercise the event channel independently of the RPC reply, even when idle.
       if (v?.probe) t.emit('proxy-probe', v.probe);
       return {

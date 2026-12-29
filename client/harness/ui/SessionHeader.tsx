@@ -28,7 +28,7 @@ import { SessionMenu } from './SessionMenu';
 import type { Restored } from './undoFlow';
 import { MenuItem, openAnchoredMenu } from './AnchoredMenu';
 import { UsageDetails, type UsageView } from './UsageDetails';
-import { usageBadgeText } from './usageModel';
+import { usageBadgeText, hostBadgeText } from './usageModel';
 import { DISPLAY, v } from './theme';
 
 export type SessionTab = 'chat' | 'code' | 'changes';
@@ -99,7 +99,10 @@ export function SessionHeader({
 }): React.ReactElement {
   const router = useRouter();
   const frame = React.useContext(SessionFrameContext);
-  const usage = snap ? usageBadgeText(snap.usage, diskBytes) : null;
+  const account = snap ? usageBadgeText(snap.usage, diskBytes) : null;
+  const system = hostBadgeText(snap?.usage.host);
+  const usage = account ?? system;
+  const host = account && system ? system : undefined;
   const ringPct = snap?.usage.weekPct ?? snap?.usage.fiveHourPct;
 
   // The usage popover, like the agents popup, keeps showing live spend after it opens.
@@ -269,15 +272,16 @@ export function SessionHeader({
     }
     setUsage({
       usage,
+      host,
       ringPct,
       open: () => {
         openRef.current();
       },
     });
     return () => {
-      setUsage({ usage, ringPct, open: null });
+      setUsage({ usage, host, ringPct, open: null });
     };
-  }, [setUsage, attached, usage, ringPct]);
+  }, [setUsage, attached, usage, host, ringPct]);
   return (
     <header
       data-id="session-header"
@@ -475,7 +479,9 @@ export function UsageBadge({
   ringPct,
   open,
   desktop,
+  host,
 }: {
+  host?: string;
   usage: string;
   ringPct: number | undefined;
   open: (() => void) | null;
@@ -555,12 +561,28 @@ export function UsageBadge({
         }
         style={
           desktop
-            ? { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }
+            ? {
+                minWidth: 0,
+                lineHeight: '15px',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }
             : undefined
         }
-        title={usage}
+        title={host ? usage + ' · ' + host : usage}
       >
         {usage}
+        {host && (
+          <span
+            style={{
+              display: 'block',
+              fontVariantNumeric: 'tabular-nums',
+              color: v('text'),
+            }}
+          >
+            {host}
+          </span>
+        )}
       </span>
     </Pressable>
   );
